@@ -2,23 +2,24 @@ name: mutation
 
 # Kernel mutation testing with Stryker, started by hand. The score is a reported metric, not a gate
 # (audit-evidence-label-integrity and mutation-triage-and-sharding in docs/design-review.md):
-# survivors never fail a run. A run fails when its plan fails, when a shard fails, or when the
-# shards' reports do not hold the plan's mutants, each once.
+# survivors and timeouts never fail a run. A run fails when its plan fails, when a shard fails, or
+# when the shards' reports do not hold the plan's mutants, each once.
 #
 # Scopes:
 # - full: every mutant of src/.
 # - diff: the mutants that span a line of src/ changed since `base`, by default the latest v* tag
 #   reachable from the run's commit. Before a v* tag, the diff since the previous tag must leave
-#   no unexplained survivor (Survived or NoCoverage): each is killed by a test or ignored by a
-#   `// Stryker disable next-line <Mutator>: <reason>` comment.
+#   no unexplained survivor (Survived or NoCoverage) and no Timeout: each is killed by a test or,
+#   where no test can tell it from the original, ignored by a
+#   `// Stryker disable next-line <Mutator>: <reason>` comment. A Timeout is never counted as
+#   caught; a test that runs too long fails instead (scripts/mutation/run-tests.mjs).
 # - list: the mutants within `mutate`'s Stryker patterns, for a rerun after a change of tests alone.
 #
 # The plan job lists the mutants with Stryker's own instrumenter, times the tests without a mutant
 # as a shard runs them, four at once, and deals the mutants to as many shards as that time needs at
 # 30 minutes each, at most 16, so that each shard's count of mutants stays near the mean
-# (scripts/mutation/plan.mjs). Each shard
-# runs exactly its share; the report job merges the shards and checks them against the plan
-# (scripts/mutation/report.mjs).
+# (scripts/mutation/plan.mjs). Each shard runs exactly its share; the report job merges the shards
+# and checks them against the plan (scripts/mutation/report.mjs).
 
 on:
   workflow_dispatch:
@@ -66,14 +67,16 @@ jobs:
       - name: Run the tests without a mutant, and time them as a shard runs them
         id: baseline
         # The command every mutant runs: once alone, for each file's time, then CONCURRENCY times at
-        # once, timed by the shell, which is what a mutant no test catches costs in a shard. A run
-        # alone took 4 to 8 s on these runners; four at once take longer than one.
+        # once, timed by the shell, which is what a mutant no test catches costs in a shard. The
+        # slowest file and test with four at once are set against the bounds that fail a file or a
+        # test that runs too long (scripts/mutation/run-tests.mjs), with a warning when either has
+        # less than twice its time to spare.
         run: |
           node scripts/mutation/run-tests.mjs --times="$RUNNER_TEMP/times.txt"
           start=$(date +%s%N)
           pids=()
           for k in $(seq 1 "$CONCURRENCY"); do
-            node scripts/mutation/run-tests.mjs > "$RUNNER_TEMP/baseline-$k.log" 2>&1 &
+            node scripts/mutation/run-tests.mjs --times="$RUNNER_TEMP/times-$k.txt" > "$RUNNER_TEMP/baseline-$k.log" 2>&1 &
             pids+=($!)
           done
           for k in "${!pids[@]}"; do
@@ -81,7 +84,24 @@ jobs:
           done
           seconds=$(( ($(date +%s%N) - start + 999999999) / 1000000000 ))
           echo "seconds=$seconds" >> "$GITHUB_OUTPUT"
-          { echo "## Tests without a mutant"; echo '```text'; cat "$RUNNER_TEMP/times.txt"; echo "$CONCURRENCY at once: $seconds s"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          limits=$(node scripts/mutation/run-tests.mjs --limits)
+          test_ms=$(echo "$limits" | sed -n 's/^test_ms=//p')
+          file_ms=$(echo "$limits" | sed -n 's/^file_ms=//p')
+          file=$(cat "$RUNNER_TEMP"/times-*.txt | sort -rn | head -n 1)
+          file_slow=$(echo "$file" | awk '{ printf "%d", $1 * 1000 }')
+          test=$(grep -hE '^ *✔ .*\([0-9.]+ms\)$' "$RUNNER_TEMP"/baseline-*.log | sed -E 's/^ *✔ (.*) \(([0-9.]+)ms\)$/\2 \1/' | sort -rn | head -n 1)
+          test_slow=$(echo "$test" | awk '{ printf "%d", $1 }')
+          {
+            echo "## Tests without a mutant"
+            echo '```text'
+            cat "$RUNNER_TEMP/times.txt"
+            echo "$CONCURRENCY at once: $seconds s"
+            echo "slowest file, $CONCURRENCY at once: $file_slow ms of the $file_ms ms a file may take ($(echo "$file" | awk '{ print $3 }'))"
+            echo "slowest test, $CONCURRENCY at once: $test_slow ms of the $test_ms ms a test may take ($(echo "$test" | cut -d' ' -f2-))"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ $((2 * file_slow)) -gt "$file_ms" ]; then echo "::warning::the slowest test file took $file_slow ms with $CONCURRENCY at once, more than half the $file_ms ms bound"; fi
+          if [ $((2 * test_slow)) -gt "$test_ms" ]; then echo "::warning::the slowest test took $test_slow ms with $CONCURRENCY at once, more than half the $test_ms ms bound"; fi
       - name: Deal the mutants to the shards the time needs
         id: plan
         env:

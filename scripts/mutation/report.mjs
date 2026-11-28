@@ -2,9 +2,11 @@
 // Stryker reports, checks that together they hold every mutant of the plan exactly once, each from
 // the shard the plan dealt it to, and prints the outcomes by file. A Timeout is counted apart and
 // never as caught. "Unexplained survivors" are the Survived and NoCoverage mutants: a mutant ignored
-// by a disable comment carries its reason and is counted as Ignored. The score is reported, not a
-// gate: survivors never fail the job; a shard that failed or a report that does not match the plan
-// does. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+// by a disable comment carries its reason and is counted as Ignored. A diff run lists each
+// unexplained survivor and each Timeout, which the release rule needs at none. The score is
+// reported, not a gate: survivors and timeouts never fail the job; a shard that failed or a report
+// that does not match the plan does. Rules: `mutation-triage-and-sharding` in
+// docs/design-review.md.
 //
 //   node scripts/mutation/report.mjs --plan DIR --reports DIR --out DIR
 //        [--plan-result R] [--shards-result R]
@@ -108,12 +110,15 @@ lines.push(
   ...files.map((f) => row(f, [...outcomes, ...ignored].filter((m) => m.file === f))),
   row("**All**", [...outcomes, ...ignored]),
   "",
-  "Stryker score counts Timeout as caught; Killed only does not: a mutant whose tests ran past the timeout is not shown to be caught. Unexplained is Survived plus NoCoverage: each such mutant is to be killed by a test or ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
+  "Stryker score counts Timeout as caught; Killed only does not: a mutant whose tests ran past the timeout is not shown to be caught. Unexplained is Survived plus NoCoverage. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
   "",
 );
 const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
-lines.push(`**Unexplained survivors: ${unexplained}.** Timeouts: ${all.Timeout}.`, "");
+lines.push(
+  `**Unexplained survivors: ${unexplained}. Timeouts: ${all.Timeout}.** Before a v* tag, a diff run since the previous tag must report both at 0.`,
+  "",
+);
 
 const describe = (m) => `${m.file}:${m.sl}:${m.sc + 1} ${m.mutator} → ${String(m.replacement).replace(/\s+/g, " ").slice(0, 160)}`;
 const survivors = outcomes.filter((m) => m.status === "Survived" || m.status === "NoCoverage");
@@ -125,7 +130,7 @@ fs.writeFileSync(
 if (plan.scope === "diff") {
   lines.push(`### Unexplained survivors in the diff since ${plan.base}`, "");
   lines.push(...(survivors.length === 0 ? ["None."] : ["```text", ...survivors.map((m) => `${m.status === "NoCoverage" ? "NoCoverage " : ""}${describe(m)}`), "```"]), "");
-  lines.push("### Timeouts in the diff, not counted as caught", "");
+  lines.push(`### Timeouts in the diff since ${plan.base}, not counted as caught`, "");
   lines.push(...(timeouts.length === 0 ? ["None."] : ["```text", ...timeouts.map(describe), "```"]), "");
 } else {
   lines.push("Each survivor and timeout is listed in survivors.txt, in the run's report artifact.", "");
