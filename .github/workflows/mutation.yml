@@ -99,7 +99,7 @@ jobs:
             echo "slowest file, $CONCURRENCY at once: $file_slow ms of the $file_ms ms a file may take ($(echo "$file" | awk '{ print $3 }'))"
             echo "slowest test, $CONCURRENCY at once: $test_slow ms of the $test_ms ms a test may take ($(echo "$test" | cut -d' ' -f2-))"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ $((2 * file_slow)) -gt "$file_ms" ]; then echo "::warning::the slowest test file took $file_slow ms with $CONCURRENCY at once, more than half the $file_ms ms bound"; fi
           if [ $((2 * test_slow)) -gt "$test_ms" ]; then echo "::warning::the slowest test took $test_slow ms with $CONCURRENCY at once, more than half the $test_ms ms bound"; fi
       - name: Deal the mutants to the shards the time needs
