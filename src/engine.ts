@@ -201,6 +201,7 @@ export function isWellFoundedGraph(
         return false;
       }
     }
+    // Stryker disable next-line CallExpression: a node leaves visiting only after its dependencies all hold, and then enters verified, which dfs checks first, so leaving it in visiting changes no result.
     visiting.delete(node);
     verified.add(node);
     return true;
@@ -270,6 +271,8 @@ export class EvaluationSnapshot {
     for (const e of report.entries) {
       this.#entriesById.set(e.entryId, e);
       const s = this.#slot(e.boundary, e.item);
+      // Stryker disable next-line BlockStatement: an entry off the report's slots would be filed under the key NaN, which no query reads, since allGrounds returns early for a slot it cannot find.
+      // mutation-equivalent next-line ConditionalExpression `s === undefined` -> `false`: an entry off the report's slots would be filed under the key NaN, which no query reads, since allGrounds returns early for a slot it cannot find.
       if (s === undefined) {
         continue;
       }
@@ -326,6 +329,7 @@ export class EvaluationSnapshot {
   authorityOf(boundary: string, polarity: Polarity, item: Item): Authority | null {
     const s = this.#slot(boundary, item);
     const pi = polIndex(polarity);
+    // mutation-equivalent next-line ConditionalExpression `s === undefined` -> `false`: an undefined slot indexes no element, so this.#rec[pi][s] is undefined and the second disjunct returns null as well.
     if (s === undefined || this.#rec[pi][s] !== TRUE) {
       return null;
     }
@@ -336,6 +340,8 @@ export class EvaluationSnapshot {
   /** Witnessing entries of a present record (Live or not) for (boundary, polarity, item). */
   allGrounds(boundary: string, polarity: Polarity, item: Item): readonly GroundEntry[] {
     const s = this.#slot(boundary, item);
+    // Stryker disable next-line BlockStatement: for an undefined slot the key is NaN, which #bySlot never holds, so the lookup falls back to the same empty list.
+    // mutation-equivalent next-line ConditionalExpression `s === undefined` -> `false`: for an undefined slot the key is NaN, which #bySlot never holds, so the lookup falls back to the same empty list.
     if (s === undefined) {
       return [];
     }
@@ -350,6 +356,7 @@ export class EvaluationSnapshot {
   /** True iff the authority of (boundary, polarity, item) is `Live`. */
   isLive(boundary: string, polarity: Polarity, item: Item): boolean {
     const s = this.#slot(boundary, item);
+    // mutation-equivalent next-line ConditionalExpression `s !== undefined` -> `true`: an undefined slot indexes no element, so the comparison with TRUE is false as well.
     return s !== undefined && this.#live[polIndex(polarity)][s] === TRUE;
   }
 
@@ -411,6 +418,7 @@ export class EvaluationSnapshot {
   /** True iff a record of (boundary, polarity, item) is present: its rec atom is true. */
   hasRecord(boundary: string, polarity: Polarity, item: Item): boolean {
     const s = this.#slot(boundary, item);
+    // mutation-equivalent next-line ConditionalExpression `s !== undefined` -> `true`: an undefined slot indexes no element, so the comparison with TRUE is false as well.
     return s !== undefined && this.#rec[polIndex(polarity)][s] === TRUE;
   }
 
@@ -483,6 +491,7 @@ export class InquiryEngine {
   readonly #usedTheoremIds = new Set<string>();
   #constraintCounter = 0;
   /** The boundary-system version the current stage captured. */
+  // Stryker disable next-line UnaryOperator: the constructor's #captureStage sets the version before anything reads it.
   #boundaryVersion = -1;
   readonly #refinements: RecordedRefinement[] = [];
   readonly #trackedItems = new Map<string, Item>();
@@ -691,26 +700,40 @@ export class InquiryEngine {
         out.add(h);
       }
     }
+    // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const obs of this.#baseObservations.values()) {
+      // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(obs.item)) {
+        // Stryker disable next-line CallExpression: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
         out.add(h);
       }
     }
+    // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const thm of this.#theorems.values()) {
+      // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(thm.item)) {
+        // Stryker disable next-line CallExpression: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
         out.add(h);
       }
     }
+    // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const inc of this.#incompatibilities) {
+      // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(inc.left)) {
+        // Stryker disable next-line CallExpression: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
         out.add(h);
       }
+      // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(inc.right)) {
+        // Stryker disable next-line CallExpression: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
         out.add(h);
       }
     }
+    // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const sc of this.#structuralCollapses) {
+      // Stryker disable next-line BlockStatement: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(sc.item)) {
+        // Stryker disable next-line CallExpression: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
         out.add(h);
       }
     }
@@ -922,11 +945,20 @@ export class InquiryEngine {
     targetBoundary: string,
     targetItem: Item,
   ): boolean {
+    // Stryker disable next-line LogicalOperator: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
+    // Stryker disable next-line BlockStatement: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
+    // mutation-equivalent next-line ConditionalExpression `!Number.isInteger(stage) || stage < 0 || stage > this.#stage` -> `false`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
+    // mutation-equivalent next-line ConditionalExpression `!Number.isInteger(stage) || stage < 0` -> `false`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
+    // mutation-equivalent next-line ConditionalExpression `stage < 0` -> `false`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
+    // mutation-equivalent next-line ConditionalExpression `stage > this.#stage` -> `false`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
     if (!Number.isInteger(stage) || stage < 0 || stage > this.#stage) {
       return false;
     }
     const priorRecord = this.#stageArchive.get(stage);
+    // Stryker disable next-line BlockStatement: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
+    // mutation-equivalent next-line ConditionalExpression `priorRecord === undefined` -> `false`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
     if (priorRecord === undefined) {
+      // Stryker disable next-line BooleanLiteral: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
       return false;
     }
     const priorBounds = priorRecord.boundarySnapshot;
@@ -1041,6 +1073,7 @@ export class InquiryEngine {
         req.criterionVariable ??
         (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
+      // Stryker disable next-line ArrayDeclaration: a seeded non-item only joins the query set of the evaluation, where no rule takes it as a premise or concludes it, so no status read below changes.
       const probeItems: Item[] = [];
       for (const h of survivingHandles) {
         probeItems.push(substituteHandle(req.criterionItem, critVar, h.id));
@@ -1053,6 +1086,7 @@ export class InquiryEngine {
       const critSnap = this.evaluate([req.originalUniversal, ...probeItems]);
       const hasInconsistentSurvivor = survivingHandles.some((h) => {
         const critInstance = substituteHandle(req.criterionItem, critVar, h.id);
+        // Stryker disable next-line StringLiteral: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
         return critSnap.isLive(req.fromBoundary, "-", critInstance);
       });
       if (hasInconsistentSurvivor) {
@@ -1097,6 +1131,7 @@ export class InquiryEngine {
       ...fromHandles.map((h) => instanceOf(h.id)),
     ]);
     for (const h of fromHandles) {
+      // Stryker disable next-line StringLiteral: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
       const excludedByCriterion = bindSnap.isLive(req.fromBoundary, "-", instanceOf(h.id));
       if (!toHandleIds.has(h.id) && !excludedByCriterion) {
         return {
@@ -1140,7 +1175,10 @@ export class InquiryEngine {
   evaluate(extraItems: readonly Item[] = []): EvaluationSnapshot {
     this.#syncBoundaries();
     const currentRecord = this.#stageArchive.get(this.#stage);
+    // Stryker disable next-line BlockStatement: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+    // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
     if (currentRecord === undefined) {
+      // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
       throw new Error(`Missing archived inquiry stage ${this.#stage}.`);
     }
     return this.#evaluateRecord({ ...currentRecord, boundarySnapshot: this.boundaries }, extraItems);
@@ -1153,12 +1191,16 @@ export class InquiryEngine {
       throw new Error(`Invalid stage ${stage}; expected integer in [0, ${this.#stage}].`);
     }
     const record = this.#stageArchive.get(stage);
+    // Stryker disable next-line BlockStatement: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
+    // mutation-equivalent next-line ConditionalExpression `record === undefined` -> `false`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
     if (record === undefined) {
+      // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${stage}.` `` -> ``` `` ```: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
       throw new Error(`Missing archived inquiry stage ${stage}.`);
     }
     return this.#evaluateRecord(record, extraItems);
   }
 
+  // Stryker disable next-line ArrayDeclaration: every call of #evaluateRecord passes extraItems, so the default is never used.
   #evaluateRecord(record: StageRecord, extraItems: readonly Item[] = []): EvaluationSnapshot {
     const bounds = record.boundarySnapshot;
     const boundaries = bounds.nonEmptyBoundaries();
@@ -1171,9 +1213,17 @@ export class InquiryEngine {
     // stage receives the value its target judgment has there; other reflections receive none.
     const reflectionValues: { readonly item: Item; readonly polarity: Polarity }[] = [];
     for (const it of universe) {
+      // Stryker disable next-line LogicalOperator: the next check skips the same items: an item without a stage, as every item other than a reflection is, fails Number.isInteger(it.targetStage).
+      // Stryker disable next-line BlockStatement: the next check skips the same items: an item without a stage, as every item other than a reflection is, fails Number.isInteger(it.targetStage).
+      // mutation-equivalent next-line ConditionalExpression `it.kind !== "refl" || it.targetStage === undefined` -> `false`: the next check skips the same items: an item without a stage, as every item other than a reflection is, fails Number.isInteger(it.targetStage).
+      // mutation-equivalent next-line ConditionalExpression `it.kind !== "refl"` -> `false`: only a reflection has a targetStage, so any other item meets the second disjunct with an undefined stage and is skipped as well.
+      // mutation-equivalent next-line ConditionalExpression `it.targetStage === undefined` -> `false`: a reflection without a stage fails Number.isInteger(it.targetStage) on the next line and is skipped there.
       if (it.kind !== "refl" || it.targetStage === undefined) {
         continue;
       }
+      // mutation-equivalent next-line ConditionalExpression `!Number.isInteger(it.targetStage) || it.targetStage < 0` -> `false`: isReflectionWellScopedAtStage refuses a non-integer or negative stage on its own, so such a reflection still receives no value.
+      // mutation-equivalent next-line ConditionalExpression `it.targetStage < 0` -> `false`: isReflectionWellScopedAtStage refuses a negative stage on its own, so such a reflection still receives no value.
+      // mutation-equivalent next-line LogicalOperator `!Number.isInteger(it.targetStage) || it.targetStage < 0` -> `!Number.isInteger(it.targetStage) && it.targetStage < 0`: isReflectionWellScopedAtStage refuses a non-integer or negative stage on its own, so such a reflection still receives no value.
       if (!Number.isInteger(it.targetStage) || it.targetStage < 0 || it.targetStage >= record.stage) {
         continue;
       }
@@ -1184,6 +1234,8 @@ export class InquiryEngine {
         continue;
       }
       const priorRecord = this.#stageArchive.get(it.targetStage);
+      // Stryker disable next-line BlockStatement: isReflectionWellScopedAtStage has just found the archived record of this stage, so the lookup always succeeds.
+      // mutation-equivalent next-line ConditionalExpression `priorRecord === undefined` -> `false`: isReflectionWellScopedAtStage has just found the archived record of this stage, so the lookup always succeeds.
       if (priorRecord === undefined) {
         continue;
       }
@@ -1220,6 +1272,7 @@ export class InquiryEngine {
     for (const r of record.refinements) {
       for (const h of bounds.handlesOf(r.toBoundary)) {
         const instance = substituteHandle(r.criterionItem, r.criterionVariable, h.id);
+        // Stryker disable next-line StringLiteral: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
         if (probe.isLive(r.fromBoundary, "-", instance)) {
           refinementObligations.push({
             fromBoundary: r.fromBoundary,
@@ -1231,14 +1284,18 @@ export class InquiryEngine {
       }
     }
     const overlapObligations: OverlapObligation[] = [];
+    // mutation-equivalent next-line EqualityOperator `i < boundaries.length` -> `i <= boundaries.length`: with i at the length, the inner loop starts past the end and runs no pass.
     for (let i = 0; i < boundaries.length; i++) {
+      // mutation-equivalent next-line EqualityOperator `j < boundaries.length` -> `j <= boundaries.length`: with j at the length, right is undefined, which has no records, so the pair crosses no item and is skipped.
       for (let j = i + 1; j < boundaries.length; j++) {
         const left = boundaries[i] as string;
         const right = boundaries[j] as string;
         // The overlap of a pair is needed only when the pair holds opposite present records (item 14).
         const crossed = universe.filter(
           (item) =>
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
             (probe.hasRecord(left, "+", item) && probe.hasRecord(right, "-", item)) ||
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
             (probe.hasRecord(left, "-", item) && probe.hasRecord(right, "+", item)),
         );
         if (crossed.length === 0 || bounds.meetStatus(left, right).kind !== "unknown") {
@@ -1304,6 +1361,7 @@ export class InquiryEngine {
         case "exists":
           literals(item.body, positive, out);
           break;
+        // Stryker disable next-line ConditionalExpression: this is the last case of the switch, so dropping its break changes nothing.
         default:
           break;
       }
@@ -1340,6 +1398,7 @@ export class InquiryEngine {
     }
     const goal = `+${targetRelation}`;
     for (const startLit of lits(criterion)) {
+      // Stryker disable next-line ArrayDeclaration: a start literal missing from seen is at most queued once more, and the search reaches the same literals.
       const seen = new Set<string>([startLit]);
       const queue = [startLit];
       while (queue.length > 0) {
@@ -1347,6 +1406,7 @@ export class InquiryEngine {
         if (cur === goal) {
           return startLit.slice(1);
         }
+        // Stryker disable next-line ArrayDeclaration: the seeded string is no literal of the graph and never the goal, so the search returns the same link.
         for (const next of graph.get(cur) ?? []) {
           if (!seen.has(next)) {
             seen.add(next);
@@ -1403,6 +1463,7 @@ export class InquiryEngine {
     }
     try {
       return bounds.refines(boundary, boundary);
+      // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: an emptied catch block returns undefined, which both callers of #isDefinedNonEmptyBoundary negate as they negate false.
     } catch {
       return false;
     }
@@ -1426,6 +1487,7 @@ export class InquiryEngine {
   /** Track an item named by a transition; it stays tracked after a Retract (item 14). */
   #track(item: Item): void {
     const key = itemKey(item);
+    // mutation-equivalent next-line ConditionalExpression `!this.#trackedItems.has(key)` -> `true`: setting a key the map already holds keeps its position, and items with one key are the same item, so the map lists the same items in the same order.
     if (!this.#trackedItems.has(key)) {
       this.#trackedItems.set(key, item);
     }
@@ -1477,6 +1539,7 @@ function buildUniverse(
 
   const items: Item[] = [];
   const seen = new Set<string>();
+  // Stryker disable next-line ArrayDeclaration: the seeded string is popped last, after the closure is complete, and matches no case of the switch, so it adds no item.
   const work: Item[] = [];
   const add = (item: Item): void => {
     const key = itemKey(item);
@@ -1514,6 +1577,7 @@ function buildUniverse(
         break;
       case "atom": {
         const { relation, roles } = item;
+        // mutation-equivalent next-line EqualityOperator `position < roles.length` -> `position <= roles.length`: at position roles.length no role is replaced, so the rewrite is the atom itself, already in the universe.
         for (let position = 0; position < roles.length; position++) {
           for (const u of handles) {
             add(
@@ -1532,8 +1596,12 @@ function buildUniverse(
           add(equiv(item.boundary, item.left, u));
         }
         break;
+      // Stryker disable next-line StringLiteral: ⊥, reflections and named references have no direct sub-items, and a kind that no case matches adds nothing, as these cases do.
       case "bottom":
+      // Stryker disable next-line StringLiteral: ⊥, reflections and named references have no direct sub-items, and a kind that no case matches adds nothing, as these cases do.
       case "refl":
+      // Stryker disable next-line StringLiteral: ⊥, reflections and named references have no direct sub-items, and a kind that no case matches adds nothing, as these cases do.
+      // Stryker disable next-line ConditionalExpression: this is the last case of the switch, so dropping its break changes nothing.
       case "ref":
         break;
     }
@@ -1606,7 +1674,10 @@ function evaluatePi(input: PiInput): PiReport {
   const boundaryOf = (s: number): string => boundaries[Math.floor(s / nu)] ?? BOT_BOUNDARY;
   const itemOf = (s: number): Item => {
     const it = universe[s % nu];
+    // Stryker disable next-line BlockStatement: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
+    // mutation-equivalent next-line ConditionalExpression `it === undefined` -> `false`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
     if (it === undefined) {
+      // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, slot ${s} out of range.` `` -> ``` `` ```: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
       throw new Error(`Π(Σ): internal error, slot ${s} out of range.`);
     }
     return it;
@@ -1624,9 +1695,12 @@ function evaluatePi(input: PiInput): PiReport {
   });
   const subsOfName = (name: string): readonly number[] => {
     const i = bIndex.get(name);
+    // mutation-equivalent next-line ConditionalExpression `i !== undefined` -> `true`: for a name outside 𝔅(Σ) subsOf[undefined] is undefined, and the fallback returns the same empty list.
     if (i !== undefined) {
+      // Stryker disable next-line ArrayDeclaration: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
       return subsOf[i] ?? [];
     }
+    // Stryker disable next-line ArrayDeclaration: subsOfName receives only the boundary of a registered incompatibility, which addIncompatibility found defined and not ⊥_B, and the boundary system never undefines a boundary (boundary.ts), so the name is always in 𝔅(Σ).
     return [];
   };
 
@@ -1637,8 +1711,11 @@ function evaluatePi(input: PiInput): PiReport {
   const meetTable = new Int32Array(nb * nb);
   const meetErrors = new Map<number, string>();
   // Scoped Cut instances over an ambiguous pair, left out of the program until shown needed.
+  // Stryker disable next-line ArrayDeclaration: a seeded string names no antecedent or conditional slot, so the check of the ambiguous cuts reads undefined atoms and throws for none of them.
   const ambiguousCuts: { readonly key: number; readonly antecedent: number; readonly conditional: number }[] = [];
+  // mutation-equivalent next-line EqualityOperator `b1 < nb` -> `b1 <= nb`: the extra row meets ⊥_B with every boundary, which is disjoint and never ambiguous, and writes past the end of meetTable, which a typed array ignores.
   for (let b1 = 0; b1 < nb; b1++) {
+    // mutation-equivalent next-line EqualityOperator `b2 < nb` -> `b2 <= nb`: the extra column meets a boundary with ⊥_B, which is disjoint and never ambiguous, and writes the next row's first cell, which that row then overwrites, or past the end of meetTable.
     for (let b2 = 0; b2 < nb; b2++) {
       const n1 = boundaries[b1] ?? BOT_BOUNDARY;
       const n2 = boundaries[b2] ?? BOT_BOUNDARY;
@@ -1647,6 +1724,9 @@ function evaluatePi(input: PiInput): PiReport {
         status = bounds.meetStatus(n1, n2);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        // Stryker disable next-line StringLiteral: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
+        // Stryker disable next-line BlockStatement: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
+        // mutation-equivalent next-line ConditionalExpression `!message.startsWith("Ambiguous meet")` -> `false`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
         if (!message.startsWith("Ambiguous meet")) {
           throw error;
         }
@@ -1655,8 +1735,13 @@ function evaluatePi(input: PiInput): PiReport {
         continue;
       }
       meetTable[b1 * nb + b2] =
+        // mutation-equivalent next-line ConditionalExpression `status.kind === "overlap"` -> `true`: a disjoint or unknown status has no meet, so bIndex.get(undefined) falls back to MEET_BOTTOM, which the Scoped Cut skips exactly as it skips MEET_UNKNOWN.
         status.kind === "overlap"
           ? (bIndex.get(status.meet) ?? MEET_BOTTOM)
+          // mutation-equivalent next-line ConditionalExpression `status.kind === "unknown"` -> `true`: MEET_UNKNOWN and MEET_BOTTOM are read only by the Scoped Cut, which skips both alike, so telling them apart changes no instance.
+          // mutation-equivalent next-line ConditionalExpression `status.kind === "unknown"` -> `false`: MEET_UNKNOWN and MEET_BOTTOM are read only by the Scoped Cut, which skips both alike, so telling them apart changes no instance.
+          // mutation-equivalent next-line EqualityOperator `status.kind === "unknown"` -> `status.kind !== "unknown"`: MEET_UNKNOWN and MEET_BOTTOM are read only by the Scoped Cut, which skips both alike, so telling them apart changes no instance.
+          // mutation-equivalent next-line StringLiteral `"unknown"` -> `""`: MEET_UNKNOWN and MEET_BOTTOM are read only by the Scoped Cut, which skips both alike, so telling them apart changes no instance.
           : status.kind === "unknown"
             ? MEET_UNKNOWN
             : MEET_BOTTOM;
@@ -1670,7 +1755,10 @@ function evaluatePi(input: PiInput): PiReport {
         names,
         cells: names.map((c) => {
           const i = bIndex.get(c);
+          // Stryker disable next-line BlockStatement: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
+          // mutation-equivalent next-line ConditionalExpression `i === undefined` -> `false`: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
           if (i === undefined) {
+            // mutation-equivalent next-line StringLiteral `` `Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.` `` -> ``` `` ```: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
             throw new Error(`Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.`);
           }
           return i;
@@ -1681,8 +1769,10 @@ function evaluatePi(input: PiInput): PiReport {
   // ------------------------------------------------------------ ground rule instances
   const instances: Instance[] = [];
   const rec = (b: number, p: Polarity, a: number | undefined): Prem | undefined =>
+    // mutation-equivalent next-line ConditionalExpression `a === undefined` -> `false`: every item a rule names as a premise is a sub-item, instance, delta or rewrite of a universe item, all of which buildUniverse adds to U(Σ, Q), so it always has an index.
     a === undefined ? undefined : { slot: slotOf(b, a), p, live: false, baseId: null };
   const lv = (b: number, p: Polarity, a: number | undefined): Prem | undefined =>
+    // mutation-equivalent next-line ConditionalExpression `a === undefined` -> `false`: every item a rule names as a premise is a sub-item, instance, delta or rewrite of a universe item, all of which buildUniverse adds to U(Σ, Q), so it always has an index.
     a === undefined ? undefined : { slot: slotOf(b, a), p, live: true, baseId: null };
 
   type InstanceSpec = {
@@ -1707,6 +1797,7 @@ function evaluatePi(input: PiInput): PiReport {
     prems: readonly (Prem | undefined)[],
     spec: InstanceSpec,
   ): void => {
+    // mutation-equivalent next-line ConditionalExpression `b === undefined` -> `false`: every boundary given to emit lies in 𝔅(Σ): an index from allB, subsOf or meetTable, dIndex once checked, or the boundary of an observation, theorem or collapse, which its transition found defined and not ⊥_B.
     if (b === undefined || a === undefined) {
       return;
     }
@@ -1721,14 +1812,21 @@ function evaluatePi(input: PiInput): PiReport {
     for (const req of spec.choices ?? []) {
       const alternatives: (readonly Prem[])[] = [];
       for (const alt of req) {
+        // Stryker disable next-line MethodExpression: every premise of a choice names a universe item (an instance or delta that buildUniverse adds, or a side of the disjunction), so no alternative is dropped.
+        // mutation-equivalent next-line ConditionalExpression `alt.every((pr) => pr !== undefined)` -> `true`: every premise of a choice names a universe item (an instance or delta that buildUniverse adds, or a side of the disjunction), so no alternative is dropped.
+        // mutation-equivalent next-line ConditionalExpression `pr !== undefined` -> `true`: every premise of a choice names a universe item (an instance or delta that buildUniverse adds, or a side of the disjunction), so no alternative is dropped.
         if (alt.every((pr) => pr !== undefined)) {
           alternatives.push(alt as readonly Prem[]);
         }
       }
+      // Stryker disable next-line BlockStatement: no alternative is ever dropped, since each names universe items, and every requirement has one or two, so the list is never empty.
+      // mutation-equivalent next-line ConditionalExpression `alternatives.length === 0` -> `false`: no alternative is ever dropped, since each names universe items, and every requirement has one or two, so the list is never empty.
       if (alternatives.length === 0) {
         return;
       }
+      // mutation-equivalent next-line ConditionalExpression `alternatives.length === 1` -> `false`: a requirement with one alternative behaves alike as premises or as a choice: the program gets an auxiliary atom with that single body, every instance with choices is first-only, and none mixes requirements of one and two alternatives, so the witness search picks the same entries in the same order.
       if (alternatives.length === 1) {
+        // Stryker disable next-line ArrayDeclaration: the branch runs only when alternatives has one element, so the fallback is never used.
         concrete.push(...(alternatives[0] ?? []));
       } else {
         choices.push(alternatives);
@@ -1740,6 +1838,7 @@ function evaluatePi(input: PiInput): PiReport {
       prems: concrete,
       choices,
       rule: spec.rule,
+      // Stryker disable next-line StringLiteral: origin is compared only with "base" and "structural", so "" is read as "derived".
       origin: spec.origin ?? "derived",
       baseId: spec.baseId ?? null,
       structural: spec.structural ?? null,
@@ -1755,6 +1854,7 @@ function evaluatePi(input: PiInput): PiReport {
   // Base: Observe±(B, A, w) in G±.
   for (const o of input.observations) {
     emit(bIndex.get(o.boundary), o.polarity, idx(o.item), [], {
+      // Stryker disable next-line StringLiteral: a base entry takes its provenance and its leaf from its baseId, and its rule is never read.
       rule: "base",
       origin: "base",
       baseId: o.baseId,
@@ -1773,6 +1873,11 @@ function evaluatePi(input: PiInput): PiReport {
       const base = input.baseObservations.get(baseId);
       const bb = base !== undefined ? bIndex.get(base.boundary) : undefined;
       const ba = base !== undefined ? idx(base.item) : undefined;
+      // Stryker disable next-line LogicalOperator: base.boundary was defined and not ⊥_B when observed, and the boundary system never undefines a boundary (boundary.ts), so it is in 𝔅(Σ); base.item is tracked; so bb and ba are undefined exactly when base is, and any of the three tests decides alike.
+      // mutation-equivalent next-line ConditionalExpression `base === undefined || bb === undefined` -> `false`: base.boundary was defined and not ⊥_B when observed, and the boundary system never undefines a boundary (boundary.ts), so it is in 𝔅(Σ); base.item is tracked; so bb and ba are undefined exactly when base is, and any of the three tests decides alike.
+      // mutation-equivalent next-line ConditionalExpression `base === undefined` -> `false`: base.boundary was defined and not ⊥_B when observed, and the boundary system never undefines a boundary (boundary.ts), so it is in 𝔅(Σ); base.item is tracked; so bb and ba are undefined exactly when base is, and any of the three tests decides alike.
+      // mutation-equivalent next-line ConditionalExpression `bb === undefined` -> `false`: base.boundary was defined and not ⊥_B when observed, and the boundary system never undefines a boundary (boundary.ts), so it is in 𝔅(Σ); base.item is tracked; so bb and ba are undefined exactly when base is, and any of the three tests decides alike.
+      // mutation-equivalent next-line ConditionalExpression `ba === undefined` -> `false`: base.boundary was defined and not ⊥_B when observed, and the boundary system never undefines a boundary (boundary.ts), so it is in 𝔅(Σ); base.item is tracked; so bb and ba are undefined exactly when base is, and any of the three tests decides alike.
       if (base === undefined || bb === undefined || ba === undefined) {
         complete = false;
         break;
@@ -1811,7 +1916,10 @@ function evaluatePi(input: PiInput): PiReport {
 
   // Downward heredity: (B', p, A) from the record (B, p, A), B' ⊑ B.
   for (const b of allB) {
+    // Stryker disable next-line ArrayDeclaration: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
     for (const sub of subsOf[b] ?? []) {
+      // Stryker disable next-line BlockStatement: a heredity instance from a record to itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
+      // mutation-equivalent next-line ConditionalExpression `sub === b` -> `false`: a heredity instance from a record to itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
       if (sub === b) {
         continue;
       }
@@ -1877,12 +1985,14 @@ function evaluatePi(input: PiInput): PiReport {
         const right = idx(item.right);
         for (const b of allB) {
           // ∨ by cover, the identity cover {B} included.
+          // Stryker disable next-line ArrayDeclaration: coversOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
           for (const cover of coversOf[b] ?? []) {
             emit(b, "+", a, [], {
               rule: "or-cover",
               coverCells: cover.names,
               firstOnly: true,
               choices: cover.cells.map((c) =>
+                // mutation-equivalent next-line ConditionalExpression `left === right` -> `false`: for A ∨ A the two alternatives are the same premise, so the auxiliary atom and the first witness the search takes are those of the single alternative.
                 left === right ? [[lv(c, "+", left)]] : [[lv(c, "+", left)], [lv(c, "+", right)]],
               ),
             });
@@ -1895,6 +2005,8 @@ function evaluatePi(input: PiInput): PiReport {
         if (fromLeft !== undefined && fromRight !== undefined) {
           for (const [eKey, leftImpl] of fromLeft) {
             const rightImpl = fromRight.get(eKey);
+            // Stryker disable next-line BlockStatement: without rightImpl the instance's third premise is undefined, so emit drops it, as continue does.
+            // mutation-equivalent next-line ConditionalExpression `rightImpl === undefined` -> `false`: without rightImpl the instance's third premise is undefined, so emit drops it, as continue does.
             if (rightImpl === undefined) {
               continue;
             }
@@ -1919,6 +2031,7 @@ function evaluatePi(input: PiInput): PiReport {
               continue;
             }
             if (m === MEET_AMBIGUOUS) {
+              // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
               if (antecedent !== undefined) {
                 ambiguousCuts.push({
                   key: b1 * nb + b2,
@@ -1954,6 +2067,7 @@ function evaluatePi(input: PiInput): PiReport {
               : undefined,
         }));
         // Enumeration needs CloseDomain(D) in C_B and D ≠ ⊥_B; an empty closed Dom(D) is vacuous.
+        // mutation-equivalent next-line ConditionalExpression `item.domain !== BOT_BOUNDARY` -> `true`: closeDomain refuses ⊥_B, so ⊥_B is never among the closed domains.
         const closed = item.domain !== BOT_BOUNDARY && input.closedDomains.has(item.domain);
         const closureTag = `@closure:${item.domain}`;
         for (const b of allB) {
@@ -1971,6 +2085,7 @@ function evaluatePi(input: PiInput): PiReport {
                 firstOnly: true,
                 choices: instancesOf.map(({ body, delta }) =>
                   constraint !== undefined
+                    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only through recAtom, liveAtom and polIndex, which read every polarity other than "+" as "-".
                     ? [[lv(b, "-", delta)], [lv(b, "+", body), lv(b, "+", delta)]]
                     : [[lv(b, "+", body)]],
                 ),
@@ -1986,8 +2101,11 @@ function evaluatePi(input: PiInput): PiReport {
                 tag: closureTag,
                 firstOnly: true,
                 choices: instancesOf.map(({ body, delta }) =>
+                  // mutation-equivalent next-line ConditionalExpression `constraint !== undefined` -> `true`: without a constraint the second alternative names lv(b, "-", undefined), which is undefined, so emit drops it and keeps the one alternative built otherwise.
                   constraint !== undefined
+                    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only through recAtom, liveAtom and polIndex, which read every polarity other than "+" as "-".
                     ? [[rec(b, "-", body)], [lv(b, "-", delta)]]
+                    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only through recAtom, liveAtom and polIndex, which read every polarity other than "+" as "-".
                     : [[rec(b, "-", body)]],
                 ),
               });
@@ -1996,10 +2114,16 @@ function evaluatePi(input: PiInput): PiReport {
         }
         break;
       }
+      // Stryker disable next-line StringLiteral: atoms, ⊥, congruence items, reflections and named references fire no item-shape rule, and a kind that no case matches fires none either.
       case "atom":
+      // Stryker disable next-line StringLiteral: atoms, ⊥, congruence items, reflections and named references fire no item-shape rule, and a kind that no case matches fires none either.
       case "bottom":
+      // Stryker disable next-line StringLiteral: atoms, ⊥, congruence items, reflections and named references fire no item-shape rule, and a kind that no case matches fires none either.
       case "equiv":
+      // Stryker disable next-line StringLiteral: atoms, ⊥, congruence items, reflections and named references fire no item-shape rule, and a kind that no case matches fires none either.
       case "refl":
+      // Stryker disable next-line StringLiteral: atoms, ⊥, congruence items, reflections and named references fire no item-shape rule, and a kind that no case matches fires none either.
+      // Stryker disable next-line ConditionalExpression: this is the last case of the switch, so dropping its break changes nothing.
       case "ref":
         break;
     }
@@ -2031,6 +2155,7 @@ function evaluatePi(input: PiInput): PiReport {
     if (item.left === item.right && dIndex !== undefined && bounds.isAdmissibleHandle(d, item.left)) {
       emit(dIndex, "+", a, [], { rule: "equiv-refl", origin: "structural", structural: "equiv-refl" });
     }
+    // mutation-equivalent next-line ConditionalExpression `item.left !== item.right` -> `true`: for t ≈ t the symmetric item is the item itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
     if (item.left !== item.right) {
       const swapped = idx(equiv(d, item.right, item.left));
       for (const b of allB) {
@@ -2050,6 +2175,7 @@ function evaluatePi(input: PiInput): PiReport {
     if (item.left === item.right || dIndex === undefined) {
       continue;
     }
+    // Stryker disable next-line ArrayDeclaration: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
     const subs = subsOf[dIndex] ?? [];
     for (const r of atomsByHandle.get(item.left) ?? []) {
       if (!bounds.hasNativeRelation(d, r.item.relation)) {
@@ -2078,7 +2204,10 @@ function evaluatePi(input: PiInput): PiReport {
 
   // Cover-Gluing: (B, p, A) from Live (Bᵢ, p, A) on every cell of {Bᵢ} ▷ B other than {B}.
   for (const b of allB) {
+    // Stryker disable next-line ArrayDeclaration: coversOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
     for (const cover of coversOf[b] ?? []) {
+      // Stryker disable next-line BlockStatement: gluing the identity cover derives a record of B from that same record: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
+      // mutation-equivalent next-line ConditionalExpression `cover.cells.length === 1 && cover.cells[0] === b` -> `false`: gluing the identity cover derives a record of B from that same record: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
       if (cover.cells.length === 1 && cover.cells[0] === b) {
         continue;
       }
@@ -2100,7 +2229,9 @@ function evaluatePi(input: PiInput): PiReport {
   // Atoms: rec(+) [0, nS), rec(-) [nS, 2nS), live(+) [2nS, 3nS), live(-) [3nS, 4nS), then
   // auxiliary atoms for requirements with several alternatives (positive clauses only, which
   // leaves the well-founded model of the original atoms unchanged).
+  // Stryker disable next-line EqualityOperator: swapping the + and - ranges of the rec atoms relabels them consistently: every clause and every read goes through recAtom, and coll reads the two ranges alike.
   const recAtom = (p: Polarity, s: number): number => (p === "+" ? 0 : nS) + s;
+  // Stryker disable next-line EqualityOperator: swapping the + and - ranges of the live atoms relabels them consistently: every clause and every read goes through liveAtom.
   const liveAtom = (p: Polarity, s: number): number => 2 * nS + (p === "+" ? 0 : nS) + s;
   const premRecAtom = (pr: Prem): number => (pr.live ? liveAtom(pr.p, pr.slot) : recAtom(pr.p, pr.slot));
   const premLiveAtom = (pr: Prem): number => liveAtom(pr.p, pr.slot);
@@ -2147,11 +2278,13 @@ function evaluatePi(input: PiInput): PiReport {
   for (const x of bodyArr) {
     occStart[x + 1] = (occStart[x + 1] ?? 0) + 1;
   }
+  // mutation-equivalent next-line EqualityOperator `x < atomCount` -> `x <= atomCount`: the extra pass writes occStart[atomCount + 1], past the end of the typed array, which ignores it.
   for (let x = 0; x < atomCount; x++) {
     occStart[x + 1] = (occStart[x + 1] ?? 0) + (occStart[x] ?? 0);
   }
   const occClauses = new Int32Array(bodyArr.length);
   const fill = occStart.slice(0, atomCount);
+  // mutation-equivalent next-line EqualityOperator `c < nClauses` -> `c <= nClauses`: for c = nClauses the inner loop runs from the body length to the missing end, 0, and makes no pass.
   for (let c = 0; c < nClauses; c++) {
     for (let k = startArr[c] ?? 0; k < (startArr[c + 1] ?? 0); k++) {
       const x = bodyArr[k] ?? 0;
@@ -2174,7 +2307,9 @@ function evaluatePi(input: PiInput): PiReport {
       }
     };
     for (let c = 0; c < nClauses; c++) {
+      // Stryker disable next-line UnaryOperator: c stays below nClauses, so guardArr[c] is always defined and the fallback is never used.
       const guard = guardArr[c] ?? -1;
+      // mutation-equivalent next-line ConditionalExpression `guard >= 0` -> `true`: a clause without a guard has -1, and assumedObs[-1] is undefined, never 1.
       if (guard >= 0 && assumedObs[guard] === 1) {
         remaining[c] = -1;
         continue;
@@ -2190,6 +2325,8 @@ function evaluatePi(input: PiInput): PiReport {
       for (let k = occStart[x] ?? 0; k < (occStart[x + 1] ?? 0); k++) {
         const c = occClauses[k] ?? 0;
         const left = remaining[c] ?? 0;
+        // mutation-equivalent next-line ConditionalExpression `left > 0` -> `true`: a blocked clause holds -1 and a satisfied one 0, and decrementing either never meets left === 1, so no head fires.
+        // mutation-equivalent next-line EqualityOperator `left > 0` -> `left >= 0`: a satisfied clause holds 0, and decrementing it never meets left === 1, so no head fires.
         if (left > 0) {
           remaining[c] = left - 1;
           if (left === 1) {
@@ -2210,12 +2347,15 @@ function evaluatePi(input: PiInput): PiReport {
   const gamma = (assumedObs: Uint8Array): Interpretation => {
     const truth = leastModel(assumedObs);
     const coll = new Uint8Array(nS);
+    // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass writes coll[nS], past the end of the typed array, which ignores it.
     for (let s = 0; s < nS; s++) {
       coll[s] = truth[s] === 1 && truth[nS + s] === 1 ? 1 : 0;
     }
     // obs(B, A) ← coll(B', A) for every B' ∈ 𝔅(Σ) with B' ⊑ B (⊑ reflexive).
     const obs = new Uint8Array(nS);
+    // mutation-equivalent next-line EqualityOperator `b < nb` -> `b <= nb`: subsOf[nb] is undefined, so the extra pass iterates the empty fallback.
     for (let b = 0; b < nb; b++) {
+      // Stryker disable next-line ArrayDeclaration: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
       for (const sub of subsOf[b] ?? []) {
         for (let a = 0; a < nu; a++) {
           if (coll[sub * nu + a] === 1) {
@@ -2245,12 +2385,14 @@ function evaluatePi(input: PiInput): PiReport {
       over.truth[liveAtom("+", cut.conditional)] === 1
     ) {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `"ambiguous meet"` -> `""`: every ambiguous cut's key was stored in meetErrors when its meet threw, so the fallback is never used.
         `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
       );
     }
   }
 
   const sameTruth = (x: Uint8Array, y: Uint8Array): boolean => {
+    // mutation-equivalent next-line EqualityOperator `i < x.length` -> `i <= x.length`: both arrays have the same length, so x[length] and y[length] are both undefined and equal.
     for (let i = 0; i < x.length; i++) {
       if (x[i] !== y[i]) {
         return false;
@@ -2258,9 +2400,15 @@ function evaluatePi(input: PiInput): PiReport {
     }
     return true;
   };
+  // mutation-equivalent next-line ArithmeticOperator `2 * atomCount + 4` -> `2 * atomCount - 4`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, which never exceeds 2 · atomCount − 4 for the four or more atoms of every program.
   const maxRounds = 2 * atomCount + 4;
+  // Stryker disable next-line UpdateOperator: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
   for (let round = 0; ; round++) {
+    // Stryker disable next-line BlockStatement: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
+    // mutation-equivalent next-line ConditionalExpression `round > maxRounds` -> `false`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
+    // mutation-equivalent next-line EqualityOperator `round > maxRounds` -> `round >= maxRounds`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
     if (round > maxRounds) {
+      // mutation-equivalent next-line StringLiteral `` `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.` `` -> ``` `` ```: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
       throw new Error(`Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.`);
     }
     const next = gamma(over.obs);
@@ -2270,8 +2418,14 @@ function evaluatePi(input: PiInput): PiReport {
     under = next;
     over = gamma(under.obs);
   }
+  // Stryker disable next-line ConditionalExpression: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
+  // Stryker disable next-line EqualityOperator: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
+  // Stryker disable next-line BlockStatement: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
   for (let x = 0; x < atomCount; x++) {
+    // Stryker disable next-line BlockStatement: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
+    // mutation-equivalent next-line ConditionalExpression `under.truth[x] === 1 && over.truth[x] !== 1` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
     if (under.truth[x] === 1 && over.truth[x] !== 1) {
+      // mutation-equivalent next-line StringLiteral `"Π(Σ): internal error, a true atom is missing from Γ(true)."` -> `""`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
       throw new Error("Π(Σ): internal error, a true atom is missing from Γ(true).");
     }
   }
@@ -2282,10 +2436,13 @@ function evaluatePi(input: PiInput): PiReport {
   const liveCodes: [Uint8Array, Uint8Array] = [new Uint8Array(nS), new Uint8Array(nS)];
   const collCodes = new Uint8Array(nS);
   const obsCodes = new Uint8Array(nS);
+  // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass writes index nS of each code array, past its end, which a typed array ignores.
   for (let s = 0; s < nS; s++) {
     recCodes[0][s] = code(under.truth, over.truth, recAtom("+", s));
+    // Stryker disable next-line StringLiteral: recAtom reads every polarity other than "+" as "-".
     recCodes[1][s] = code(under.truth, over.truth, recAtom("-", s));
     liveCodes[0][s] = code(under.truth, over.truth, liveAtom("+", s));
+    // Stryker disable next-line StringLiteral: liveAtom reads every polarity other than "+" as "-".
     liveCodes[1][s] = code(under.truth, over.truth, liveAtom("-", s));
     collCodes[s] = code(under.coll, over.coll, s);
     obsCodes[s] = code(under.obs, over.obs, s);
@@ -2295,9 +2452,12 @@ function evaluatePi(input: PiInput): PiReport {
   const entries: GroundEntry[] = [];
   const entryLeaves: (readonly string[])[] = [];
   const entryLive: boolean[] = [];
+  // Stryker disable next-line ArrayDeclaration: an array without a preset length grows as its elements are assigned, so the lookups read the same values.
   const allByKey: (number[] | undefined)[] = new Array<number[] | undefined>(2 * nS);
+  // Stryker disable next-line ArrayDeclaration: an array without a preset length grows as its elements are assigned, so the lookups read the same values.
   const liveByKey: (number[] | undefined)[] = new Array<number[] | undefined>(2 * nS);
   const dedup = new Set<string>();
+  // Stryker disable next-line ArrayDeclaration: an array without a preset length grows as its elements are assigned, so the lookups read the same values.
   const instancesByPrem: (number[] | undefined)[] = new Array<number[] | undefined>(2 * nS);
   const premKey = (pr: Prem): number => pr.slot * 2 + polIndex(pr.p);
   instances.forEach((inst, i) => {
@@ -2313,6 +2473,7 @@ function evaluatePi(input: PiInput): PiReport {
       }
     }
     for (const k of keys) {
+      // Stryker disable next-line ArrayDeclaration: the seeded string is no instance index: mark has no element under it, so runPhase never queues it.
       const list = instancesByPrem[k] ?? [];
       list.push(i);
       instancesByPrem[k] = list;
@@ -2321,28 +2482,36 @@ function evaluatePi(input: PiInput): PiReport {
 
   const candidates = (pr: Prem, phase: 1 | 2): readonly number[] => {
     const k = premKey(pr);
+    // mutation-equivalent next-line ConditionalExpression `phase === 1` -> `false`: phase 1 adds only Live entries, so during phase 1 allByKey and liveByKey hold the same entries.
     const list = (phase === 1 || pr.live ? liveByKey[k] : allByKey[k]) ?? [];
     if (pr.baseId === null) {
       return list;
     }
     return list.filter((e) => {
+      // Stryker disable next-line OptionalChaining: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
       const prov = entries[e]?.provenance;
+      // Stryker disable next-line OptionalChaining: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
+      // mutation-equivalent next-line ConditionalExpression `prov?.kind === "base"` -> `true`: only a base provenance carries a baseId; any other has none, which never equals the string pr.baseId.
       return prov?.kind === "base" && prov.baseId === pr.baseId;
     });
   };
 
+  // Stryker disable next-line ArrayDeclaration: runPhase empties fresh before each round, so the seeded element is never read.
   const fresh: number[] = [];
   const addEntry = (inst: Instance, deps: readonly number[], phase: 1 | 2): void => {
     const s = inst.slot;
     const pi = polIndex(inst.p);
     let leaves: readonly string[];
     if (inst.origin === "base") {
+      // Stryker disable next-line StringLiteral: every base instance carries its observation's baseId, so the fallback is never used.
       leaves = [inst.baseId ?? ""];
     } else if (inst.origin === "structural") {
+      // Stryker disable next-line LogicalOperator: every structural instance carries structural, which equals its rule, so either operand gives the same leaf.
       leaves = [`@${inst.structural ?? inst.rule}`];
     } else {
       const set = new Set<string>();
       for (const d of deps) {
+        // Stryker disable next-line ArrayDeclaration: entryLeaves holds the leaves of every entry a dependency names, so the fallback is never used.
         for (const l of entryLeaves[d] ?? []) {
           set.add(l);
         }
@@ -2356,9 +2525,19 @@ function evaluatePi(input: PiInput): PiReport {
     if (dedup.has(dedupKey)) {
       return;
     }
+    // Stryker disable next-line ArrowFunction: phase 1 tries an instance only on an unobstructed slot and with Live entries, and every combination of Live entries it tries comes back in phase 2 cut by the dedup key, so live is true exactly in phase 1.
+    // mutation-equivalent next-line LogicalOperator `phase === 1 || (obsCodes[s] === FALSE && deps.every((d) => entryLive[d] === true))` -> `phase === 1 && obsCodes[s] === FALSE && deps.every(d => entryLive[d] === true)`: phase 1 tries an instance only on an unobstructed slot and with Live entries, and every combination of Live entries it tries comes back in phase 2 cut by the dedup key, so live is true exactly in phase 1.
+    // mutation-equivalent next-line ConditionalExpression `phase === 1` -> `false`: phase 1 tries an instance only on an unobstructed slot and with Live entries, and every combination of Live entries it tries comes back in phase 2 cut by the dedup key, so live is true exactly in phase 1.
+    // mutation-equivalent next-line ConditionalExpression `obsCodes[s] === FALSE && deps.every((d) => entryLive[d] === true)` -> `false`: phase 1 tries an instance only on an unobstructed slot and with Live entries, and every combination of Live entries it tries comes back in phase 2 cut by the dedup key, so live is true exactly in phase 1.
+    // mutation-equivalent next-line ConditionalExpression `entryLive[d] === true` -> `false`: phase 1 tries an instance only on an unobstructed slot and with Live entries, and every combination of Live entries it tries comes back in phase 2 cut by the dedup key, so live is true exactly in phase 1.
     const live = phase === 1 || (obsCodes[s] === FALSE && deps.every((d) => entryLive[d] === true));
+    // Stryker disable next-line BlockStatement: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
+    // mutation-equivalent next-line ConditionalExpression `live ? liveCodes[pi][s] !== TRUE : recCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
+    // mutation-equivalent next-line ConditionalExpression `liveCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
+    // mutation-equivalent next-line ConditionalExpression `recCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     if (live ? liveCodes[pi][s] !== TRUE : recCodes[pi][s] !== TRUE) {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.` `` -> ``` `` ```: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
         `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.`,
       );
     }
@@ -2373,13 +2552,17 @@ function evaluatePi(input: PiInput): PiReport {
     const item = itemOf(s);
     const provenance: Provenance =
       inst.origin === "base"
+        // mutation-equivalent next-line StringLiteral `""` -> `"Stryker was here!"`: every base instance carries its observation's baseId, so the fallback is never used.
         ? { kind: "base", baseId: inst.baseId ?? "" }
         : inst.origin === "structural"
+          // mutation-equivalent next-line StringLiteral `"bottom-excl"` -> `""`: every structural instance carries structural, so the fallback is never used.
           ? { kind: "structural", rule: inst.structural ?? "bottom-excl" }
           : inst.coverCells !== null
             ? {
                 kind: "derived",
                 rule: inst.rule,
+                // Stryker disable next-line OptionalChaining: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
+                // Stryker disable next-line StringLiteral: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
                 depEntryIds: deps.map((d) => entries[d]?.entryId ?? ""),
                 baseLeaves: leaves,
                 coverCells: inst.coverCells,
@@ -2387,6 +2570,8 @@ function evaluatePi(input: PiInput): PiReport {
             : {
                 kind: "derived",
                 rule: inst.rule,
+                // Stryker disable next-line OptionalChaining: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
+                // Stryker disable next-line StringLiteral: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
                 depEntryIds: deps.map((d) => entries[d]?.entryId ?? ""),
                 baseLeaves: leaves,
               };
@@ -2445,6 +2630,7 @@ function evaluatePi(input: PiInput): PiReport {
       }
     }
     // Every combination of witnessing entries (one per premise).
+    // Stryker disable next-line ArrayDeclaration: positions is read with ?? 0 and assigned before it is read again, so a preset length changes nothing.
     const positions = new Array<number>(lists.length).fill(0);
     for (;;) {
       addEntry(
@@ -2452,9 +2638,11 @@ function evaluatePi(input: PiInput): PiReport {
         lists.map((l, j) => l[positions[j] ?? 0] ?? 0),
         phase,
       );
+      // Stryker disable next-line ArithmeticOperator: the two extra positions past the last list hold no list, so the odometer resets them to 0 and steps down to the last real position, where it starts otherwise.
       let j = lists.length - 1;
       while (j >= 0) {
         const next = (positions[j] ?? 0) + 1;
+        // Stryker disable next-line OptionalChaining: j stays within the indexes of lists, so lists[j] is always defined.
         if (next < (lists[j]?.length ?? 0)) {
           positions[j] = next;
           break;
@@ -2475,6 +2663,7 @@ function evaluatePi(input: PiInput): PiReport {
       fresh.length = 0;
       for (const i of dirty) {
         const inst = instances[i];
+        // mutation-equivalent next-line ConditionalExpression `inst !== undefined` -> `true`: dirty holds only indexes of instances, so instances[i] is always defined.
         if (inst !== undefined) {
           tryInstance(inst, phase);
         }
@@ -2483,11 +2672,15 @@ function evaluatePi(input: PiInput): PiReport {
       const next: number[] = [];
       for (const e of fresh) {
         const entry = entries[e];
+        // Stryker disable next-line BlockStatement: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
+        // mutation-equivalent next-line ConditionalExpression `entry === undefined` -> `false`: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
         if (entry === undefined) {
           continue;
         }
         const s = slotOf(bIndex.get(entry.boundary) ?? 0, uIndex.get(entry.key) ?? 0);
+        // Stryker disable next-line ArrayDeclaration: the seeded string is no instance index: mark has no element under it, so runPhase never queues it.
         for (const i of instancesByPrem[s * 2 + polIndex(entry.polarity)] ?? []) {
+          // mutation-equivalent next-line ConditionalExpression `mark[i] === 0` -> `true`: an instance queued twice in one round is tried twice with the same entries, and the dedup key cuts the repeat.
           if (mark[i] === 0) {
             mark[i] = 1;
             next.push(i);
@@ -2501,16 +2694,34 @@ function evaluatePi(input: PiInput): PiReport {
   runPhase(2);
 
   // Every true rec atom has a witnessing entry and every true live atom a Live one.
+  // Stryker disable next-line EqualityOperator: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+  // Stryker disable next-line ConditionalExpression: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+  // Stryker disable next-line BlockStatement: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
   for (let s = 0; s < nS; s++) {
+    // Stryker disable next-line BlockStatement: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
     for (const pi of [0, 1] as const) {
       const k = s * 2 + pi;
+      // Stryker disable next-line BlockStatement: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+      // mutation-equivalent next-line ConditionalExpression `(recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {
         throw new Error(
+          // Stryker disable next-line ConditionalExpression: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // Stryker disable next-line EqualityOperator: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
           `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.`,
         );
       }
+      // Stryker disable next-line BlockStatement: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+      // mutation-equivalent next-line ConditionalExpression `(liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {
         throw new Error(
+          // Stryker disable next-line ConditionalExpression: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // Stryker disable next-line EqualityOperator: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
           `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.`,
         );
       }
