@@ -200,6 +200,12 @@ function test_definition_systems_refuse_bad_levels_duplicates_and_hidden_reflect
   const deep = refl(0, "B", "+", refl(0, "B", "+", Z));
   assert.equal(violation(checkRecursiveDefinition({ name: "K", level: 2, body: deep })), strat);
   assert.equal(violation(checkRecursiveDefinition({ name: "K", level: 2, body: forall("y", "B", Z, deep) })), strat);
+  // A reflection at the definition's own level is refused by the walk itself, also where a nested
+  // reflection's level is not a number and the level of the body cannot be compared.
+  assert.equal(
+    violation(checkRecursiveDefinition({ name: "K", level: 1, body: refl(1, "B", "+", refl(Number.NaN, "B", "+", Z)) })),
+    strat,
+  );
   // A body above the declared level through an external definition.
   assert.equal(
     violation(checkRecursiveDefinition({ name: "K", level: 1, body: ref("Ext") }, new Map([["Ext", 3]]))),
