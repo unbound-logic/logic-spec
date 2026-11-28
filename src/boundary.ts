@@ -713,6 +713,7 @@ export class BoundarySystem {
     if (boundary === TOP_BOUNDARY) {
       const union = new Map<string, HandleSpec>();
       for (const b of this.#defined) {
+        // Stryker disable next-line ArrayDeclaration: the constructor and defineBoundary give every defined boundary a handle map, so the fallback is never used.
         for (const [id, spec] of this.#handles.get(b) ?? []) {
           if (!union.has(id)) {
             union.set(id, spec);
@@ -741,6 +742,7 @@ export class BoundarySystem {
     this.#assertDefined(boundary);
     const registries = boundary === TOP_BOUNDARY ? [...this.#defined] : [boundary];
     return registries.some((b) => {
+      // Stryker disable next-line OptionalChaining: the constructor and defineBoundary give every defined boundary a handle map, so the chain never short-circuits.
       const spec = this.#handles.get(b)?.get(handleId);
       return spec !== undefined && (suppliedCriterion === undefined || spec.criterion === suppliedCriterion);
     });

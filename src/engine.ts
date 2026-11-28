@@ -553,7 +553,9 @@ export class InquiryEngine {
    * changing the domain it witnessed. A new Collision revokes nothing; No-Gluts governs it.
    */
   #revocation(): string | undefined {
+    // Stryker disable next-line OptionalChaining: the stage archive always holds the current stage, so the chain never short-circuits.
     const before = this.#stageArchive.get(this.#stage)?.boundarySnapshot;
+    // Stryker disable next-line BlockStatement: the stage archive always holds the current stage, so this branch is never taken.
     if (before === undefined) {
       return undefined;
     }
@@ -1430,6 +1432,7 @@ export class InquiryEngine {
 
 /** The handle set of Dom(domain) in `bounds`, as a signature a closure anchors. */
 function handleSignature(bounds: BoundarySystem, domain: string): string {
+  // Stryker disable next-line MethodExpression: a domain's handles only grow, appended after those it had, so the unsorted list changes exactly when the set does.
   return bounds
     .handlesOf(domain)
     .map((h) => h.id)
