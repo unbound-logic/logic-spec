@@ -293,6 +293,7 @@ function prepareQuantifierSubstitution(
   variable: string,
   replacement: string,
 ): { readonly variable: string; readonly body: Item; readonly domainConstraint?: Item } | undefined {
+  // mutation-equivalent next-line ConditionalExpression `variable === replacement` -> `false`: substituting a handle by itself renames nothing (the rename needs the replacement to be the bound variable, which the first disjunct refuses), so it rebuilds a structurally equal item; only object identity changes, and the kernel compares items by itemKey.
   if (item.variable === variable || variable === replacement) {
     return undefined;
   }
@@ -395,7 +396,9 @@ export function collectHandles(item: Item): Set<string> {
           out.add(node.right);
         }
         return;
+      // Stryker disable next-line StringLiteral: ⊥ holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
       case "bottom":
+      // Stryker disable next-line StringLiteral: a reference holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
       case "ref":
         return;
       case "flip":
@@ -437,6 +440,7 @@ export function computeItemLevel(
   switch (item.kind) {
     case "atom":
     case "bottom":
+    // Stryker disable next-line ConditionalExpression: an emptied case falls through to the ref case, which returns knownLevels.get(undefined) ?? 0 for these nameless items, and that is 0 for a map of the declared ReadonlyMap<string, number>, which has no undefined key.
     case "equiv":
       return 0;
     case "ref":
@@ -509,6 +513,7 @@ export function checkRecursiveDefinitionSystem(
     allLevels.set(def.name, def.level);
   }
 
+  // Stryker disable next-line ArrayDeclaration: a seeded non-edge has no from and no violation, so neither canReach nor the cycle check reads it.
   const edges: DependencyEdge[] = [];
 
   for (const def of defs) {
@@ -519,11 +524,17 @@ export function checkRecursiveDefinitionSystem(
       inDomainConstraint: boolean,
     ): WellFormedResult | undefined {
       switch (node.kind) {
+        // Stryker disable next-line StringLiteral: an atom holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         case "atom":
+        // Stryker disable next-line StringLiteral: ⊥ holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         case "bottom":
+        // Stryker disable next-line StringLiteral: a congruence holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
+        // Stryker disable next-line ConditionalExpression: an emptied case falls through to the ref case, which returns undefined for these nameless items, since definedNames holds only the string names of the declared RecursiveDef type.
         case "equiv":
           return undefined;
         case "ref": {
+          // Stryker disable next-line BlockStatement: an edge to a name the system does not define starts no path, since every edge leaves a defined name, so canReach never leads from it back to the definition and no cycle runs through it.
+          // mutation-equivalent next-line ConditionalExpression `!definedNames.has(node.name)` -> `false`: an edge to a name the system does not define starts no path, since every edge leaves a defined name, so canReach never leads from it back to the definition and no cycle runs through it.
           if (!definedNames.has(node.name)) {
             return undefined;
           }
@@ -535,6 +546,7 @@ export function checkRecursiveDefinitionSystem(
                 ? "left-of-implies"
                 : undefined;
           edges.push(
+            // mutation-equivalent next-line ConditionalExpression `violation !== undefined` -> `true`: an edge whose violation is undefined reads as one without it, since the cycle check tests edge.violation !== undefined and canReach never reads violation.
             violation !== undefined
               ? { from: def.name, to: node.name, violation }
               : { from: def.name, to: node.name },
@@ -598,6 +610,10 @@ export function checkRecursiveDefinitionSystem(
     const stack = [start];
     while (stack.length > 0) {
       const cur = stack.pop();
+      // Stryker disable next-line BlockStatement: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
+      // Stryker disable next-line LogicalOperator: the stack holds only names, so the && form never skips, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
+      // mutation-equivalent next-line ConditionalExpression `cur === undefined || visited.has(cur)` -> `false`: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
+      // mutation-equivalent next-line ConditionalExpression `cur === undefined` -> `false`: the stack holds only names, so pop on a non-empty stack never returns undefined; the test only narrows the type.
       if (cur === undefined || visited.has(cur)) {
         continue;
       }
@@ -642,9 +658,13 @@ export function checkRecursiveDefinition(
 function walkItem(item: Item, visitor: (node: Item) => void): void {
   visitor(item);
   switch (item.kind) {
+    // Stryker disable next-line StringLiteral: an atom has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "atom":
+    // Stryker disable next-line StringLiteral: ⊥ has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "bottom":
+    // Stryker disable next-line StringLiteral: a congruence has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "equiv":
+    // Stryker disable next-line StringLiteral: a reference has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "ref":
       return;
     case "flip":
