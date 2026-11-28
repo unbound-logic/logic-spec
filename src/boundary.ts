@@ -90,31 +90,24 @@ export class BoundarySystem {
   /** Create a deep independent snapshot copy of the current BoundarySystem. */
   clone(): BoundarySystem {
     const copy = new BoundarySystem();
-    copy.#defined.clear();
     for (const id of this.#defined) {
       copy.#defined.add(id);
     }
-    copy.#parents.clear();
     for (const [id, ps] of this.#parents) {
       copy.#parents.set(id, new Set(ps));
     }
-    copy.#disjointPairs.clear();
     for (const dp of this.#disjointPairs) {
       copy.#disjointPairs.add(dp);
     }
-    copy.#explicitMeets.clear();
     for (const [k, m] of this.#explicitMeets) {
       copy.#explicitMeets.set(k, m);
     }
-    copy.#nativeRelations.clear();
     for (const [id, rels] of this.#nativeRelations) {
       copy.#nativeRelations.set(id, new Set(rels));
     }
-    copy.#handles.clear();
     for (const [id, hm] of this.#handles) {
       copy.#handles.set(id, new Map(hm));
     }
-    copy.#registeredCovers.clear();
     for (const [id, cover] of this.#registeredCovers) {
       copy.#registeredCovers.set(id, { id, target: cover.target, cells: [...cover.cells] });
     }
