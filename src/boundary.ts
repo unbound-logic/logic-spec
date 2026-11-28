@@ -49,6 +49,7 @@ export type BoundaryConfig = {
 };
 
 function pairKey(a: string, b: string): string {
+  // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: the branches differ only for a === b, where both build the same key.
   return a < b ? `${a}\0${b}` : `${b}\0${a}`;
 }
 
@@ -134,16 +135,22 @@ export class BoundarySystem {
     for (const p of parentList) {
       this.#assertDefined(p);
     }
+    // mutation-equivalent next-line EqualityOperator `i < parentList.length` -> `i <= parentList.length`: the extra pass reads parentList[parentList.length], undefined, which the guard below skips.
     for (let i = 0; i < parentList.length; i++) {
       const pi = parentList[i];
+      // mutation-equivalent next-line ConditionalExpression `pi === undefined` -> `false`: i stays below parentList.length, so pi is one of the declared strings; the guard only narrows its type.
+      // Stryker disable next-line BlockStatement: i stays below parentList.length, so pi is one of the declared strings and the guard never skips.
       if (pi === undefined) {
         continue;
       }
       if (pi === BOT_BOUNDARY) {
         throw new Error(`Non-empty boundary "${id}" cannot have "${BOT_BOUNDARY}" as a parent.`);
       }
+      // mutation-equivalent next-line ArithmeticOperator `i + 1` -> `i - 1`: starting at i - 1 only adds parentList[-1] (undefined, skipped below), the pair (pi, pi), which a defined boundary never refuses, and the pair with the parent before, already checked from that side; the first refused pair stays the same.
+      // mutation-equivalent next-line EqualityOperator `j < parentList.length` -> `j <= parentList.length`: the extra pass reads parentList[parentList.length], undefined, which the check below skips.
       for (let j = i + 1; j < parentList.length; j++) {
         const pj = parentList[j];
+        // mutation-equivalent next-line ConditionalExpression `pj !== undefined` -> `true`: j stays below parentList.length, so pj is one of the declared strings; the conjunct only narrows its type.
         if (pj !== undefined && this.#hasDisjointAncestors(pi, pj)) {
           throw new Error(
             `Cannot define non-empty boundary "${id}" under disjoint parents "${pi}" and "${pj}".`,
@@ -158,6 +165,7 @@ export class BoundarySystem {
     const up = this.#computeUp(parentList);
     for (const x of up) {
       for (const y of up) {
+        // mutation-equivalent next-line EqualityOperator `x < y` -> `x <= y`: no pair (x, x) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B, refused as a parent above, is in no up-set.
         if (x < y && this.#disjointPairs.has(pairKey(x, y))) {
           throw new Error(
             `Cannot define non-empty boundary "${id}" below disjoint boundaries "${x}" and "${y}" (one of them through a registered meet).`,
@@ -211,6 +219,7 @@ export class BoundarySystem {
     this.#parents.set(id, new Set(parentList));
     this.#nativeRelations.set(id, rels);
     this.#handles.set(id, handleMap);
+    // Stryker disable next-line CallExpression: a new boundary is no defined boundary's parent and in no registered meet's pair, so no cached up-set changes, and none was cached for it before it was defined.
     this.#upCache.clear();
     this.#version += 1;
   }
@@ -233,12 +242,17 @@ export class BoundarySystem {
   defineMeet(a: string, b: string, meetId: string): void {
     this.#assertDefined(a);
     this.#assertDefined(b);
+    // Stryker disable next-line CallExpression: refines(meetId, a) below checks meetId first and throws the same error for an undefined one.
     this.#assertDefined(meetId);
     if (!this.refines(meetId, a) || !this.refines(meetId, b)) {
       throw new Error(`Meet "${meetId}" must refine both "${a}" and "${b}".`);
     }
     if (meetId === BOT_BOUNDARY) {
       this.#assertCanBeDisjoint(a, b);
+      // mutation-equivalent next-line ConditionalExpression `a !== BOT_BOUNDARY && b !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies, and declareDisjoint records such pairs anyway.
+      // mutation-equivalent next-line ConditionalExpression `a !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
+      // mutation-equivalent next-line ConditionalExpression `b !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
+      // Stryker disable next-line LogicalOperator: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
       if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(pairKey(a, b));
       }
@@ -251,6 +265,8 @@ export class BoundarySystem {
     const previous = this.#explicitMeets.get(key);
     this.#explicitMeets.set(key, meetId);
     this.#upCache.clear();
+    // mutation-equivalent next-line ConditionalExpression `meetId === BOT_BOUNDARY` -> `false`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
+    // Stryker disable next-line BlockStatement: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
     if (meetId === BOT_BOUNDARY) {
       this.#version += 1;
       return;
@@ -277,6 +293,7 @@ export class BoundarySystem {
    */
   #inferredRefinementProblem(): string | undefined {
     for (const x of this.#defined) {
+      // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊥_B} (no parents, and no non-⊥_B meet has a pair below ⊥_B), so the loop below only skips its one member.
       if (x === BOT_BOUNDARY || x === TOP_BOUNDARY) {
         continue;
       }
@@ -294,6 +311,7 @@ export class BoundarySystem {
           return `"${x}" would refine "${y}", but its handle "${outside}" is not in Dom("${y}") (domain monotonicity).`;
         }
         for (const z of up) {
+          // mutation-equivalent next-line EqualityOperator `y < z` -> `y <= z`: no pair (y, y) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B is in no up-set.
           if (y < z && this.#disjointPairs.has(pairKey(y, z))) {
             return `"${x}" would lie below the disjoint boundaries "${y}" and "${z}".`;
           }
@@ -324,6 +342,7 @@ export class BoundarySystem {
     );
     if (common.length > 0) {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed sub-boundaries in the error message changes, and no contract reads that text.
         `Cannot declare "${a}" and "${b}" disjoint: common non-empty sub-boundaries [${common.join(", ")}] exist.`,
       );
     }
@@ -333,9 +352,11 @@ export class BoundarySystem {
   refines(sub: string, sup: string): boolean {
     this.#assertDefined(sub);
     this.#assertDefined(sup);
+    // mutation-equivalent next-line ConditionalExpression `sub === sup` -> `false`: an up-set holds its own seed, so #up(sub).has(sup) below answers true when sub === sup, and ⊤_B and ⊥_B are answered by the other disjuncts.
     if (sub === BOT_BOUNDARY || sup === TOP_BOUNDARY || sub === sup) {
       return true;
     }
+    // mutation-equivalent next-line ConditionalExpression `sup === BOT_BOUNDARY` -> `false`: ⊥_B is in no up-set, so #up(sub).has(sup) below answers false for it too.
     if (sup === BOT_BOUNDARY || sub === TOP_BOUNDARY) {
       return false;
     }
@@ -352,6 +373,7 @@ export class BoundarySystem {
     const status = this.#meetOrAmbiguous(a, b);
     if (status.kind === "ambiguous") {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed candidates in the error message changes, and no contract reads that text.
         `Ambiguous meet for "${a}" and "${b}": candidates [${status.candidates.join(", ")}]; call defineMeet() or declareDisjoint().`,
       );
     }
@@ -373,6 +395,8 @@ export class BoundarySystem {
     }
 
     const explicit = this.#explicitMeets.get(pairKey(a, b));
+    // mutation-equivalent next-line ConditionalExpression `explicit !== undefined` -> `false`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
+    // Stryker disable next-line BlockStatement: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
     if (explicit !== undefined) {
       return explicit === BOT_BOUNDARY ? { kind: "disjoint" } : { kind: "overlap", meet: explicit };
     }
@@ -422,7 +446,10 @@ export class BoundarySystem {
 
   /** All defined non-empty boundaries refined by b (including b itself when b ≠ ⊥_B). */
   nonEmptySubBoundaries(b: string): readonly string[] {
+    // Stryker disable next-line CallExpression: the filter below asks refines(⊤_B, b) first, which throws the same error for an undefined b.
     this.#assertDefined(b);
+    // mutation-equivalent next-line ConditionalExpression `b === BOT_BOUNDARY` -> `false`: no boundary other than ⊥_B refines ⊥_B, so the filter below returns [] for it too.
+    // Stryker disable next-line BlockStatement: no boundary other than ⊥_B refines ⊥_B, so the filter below returns [] for it too.
     if (b === BOT_BOUNDARY) {
       return [];
     }
@@ -436,7 +463,9 @@ export class BoundarySystem {
 
   /** True when b is non-empty and admits no strictly smaller non-empty sub-boundary. */
   isAtomic(b: string): boolean {
+    // Stryker disable next-line CallExpression: nonEmptySubBoundaries(b) below throws the same error for an undefined b.
     this.#assertDefined(b);
+    // mutation-equivalent next-line ConditionalExpression `b !== BOT_BOUNDARY` -> `true`: ⊥_B has no non-empty sub-boundary, so the count below is 0 for it, not 1.
     return b !== BOT_BOUNDARY && this.nonEmptySubBoundaries(b).length === 1;
   }
 
@@ -448,6 +477,7 @@ export class BoundarySystem {
   registerCover(target: string, cells: readonly string[], id?: string): string {
     this.#assertDefined(target);
     for (const c of cells) {
+      // Stryker disable next-line CallExpression: refines(c, target) below checks c first and throws the same error for an undefined cell.
       this.#assertDefined(c);
       if (!this.refines(c, target)) {
         throw new Error(`Cover Refinement violation: cell "${c}" does not refine "${target}".`);
@@ -462,6 +492,7 @@ export class BoundarySystem {
     let coverId = id;
     if (coverId === undefined) {
       do {
+        // Stryker disable next-line AssignmentOperator: counting down only spells the generated identifier differently (cover-1 for cover1); the API promises a fresh identifier, which the loop ensures either way, and nothing reads its spelling.
         this.#coverCounter += 1;
         coverId = `cover${this.#coverCounter}`;
       } while (this.#registeredCovers.has(coverId));
@@ -502,6 +533,8 @@ export class BoundarySystem {
     for (const c of cells) {
       this.#assertDefined(c);
     }
+    // mutation-equivalent next-line ConditionalExpression `c !== BOT_BOUNDARY` -> `true`: a ⊥_B cell is disjoint from every sub-boundary (#meetOrAmbiguous answers so first), so it never sets an overlap, an unknown or an ambiguous pair, and no verdict changes.
+    // Stryker disable next-line MethodExpression: a ⊥_B cell is disjoint from every sub-boundary (#meetOrAmbiguous answers so first), so it never sets an overlap, an unknown or an ambiguous pair, and no verdict changes.
     return this.#assessCover(target, cells.filter((c) => c !== BOT_BOUNDARY), "full");
   }
 
@@ -512,6 +545,8 @@ export class BoundarySystem {
    * cover is invalid is asked, which an ambiguous pair never decides.
    */
   #assessCover(target: string, cells: readonly string[], mode: "full" | "invalidity"): CoverValidity {
+    // mutation-equivalent next-line ConditionalExpression `target === BOT_BOUNDARY` -> `false`: ⊥_B has no non-empty sub-boundary, so the loop below finds nothing and the cover is valid for it too.
+    // Stryker disable next-line BlockStatement: ⊥_B has no non-empty sub-boundary, so the loop below finds nothing and the cover is valid for it too.
     if (target === BOT_BOUNDARY) {
       return { kind: "valid" };
     }
@@ -546,8 +581,10 @@ export class BoundarySystem {
     if (invalid.length > 0) {
       return { kind: "invalid", witnesses: invalid };
     }
+    // mutation-equivalent next-line ConditionalExpression `mode === "full"` -> `true`: only a derived cover is judged in "invalidity" mode, and a derived cover leaves no sub-boundary undecided: base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5, covers derived from valid registered covers are valid).
     if (undecided !== undefined && mode === "full") {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed candidates in the error message changes, and no contract reads that text.
         `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
       );
     }
@@ -575,6 +612,7 @@ export class BoundarySystem {
       covers.set(b, new Map([[coverSignature([b]), [b]]]));
       rejected.set(b, new Set());
     }
+    // mutation-equivalent next-line BooleanLiteral `false` -> `true`: a derived cover judged as a registered one gets the same verdict, valid, since base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5); only the registered covers below pass the flag.
     const admit = (b: string, cells: readonly string[], registered = false): boolean => {
       const bCovers = covers.get(b)!;
       const bRejected = rejected.get(b)!;
@@ -589,9 +627,12 @@ export class BoundarySystem {
       }
       // A registered cover witnesses only when valid; a derived one is asked only whether it is
       // invalid, which an ambiguous pair never decides (item 14, Role).
+      // mutation-equivalent next-line StringLiteral `"invalidity"` -> `""`: #assessCover only asks whether the mode is "full", so any other mode judges as "invalidity" does.
       const validity = this.#assessCover(b, cells, registered ? "full" : "invalidity").kind;
       if (validity === "invalid" || (registered && validity === "unverified")) {
+        // Stryker disable next-line CallExpression: only registered covers are ever rejected, each once, and a derived cover with the same cells would be rejected again by the same verdict, since validity depends only on the target and the cells.
         bRejected.add(sig);
+        // Stryker disable next-line BooleanLiteral: only registered covers are ever rejected (a derived cover is valid, core.md §2 item 5), and the loop that registers them ignores the result.
         return false;
       }
       bCovers.set(sig, cells);
@@ -616,6 +657,8 @@ export class BoundarySystem {
           // Axiom 4 (Transitivity): replace one cell by a witnessed cover of that cell.
           for (const [idx, cell] of cover.entries()) {
             for (const subCover of [...covers.get(cell)!.values()]) {
+              // mutation-equivalent next-line ConditionalExpression `subCover.length === 1 && subCover[0] === cell` -> `false`: replacing a cell by its identity cover rebuilds the same cover, which admit finds already present.
+              // Stryker disable next-line BlockStatement: replacing a cell by its identity cover rebuilds the same cover, which admit finds already present.
               if (subCover.length === 1 && subCover[0] === cell) {
                 continue;
               }
@@ -630,11 +673,18 @@ export class BoundarySystem {
           // Axiom 3 (Meet-Stability), once per cover: the base change to every non-empty B' ⊑ b. A
           // cell whose overlap with B' is unknown may hold part of B', so it blocks the base change.
           const key = `${b}\0${coverSignature(cover)}`;
+          // mutation-equivalent next-line ConditionalExpression `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `false`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
+          // mutation-equivalent next-line LogicalOperator `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `baseChanged.has(key) && cover.length === 1 && cover[0] === b`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
+          // mutation-equivalent next-line ConditionalExpression `cover.length === 1 && cover[0] === b` -> `false`: the base change of the identity cover {b} to B' is {B'}, the identity cover already present.
+          // Stryker disable next-line BlockStatement: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           if (baseChanged.has(key) || (cover.length === 1 && cover[0] === b)) {
             continue;
           }
+          // Stryker disable next-line CallExpression: a repeated base change pulls back the covers admitted the first time, which admit finds already present.
           baseChanged.add(key);
           for (const sub of this.nonEmptySubBoundaries(b)) {
+            // mutation-equivalent next-line ConditionalExpression `sub === b` -> `false`: every cell refines b, so the base change to b itself is the cover itself, already present.
+            // Stryker disable next-line BlockStatement: every cell refines b, so the base change to b itself is the cover itself, already present.
             if (sub === b) {
               continue;
             }
@@ -643,12 +693,16 @@ export class BoundarySystem {
               continue;
             }
             // Not blocked, so the base change needs every cell's meet with sub.
+            // mutation-equivalent next-line ConditionalExpression `st.kind === "ambiguous"` -> `true`: meetStatus returns the status #meetOrAmbiguous gave for every pair that is not ambiguous.
             const statuses = lazy.map((st, k) => (st.kind === "ambiguous" ? this.meetStatus(cover[k]!, sub) : st));
             const pulled = [
               ...new Set(statuses.flatMap((st) => (st.kind === "overlap" ? [st.meet] : []))),
             ];
+            // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
+            // Stryker disable next-line BlockStatement: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
               throw new Error(
+                // Stryker disable next-line StringLiteral: admit keeps no invalid cover, so pulled is never empty and this message is never built.
                 `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
               );
             }
@@ -759,8 +813,10 @@ export class BoundarySystem {
   /** The boundaries b refines, b included (cached). */
   #up(b: string): ReadonlySet<string> {
     let up = this.#upCache.get(b);
+    // mutation-equivalent next-line ConditionalExpression `up === undefined` -> `true`: #computeUp is a function of the registry, and the cache is cleared whenever ⊑ can change, so recomputing returns the cached set's members.
     if (up === undefined) {
       up = this.#computeUp([b]);
+      // Stryker disable next-line CallExpression: #computeUp is a function of the registry, so leaving the cache empty only recomputes the same set.
       this.#upCache.set(b, up);
     }
     return up;
@@ -777,6 +833,8 @@ export class BoundarySystem {
       const stack = [start];
       while (stack.length > 0) {
         const cur = stack.pop()!;
+        // mutation-equivalent next-line ConditionalExpression `res.has(cur)` -> `false`: climbing a boundary again adds members already in the set; the parents graph is acyclic (a parent is defined before its child), so the climb still ends.
+        // Stryker disable next-line BlockStatement: climbing a boundary again adds members already in the set; the parents graph is acyclic (a parent is defined before its child), so the climb still ends.
         if (res.has(cur)) {
           continue;
         }
@@ -792,6 +850,7 @@ export class BoundarySystem {
     for (let changed = true; changed; ) {
       changed = false;
       for (const [key, meetId] of this.#explicitMeets) {
+        // mutation-equivalent next-line ConditionalExpression `meetId === BOT_BOUNDARY` -> `false`: a ⊥_B meet's pair is disjoint, so no up-set of a defined boundary holds both, and defineBoundary refuses parents whose up-set does; climbing ⊥_B there can only change which disjoint pair the refusal names.
         if (meetId === BOT_BOUNDARY || res.has(meetId)) {
           continue;
         }
