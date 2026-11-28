@@ -10,8 +10,8 @@
 // - so each file's process is killed past FILE_TIMEOUT_MS, which fails the file and names it. The
 //   file runs in the test runner's own process (--test-isolation=none, one file per process
 //   anyway), so the kill leaves no test process behind.
-// Both bounds sit well above the slowest test and file when four mutants run at once, and well
-// below Stryker's timeout for a mutant (1.5 times the dry run plus 20 s): the plan job reports the
+// Both bounds sit well above the slowest test and file when four mutants run at once, and below
+// Stryker's timeout for a mutant (1.5 times the dry run plus 40 s): the plan job reports the
 // slowest of each (mutation-triage-and-sharding in docs/design-review.md).
 //
 // With --times=FILE, it writes each file's time to FILE; with --limits, it prints the two bounds.
@@ -19,8 +19,15 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 
-const TEST_TIMEOUT_MS = 5000;
-const FILE_TIMEOUT_MS = 10000;
+// With four at once on GitHub's runners (runs 46180440523 and 46180556481), the slowest test took
+// up to 3.2 s and the slowest file, differential, up to 6.5 s, against 0.8 s and 1.6 s alone; a
+// shard's runner may be twice as slow as the plan's (Stryker's dry run took 3 to 8 s alone). Bounds
+// of 5 s and 10 s stopped 16 mutants that no test catches in differential (run 46180440523), so
+// each bound is now over four times the slowest seen: 15 s a test, 30 s a file. A test stuck in the
+// last file is then stopped at most 30 s after the files before it, 6.5 s, or 13 s on a runner
+// twice as slow, below Stryker's timeout of 1.5 times the dry run plus 40 s.
+const TEST_TIMEOUT_MS = 15000;
+const FILE_TIMEOUT_MS = 30000;
 
 if (process.argv.includes("--limits")) {
   console.log(`test_ms=${TEST_TIMEOUT_MS}\nfile_ms=${FILE_TIMEOUT_MS}`);
