@@ -694,6 +694,7 @@ export class BoundarySystem {
             // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             // Stryker disable next-line BlockStatement: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
+              // Stryker disable next-line CallExpression: admit keeps no invalid cover, so pulled is never empty and this throw is never reached.
               throw new Error(
                 // Stryker disable next-line StringLiteral: admit keeps no invalid cover, so pulled is never empty and this message is never built.
                 `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
