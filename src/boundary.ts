@@ -169,11 +169,8 @@ export class BoundarySystem {
 
     const rels = new Set<string>(config.nativeRelations ?? []);
     for (const p of parentList) {
-      const parentRels = this.#nativeRelations.get(p);
-      if (parentRels !== undefined) {
-        for (const r of parentRels) {
-          rels.add(r);
-        }
+      for (const r of this.#nativeRelations.get(p)!) {
+        rels.add(r);
       }
     }
 
@@ -200,9 +197,9 @@ export class BoundarySystem {
     // Domain monotonicity (core.md §2 item 6): Dom(D') ⊆ Dom(D) whenever D' ⊑ D, the inferred
     // refinements included. ⊤_B carries no handle registry, so it constrains nothing.
     for (const p of constraining) {
-      const parentHandles = this.#handles.get(p);
+      const parentHandles = this.#handles.get(p)!;
       for (const hid of handleMap.keys()) {
-        if (parentHandles?.has(hid) !== true) {
+        if (!parentHandles.has(hid)) {
           throw new Error(
             `Domain monotonicity violation: handle "${hid}" of "${id}" is not in Dom("${p}"); a sub-boundary's handles must be a subset of every parent's handles.`,
           );
@@ -292,7 +289,7 @@ export class BoundarySystem {
         if (this.#up(y).has(x)) {
           return `"${x}" and "${y}" would refine each other, naming one boundary twice.`;
         }
-        const outside = [...dom.keys()].find((h) => this.#handles.get(y)?.has(h) !== true);
+        const outside = [...dom.keys()].find((h) => !this.#handles.get(y)!.has(h));
         if (outside !== undefined) {
           return `"${x}" would refine "${y}", but its handle "${outside}" is not in Dom("${y}") (domain monotonicity).`;
         }
@@ -398,8 +395,8 @@ export class BoundarySystem {
     const maximal = common.filter(
       (c) => !common.some((other) => other !== c && this.refines(c, other)),
     );
-    if (maximal.length === 1 && maximal[0] !== undefined) {
-      return { kind: "overlap", meet: maximal[0] };
+    if (maximal.length === 1) {
+      return { kind: "overlap", meet: maximal[0]! };
     }
     return { kind: "ambiguous", candidates: maximal };
   }
@@ -579,11 +576,8 @@ export class BoundarySystem {
       rejected.set(b, new Set());
     }
     const admit = (b: string, cells: readonly string[], registered = false): boolean => {
-      const bCovers = covers.get(b);
-      const bRejected = rejected.get(b);
-      if (bCovers === undefined || bRejected === undefined) {
-        return false;
-      }
+      const bCovers = covers.get(b)!;
+      const bRejected = rejected.get(b)!;
       const sig = coverSignature(cells);
       if (bCovers.has(sig) || bRejected.has(sig)) {
         return false;
@@ -617,19 +611,11 @@ export class BoundarySystem {
     for (let pass = 0; pass <= maxPasses; pass++) {
       let changed = false;
       for (const b of this.nonEmptyBoundaries()) {
-        const bCovers = covers.get(b);
-        if (bCovers === undefined) {
-          continue;
-        }
+        const bCovers = covers.get(b)!;
         for (const cover of [...bCovers.values()]) {
           // Axiom 4 (Transitivity): replace one cell by a witnessed cover of that cell.
-          for (let idx = 0; idx < cover.length; idx++) {
-            const cell = cover[idx];
-            const cellCovers = cell === undefined ? undefined : covers.get(cell);
-            if (cellCovers === undefined) {
-              continue;
-            }
-            for (const subCover of [...cellCovers.values()]) {
+          for (const [idx, cell] of cover.entries()) {
+            for (const subCover of [...covers.get(cell)!.values()]) {
               if (subCover.length === 1 && subCover[0] === cell) {
                 continue;
               }
@@ -657,9 +643,9 @@ export class BoundarySystem {
               continue;
             }
             // Not blocked, so the base change needs every cell's meet with sub.
-            const statuses = cover.map((c, k) => (lazy[k]?.kind === "ambiguous" ? this.meetStatus(c, sub) : lazy[k]));
+            const statuses = lazy.map((st, k) => (st.kind === "ambiguous" ? this.meetStatus(cover[k]!, sub) : st));
             const pulled = [
-              ...new Set(statuses.flatMap((st) => (st?.kind === "overlap" ? [st.meet] : []))),
+              ...new Set(statuses.flatMap((st) => (st.kind === "overlap" ? [st.meet] : []))),
             ];
             if (pulled.length === 0) {
               throw new Error(
@@ -683,7 +669,7 @@ export class BoundarySystem {
       );
     }
 
-    return [...(covers.get(target)?.values() ?? [])];
+    return [...covers.get(target)!.values()];
   }
 
   /** Check whether `cells` constitutes a witnessed exhaustive cover of `target`. */
@@ -713,8 +699,7 @@ export class BoundarySystem {
     if (boundary === TOP_BOUNDARY) {
       const union = new Map<string, HandleSpec>();
       for (const b of this.#defined) {
-        // Stryker disable next-line ArrayDeclaration: the constructor and defineBoundary give every defined boundary a handle map, so the fallback is never used.
-        for (const [id, spec] of this.#handles.get(b) ?? []) {
+        for (const [id, spec] of this.#handles.get(b)!) {
           if (!union.has(id)) {
             union.set(id, spec);
           }
@@ -722,7 +707,7 @@ export class BoundarySystem {
       }
       return [...union.values()];
     }
-    return [...(this.#handles.get(boundary)?.values() ?? [])];
+    return [...this.#handles.get(boundary)!.values()];
   }
 
   /** Look up handle specification in Dom(boundary). */
@@ -732,7 +717,7 @@ export class BoundarySystem {
     if (boundary === TOP_BOUNDARY) {
       return this.handlesOf(boundary).find((h) => h.id === handleId);
     }
-    return this.#handles.get(boundary)?.get(handleId);
+    return this.#handles.get(boundary)!.get(handleId);
   }
 
   /**
@@ -743,8 +728,7 @@ export class BoundarySystem {
     this.#assertDefined(boundary);
     const registries = boundary === TOP_BOUNDARY ? [...this.#defined] : [boundary];
     return registries.some((b) => {
-      // Stryker disable next-line OptionalChaining: the constructor and defineBoundary give every defined boundary a handle map, so the chain never short-circuits.
-      const spec = this.#handles.get(b)?.get(handleId);
+      const spec = this.#handles.get(b)!.get(handleId);
       return spec !== undefined && (suppliedCriterion === undefined || spec.criterion === suppliedCriterion);
     });
   }
@@ -752,7 +736,7 @@ export class BoundarySystem {
   /** Return true iff `relation` is native to `boundary`. */
   hasNativeRelation(boundary: string, relation: string): boolean {
     this.#assertDefined(boundary);
-    return this.#nativeRelations.get(boundary)?.has(relation) ?? false;
+    return this.#nativeRelations.get(boundary)!.has(relation);
   }
 
   #assertDefined(boundary: string): void {
@@ -792,12 +776,12 @@ export class BoundarySystem {
     const climb = (start: string): void => {
       const stack = [start];
       while (stack.length > 0) {
-        const cur = stack.pop();
-        if (cur === undefined || res.has(cur)) {
+        const cur = stack.pop()!;
+        if (res.has(cur)) {
           continue;
         }
         res.add(cur);
-        for (const p of this.#parents.get(cur) ?? []) {
+        for (const p of this.#parents.get(cur)!) {
           stack.push(p);
         }
       }
@@ -811,8 +795,8 @@ export class BoundarySystem {
         if (meetId === BOT_BOUNDARY || res.has(meetId)) {
           continue;
         }
-        const [a, b] = key.split("\0");
-        if (a !== undefined && b !== undefined && res.has(a) && res.has(b)) {
+        const [a, b] = key.split("\0") as [string, string];
+        if (res.has(a) && res.has(b)) {
           climb(meetId);
           changed = true;
         }
