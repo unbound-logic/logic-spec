@@ -301,8 +301,6 @@ function prepareQuantifierSubstitution(
     item.domainConstraint !== undefined && collectHandles(item.domainConstraint).has(variable);
   if (item.variable === replacement && (freeInBody || freeInConstraint)) {
     const used = collectAllIdentifiers(item);
-    used.add(variable);
-    used.add(replacement);
     let idx = 1;
     let fresh = `${item.variable}_${idx}`;
     while (used.has(fresh)) {
