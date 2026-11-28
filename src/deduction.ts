@@ -745,11 +745,11 @@ function verifyRoot(
         const nextEigen = new Map(eigenScope);
         nextEigen.set(node.eigenvar, node.domain);
         const nextAssumptions = new Map(assumptions);
-        // Stryker disable next-line LogicalOperator: the pairing check above makes domainConstraint and constraintAssumpId both defined or both undefined, so || and && agree.
-        if (node.domainConstraint !== undefined && node.constraintAssumpId !== undefined) {
+        if (node.constraintAssumpId !== undefined) {
           nextAssumptions.set(node.constraintAssumpId, {
             boundary: node.boundary,
-            item: substituteHandle(node.domainConstraint, node.variable, node.eigenvar),
+            // The pairing check above gives every constraintAssumpId its domainConstraint.
+            item: substituteHandle(node.domainConstraint!, node.variable, node.eigenvar),
           });
         }
         const bRes = verifyNode(node.body, nextAssumptions, nextEigen);
@@ -887,14 +887,14 @@ function verifyRoot(
             reason: `exists-intro witness proof must derive +(${itemKey(expected)}).`,
           };
         }
-        // Stryker disable next-line LogicalOperator: the pairing check above makes domainConstraint and constraintProof both defined or both undefined, so || and && agree.
-        if (node.domainConstraint !== undefined && node.constraintProof !== undefined) {
+        if (node.constraintProof !== undefined) {
           const cRes = verifyNode(node.constraintProof, assumptions, eigenScope);
           if (!cRes.ok) {
             return cRes;
           }
           const expectedCons = substituteHandle(
-            node.domainConstraint,
+            // The pairing check above gives every constraintProof its domainConstraint.
+            node.domainConstraint!,
             node.variable,
             node.witnessTerm,
           );
@@ -985,11 +985,12 @@ function verifyRoot(
           boundary: eRes.boundary,
           item: substituteHandle(eRes.item.body, eRes.item.variable, node.witnessVar),
         });
-        if (node.constraintAssumpId !== undefined && eRes.item.domainConstraint !== undefined) {
+        if (node.constraintAssumpId !== undefined) {
           nextAssumptions.set(node.constraintAssumpId, {
             boundary: eRes.boundary,
             item: substituteHandle(
-              eRes.item.domainConstraint,
+              // The check above refuses a constraintAssumpId for an existential without a domainConstraint.
+              eRes.item.domainConstraint!,
               eRes.item.variable,
               node.witnessVar,
             ),
@@ -1140,7 +1141,7 @@ function verifyRoot(
         }
         const occurrences = tRes.item.roles.flatMap((r, i) => (r.handle === fromHandle ? [i] : []));
         const position = node.position ?? (occurrences.length === 1 ? occurrences[0] : undefined);
-        if (position === undefined || !occurrences.includes(position)) {
+        if (!occurrences.some((i) => i === position)) {
           return {
             ok: false,
             violation: "type-mismatch",
