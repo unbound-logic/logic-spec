@@ -1332,9 +1332,9 @@ export class InquiryEngine {
     const bounds = this.boundaries.nonEmptyBoundaries().filter(inScope);
     const conditionals = buildUniverse(this.boundaries, this.boundaries.nonEmptyBoundaries(), [
       ...this.#trackedItems.values(),
-    ]).filter((it) => it.kind === "implies");
+    ]).filter((it): it is Extract<Item, { kind: "implies" }> => it.kind === "implies");
     for (const imp of conditionals) {
-      if (imp.kind === "implies" && bounds.some((b) => snap.isLive(b, "+", imp))) {
+      if (bounds.some((b) => snap.isLive(b, "+", imp))) {
         connect(lits(imp.antecedent), lits(imp.consequent));
       }
     }
@@ -2537,23 +2537,17 @@ function evaluatePi(input: PiInput): PiReport {
 }
 
 export function andAll(items: readonly Item[]): Item {
-  if (items.length === 0) {
+  const [first, ...rest] = items;
+  if (first === undefined) {
     throw new Error("andAll requires at least one item.");
   }
-  const first = items[0];
-  if (first === undefined) {
-    throw new Error("Unexpected empty array.");
-  }
-  return items.slice(1).reduce((acc, cur) => and(acc, cur), first);
+  return rest.reduce((acc, cur) => and(acc, cur), first);
 }
 
 export function orAll(items: readonly Item[]): Item {
-  if (items.length === 0) {
+  const [first, ...rest] = items;
+  if (first === undefined) {
     throw new Error("orAll requires at least one item.");
   }
-  const first = items[0];
-  if (first === undefined) {
-    throw new Error("Unexpected empty array.");
-  }
-  return items.slice(1).reduce((acc, cur) => or(acc, cur), first);
+  return rest.reduce((acc, cur) => or(acc, cur), first);
 }
