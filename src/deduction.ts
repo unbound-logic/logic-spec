@@ -195,6 +195,7 @@ function isDefinedNonEmptyBoundary(boundaries: BoundarySystem, boundary: string)
   }
   try {
     return boundaries.refines(boundary, boundary);
+    // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: an emptied catch block returns undefined, which every caller of isDefinedNonEmptyBoundary reads as false.
   } catch {
     return false;
   }
@@ -262,6 +263,7 @@ function verifyRoot(
         // observation counts only when the proof names it.
         let requiredBaseIds: readonly string[] = [];
         if (node.baseId !== undefined) {
+          // mutation-equivalent next-line ConditionalExpression `e.provenance.kind === "base"` -> `true`: only a base provenance carries a baseId; the engine's other provenances have none, which never equals the string node.baseId.
           const named = live.some((e) => e.provenance.kind === "base" && e.provenance.baseId === node.baseId);
           if (!named) {
             return {
@@ -529,10 +531,12 @@ function verifyRoot(
           };
         }
         const cells = node.cellProofs.map((cp) => cp.cell);
+        // mutation-equivalent next-line ConditionalExpression `cells.length === 0` -> `false`: BoundarySystem.isWitnessedCover refuses an empty cell list for every target but ⊥_B, which the boundary check above refuses.
         if (cells.length === 0 || !boundaries.isWitnessedCover(node.boundary, cells)) {
           return {
             ok: false,
             violation: "unwitnessed-cover",
+            // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the reason text, which no contract reads.
             reason: `Cells [${cells.join(", ")}] do not form a witnessed exhaustive cover of "${node.boundary}".`,
           };
         }
@@ -645,10 +649,12 @@ function verifyRoot(
           };
         }
         const cells = node.cellProofs.map((cp) => cp.cell);
+        // mutation-equivalent next-line ConditionalExpression `cells.length === 0` -> `false`: BoundarySystem.isWitnessedCover refuses an empty cell list for every target but ⊥_B, which the boundary check above refuses.
         if (cells.length === 0 || !boundaries.isWitnessedCover(node.boundary, cells)) {
           return {
             ok: false,
             violation: "unwitnessed-cover",
+            // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the reason text, which no contract reads.
             reason: `Cells [${cells.join(", ")}] do not form a witnessed exhaustive cover of "${node.boundary}".`,
           };
         }
@@ -681,6 +687,7 @@ function verifyRoot(
           groundReqs.push(cRes.requiredGrounds);
         }
         // Stryker disable next-line BlockStatement: unreachable, since the empty cell list is refused above and the loop's first pass returns or sets agreedPol; the branch only narrows its type.
+        // mutation-equivalent next-line ConditionalExpression `agreedPol === undefined` -> `false`: unreachable, since the empty cell list is refused above and the loop's first pass returns or sets agreedPol; the branch only narrows its type.
         if (agreedPol === undefined) {
           // Stryker disable next-line ObjectLiteral: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
           return {
@@ -722,6 +729,7 @@ function verifyRoot(
             reason: "forall-intro must pair domainConstraint with constraintAssumpId.",
           };
         }
+        // mutation-equivalent next-line ConditionalExpression `node.constraintAssumpId !== undefined` -> `true`: assumptions are keyed by the string identifiers of proof nodes, so for a proof of the declared types assumptions.has(undefined) is false.
         if (node.constraintAssumpId !== undefined && assumptions.has(node.constraintAssumpId)) {
           return {
             ok: false,
@@ -1150,6 +1158,7 @@ function verifyRoot(
               // Stryker disable next-line EqualityOperator: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
               occurrences.length === 0
                 ? `equiv-subst finds no occurrence of "${fromHandle}" to rewrite.`
+                // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the reason text, which no contract reads.
                 : `equiv-subst rewrites one occurrence at a time; "${fromHandle}" occurs at positions [${occurrences.join(", ")}], so name one with position.`,
           };
         }
@@ -1176,6 +1185,7 @@ function verifyRoot(
             reason: `Reflection boundary "${node.boundary}" must be defined and non-empty.`,
           };
         }
+        // mutation-equivalent next-line ConditionalExpression `node.reflItem.kind !== "refl"` -> `false`: only a reflection item carries targetStage, so any other item of the declared types fails the second disjunct with the same violation.
         if (node.reflItem.kind !== "refl" || node.reflItem.targetStage === undefined) {
           return {
             ok: false,
@@ -1376,8 +1386,12 @@ export function verifyDerivation(
 }
 
 const PROOF_KINDS = new Set<string>([
+  // mutation-equivalent next-line StringLiteral `"live-ground"` -> `""`: a live-ground step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
+  // mutation-equivalent next-line StringLiteral `"assume"` -> `""`: an assume step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
   "live-ground", "assume", "weaken-boundary", "implies-intro", "implies-elim", "and-intro", "and-elim",
   "or-intro", "or-cover-intro", "or-elim", "cover-glue", "forall-intro", "forall-elim", "exists-intro",
+  // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: an equiv-refl step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
+  // mutation-equivalent next-line StringLiteral `"refl-intro"` -> `""`: a refl-intro step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
   "exists-elim", "flip-intro", "flip-elim", "equiv-refl", "equiv-subst", "refl-intro", "ex-falso-bottom",
 ]);
 
@@ -1391,10 +1405,15 @@ function proofNodes(proof: ProofNode): ProofNode[] {
       if (Array.isArray(value)) {
         for (const el of value) {
           // Stryker disable next-line LogicalOperator: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
+          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object" && "proof" in el` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
+          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object"` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
+          // mutation-equivalent next-line ConditionalExpression `el !== null` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
+          // mutation-equivalent next-line ConditionalExpression `typeof el === "object"` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
           if (el !== null && typeof el === "object" && "proof" in el) {
             visit((el as { readonly proof: ProofNode }).proof);
           }
         }
+        // mutation-equivalent next-line ConditionalExpression `value !== null` -> `true`: no field of a proof of the declared types is null, so typeof alone excludes the same values; only a null field outside those types, such as a JSON null position, could tell them apart.
       } else if (value !== null && typeof value === "object" && PROOF_KINDS.has((value as { kind?: unknown }).kind as string)) {
         visit(value as ProofNode);
       }

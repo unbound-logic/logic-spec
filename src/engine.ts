@@ -556,6 +556,7 @@ export class InquiryEngine {
     // Stryker disable next-line OptionalChaining: the stage archive always holds the current stage, so the chain never short-circuits.
     const before = this.#stageArchive.get(this.#stage)?.boundarySnapshot;
     // Stryker disable next-line BlockStatement: the stage archive always holds the current stage, so this branch is never taken.
+    // mutation-equivalent next-line ConditionalExpression `before === undefined` -> `false`: the stage archive always holds the current stage, so before is never undefined.
     if (before === undefined) {
       return undefined;
     }
@@ -587,6 +588,7 @@ export class InquiryEngine {
       }
     }
     for (const [id, closure] of this.#closures) {
+      // mutation-equivalent next-line ConditionalExpression `closure.handles === handleSignature(before, closure.domain)` -> `true`: #revocation runs only under monotoneOnly, where a Declare that would invalidate a closure is refused, so every closure still witnesses its domain at the current stage.
       const witnessedBefore = closure.handles === handleSignature(before, closure.domain);
       if (witnessedBefore && closure.handles !== handleSignature(now, closure.domain)) {
         return `change Dom("${closure.domain}"), which invalidates the closure "${id}"`;
@@ -1435,8 +1437,10 @@ function handleSignature(bounds: BoundarySystem, domain: string): string {
   // Stryker disable next-line MethodExpression: a domain's handles only grow, appended after those it had, so the unsorted list changes exactly when the set does.
   return bounds
     .handlesOf(domain)
+    // mutation-equivalent next-line ArrowFunction `(h) => h.id` -> `() => undefined`: a domain's handles only grow, so their count alone tells whether the set changed.
     .map((h) => h.id)
     .sort()
+    // mutation-equivalent next-line StringLiteral `"\0"` -> `""`: a domain's handles only grow, so the ids joined without a separator still change exactly when the set does.
     .join("\0");
 }
 

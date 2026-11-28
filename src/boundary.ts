@@ -728,6 +728,7 @@ export class BoundarySystem {
   /** Look up handle specification in Dom(boundary). */
   getHandle(boundary: string, handleId: string): HandleSpec | undefined {
     this.#assertDefined(boundary);
+    // mutation-equivalent next-line ConditionalExpression `boundary === TOP_BOUNDARY` -> `true`: for a declared boundary handlesOf lists exactly its own handle map, so finding the id there returns what the map lookup returns.
     if (boundary === TOP_BOUNDARY) {
       return this.handlesOf(boundary).find((h) => h.id === handleId);
     }
