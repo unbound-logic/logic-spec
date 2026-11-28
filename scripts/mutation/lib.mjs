@@ -132,8 +132,9 @@ export function mutatedFiles(root) {
 }
 
 /**
- * Every Stryker comment directive in the mutated files that breaks the rule: a directive must read
- * `// Stryker disable next-line <Mutator>: <reason>`, name one mutator, and give a reason. One
+ * Every comment directive in the mutated files that breaks the rule. A Stryker directive must read
+ * `// Stryker disable next-line <Mutator>: <reason>`, name one mutator, and give a reason; a precise
+ * equivalence comment must read as parseEquivalentComment says and stand above a line of code. One
  * message a directive.
  */
 export function directiveProblems(root, files) {
@@ -142,10 +143,141 @@ export function directiveProblems(root, files) {
   for (const file of files) {
     const lines = fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/);
     lines.forEach((line, i) => {
+      // A precise equivalence comment is checked below, whatever its reason says.
+      if (EQUIVALENT_MENTION.test(line)) return;
       if (/Stryker\s+(disable|restore)/i.test(line) && !strict.test(line)) problems.push(`${file}:${i + 1}: ${line.trim()}`);
     });
   }
+  problems.push(...equivalentDirectives(root, files).problems);
   return problems;
+}
+
+// ------------------------------------------------------------------ precise equivalence comments
+
+// A Stryker disable comment ignores every mutant of its mutator on the line its comment leads, so it
+// cannot single out one equivalent mutant beside a killed one of the same mutator, and it reaches
+// only a line that starts a node of its own. A precise equivalence comment names one mutant:
+//
+//   // mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>
+//
+// It names the mutants of <Mutator> that start on the first line of code below it (the next line
+// that is neither blank nor a // comment, so such comments stack), that replace the source text
+// <original> with <replacement>, both compared with each run of whitespace read as one space. The
+// plan fails on a comment that does not read so or that names no mutant; the shards run the
+// mutants it names; the report counts each as Ignored with the reason
+// "mutation-equivalent: <reason>", and fails when one of them is Killed or times out, since the
+// comment's reason then does not hold.
+//
+// <original> and <replacement> are code spans, as in Markdown: a run of N backticks opens one and
+// the next run of exactly N backticks closes it, so a span holds a shorter run of backticks; when
+// a span's text starts and ends with a space and is not all spaces, one space is taken from each
+// end, so a span can start or end with a backtick. Neither may be empty, and the reason follows
+// the closing backticks of <replacement> after ": ", so ": " and " -> " may stand in either span.
+
+/** The word that marks a precise equivalence comment. */
+export const EQUIVALENT_DIRECTIVE = "mutation-equivalent";
+/** How the report's Ignored reason starts for a mutant a precise equivalence comment names. */
+export const EQUIVALENT_REASON_PREFIX = "mutation-equivalent: ";
+const EQUIVALENT_MENTION = /mutation-equivalent/i;
+
+/** Text with each run of whitespace read as one space, as the comments compare code. */
+export const normalizeCode = (text) => String(text).replace(/\s+/g, " ").trim();
+
+/** The code span that starts at `text[i]`, or undefined: { value, end } with `end` after it. */
+export function codeSpan(text, i) {
+  const open = /^`+/.exec(text.slice(i));
+  if (!open) return undefined;
+  const n = open[0].length;
+  const body = i + n;
+  const close = new RegExp(`(?<!\`)\`{${n}}(?!\`)`, "g");
+  close.lastIndex = body;
+  const m = close.exec(text);
+  if (!m) return undefined;
+  let value = text.slice(body, m.index);
+  if (value.length >= 2 && value.startsWith(" ") && value.endsWith(" ") && value.trim() !== "") value = value.slice(1, -1);
+  return { value, end: m.index + n };
+}
+
+/**
+ * A precise equivalence comment, `// mutation-equivalent next-line <Mutator> \`<original>\` ->
+ * \`<replacement>\`: <reason>`, read from one line: { mutator, original, replacement, reason }, or
+ * { problem } saying what is wrong.
+ */
+export function parseEquivalentComment(line) {
+  const head = /^(\s*)\/\/ mutation-equivalent next-line ([A-Za-z]+) /.exec(line);
+  if (!head) return { problem: 'a precise equivalence comment must start "// mutation-equivalent next-line <Mutator> "' };
+  const mutator = head[2];
+  if (!MUTATOR_NAMES.includes(mutator)) return { problem: `"${mutator}" is no Stryker mutator` };
+  const original = codeSpan(line, head[0].length);
+  if (!original) return { problem: "the original is no closed code span" };
+  if (line.slice(original.end, original.end + 4) !== " -> ") return { problem: 'the original must be followed by " -> "' };
+  const replacement = codeSpan(line, original.end + 4);
+  if (!replacement) return { problem: "the replacement is no closed code span" };
+  const rest = /^: (\S.*)$/.exec(line.slice(replacement.end));
+  if (!rest) return { problem: 'the replacement must be followed by ": " and a reason' };
+  if (normalizeCode(original.value) === "") return { problem: "the original is empty" };
+  if (normalizeCode(replacement.value) === "") return { problem: "the replacement is empty" };
+  return { mutator, original: original.value, replacement: replacement.value, reason: rest[1].trim() };
+}
+
+/**
+ * The precise equivalence comments of the mutated files: each with its file, its own line, the line
+ * of code it names (`target`), and what it names, and one problem a comment that does not read as
+ * one or stands above no line of code.
+ */
+export function equivalentDirectives(root, files) {
+  const directives = [];
+  const problems = [];
+  for (const file of files) {
+    const lines = fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/);
+    lines.forEach((line, i) => {
+      if (!EQUIVALENT_MENTION.test(line)) return;
+      const parsed = parseEquivalentComment(line);
+      if (parsed.problem) {
+        problems.push(`${file}:${i + 1}: ${parsed.problem}: ${line.trim()}`);
+        return;
+      }
+      let target = i + 1;
+      while (target < lines.length && (lines[target].trim() === "" || lines[target].trim().startsWith("//"))) target += 1;
+      if (target >= lines.length) {
+        problems.push(`${file}:${i + 1}: a precise equivalence comment stands above no line of code`);
+        return;
+      }
+      directives.push({ file, line: i + 1, target: target + 1, ...parsed });
+    });
+  }
+  return { directives, problems };
+}
+
+/** The source text a mutant replaces, read from its file's `lines`. */
+export function originalText(lines, m) {
+  if (m.sl === m.el) return (lines[m.sl - 1] ?? "").slice(m.sc, m.ec);
+  return [(lines[m.sl - 1] ?? "").slice(m.sc), ...lines.slice(m.sl, m.el - 1), (lines[m.el - 1] ?? "").slice(0, m.ec)].join("\n");
+}
+
+/**
+ * The mutants each precise equivalence comment names, among those no Stryker comment ignores:
+ * `named` maps a mutant's key to its comment, and `unmatched` lists the comments that name none.
+ */
+export function matchEquivalent(root, mutants, directives) {
+  const sources = new Map();
+  const linesOf = (file) => {
+    if (!sources.has(file)) sources.set(file, fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/));
+    return sources.get(file);
+  };
+  const named = new Map();
+  const hits = directives.map(() => 0);
+  for (const m of mutants) {
+    if (m.status === "Ignored") continue;
+    directives.forEach((d, k) => {
+      if (d.file !== m.file || d.target !== m.sl || d.mutator !== m.mutator) return;
+      if (normalizeCode(d.replacement) !== normalizeCode(m.replacement)) return;
+      if (normalizeCode(d.original) !== normalizeCode(originalText(linesOf(m.file), m))) return;
+      named.set(mutantKey(m), d);
+      hits[k] += 1;
+    });
+  }
+  return { named, unmatched: directives.filter((_, k) => hits[k] === 0) };
 }
 
 // ---------------------------------------------------------------------------------- listing

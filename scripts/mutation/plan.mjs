@@ -2,7 +2,9 @@
 // Stryker's own instrumenter, keeps those of the run's scope, sizes the number of shards from the
 // time the tests take without a mutant as a shard runs them, deals the mutants to the shards in
 // pieces that keep each shard's count near the mean, and checks, by instrumenting each shard's
-// share as the shard will, that every mutant of the scope lies in exactly one shard. Rules:
+// share as the shard will, that every mutant of the scope lies in exactly one shard. It fails on a
+// comment that reads as neither a Stryker disable comment nor a precise equivalence comment, and on
+// a precise equivalence comment that names no mutant (scripts/mutation/lib.mjs). Rules:
 // `mutation-triage-and-sharding` in docs/design-review.md.
 //
 //   node scripts/mutation/plan.mjs --scope full|diff|list [--base REF] [--mutate PATTERNS]
@@ -30,8 +32,10 @@ import {
   countProblems,
   dealPieces,
   directiveProblems,
+  equivalentDirectives,
   inDiff,
   instrument,
+  matchEquivalent,
   mutantKey,
   mutatedFiles,
   parsePatterns,
@@ -74,8 +78,8 @@ const concurrency = wholeNumber(args.concurrency, "--concurrency");
 if (!args.out) fail("--out names no directory");
 const forced = args.shards === "" ? undefined : wholeNumber(args.shards, "--shards");
 
-// The rules, before anything is listed: no exclusion in the configuration, and each disable comment
-// names one mutator and gives its reason.
+// The rules, before anything is listed: no exclusion in the configuration, each disable comment
+// names one mutator and gives its reason, and each precise equivalence comment reads as one.
 let config;
 try {
   config = readConfig(root);
@@ -86,13 +90,25 @@ const files = mutatedFiles(root);
 const badDirectives = directiveProblems(root, files);
 if (badDirectives.length > 0) {
   for (const p of badDirectives) console.error(p);
-  fail(`${badDirectives.length} Stryker comment(s) do not read "// Stryker disable next-line <Mutator>: <reason>"`);
+  fail(
+    `${badDirectives.length} comment(s) read neither "// Stryker disable next-line <Mutator>: <reason>" nor "// mutation-equivalent next-line <Mutator> \`<original>\` -> \`<replacement>\`: <reason>" above a line of code`,
+  );
 }
 
 // Every mutant, as `stryker run` lists it over the whole of src/.
 const all = await instrument(root, config, new Map(files.map((f) => [f, true])));
 const active = all.filter((m) => m.status !== "Ignored");
 const ignored = all.filter((m) => m.status === "Ignored");
+
+// The mutants each precise equivalence comment names, over the whole of src/, whatever the scope:
+// a comment that names none is stale, and fails the plan. The shards run the mutants named; the
+// report counts them as Ignored.
+const { directives } = equivalentDirectives(root, files);
+const { named, unmatched } = matchEquivalent(root, all, directives);
+if (unmatched.length > 0) {
+  for (const d of unmatched) console.error(`${d.file}:${d.line}: names no mutant: ${d.mutator} \`${d.original}\` -> \`${d.replacement}\` on line ${d.target}`);
+  fail(`${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores`);
+}
 
 // The run's scope.
 let inScope;
@@ -194,6 +210,13 @@ const plan = {
   pieceLimit: PIECE_LIMIT,
   mutants: planned.map((m) => ({ ...strip(m), shard: shardOf.get(mutantKey(m)) })),
   ignored: plannedIgnored.map((m) => ({ ...strip(m), reason: m.reason })),
+  // The planned mutants a precise equivalence comment names: run as the others, reported as Ignored.
+  equivalent: planned
+    .filter((m) => named.has(mutantKey(m)))
+    .map((m) => {
+      const d = named.get(mutantKey(m));
+      return { ...strip(m), reason: d.reason, comment: `${d.file}:${d.line}` };
+    }),
 };
 fs.writeFileSync(path.join(out, "plan.json"), `${JSON.stringify(plan, null, 1)}\n`);
 for (const s of shares) {
@@ -208,7 +231,7 @@ const summary = [
   "",
   `Scope: ${scope}, ${described}.`,
   "",
-  `- Mutants: ${planned.length} to run, ${plannedIgnored.length} ignored by a comment with its reason.`,
+  `- Mutants: ${planned.length} to run, ${plan.equivalent.length} of them named by a precise equivalence comment and counted as Ignored unless a test catches them; ${plannedIgnored.length} ignored by a Stryker comment with its reason.`,
   `- Tests without a mutant, ${concurrency} at once as a shard runs them: ${seconds} s.`,
   planned.length === 0
     ? "- Shards: none, since the scope holds no mutant."

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --test \"test/*.test.ts\" \"scripts/mutation/*.test.mjs\"",
     "spec-graph": "spec-graph check",
     "spec-guard": "spec-guard",
     "spec-guard:prove": "spec-guard prove",

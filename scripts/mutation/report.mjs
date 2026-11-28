@@ -2,7 +2,10 @@
 // Stryker reports, checks that together they hold every mutant of the plan exactly once, each from
 // the shard the plan dealt it to, and prints the outcomes by file. A Timeout is counted apart and
 // never as caught. "Unexplained survivors" are the Survived and NoCoverage mutants: a mutant ignored
-// by a disable comment carries its reason and is counted as Ignored. A diff run lists each
+// by a disable comment carries its reason and is counted as Ignored, and so is a mutant that a
+// precise equivalence comment names and that survives, which the shards ran as any other; such a
+// mutant that a test catches, or that times out, fails the report, since the comment's reason then
+// does not hold. A diff run lists each
 // unexplained survivor and each Timeout, which the release rule needs at none. The score is
 // reported, not a gate: survivors and timeouts never fail the job; a shard that failed or a report
 // that does not match the plan does. Rules: `mutation-triage-and-sharding` in
@@ -18,7 +21,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { SHARD_IGNORE_REASON, countProblems, fromReport, mutantKey, tally } from "./lib.mjs";
+import { EQUIVALENT_REASON_PREFIX, SHARD_IGNORE_REASON, countProblems, fromReport, mutantKey, tally } from "./lib.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -93,8 +96,22 @@ const where = (list) => list.map((m) => `${mutantKey(m)} in shard ${m.shard}`);
 for (const p of countProblems(where(plan.mutants), where(results))) problems.push(p);
 
 // The outcomes of the planned mutants, by file.
+const describe = (m) => `${m.file}:${m.sl}:${m.sc + 1} ${m.mutator} → ${String(m.replacement).replace(/\s+/g, " ").slice(0, 160)}`;
 const status = new Map(results.map((m) => [`${mutantKey(m)} in shard ${m.shard}`, m.status]));
-const outcomes = plan.mutants.map((m) => ({ ...m, status: status.get(`${mutantKey(m)} in shard ${m.shard}`) ?? "Pending" }));
+// A mutant a precise equivalence comment names ran as any other: while it survives it counts as
+// Ignored, with the comment's reason; a test that catches it, or a timeout, refutes the comment.
+const equivalent = new Map((plan.equivalent ?? []).map((m) => [mutantKey(m), m]));
+const outcomes = plan.mutants.map((p) => {
+  const m = { ...p, status: status.get(`${mutantKey(p)} in shard ${p.shard}`) ?? "Pending" };
+  const named = equivalent.get(mutantKey(m));
+  if (!named) return m;
+  if (m.status === "Survived" || m.status === "NoCoverage") return { ...m, status: "Ignored", reason: `${EQUIVALENT_REASON_PREFIX}${named.reason}`, equivalent: true };
+  if (m.status === "Killed" || m.status === "Timeout") {
+    problems.push(`${describe(m)} is named by the precise equivalence comment at ${named.comment}, and the run reports it ${m.status}: the comment's reason does not hold`);
+  }
+  return m;
+});
+const equivalentCount = outcomes.filter((m) => m.equivalent).length;
 const ignored = plan.ignored.map((m) => ({ ...m, status: "Ignored" }));
 const files = [...new Set([...outcomes, ...ignored].map((m) => m.file))].sort();
 const percent = (n, d) => (d === 0 ? "n/a" : `${((100 * n) / d).toFixed(2)}%`);
@@ -112,6 +129,8 @@ lines.push(
   "",
   "Stryker score counts Timeout as caught; Killed only does not: a mutant whose tests ran past the timeout is not shown to be caught. Unexplained is Survived plus NoCoverage. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
   "",
+  `Ignored counts the mutants a Stryker disable comment ignores and the ${equivalentCount} mutant(s) that a precise equivalence comment (\`// mutation-equivalent next-line\`) names and that survived. Stryker itself runs the latter and reports them as Survived, so its own score counts them against the tests; this table counts them as Ignored, with the comment's reason, and neither score here counts them. The run fails when a test catches one of them or one times out, since the comment's reason then does not hold.`,
+  "",
 );
 const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
@@ -120,7 +139,6 @@ lines.push(
   "",
 );
 
-const describe = (m) => `${m.file}:${m.sl}:${m.sc + 1} ${m.mutator} → ${String(m.replacement).replace(/\s+/g, " ").slice(0, 160)}`;
 const survivors = outcomes.filter((m) => m.status === "Survived" || m.status === "NoCoverage");
 const timeouts = outcomes.filter((m) => m.status === "Timeout");
 fs.writeFileSync(
@@ -136,12 +154,26 @@ if (plan.scope === "diff") {
   lines.push("Each survivor and timeout is listed in survivors.txt, in the run's report artifact.", "");
 }
 
-// The shards' reports as one, which Stryker's report viewer reads.
+// The shards' reports as one, which Stryker's report viewer reads. A mutant a disable comment
+// ignores that no shard's ranges held, and so no shard reported, comes from the plan.
 const merged = { schemaVersion: "1.0", thresholds: { high: 80, low: 60 }, files: {} };
+const fromPlan = (m, n) => ({
+  id: `plan-${n}`,
+  mutatorName: m.mutator,
+  replacement: m.replacement,
+  location: { start: { line: m.sl, column: m.sc + 1 }, end: { line: m.el, column: m.ec + 1 } },
+  status: "Ignored",
+  statusReason: m.reason,
+});
 for (const f of files) {
   const mutants = [
-    ...outcomes.filter((m) => m.file === f).map((m) => rawByKey.get(mutantKey(m))),
-    ...ignored.filter((m) => m.file === f).map((m) => ignoredRaw.get(mutantKey(m))),
+    ...outcomes
+      .filter((m) => m.file === f)
+      .map((m) => {
+        const raw = rawByKey.get(mutantKey(m));
+        return raw && m.equivalent ? { ...raw, status: "Ignored", statusReason: m.reason } : raw;
+      }),
+    ...ignored.filter((m) => m.file === f).map((m, n) => ignoredRaw.get(mutantKey(m)) ?? fromPlan(m, `${f}-${n}`)),
   ].filter(Boolean);
   merged.files[f] = { ...(sources.get(f) ?? { language: "typescript", source: "" }), mutants };
 }
