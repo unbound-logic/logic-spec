@@ -209,6 +209,26 @@ function test_witnessing_entries_past_the_bound_are_reported(): void {
   assert.throws(evaluation(499), /more than 250000 witnessing entries; the kernel reports this instead of truncating them/);
 }
 
+function test_a_cover_listing_its_target_among_its_cells_glues(): void {
+  // {B, B2} ▷ B glues (B, +, G) from its own record and that of B2: a new combination of leaves.
+  const b = new BoundarySystem();
+  b.defineBoundary("B");
+  b.defineBoundary("B2", { parents: ["B"] });
+  const e = new InquiryEngine(b);
+  e.witnessCover("B", ["B", "B2"]);
+  const G = atom("G");
+  e.observePositive("B", G, "g-b");
+  e.observePositive("B2", G, "g-b2");
+  const glued = e
+    .evaluate()
+    .allGrounds("B", "+", G)
+    .filter((x) => x.provenance.kind === "derived" && x.provenance.rule === "cover-glue");
+  assert.deepEqual(
+    glued.map((x) => (x.provenance.kind === "derived" ? x.provenance.baseLeaves : [])),
+    [["g-b", "g-b2"]],
+  );
+}
+
 test("reflections on the current or a later stage stay open", test_reflections_on_the_current_or_a_later_stage_stay_open);
 test("status reflection reads an undetermined collision", test_status_reflection_reads_an_undetermined_collision);
 test("universe order does not follow handle declaration order", test_universe_order_does_not_follow_handle_declaration_order);
@@ -220,3 +240,4 @@ test("a long alternating chain reaches its fixpoint", test_a_long_alternating_ch
 test("enumeration choices wait for later premises", test_enumeration_choices_wait_for_later_premises);
 test("an instance is retried whenever a premise appears", test_an_instance_is_retried_whenever_a_premise_appears);
 test("witnessing entries past the bound are reported", test_witnessing_entries_past_the_bound_are_reported);
+test("a cover listing its target among its cells glues", test_a_cover_listing_its_target_among_its_cells_glues);
