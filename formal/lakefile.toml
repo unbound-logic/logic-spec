@@ -2,7 +2,7 @@
 # Lean core only: no Mathlib and no other dependency. The toolchain is pinned in lean-toolchain.
 name = "ul-formal"
 version = "0.1.0"
-defaultTargets = ["ULFormal", "wfs"]
+defaultTargets = ["ULFormal", "wfs", "pieval"]
 
 [leanOptions]
 autoImplicit = false
@@ -13,3 +13,7 @@ name = "ULFormal"
 [[lean_exe]]
 name = "wfs"
 root = "Main"
+
+[[lean_exe]]
+name = "pieval"
+root = "PiMain"

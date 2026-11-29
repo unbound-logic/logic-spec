@@ -1,0 +1,280 @@
+import ULFormal
+import Lean.Data.Json
+import Std.Data.HashSet
+
+/-!
+# `pieval`: `Π(Σ)` of an inquiry state read from standard input
+
+Reads an inquiry state `Σ` and queried items `Q` as JSON on standard input, builds `Π(Σ)` with the
+checked entry point `ULFormal.Pi.evalPi`, computes its well-founded model with `ULFormal.wfs`, the
+function `ULFormal.MT1` proves correct, and prints the value of every atom of every slot of
+`𝔅(Σ) × U(Σ, Q)`. This is the Lean side of the three-way comparison with the TypeScript oracle and
+kernel (test/formal/lean-pi.ts).
+
+Input:
+
+    {"algebra": {"bounds": [B…], "bot": "⊥_B", "declared": [D…],
+                 "refines": [[B', D]…],                 every pair with B' ∈ bounds, B' ⊑ D
+                 "meets": [{"left", "right", "kind", "meet"?}…],   every pair of bounds
+                 "handles": [{"boundary", "handles": […]}…],
+                 "native": [{"boundary", "relations": […]}…],
+                 "covers": [{"boundary", "cells": [[B…]…]}…]},
+     "observations": [{"boundary", "polarity", "item"}…],
+     "incompatibilities": [{"boundary", "left", "right"}…], "collapses": [{"boundary", "item"}…],
+     "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?}
+
+Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
+name is the variable of an enclosing quantifier (the innermost, if several) is that variable; any
+other is a handle. The items are read into the locally nameless items of `ULFormal.Pi.Item`, where
+a quantifier keeps no name.
+
+Output, one line: `{"ok": {"boundaries": [B…], "universe": [item…], "rules": n, "values": [s…]}}`,
+where `values` has one string per slot, boundary-major in the order of `boundaries` and `universe`,
+of six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`,
+`coll(B, A)` and `obs(B, A)`; the items of `universe` are locally nameless, a bound position written
+`{"bound": i}` (de Bruijn index) and a quantifier without its variable. Or
+`{"error": {"kind", "message", "cuts"?}}` when `evalPi` reports an error, or
+`{"skipped": {"reason": "rules", "rules": n, "limit": m}}` when `Π(Σ)` has more rules than
+`maxRules`. Malformed input is reported on standard error with exit code 1.
+-/
+
+open Lean ULFormal ULFormal.Pi
+
+deriving instance Hashable for ULFormal.Pi.Pol
+deriving instance Hashable for ULFormal.Pi.Term
+deriving instance Hashable for ULFormal.Pi.QKind
+deriving instance Hashable for ULFormal.Pi.Judgment
+deriving instance Hashable for ULFormal.Pi.Item
+deriving instance Hashable for ULFormal.Pi.PiAtom
+
+/-! ## Reading -/
+
+/-- The position of `x` in `l`, the first if several. -/
+def indexIn (x : String) : List String → Option Nat
+  | [] => none
+  | y :: l => if x = y then some 0 else (indexIn x l).map (· + 1)
+
+/-- A handle position: the variable of the enclosing quantifier `i` levels out, or a handle. -/
+def readTerm (bound : List String) (h : String) : Term String :=
+  match indexIn h bound with
+  | some i => .bvar i
+  | none => .fvar h
+
+def readPol : String → Except String Pol
+  | "+" => pure .pos
+  | "-" => pure .neg
+  | p => throw s!"unknown polarity {p}"
+
+def optField (j : Json) (k : String) : Option Json :=
+  match j.getObjVal? k with
+  | .ok .null => none
+  | .ok v => some v
+  | .error _ => none
+
+/-- Reads an item of `src/syntax.ts` under the variables `bound`, innermost first. -/
+partial def readItem (bound : List String) (j : Json) : Except String (Item String) := do
+  match ← j.getObjValAs? String "kind" with
+  | "atom" =>
+    let roles ← j.getObjValAs? (Array Json) "roles"
+    let roles ← roles.toList.mapM fun r => do
+      return ((← r.getObjValAs? String "role"), readTerm bound (← r.getObjValAs? String "handle"))
+    return .atom (← j.getObjValAs? String "relation") roles
+  | "bottom" => return .bot
+  | "equiv" =>
+    return .equiv (← j.getObjValAs? String "boundary")
+      (readTerm bound (← j.getObjValAs? String "left")) (readTerm bound (← j.getObjValAs? String "right"))
+  | "flip" => return .flip (← readItem bound (← j.getObjVal? "inner"))
+  | "and" => return .and (← readItem bound (← j.getObjVal? "left")) (← readItem bound (← j.getObjVal? "right"))
+  | "or" => return .or (← readItem bound (← j.getObjVal? "left")) (← readItem bound (← j.getObjVal? "right"))
+  | "implies" =>
+    return .imp (← readItem bound (← j.getObjVal? "antecedent")) (← readItem bound (← j.getObjVal? "consequent"))
+  | "forall" | "exists" =>
+    let k : QKind := if (← j.getObjValAs? String "kind") = "forall" then .all else .ex
+    let inner := (← j.getObjValAs? String "variable") :: bound
+    let d ← j.getObjValAs? String "domain"
+    let body ← readItem inner (← j.getObjVal? "body")
+    match optField j "domainConstraint" with
+    | some c => return .quantC k d body (← readItem inner c)
+    | none => return .quant k d body
+  | "refl" =>
+    let stage ← match optField j "targetStage" with
+      | some s => some <$> fromJson? s
+      | none => pure none
+    -- A status reflection asserts a status, not a polarity: its polarity is not read, as
+    -- `itemKey` leaves it out.
+    let judgment ← match optField j "targetStatus" with
+      | some s => Judgment.status <$> fromJson? s
+      | none => Judgment.pol <$> readPol (← j.getObjValAs? String "targetPolarity")
+    return .refl (← j.getObjValAs? Nat "reflectedLevel") stage (← j.getObjValAs? String "targetBoundary")
+      judgment (← readItem bound (← j.getObjVal? "targetItem"))
+  | "ref" => return .ref (← j.getObjValAs? String "name")
+  | k => throw s!"unknown item kind {k}"
+
+def readItems (j : Json) (k : String) : Except String (List (Item String)) := do
+  match optField j k with
+  | some v => (← fromJson? (α := Array Json) v).toList.mapM (readItem [])
+  | none => pure []
+
+def readMeet (j : Json) : Except String (String × String × MeetStatus String) := do
+  let left ← j.getObjValAs? String "left"
+  let right ← j.getObjValAs? String "right"
+  let status ← match ← j.getObjValAs? String "kind" with
+    | "overlap" => MeetStatus.overlap <$> j.getObjValAs? String "meet"
+    | "disjoint" => pure .disjoint
+    | "unknown" => pure .unknown
+    | "ambiguous" => pure .ambiguous
+    | k => throw s!"unknown meet kind {k}"
+  return (left, right, status)
+
+/-- A table `[{"boundary": B, field: v}…]` as an association list. -/
+def readTable {α : Type} [FromJson α] (j : Json) (k field : String) : Except String (List (String × α)) := do
+  (← j.getObjValAs? (Array Json) k).toList.mapM fun e => do
+    return ((← e.getObjValAs? String "boundary"), (← e.getObjValAs? α field))
+
+def lookup {α : Type} (t : List (String × α)) (b : String) (default : α) : α :=
+  match t.find? (·.1 == b) with
+  | some e => e.2
+  | none => default
+
+def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
+  let bounds ← j.getObjValAs? (List String) "bounds"
+  let declared ← j.getObjValAs? (List String) "declared"
+  let refines ← j.getObjValAs? (List (String × String)) "refines"
+  let meets ← (← j.getObjValAs? (Array Json) "meets").toList.mapM readMeet
+  let handles ← readTable (α := List String) j "handles" "handles"
+  let native ← readTable (α := List String) j "native" "relations"
+  let covers ← readTable (α := List (List String)) j "covers" "cells"
+  for b1 in bounds do
+    for b2 in bounds do
+      unless meets.any (fun m => m.1 == b1 && m.2.1 == b2) do
+        throw s!"no meet given for {b1} and {b2}"
+  for d in declared do
+    unless handles.any (·.1 == d) do throw s!"no handles given for {d}"
+  return {
+    bounds := bounds
+    bot := ← j.getObjValAs? String "bot"
+    declared := fun d => memB d declared
+    refines := fun b' b => memB (b', b) refines
+    meet := fun b1 b2 =>
+      match meets.find? (fun m => m.1 == b1 && m.2.1 == b2) with
+      | some m => m.2.2
+      | none => .unknown
+    handles := fun d => lookup handles d []
+    native := fun d rel => memB rel (lookup native d [])
+    covers := fun b => lookup covers b []
+  }
+
+def readState (j : Json) : Except String (State String × List (Item String)) := do
+  let alg ← readAlgebra (← j.getObjVal? "algebra")
+  let observations ← (← j.getObjValAs? (Array Json) "observations").toList.mapM fun o => do
+    return (⟨← o.getObjValAs? String "boundary", ← readPol (← o.getObjValAs? String "polarity"),
+      ← readItem [] (← o.getObjVal? "item")⟩ : Observation String)
+  let incompatibilities ← (← j.getObjValAs? (Array Json) "incompatibilities").toList.mapM fun c => do
+    return (⟨← c.getObjValAs? String "boundary", ← readItem [] (← c.getObjVal? "left"),
+      ← readItem [] (← c.getObjVal? "right")⟩ : Incompatibility String)
+  let collapses ← (← j.getObjValAs? (Array Json) "collapses").toList.mapM fun c => do
+    return (⟨← c.getObjValAs? String "boundary", ← readItem [] (← c.getObjVal? "item")⟩ :
+      Collapse String)
+  let closed ← j.getObjValAs? (List String) "closedDomains"
+  let history ← readItems j "history"
+  let queries ← readItems j "queries"
+  return (⟨alg, observations, incompatibilities, collapses, closed, history⟩, queries)
+
+/-! ## Writing -/
+
+def writePol : Pol → Json
+  | .pos => "+"
+  | .neg => "-"
+
+def writeTerm : Term String → Json
+  | .fvar h => Json.mkObj [("handle", h)]
+  | .bvar i => Json.mkObj [("bound", i)]
+
+/-- A locally nameless item in the shape of `src/syntax.ts`, without variable names. -/
+partial def writeItem : Item String → Json
+  | .atom rel roles =>
+    Json.mkObj [("kind", "atom"), ("relation", rel), ("roles", Json.arr (roles.toArray.map fun r =>
+      match r.2 with
+      | .fvar h => Json.mkObj [("role", r.1), ("handle", h)]
+      | .bvar i => Json.mkObj [("role", r.1), ("bound", i)]))]
+  | .bot => Json.mkObj [("kind", "bottom")]
+  | .equiv d l r => Json.mkObj [("kind", "equiv"), ("boundary", d), ("left", writeTerm l), ("right", writeTerm r)]
+  | .flip a => Json.mkObj [("kind", "flip"), ("inner", writeItem a)]
+  | .and a c => Json.mkObj [("kind", "and"), ("left", writeItem a), ("right", writeItem c)]
+  | .or a c => Json.mkObj [("kind", "or"), ("left", writeItem a), ("right", writeItem c)]
+  | .imp a c => Json.mkObj [("kind", "implies"), ("antecedent", writeItem a), ("consequent", writeItem c)]
+  | .quant k d body =>
+    Json.mkObj [("kind", if k = .all then "forall" else "exists"), ("domain", d), ("body", writeItem body)]
+  | .quantC k d body δ =>
+    Json.mkObj [("kind", if k = .all then "forall" else "exists"), ("domain", d), ("body", writeItem body),
+      ("domainConstraint", writeItem δ)]
+  | .refl lv st b j t =>
+    let judgment : String × Json := match j with
+      | .pol p => ("targetPolarity", writePol p)
+      | .status s => ("targetStatus", toJson s)
+    Json.mkObj (([("kind", toJson "refl"), ("reflectedLevel", toJson lv), ("targetBoundary", toJson b),
+      judgment, ("targetItem", writeItem t)] : List (String × Json)) ++
+      (st.toList.map fun n => ("targetStage", toJson n)))
+  | .ref n => Json.mkObj [("kind", "ref"), ("name", n)]
+
+def errorJson : PiError String → Json
+  | .observationBoundary b => err "observationBoundary" s!"observation on {b}, outside 𝔅(Σ)"
+  | .positiveBottom b => err "positiveBottom" s!"+⊥ observed on {b}"
+  | .incompatibilityBoundary b => err "incompatibilityBoundary" s!"incompatibility on {b}, outside 𝔅(Σ)"
+  | .collapseBoundary b => err "collapseBoundary" s!"collapse on {b}, outside 𝔅(Σ)"
+  | .closedDomain d => err "closedDomain" s!"closure of {d}, not declared"
+  | .itemBoundary d => err "itemBoundary" s!"an item names {d}, not declared"
+  | .notLocallyClosed a => err "notLocallyClosed" s!"an item is not closed: {(writeItem a).compress}"
+  | .notConverged => err "notConverged" "U(Σ, Q) did not close within its bound"
+  | .meetOutside b1 b2 m => err "meetOutside" s!"{b1} and {b2} overlap at {m}, outside 𝔅(Σ)"
+  | .ambiguousMeet cuts =>
+    Json.mkObj [("error", Json.mkObj [("kind", "ambiguousMeet"),
+      ("message", s!"{cuts.length} Scoped Cut instances need an ambiguous meet"),
+      ("cuts", Json.arr (cuts.toArray.map fun c =>
+        Json.mkObj [("b1", c.b1), ("b2", c.b2), ("antecedent", writeItem c.ant),
+          ("implication", writeItem c.imp)]))])]
+where
+  err (kind message : String) : Json := Json.mkObj [("error", Json.mkObj [("kind", kind), ("message", message)])]
+
+/-- The value of every atom of every slot, from the model `wfs P`. -/
+def slotValues (P : Program (PiAtom String)) (bounds : List String) (U : List (Item String)) :
+    Array Json := Id.run do
+  let w := wfs P
+  let tru : Std.HashSet (PiAtom String) := Std.HashSet.ofList w.1
+  let notFalse : Std.HashSet (PiAtom String) := Std.HashSet.ofList w.2
+  let letter (x : PiAtom String) : Char :=
+    if tru.contains x then 't' else if notFalse.contains x then 'u' else 'f'
+  let mut out : Array Json := #[]
+  for b in bounds do
+    for a in U do
+      out := out.push (Json.str (String.ofList [letter (.record b .pos a), letter (.record b .neg a),
+        letter (.live b .pos a), letter (.live b .neg a), letter (.coll b a), letter (.obs b a)]))
+  return out
+
+def run (j : Json) : Except String Json := do
+  let (σ, Q) ← readState j
+  let maxRules : Option Nat := (optField j "maxRules").bind fun v => (fromJson? v).toOption
+  match evalPi σ Q with
+  | .error e => return errorJson e
+  | .ok P =>
+    if let some m := maxRules then
+      if P.length > m then
+        return Json.mkObj [("skipped", Json.mkObj [("reason", "rules"), ("rules", P.length), ("limit", m)])]
+    let U := univ σ Q
+    return Json.mkObj [("ok", Json.mkObj [("boundaries", toJson σ.alg.bounds),
+      ("universe", Json.arr (U.toArray.map writeItem)), ("rules", P.length),
+      ("values", Json.arr (slotValues P σ.alg.bounds U))])]
+
+partial def readAll (s : IO.FS.Stream) (acc : String) : IO String := do
+  let line ← s.getLine
+  if line.isEmpty then return acc else readAll s (acc ++ line)
+
+def main : IO UInt32 := do
+  let input ← readAll (← IO.getStdin) ""
+  match Json.parse input >>= run with
+  | .ok out =>
+    IO.println out.compress
+    return 0
+  | .error e =>
+    IO.eprintln s!"pieval: {e}"
+    return 1
