@@ -1,0 +1,65 @@
+name: formal
+
+# Builds the Lean 4 proofs of formal/ (formal-lean-sealing in docs/design-review.md), checks that
+# no declaration of the package depends on an axiom beyond propext and Quot.sound, and runs the
+# `wfs` executable on its test cases. It runs on every pull request with no `paths:` filter, so
+# that its job, "formal", can become a required check of `main`: a required check that never
+# reports holds the pull request. Pushes to main are checked as they land.
+#
+# The organization allows only GitHub's own actions, pinned by full commit SHA, so the Lean
+# toolchain is not installed by leanprover/lean-action or by elan: the step below downloads the
+# release that formal/lean-toolchain names from GitHub and checks its SHA-256 before using it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Lets a run be started by hand when a push event never triggered one.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  formal:
+    name: formal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Must match formal/lean-toolchain; the install step fails otherwise. The digest is the one
+      # GitHub publishes for the release asset lean-4.36.0-linux.tar.zst.
+      LEAN_VERSION: "4.36.0"
+      LEAN_SHA256: "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        run: |
+          set -euo pipefail
+          expected="leanprover/lean4:v${LEAN_VERSION}"
+          actual="$(tr -d '\r\n' < formal/lean-toolchain)"
+          if [ "$actual" != "$expected" ]; then
+            echo "formal/lean-toolchain names $actual, the workflow pins $expected" >&2
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/lean.tar.zst"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux.tar.zst"
+          echo "${LEAN_SHA256}  ${archive}" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/lean"
+          tar --zstd -xf "$archive" -C "$RUNNER_TEMP/lean"
+          lean_bin="$(dirname "$(find "$RUNNER_TEMP/lean" -path '*/bin/lean' -type f | head -n 1)")"
+          echo "$lean_bin" >> "$GITHUB_PATH"
+      - name: Show the toolchain
+        run: |
+          lean --version
+          lake --version
+      - name: Build the proofs and the wfs executable
+        working-directory: formal
+        run: lake build
+      - name: Check axioms
+        working-directory: formal
+        run: lake env lean scripts/AxiomCheck.lean
+      - name: Run the wfs test cases
+        run: bash formal/scripts/test-wfs.sh
