@@ -50,7 +50,7 @@ A state whose program needs an ambiguous meet has no program (the kernel and the
 node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 ```
 
-`UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` act as in the differential suite. The comparison tests the oracle's evaluation, not its reading of item 14: the program is the oracle's own. Checking the reading is for the Lean translation of `Π(Σ)` below, once the comparison runs it.
+`UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` act as in the differential suite. The comparison tests the oracle's evaluation, not its reading of item 14: the program is the oracle's own. The reading is checked by the three-way comparison of the Lean translation of `Π(Σ)` below.
 
 ## Phase 2: `Π(Σ)` in Lean
 
@@ -64,9 +64,11 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Universe.lean` | `univ σ Q`, U(Σ, Q) grown by rounds within a bound, and `universeClosed`, which checks that it closed. |
 | `ULFormal/Pi/Program.lean` | The rule instances of item 14's table, `pi σ Q`, and the checked entry point `evalPi`. |
 | `ULFormal/Pi/Shape.lean` | The shape of the rules of `Π(Σ)` (below). |
-| `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, and a rule of a concrete program for each shape lemma with a premise (`nonvacuous_*`). |
+| `ULFormal/Pi/MT1.lean` | MT-1 read for `Π(Σ)` (below). |
+| `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, a rule of a concrete program for each shape lemma with a premise, and a state that meets the premise of each MT-1 reading (`nonvacuous_*`). |
+| `PiMain.lean` | The `pieval` executable (below). |
 
-A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16) or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it.
+A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16), an algebra in which two boundaries of 𝔅(Σ) are known to overlap at a meet outside 𝔅(Σ) (item 4 makes that meet a declared boundary other than `⊥_B`, so a member of 𝔅(Σ): A1, A26), or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it. Every program it returns is `pi σ Q` (`evalPi_ok`).
 
 The shape lemmas hold for every state `σ` and list of items `U`; `pi σ Q` is `piOn σ (univ σ Q)`:
 
@@ -78,7 +80,46 @@ The shape lemmas hold for every state `σ` and list of items `U`; `pi σ Q` is `
 - `piOn_atoms`: every atom of every rule lies in 𝔅(Σ) × U.
 - `piOn_live_twin`: a `live` rule has only `live` premises, and `Π(Σ)` holds the `rec` rule of the same instance, whose premises are the same records.
 
-The `wfs` executable does not read Σ yet, and `pi` is neither compared with the oracle and the kernel nor read through MT-1 yet; both are the next step of phase 2.
+## Phase 2: MT-1 for `Π(Σ)`
+
+`ULFormal/Pi/MT1.lean` reads MT-1 for `pi σ Q`, for every state `σ` and query list `Q`:
+
+- **MT-1 (1)** — `pi_mt1_wfm_exists_unique`, `pi_mt1_alternating_fixpoint`, `pi_mt1_iteration_bound`: `Π(Σ)` has exactly one well-founded model, `wfs (pi σ Q)` computes it, and the computation is bounded by the number of rules of the ground instantiation, as in phase 1.
+- **MT-1 (2)** — `pi_mt1_cycle_false`: atoms of `Π(Σ)` that support each other only through cycles are false. `pi_mt1_underivable_false`: an atom with no derivation from the facts of `Π(Σ)`, even with every `not obs(…)` literal read as satisfied, is false. The facts are the rules with an empty body, which come from the instances of item 14 with no premise, such as Base, Structural and the structural reflexivity of `≈`; which instances these are is not classified in Lean.
+- **MT-1 (3)** — `pi_mt1_collision_free`: if every `coll` atom is false in the well-founded model, the model is two-valued, every `obs` atom is false (`pi_obs_false`), and the model is the least model of `(pi σ Q).positive`. `piOn_neg_obs` makes every negative literal a `not obs(…)` literal, so `positive` deletes exactly those.
+
+Parts 1 and 2 are the general theorems of phase 1 applied to `pi σ Q`; part 3 rests on `piOn_neg` and `piOn_obs`. `nonvacuous_pi_cycle_false` and `nonvacuous_pi_underivable_false` meet the premises of part 2 with `+(P → C)` and `+(C → P)` alone, and `nonvacuous_pi_collision_free` the premise of part 3 with a state that closes a domain; in `symmetric_undetermined` the premise fails and the model is not two-valued.
+
+## Phase 2: the `pieval` executable and the three-way comparison
+
+`pieval` reads Σ and `Q` as JSON on standard input, builds `Π(Σ)` with its own translation `evalPi`, computes the well-founded model with `wfs`, and prints it; by `evalPi_ok`, the theorems about `pi σ Q` hold of the program it evaluates.
+
+```text
+{"algebra": {"bounds", "bot", "declared", "refines", "meets", "handles", "native", "covers"},
+ "observations", "incompatibilities", "collapses", "closedDomains", "history", "queries", "maxRules"?}
+{"ok": {"boundaries": [...], "universe": [...], "rules": n, "values": ["ffttff", ...]}}
+```
+
+The algebra comes as tables: 𝔅(Σ), `⊥_B` and the declared boundaries, the refinement pairs, the overlap of every pair of 𝔅(Σ) (`overlap` with its meet, `disjoint`, `unknown` or `ambiguous`), the handles of every declared boundary, the native relations, and the witnessed covers; `pieval` refuses a table with a pair or a boundary missing. Items take the JSON form of the TypeScript kernel (`src/syntax.ts`), and a bound variable's name becomes the index of its binder. The universe is printed locally nameless (`{"bound": i}` or `{"handle": h}` at each handle position, no variable on a quantifier), and `values` holds one entry per slot, boundary by boundary in the order of `boundaries` and `universe`: six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`, `coll(B, A)` and `obs(B, A)`. An error of `evalPi` prints `{"error": {"kind", "message", "cuts"?}}`, listing every Scoped Cut instance that needs an ambiguous meet; a program of more than `maxRules` rules is not evaluated and prints `{"skipped": …}`. Malformed input is reported on standard error with exit code 1.
+
+[`test/formal/lean-pi.ts`](../test/formal/lean-pi.ts) gives every seeded state of the differential suites to `pieval`, with the boundaries read from the kernel's boundary system, and requires
+
+- U(Σ, Q) of Lean and of the oracle to be the same set of α-classes, and the `rec`, `live`, `coll` and `obs` values of every row of the oracle to equal those of the Lean slot of its α-class, and
+- the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean values to equal the kernel's, for every slot.
+
+Items are matched by α-class, under a key that sorts each atom's roles itself, so the comparison holds both while no state holds two members of one α-class and once the oracle and the kernel identify α-equivalent items and the differential states include such members.
+
+`pi` reads overlaps and meets only through `BoundaryAlgebra`, and `evalPi` checks only the meets that Scoped Cut needs. The three other places where item 14 needs a meet are outside `Π(Σ)`: judging a registered cover and a base change belong to the provider of the witnessed covers, here the oracle's ⊆-minimal witnessed covers, which the script checks equal to the kernel's; the reporting of `OverlapUnknown` reads the model. A state on which the kernel and the oracle stop at an ambiguous meet is compared by where the oracle stops:
+
+- at a Scoped Cut instance: Lean must report the same error, with the oracle's pair among its instances;
+- at the reporting of `OverlapUnknown`: Lean must find no Scoped Cut that needs an ambiguous meet;
+- at judging a cover or at a base change: Lean has no covers to read, and the state is skipped.
+
+A program of more than `UL_PI_MAX_RULES` rules (default 200,000) is skipped as well. The script prints every skip with its reason and fails when no state is compared, no atom is undefined, or no ambiguous Scoped Cut is matched. With the default suites, 290 of the 320 states agree (927,000 rules in all), 1 reports the same ambiguous Scoped Cut, 6 stop only at the reporting of `OverlapUnknown`, and 23 are skipped at a base change; none exceeds the rule limit. The run takes about a minute and a half. From the repository root, after `lake build`:
+
+```bash
+node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
+```
 
 ## Building
 
@@ -90,4 +131,4 @@ lake env lean scripts/AxiomCheck.lean
 bash scripts/test-wfs.sh
 ```
 
-[`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps, then the comparison above, on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.
+[`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps, then the two comparisons above, on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.
