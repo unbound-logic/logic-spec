@@ -4,6 +4,10 @@ import ULFormal.Semantics
 import ULFormal.AltFixpoint
 import ULFormal.MT1
 import ULFormal.Examples
+import ULFormal.Pi.Item
+import ULFormal.Pi.Boundary
+import ULFormal.Pi.State
+import ULFormal.Pi.Universe
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
