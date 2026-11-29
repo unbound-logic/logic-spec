@@ -474,6 +474,26 @@ export function computeItemLevel(
   }
 }
 
+/**
+ * True when `level` is a stratification level, a natural number (core.md §1 item 3). A level
+ * outside ℕ, such as NaN, makes every stratification comparison false, so each check that reads
+ * a level asks this first (audit-reflection-level-domain).
+ */
+export function isNaturalLevel(level: number): boolean {
+  return Number.isInteger(level) && level >= 0;
+}
+
+/** True when every reflection within `item`, `item` itself included, reflects at a natural level. */
+export function reflectionLevelsAreNatural(item: Item): boolean {
+  let natural = true;
+  walkItem(item, (node) => {
+    if (node.kind === "refl" && !isNaturalLevel(node.reflectedLevel)) {
+      natural = false;
+    }
+  });
+  return natural;
+}
+
 type DependencyEdge = {
   readonly from: string;
   readonly to: string;
@@ -494,8 +514,17 @@ export function checkRecursiveDefinitionSystem(
   const allLevels = new Map<string, number>(externalLevels);
   const definedNames = new Set<string>();
 
+  for (const [name, level] of externalLevels) {
+    if (!isNaturalLevel(level)) {
+      return {
+        ok: false,
+        violation: "stratification-violation",
+        reason: `External name "${name}" has invalid level ${level}; level must be a non-negative integer.`,
+      };
+    }
+  }
   for (const def of defs) {
-    if (!Number.isInteger(def.level) || def.level < 0) {
+    if (!isNaturalLevel(def.level)) {
       return {
         ok: false,
         violation: "stratification-violation",
@@ -577,6 +606,13 @@ export function checkRecursiveDefinitionSystem(
           return walkNode(node.body, inAntecedent, inFlip, inDomainConstraint);
         }
         case "refl": {
+          if (!isNaturalLevel(node.reflectedLevel)) {
+            return {
+              ok: false,
+              violation: "stratification-violation",
+              reason: `Definition "${def.name}" reflects at invalid level ${node.reflectedLevel}; level must be a non-negative integer.`,
+            };
+          }
           const targetLevel = computeItemLevel(node.targetItem, allLevels);
           if (targetLevel > node.reflectedLevel || node.reflectedLevel >= def.level) {
             return {

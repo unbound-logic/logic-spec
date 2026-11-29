@@ -21,6 +21,7 @@ import {
   implies,
   itemKey,
   or,
+  reflectionLevelsAreNatural,
   substituteHandle,
   type Item,
   type Polarity,
@@ -1209,8 +1210,16 @@ function verifyRoot(
             reason: `Cross-stage reflection target stage ${targetStage} must satisfy 0 <= t < current stage ${engine.stage}.`,
           };
         }
+        // A level outside ℕ, of this reflection or of one within it, makes the comparison below false.
+        if (!reflectionLevelsAreNatural(node.reflItem)) {
+          return {
+            ok: false,
+            violation: "stratification-violation",
+            reason: `Reflection ${itemKey(node.reflItem)} holds a level outside the natural numbers.`,
+          };
+        }
         const requiredLevel = computeItemLevel(targetItem);
-        if (!Number.isInteger(reflectedLevel) || reflectedLevel < requiredLevel) {
+        if (reflectedLevel < requiredLevel) {
           return {
             ok: false,
             violation: "stratification-violation",

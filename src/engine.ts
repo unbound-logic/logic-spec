@@ -24,6 +24,7 @@ import {
   implies,
   itemKey,
   or,
+  reflectionLevelsAreNatural,
   substituteHandle,
   type Item,
   type Polarity,
@@ -1228,7 +1229,8 @@ export class InquiryEngine {
       if (!Number.isInteger(it.targetStage) || it.targetStage < 0 || it.targetStage >= record.stage) {
         continue;
       }
-      if (!Number.isInteger(it.reflectedLevel) || it.reflectedLevel < computeItemLevel(it.targetItem)) {
+      // A level outside ℕ, of this reflection or of one within it, makes the comparison below false.
+      if (!reflectionLevelsAreNatural(it) || it.reflectedLevel < computeItemLevel(it.targetItem)) {
         continue;
       }
       if (!this.isReflectionWellScopedAtStage(it.targetStage, it.targetBoundary, it.targetItem)) {
