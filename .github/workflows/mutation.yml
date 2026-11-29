@@ -20,9 +20,10 @@ name: mutation
 # - list: the mutants within `mutate`'s Stryker patterns, for a rerun after a change of tests alone.
 #
 # The plan job lists the mutants with Stryker's own instrumenter, times the tests without a mutant
-# as a shard runs them, four at once, and deals the mutants to as many shards as that time needs at
-# 30 minutes each, at most 16, so that each shard's count of mutants stays near the mean
-# (scripts/mutation/plan.mjs). Each shard runs exactly its share; the report job merges the shards
+# as a shard runs them, four at once, starts Stryker once in a dry run that runs no mutant, so that
+# a run of any scope, an empty one included, fails when Stryker itself cannot start, and deals the
+# mutants to as many shards as that time needs at 30 minutes each, at most 16, so that each shard's
+# count of mutants stays near the mean (scripts/mutation/plan.mjs). Each shard runs exactly its share; the report job merges the shards
 # and checks them against the plan (scripts/mutation/report.mjs).
 
 on:
@@ -75,6 +76,7 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
+      stryker: ${{ steps.stryker.outputs.stryker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,6 +126,24 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ $((2 * file_slow)) -gt "$file_ms" ]; then echo "::warning::the slowest test file took $file_slow ms with $CONCURRENCY at once, more than half the $file_ms ms bound"; fi
           if [ $((2 * test_slow)) -gt "$test_ms" ]; then echo "::warning::the slowest test took $test_slow ms with $CONCURRENCY at once, more than half the $test_ms ms bound"; fi
+      - name: Start Stryker once, running no mutant
+        id: stryker
+        # A dry run instruments src/, builds Stryker's sandbox and runs the tests in it once, as a
+        # shard does before its first mutant, and runs no mutant. It runs whatever the scope holds,
+        # so a change that leaves Stryker unable to start, such as a dependency update, fails the
+        # run of its own pull request rather than that of the next pull request that changes src/.
+        # The tests passed without Stryker above, so a failure here is Stryker's own.
+        run: |
+          start=$(date +%s)
+          if npx stryker run --dryRunOnly --concurrency "$CONCURRENCY"; then
+            echo "stryker=started" >> "$GITHUB_OUTPUT"
+            echo "Stryker started: its dry run, which runs no mutant, took $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "stryker=failed" >> "$GITHUB_OUTPUT"
+            echo "Stryker itself cannot start: its dry run, which runs no mutant, failed." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Stryker itself cannot start: its dry run, which runs no mutant, failed; this step's log says why"
+            exit 1
+          fi
       - name: Deal the mutants to the shards the time needs
         id: plan
         env:
@@ -223,13 +243,14 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           SHARDS_RESULT: ${{ needs.mutate.result }}
+          STRYKER_RESULT: ${{ needs.plan.outputs.stryker }}
           # Set only by a caller (workflow_call); a dispatch has no such input, and reports alone.
           GATE: ${{ inputs.gate }}
         run: |
           gate=()
           if [ "$GATE" = true ]; then gate=(--gate); fi
           status=0
-          node scripts/mutation/report.mjs --plan "$RUNNER_TEMP/plan" --reports "$RUNNER_TEMP/reports" --out "$RUNNER_TEMP/report" --plan-result "$PLAN_RESULT" --shards-result "$SHARDS_RESULT" "${gate[@]}" > /dev/null || status=$?
+          node scripts/mutation/report.mjs --plan "$RUNNER_TEMP/plan" --reports "$RUNNER_TEMP/reports" --out "$RUNNER_TEMP/report" --plan-result "$PLAN_RESULT" --shards-result "$SHARDS_RESULT" --stryker-result "$STRYKER_RESULT" "${gate[@]}" > /dev/null || status=$?
           cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -30,7 +30,7 @@ const reported = (m, status, id) => ({
  * Runs the report on a diff plan of `mutants`, each paired with the status shard 0 reports for it
  * (null: the shard does not report it), and returns its exit code, summary and error output.
  */
-function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success", shardsResult } = {}) {
+function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success", shardsResult, strykerResult } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-report-"));
   const plan = path.join(root, "plan");
   const reports = path.join(root, "reports");
@@ -58,6 +58,7 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
   }
   const args = [REPORT, "--plan", plan, "--reports", reports, "--out", out, "--plan-result", planResult];
   args.push("--shards-result", shardsResult ?? (mutants.length === 0 ? "skipped" : "success"));
+  if (strykerResult !== undefined) args.push("--stryker-result", strykerResult);
   if (gate) args.push("--gate");
   const result = spawnSync(process.execPath, args, { encoding: "utf8" });
   return { status: result.status, summary: fs.readFileSync(path.join(out, "summary.md"), "utf8"), stderr: result.stderr };
@@ -107,6 +108,24 @@ test("the gate passes a diff that holds no mutant", () => {
   assert.equal(result.status, 0, result.summary);
   assert.match(result.summary, /Nothing to mutate/);
   assert.match(result.summary, /\*\*The gate passes\.\*\*/);
+});
+
+test("the gate fails and says so when Stryker itself cannot start, whatever the scope holds", () => {
+  // The plan job fails at its dry run, so the plan's result is a failure too.
+  const failed = run([], { gate: true, planResult: "failure", strykerResult: "failed" });
+  assert.equal(failed.status, 1);
+  assert.match(failed.summary, /### Problems\n\n- Stryker itself cannot start: the plan job's dry run, which runs no mutant, failed/);
+  assert.match(failed.summary, /The gate fails: the run does not stand/);
+  // The problem stands on its own, even beside a plan that succeeded.
+  const alone = run([], { gate: true, strykerResult: "failed" });
+  assert.equal(alone.status, 1);
+  assert.match(alone.summary, /Stryker itself cannot start/);
+  // A dry run that started, or a run without the result, adds nothing.
+  for (const strykerResult of ["started", ""]) {
+    const started = run([], { gate: true, strykerResult });
+    assert.equal(started.status, 0, started.summary);
+    assert.doesNotMatch(started.summary, /Stryker itself/);
+  }
 });
 
 test("the gate fails when the run does not stand: a failed plan, a failed shard, a missing mutant", () => {
