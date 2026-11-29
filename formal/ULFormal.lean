@@ -10,6 +10,7 @@ import ULFormal.Pi.State
 import ULFormal.Pi.Universe
 import ULFormal.Pi.Program
 import ULFormal.Pi.Shape
+import ULFormal.Pi.MT1
 import ULFormal.Pi.Examples
 
 /-!
