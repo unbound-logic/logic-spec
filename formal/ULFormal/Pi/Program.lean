@@ -347,8 +347,14 @@ inductive PiError (N : Type) where
   | notLocallyClosed (a : Item N)
   /-- `univ σ Q` is not closed under one more round. -/
   | notConverged
-  /-- A Scoped Cut instance needs an ambiguous meet (A31, A40). -/
-  | ambiguousMeet (cut : AmbiguousCut N)
+  /-- Two boundaries of `𝔅(Σ)` are known to overlap at a meet outside `𝔅(Σ)`. Item 4 makes the
+  meet of a known overlap one of the pair, a registered meet or the one maximal common
+  sub-boundary, a declared boundary other than `⊥_B` and so a member of `𝔅(Σ)` (A1, A26): the
+  algebra describes no valid `Σ` (A16). -/
+  | meetOutside (b1 b2 m : N)
+  /-- Scoped Cut instances that need an ambiguous meet (A31, A40): every instance over an ambiguous
+  pair whose `Live` premises are both true in `Γ(∅)`. -/
+  | ambiguousMeet (cuts : List (AmbiguousCut N))
   deriving Repr
 
 /-- The boundary an item of `U(Σ, Q)` needs declared: the domain of a quantifier, the subscript of
@@ -374,22 +380,52 @@ def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := d
   for a in σ.tracked ++ Q do
     unless a.lcAt 0 do throw (.notLocallyClosed a)
 
-/-- The checked `Π(Σ)`: an error for an invalid state, for a universe that did not close within
-its fuel, or for a Scoped Cut instance over an ambiguous pair whose `Live` premises are both true in
-`Γ(∅)` (item 14, Role; A31, A40); otherwise `pi σ Q`. -/
-def evalPi (σ : State N) (Q : List (Item N)) : Except (PiError N) (Program (PiAtom N)) := do
+/-- The Scoped Cut instances over ambiguous pairs whose `Live` premises are both in `G`. -/
+def firingCuts (A : BoundaryAlgebra N) (U : List (Item N)) (G : List (PiAtom N)) :
+    List (AmbiguousCut N) :=
+  (ambiguousCuts A U).filter fun cut =>
+    memB (PiAtom.live cut.b1 .pos cut.ant) G && memB (PiAtom.live cut.b2 .pos cut.imp) G
+
+/-- The checks of `evalPi` on `σ`, `Q`, the universe `U = univ σ Q` and the program
+`P = piOn σ U`. -/
+def checkPi (σ : State N) (Q : List (Item N)) (U : List (Item N)) (P : Program (PiAtom N)) :
+    Except (PiError N) Unit := do
   checkState σ Q
-  unless universeClosed σ Q do throw .notConverged
-  let U := univ σ Q
+  let A := σ.alg
+  for b1 in A.bounds do
+    for b2 in A.bounds do
+      match A.meet b1 b2 with
+      | .overlap m => unless memB m A.bounds do throw (.meetOutside b1 b2 m)
+      | _ => pure ()
+  unless subB (growU A A.allHandles U) U do throw .notConverged
   for a in U do
     for d in a.needsBoundary.toList do
-      unless σ.alg.declared d do throw (.itemBoundary d)
+      unless A.declared d do throw (.itemBoundary d)
+  let cuts := firingCuts A U (gamma P [])
+  unless cuts.isEmpty do throw (.ambiguousMeet cuts)
+
+/-- The checked `Π(Σ)`: an error for an invalid state, for a known overlap of two boundaries of
+`𝔅(Σ)` at a meet outside it, for a universe that did not close within its fuel, or for the Scoped
+Cut instances over ambiguous pairs whose `Live` premises are both true in `Γ(∅)` (item 14, Role;
+A31, A40); otherwise `pi σ Q` (`evalPi_ok`).
+
+Item 14 names three other places that need a meet: the reporting of `OverlapUnknown`, the
+judgment of a registered cover, and a base change. None is part of `Π(Σ)`: the covers stand behind
+`BoundaryAlgebra.covers`, whose provider judges them, and the reporting reads the model. -/
+def evalPi (σ : State N) (Q : List (Item N)) : Except (PiError N) (Program (PiAtom N)) :=
+  let U := univ σ Q
   let P := piOn σ U
-  let G := gamma P []
-  for cut in ambiguousCuts σ.alg U do
-    if memB (PiAtom.live cut.b1 .pos cut.ant) G && memB (PiAtom.live cut.b2 .pos cut.imp) G then
-      throw (.ambiguousMeet cut)
-  return P
+  (checkPi σ Q U P).map fun _ => P
+
+/-- A program `evalPi` returns is `pi σ Q`, so what holds of `pi σ Q` holds of the program the
+`pieval` executable evaluates. -/
+theorem evalPi_ok {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)}
+    (h : evalPi σ Q = .ok P) : P = pi σ Q := by
+  unfold evalPi at h
+  dsimp only at h
+  cases hc : checkPi σ Q (univ σ Q) (piOn σ (univ σ Q)) with
+  | error e => rw [hc] at h; cases h
+  | ok u => rw [hc] at h; cases h; rfl
 
 end Instances
 
