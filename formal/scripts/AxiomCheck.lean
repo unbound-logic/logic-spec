@@ -75,4 +75,9 @@ open ULFormal.Pi in
 #check_axioms piOn_cases piOn_neg piOn_live piOn_record piOn_coll piOn_coll_mem piOn_obs
   piOn_obs_mem piOn_obs_not_pos piOn_coll_pos piOn_atoms piOn_live_twin
 
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- Π(Σ) examples and non-vacuity witnesses.
+#check_axioms symmetric_undetermined inherited_quarantined alphaVariants_collide
+  ambiguousCut_error ambiguousUnused_checked nonvacuous_live nonvacuous_obs nonvacuous_coll
+
 #check_all_axioms
