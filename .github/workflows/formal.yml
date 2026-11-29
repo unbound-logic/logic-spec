@@ -1,8 +1,10 @@
 name: formal
 
 # Builds the Lean 4 proofs of formal/ (formal-lean-sealing in docs/design-review.md), checks that
-# no declaration of the package depends on an axiom beyond propext and Quot.sound, and runs the
-# `wfs` executable on its test cases. It runs on every pull request with no `paths:` filter, so
+# no declaration of the package depends on an axiom beyond propext and Quot.sound, runs the `wfs`
+# executable on its test cases, and has it evaluate the Π(Σ) oracle's ground program of every
+# seeded differential state, whose model must agree with the oracle's and the kernel's
+# (test/formal/lean-wfs.ts). It runs on every pull request with no `paths:` filter, so
 # that its job, "formal", can become a required check of `main`: a required check that never
 # reports holds the pull request. Pushes to main are checked as they land.
 #
@@ -63,3 +65,10 @@ jobs:
         run: lake env lean scripts/AxiomCheck.lean
       - name: Run the wfs test cases
         run: bash formal/scripts/test-wfs.sh
+      # The comparison script imports only node: modules and the repository's own TypeScript,
+      # which Node 24 runs directly, so it needs no npm ci.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Compare the wfs models with the oracle and the kernel on the differential states
+        run: node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
