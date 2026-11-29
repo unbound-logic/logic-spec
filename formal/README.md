@@ -6,7 +6,7 @@ This package proves the statements below about Lean definitions. Whether such a 
 
 ## Phase 1: MT-1 for finite ground normal programs
 
-`Π(Σ)` of `spec/core.md` §5 item 14 is a finite ground normal program. Phase 1 proves MT-1 for every such program; the translation of `Π(Σ)` into a `Program` comes in phase 2.
+`Π(Σ)` of `spec/core.md` §5 item 14 is a finite ground normal program. Phase 1 proves MT-1 for every such program; phase 2 translates `Π(Σ)` into a `Program` (below).
 
 | Module | Content |
 | :--- | :--- |
@@ -50,7 +50,35 @@ A state whose program needs an ambiguous meet has no program (the kernel and the
 node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 ```
 
-`UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` act as in the differential suite. The comparison tests the oracle's evaluation, not its reading of item 14: the program is the oracle's own. Checking the reading is the part of phase 2 that translates `Π(Σ)` in Lean.
+`UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` act as in the differential suite. The comparison tests the oracle's evaluation, not its reading of item 14: the program is the oracle's own. Checking the reading is for the Lean translation of `Π(Σ)` below, once the comparison runs it.
+
+## Phase 2: `Π(Σ)` in Lean
+
+`ULFormal/Pi/` translates the evaluation program of item 14 into a `Program`, following item 14 and the clean-room oracle's readings A1–A42 ([`test/oracle/AMBIGUITIES.md`](../test/oracle/AMBIGUITIES.md)), which the doc comments cite where they apply.
+
+| Module | Content |
+| :--- | :--- |
+| `ULFormal/Pi/Item.lean` | Items of G3, locally nameless: a handle position holds a handle or the de Bruijn index of an enclosing quantifier, which keeps no name for its variable, so two items that differ only in the names of their bound variables are equal (decided by the maintainer on 2026-11-29). `Item.open` instantiates a quantifier body; `Item.canon` lists every atom's roles in a fixed order. Names are values of one type `N`: strings in an executable, numbers in proofs. |
+| `ULFormal/Pi/Boundary.lean` | `BoundaryAlgebra`, the interface through which `Π(Σ)` reads the boundaries: 𝔅(Σ), `⊥_B`, the declared boundaries, refinement, the three-valued overlap with its meet or an ambiguous meet, `Dom`, the native relations and the witnessed covers. It is plain data and states no law of item 4. |
+| `ULFormal/Pi/State.lean` | The parts of Σ that `Π(Σ)` reads: base observations, incompatibilities, collapses, closed domains and the items of past transitions; the tracked items. |
+| `ULFormal/Pi/Universe.lean` | `univ σ Q`, U(Σ, Q) grown by rounds within a bound, and `universeClosed`, which checks that it closed. |
+| `ULFormal/Pi/Program.lean` | The rule instances of item 14's table, `pi σ Q`, and the checked entry point `evalPi`. |
+| `ULFormal/Pi/Shape.lean` | The shape of the rules of `Π(Σ)` (below). |
+| `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, and a rule of a concrete program for each shape lemma with a premise (`nonvacuous_*`). |
+
+A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16) or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it.
+
+The shape lemmas hold for every state `σ` and list of items `U`; `pi σ Q` is `piOn σ (univ σ Q)`:
+
+- `piOn_cases`: a rule is the `rec` or the `live` rule of an instance whose conclusion and premises lie in 𝔅(Σ) × U, a `coll` rule, or an `obs` rule.
+- `piOn_neg`, `piOn_live`, `piOn_record`: negation occurs only in a `live` rule, as `not obs(B, A)` for its own conclusion `(B, p, A)`; a `rec` rule has none.
+- `piOn_coll`, `piOn_coll_mem`: the rules for `coll(B, A)` are exactly `coll(B, A) ← rec(B, +, A), rec(B, -, A)`.
+- `piOn_obs`, `piOn_obs_mem`: the rules for `obs(B, A)` are exactly `obs(B, A) ← coll(B', A)` for the `B' ∈ 𝔅(Σ)` with `B' ⊑ B`.
+- `piOn_obs_not_pos`, `piOn_coll_pos`: `obs` is never a positive premise, and `coll` is one only in the `obs` rules.
+- `piOn_atoms`: every atom of every rule lies in 𝔅(Σ) × U.
+- `piOn_live_twin`: a `live` rule has only `live` premises, and `Π(Σ)` holds the `rec` rule of the same instance, whose premises are the same records.
+
+The `wfs` executable does not read Σ yet, and `pi` is neither compared with the oracle and the kernel nor read through MT-1 yet; both are the next step of phase 2.
 
 ## Building
 
