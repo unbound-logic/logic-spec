@@ -660,13 +660,16 @@ export class BoundarySystem {
       }
     }
 
-    // The pass bound and the cell cap are resource limits, not semantics: where either would cut
-    // the closure short, report it (item 14, G6).
+    // The cell cap is a resource limit, not semantics: where it would cut the closure short, admit
+    // reports it (item 14, G6). The closure runs pass by pass until a pass admits no cover, and it
+    // terminates (audit-closure-pass-bound): each pass runs over snapshots of finite sets; admit
+    // only adds covers and never removes one; the covers of a boundary are sets of at most
+    // MAX_COVER_CELLS defined boundaries, of which there are finitely many; and baseChanged only
+    // grows. So every pass but the last adds a cover, and there are at most as many passes, less
+    // one, as there can be covers.
     const baseChanged = new Set<string>();
-    const maxPasses = 2 * this.#defined.size + 2;
-    let converged = false;
-    for (let pass = 0; pass <= maxPasses; pass++) {
-      let changed = false;
+    for (let changed = true; changed; ) {
+      changed = false;
       for (const b of this.nonEmptyBoundaries()) {
         const bCovers = covers.get(b)!;
         for (const cover of [...bCovers.values()]) {
@@ -729,15 +732,6 @@ export class BoundarySystem {
           }
         }
       }
-      if (!changed) {
-        converged = true;
-        break;
-      }
-    }
-    if (!converged) {
-      throw new Error(
-        `Cover closure did not converge within ${maxPasses + 1} passes; refusing to truncate the witnessed covers.`,
-      );
     }
 
     return [...covers.get(target)!.values()];
