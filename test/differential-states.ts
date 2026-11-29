@@ -116,11 +116,20 @@ export type Profile = {
   readonly retraction: number;
   /** Probability that a state withdraws one of its constraints. */
   readonly withdrawal: number;
+  /**
+   * The names a quantifier's variable is drawn from, so that items of one state spell bound
+   * variables differently (audit-alpha-equivalent-items). With it a state also observes one
+   * quantified item in two spellings and queries an observed item in another. Without it every
+   * variable is `x` and no draw is made, so the states of the profiles below stay as they were.
+   */
+  readonly variables?: readonly string[];
 };
 
 export const GENERAL: Profile = { conditional: 0.3, incompatibilities: [0, 2], closure: 0.4, quantifier: 0.3, sweep: 0.2, retraction: 0.4, withdrawal: 0.35 };
 export const CONFLICTS: Profile = { conditional: 0.5, incompatibilities: [1, 3], closure: 0.3, quantifier: 0.15, sweep: 0.1, retraction: 0.4, withdrawal: 0.25 };
 export const QUANTIFIERS: Profile = { conditional: 0.2, incompatibilities: [0, 1], closure: 0.6, quantifier: 0.7, sweep: 0.6, retraction: 0.3, withdrawal: 0.35 };
+/** QUANTIFIERS with variables drawn from x and y, so states hold spellings of one item. */
+export const ALPHA_VARIANTS: Profile = { ...QUANTIFIERS, variables: ["x", "y"] };
 
 export type RandomState = {
   readonly boundaries: BoundarySystem;
@@ -181,6 +190,39 @@ export function freeHandles(item: Item, bound: ReadonlySet<string>, out: Set<str
     }
     default:
       return;
+  }
+}
+
+/**
+ * The item with each quantifier's variable renamed to another of `names` that is not free in its
+ * scope, where there is one: another spelling of the same item (audit-alpha-equivalent-items).
+ */
+function respelled(item: Item, names: readonly string[], rng: Rng): Item {
+  switch (item.kind) {
+    case "flip":
+      return flip(respelled(item.inner, names, rng));
+    case "and":
+      return and(respelled(item.left, names, rng), respelled(item.right, names, rng));
+    case "or":
+      return or(respelled(item.left, names, rng), respelled(item.right, names, rng));
+    case "implies":
+      return implies(respelled(item.antecedent, names, rng), respelled(item.consequent, names, rng));
+    case "forall":
+    case "exists": {
+      const free = new Set<string>();
+      freeHandles(item.body, new Set(), free);
+      if (item.domainConstraint !== undefined) {
+        freeHandles(item.domainConstraint, new Set(), free);
+      }
+      const others = names.filter((n) => n !== item.variable && !free.has(n));
+      const name = others.length > 0 ? rng.pick(others) : item.variable;
+      const rename = (part: Item): Item => respelled(substituteHandle(part, item.variable, name), names, rng);
+      const body = rename(item.body);
+      const constraint = item.domainConstraint === undefined ? undefined : rename(item.domainConstraint);
+      return item.kind === "forall" ? forall(name, item.domain, body, constraint) : exists(name, item.domain, body, constraint);
+    }
+    default:
+      return item;
   }
 }
 
@@ -280,16 +322,17 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     return equiv(rng.pick(["B", "B1"] as const), handle(), handle());
   };
   const quantifier = (depth: number): Item => {
+    const v = profile.variables === undefined ? "x" : rng.pick(profile.variables);
     // ⊤_B ranges over every declared handle (audit-top-domain-quantifiers).
     const domain = rng.bool(0.15) ? TOP_BOUNDARY : boundary();
     const body =
       !implicationFree && depth > 0 && rng.bool(0.3)
-        ? implies(unary("P", "x"), unary("Q", "x"))
+        ? implies(unary("P", v), unary("Q", v))
         : rng.bool(0.25)
-          ? flip(unary(rng.pick(["P", "Q"] as const), "x"))
-          : unary(rng.pick(["P", "Q"] as const), "x");
-    const constraint = rng.bool(0.35) ? (rng.bool(0.5) ? unary("Q", "x") : flip(unary("Q", "x"))) : undefined;
-    return rng.bool(0.5) ? forall("x", domain, body, constraint) : exists("x", domain, body, constraint);
+          ? flip(unary(rng.pick(["P", "Q"] as const), v))
+          : unary(rng.pick(["P", "Q"] as const), v);
+    const constraint = rng.bool(0.35) ? (rng.bool(0.5) ? unary("Q", v) : flip(unary("Q", v))) : undefined;
+    return rng.bool(0.5) ? forall(v, domain, body, constraint) : exists(v, domain, body, constraint);
   };
   const compound = (depth: number): Item => {
     if (depth <= 0) {
@@ -353,6 +396,15 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
         : baseAtom();
     const polarity: Polarity = item.kind === "bottom" ? "-" : rng.bool(0.6) ? "+" : "-";
     observe(rng.bool(0.1) ? TOP_BOUNDARY : boundary(), polarity, item);
+  }
+  // Two spellings of one item (audit-alpha-equivalent-items): a quantified item observed, then
+  // observed again with its variables renamed, on the same boundary or another, with either
+  // polarity. Drawn only when the profile names variables, so other suites keep their states.
+  if (profile.variables !== undefined) {
+    const at = boundary();
+    const item = quantifier(1);
+    observe(at, rng.bool(0.6) ? "+" : "-", item);
+    observe(rng.bool(0.6) ? at : boundary(), rng.bool(0.5) ? "+" : "-", respelled(item, profile.variables, rng));
   }
   if (rng.bool(0.25)) {
     observe(rng.pick(["B", "B1"] as const), "+", equiv("B", handle(), handle()));
@@ -444,6 +496,10 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
   for (let i = 0; i < queryCount; i++) {
     queries.push(rng.bool(profile.quantifier) ? quantifier(1) : compound(rng.int(1, 2)));
   }
+  // A query that spells an observed item with other variables.
+  if (profile.variables !== undefined && observations.length > 0) {
+    queries.push(respelled(rng.pick(observations).item, profile.variables, rng));
+  }
 
   return {
     boundaries: bs,
@@ -472,3 +528,10 @@ export const SUITES: { readonly general: Suite; readonly conflicts: Suite; reado
   conflicts: { id: 2, name: "conflicts", count: 100, profile: CONFLICTS },
   quantifiers: { id: 3, name: "quantifiers", count: 100, profile: QUANTIFIERS },
 };
+
+/**
+ * States whose items spell bound variables differently (audit-alpha-equivalent-items). Kept out
+ * of SUITES, which the Lean comparison (test/formal/) also runs, so that the Lean work chooses
+ * when its comparison takes such states.
+ */
+export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, profile: ALPHA_VARIANTS };

@@ -24,6 +24,7 @@ import {
   type ReflectionStatus,
 } from "../src/syntax.ts";
 import { Rng } from "./differential-states.ts";
+import { evaluatePi } from "./oracle/pi-sigma.ts";
 
 // audit-alpha-equivalent-items: two items that differ only in the names of the handle variables
 // their quantifiers bind are the same item (core.md §1 item 2). alphaKey decides whether two items
@@ -208,6 +209,71 @@ function test_each_item_is_shown_by_its_least_spelling(): void {
     assert.ok(keys.includes("(∀(x:D).P(s:x) ∧ C())"), `${label}: the least spelling of a compound is shown`);
     assert.ok(!keys.includes("(∀(y:D).P(s:y) ∧ C())"), `${label}: no other spelling of a compound is shown`);
   }
+}
+
+function test_the_oracle_takes_items_up_to_the_renaming_of_bound_variables(): void {
+  // A43: the oracle reads items through alphaKey and shows each by its least spelling.
+  const fx = forall("x", "D", p("x"));
+  const fy = forall("y", "D", p("y"));
+  const fz = forall("z", "D", p("z"));
+  const domains = (): BoundarySystem => {
+    const b = new BoundarySystem();
+    b.defineBoundary("D", { handles: [handle("a")] });
+    b.defineBoundary("B");
+    return b;
+  };
+  for (const [plus, minus] of [
+    [fx, fy],
+    [fy, fx],
+  ] as const) {
+    const label = `+${itemKey(plus)}, -${itemKey(minus)}`;
+    const m = evaluatePi({
+      boundaries: domains(),
+      observations: [
+        { boundary: "B", polarity: "+", item: plus },
+        { boundary: "B", polarity: "-", item: minus },
+      ],
+      queries: [fz],
+    });
+    for (const spelling of [fx, fy, fz]) {
+      assert.equal(m.at("B", spelling).localStatus, "Collision", `${label}: ${itemKey(spelling)} collides`);
+    }
+    const keys = m.universe.map(itemKey);
+    assert.ok(keys.includes("∀(x:D).P(s:x)"), `${label}: the least spelling is shown`);
+    assert.ok(!keys.includes(itemKey(fy)) && !keys.includes(itemKey(fz)), `${label}: no other spelling is shown`);
+    assert.deepEqual(
+      m.revisionObligations.filter((o) => o.boundary === "B").map((o) => itemKey(o.item)),
+      ["∀(x:D).P(s:x)"],
+      `${label}: one revision obligation, for the item`,
+    );
+    const atoms = m.groundProgram().atoms;
+    assert.ok(atoms.includes("coll(B, ∀(x:D).P(s:x))"), `${label}: the ground atoms write the least spelling`);
+    assert.ok(!atoms.some((name) => name.includes("∀(y:") || name.includes("∀(z:")), `${label}: and no other`);
+    // The kernel agrees.
+    const e = engineOver();
+    e.observePositive("B", plus, "w1");
+    e.observeNegative("B", minus, "w2");
+    const snap = e.evaluate([fz]);
+    assert.equal(snap.localStatus("B", fz), "Collision", `${label}: the kernel agrees`);
+    assert.deepEqual(snap.universe().map(itemKey).sort(), [...keys].sort(), `${label}: the kernel shows the same spellings`);
+  }
+  // ∨E ranges over implications whose consequents are two spellings of one item.
+  const disjunction = or(atom("A"), C);
+  const m = evaluatePi({
+    boundaries: domains(),
+    observations: [
+      { boundary: "B", polarity: "+", item: disjunction },
+      { boundary: "B", polarity: "+", item: implies(atom("A"), fx) },
+      { boundary: "B", polarity: "+", item: implies(C, fy) },
+    ],
+    queries: [fz],
+  });
+  assert.equal(m.at("B", fz).localStatus, "Grounded", "∨E in the oracle");
+  const e = engineOver();
+  e.observePositive("B", disjunction, "w1");
+  e.observePositive("B", implies(atom("A"), fx), "w2");
+  e.observePositive("B", implies(C, fy), "w3");
+  assert.equal(e.evaluate([fz]).localStatus("B", fz), "Grounded", "∨E in the kernel");
 }
 
 // ----------------------------------------------------------------------------- proof steps
@@ -525,5 +591,6 @@ test("capture renaming changes no item", test_capture_renaming_changes_no_item);
 test("α-variant observations collide", test_alpha_variant_observations_collide);
 test("an observation answers every spelling of its item", test_an_observation_answers_every_spelling_of_its_item);
 test("each item is shown by its least spelling", test_each_item_is_shown_by_its_least_spelling);
+test("the oracle takes items up to the renaming of bound variables", test_the_oracle_takes_items_up_to_the_renaming_of_bound_variables);
 test("proof steps match items up to bound variable names", test_proof_steps_match_items_up_to_bound_variable_names);
 test("alphaKey agrees with comparison after renaming binders", test_alpha_key_agrees_with_comparison_after_renaming_binders);
