@@ -1,0 +1,33 @@
+# Dependabot version updates: the actions of .github/workflows/, pinned by commit SHA with their
+# version in a comment, which Dependabot moves together, and the npm devDependencies of
+# package.json. Each ecosystem is checked weekly and its updates come as one pull request, which
+# passes the required checks and, since these files are gate files (.github/CODEOWNERS), the
+# maintainer's review. Security updates are switched on in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Taipei
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+    groups:
+      npm:
+        patterns:
+          - "*"

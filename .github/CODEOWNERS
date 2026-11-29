@@ -1,0 +1,34 @@
+# The code owners of `logic-spec` (governance-pr-flow in docs/design-review.md). Once the ruleset
+# of `main` requires review from code owners, a pull request that changes a file below needs the
+# owner's approval; one that changes none of them merges once its required checks pass. Every line
+# names the same owner, so the order of the lines, where the last match wins, changes nothing.
+
+# The gate files: what decides whether a change may merge, which a pull request could otherwise
+# weaken in the same change that relies on it. The workflows, Dependabot's settings and this file.
+/.github/ @Dancraft3746
+
+# The mutation pipeline, which the mutation gate runs, and Stryker's configuration.
+/scripts/mutation/ @Dancraft3746
+/stryker.config.json @Dancraft3746
+
+# What `npm run verify` runs: its scripts and pinned tools, the TypeScript settings of its type
+# check, and the settings of spec-graph and spec-guard, whose strictness and claim rules decide
+# what the evidence checks accept.
+/package.json @Dancraft3746
+/package-lock.json @Dancraft3746
+/tsconfig.json @Dancraft3746
+/.spec-graph.json @Dancraft3746
+/.spec-guard.json @Dancraft3746
+
+# The workflow and guardrails every agent follows, and the reporting of vulnerabilities.
+/AGENTS.md @Dancraft3746
+/CLAUDE.md @Dancraft3746
+/SECURITY.md @Dancraft3746
+
+# The normative files, which change only with the maintainer's ratification (AGENTS.md §4): the
+# specification, the design review ledger, the terminology registry, and the oracle's ratified
+# readings of the specification.
+/spec/ @Dancraft3746
+/docs/design-review.md @Dancraft3746
+/docs/glossary.md @Dancraft3746
+/test/oracle/AMBIGUITIES.md @Dancraft3746
