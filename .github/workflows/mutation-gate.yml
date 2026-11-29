@@ -11,7 +11,8 @@ name: mutation gate
 # holds an unexplained survivor (Survived or NoCoverage) or a Timeout; a mutant ignored by a comment
 # passes on its reason, which the report lists for the pull request's reviewer. A pull request that
 # changes no line of src/ holds no mutant and passes once the plan has checked the comments and
-# the Stryker configuration. The workflow runs on every pull request with no `paths:` filter: a
+# the Stryker configuration and Stryker has started in a dry run, which every run makes, so that a
+# dependency update that leaves Stryker unable to start fails its own pull request. The workflow runs on every pull request with no `paths:` filter: a
 # required check that never reports holds the pull request.
 
 on:

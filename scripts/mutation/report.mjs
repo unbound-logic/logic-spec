@@ -15,11 +15,13 @@
 // docs/design-review.md.
 //
 //   node scripts/mutation/report.mjs --plan DIR --reports DIR --out DIR
-//        [--plan-result R] [--shards-result R] [--gate]
+//        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
 // mutation-shard-K, with Stryker's mutation.json; --out receives summary.md, survivors.txt and
-// merged.json. The results are those of the workflow's plan and shard jobs.
+// merged.json. The results are those of the workflow's plan and shard jobs. --stryker-result is
+// the outcome of the plan job's dry run, which starts Stryker once whatever the scope holds:
+// `failed` makes Stryker's failure to start a problem of its own, named first.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -33,6 +35,7 @@ const { values: args } = parseArgs({
     out: { type: "string" },
     "plan-result": { type: "string", default: "success" },
     "shards-result": { type: "string", default: "success" },
+    "stryker-result": { type: "string", default: "" },
     gate: { type: "boolean", default: false },
   },
 });
@@ -60,6 +63,9 @@ const finish = () => {
   process.exit(problems.length + refused.length > 0 ? 1 : 0);
 };
 
+if (args["stryker-result"] === "failed") {
+  problems.push("Stryker itself cannot start: the plan job's dry run, which runs no mutant, failed, so no shard could run either; that job's log says why");
+}
 const planFile = path.join(args.plan ?? "", "plan.json");
 if (args["plan-result"] !== "success" || !fs.existsSync(planFile)) {
   problems.push(`the plan did not succeed (${args["plan-result"]}), so no shard stands for the scope`);
