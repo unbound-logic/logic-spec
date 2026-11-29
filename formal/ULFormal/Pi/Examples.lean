@@ -1,5 +1,5 @@
 import ULFormal.AltFixpoint
-import ULFormal.Pi.Shape
+import ULFormal.Pi.MT1
 
 /-!
 # Examples of `Π(Σ)`
@@ -19,7 +19,14 @@ relations, roles and handles have numbers of their own in each example.
   when its `Live` premises hold in `Γ(∅)` (A31, A40) and not otherwise.
 
 The `nonvacuous_*` theorems apply the shape lemmas of `ULFormal.Pi.Shape` to rules of these
-programs, so their premises are satisfiable.
+programs, so their premises are satisfiable, and meet the premises of the MT-1 readings of
+`ULFormal.Pi.MT1`:
+
+* `cycle`: `+(P → C)` and `+(C → P)` alone support `P` and `C` only through each other, so their
+  records are false (MT-1 (2)).
+* `closedAll` has no `coll` atom true or undefined, so its model is two-valued and every `obs`
+  atom is false (MT-1 (3)); `symmetric` shows the premise is needed, with `coll(⊤_B, P)` and
+  `live(⊤_B, +, P)` undefined.
 -/
 
 namespace ULFormal.Pi.Examples
@@ -191,5 +198,60 @@ theorem nonvacuous_coll :
     (show (pi inherited []).any (fun r => decide (r.head = .coll 1 P)) = true by decide)
   have hh : r.head = .coll 1 P := of_decide_eq_true hh
   exact ⟨r, hr, hh, (piOn_coll hr hh).1⟩
+
+/-! ## Non-vacuity of the MT-1 readings -/
+
+/-- `+(P → C)` and `+(C → P)` on `⊤_B`, and nothing else. -/
+def cycle : State Nat := mkState topOnly [⟨0, .pos, .imp P C⟩, ⟨0, .pos, .imp C P⟩] [] []
+
+theorem cycle_checked : (evalPi cycle []).isOk = true := by decide
+
+/-- The atoms of the cycle. -/
+def cycleAtoms : List (PiAtom Nat) := [.record 0 .pos C, .live 0 .pos C, .record 0 .pos P, .live 0 .pos P]
+
+/-- **Non-vacuity of `pi_mt1_cycle_false`.** Every rule for an atom of the cycle has a positive
+premise in it, so `rec(⊤_B, +, C)` is false. -/
+theorem nonvacuous_pi_cycle_false {M : Interp (PiAtom Nat)} (hM : IsWFM (pi cycle []) M) :
+    M.fls (.record 0 .pos C) := by
+  have hchk : (pi cycle []).all (fun r => !memB r.head cycleAtoms || r.pos.any (memB · cycleAtoms))
+      = true := by decide
+  refine pi_mt1_cycle_false hM (A := (· ∈ cycleAtoms)) ?_ _ (by decide)
+  intro x hx r hr hh
+  have h := List.all_eq_true.mp hchk r hr
+  rw [hh, memB_iff.mpr hx, Bool.not_true, Bool.false_or, List.any_eq_true] at h
+  obtain ⟨y, hy, hy'⟩ := h
+  exact ⟨y, hy, memB_iff.mp hy'⟩
+
+/-- **Non-vacuity of `pi_mt1_underivable_false`.** `rec(⊤_B, +, P)` has no derivation from the
+facts of `Π(Σ)`. -/
+theorem nonvacuous_pi_underivable_false {M : Interp (PiAtom Nat)} (hM : IsWFM (pi cycle []) M) :
+    M.fls (.record 0 .pos P) :=
+  pi_mt1_underivable_false hM fun hd =>
+    memB_false.mp (show memB (PiAtom.record 0 .pos P) (leastModel (pi cycle [])) = false by decide)
+      (mem_leastModel.mpr hd)
+
+/-- Whether every rule for a `coll` atom has a premise outside the possibly true atoms of `wfs`. -/
+def collUnsupported (P : Program (PiAtom Nat)) : Bool :=
+  P.all fun r => match r.head with
+    | .coll _ _ => r.pos.any fun x => !memB x (wfs P).2
+    | _ => true
+
+theorem coll_false_of_check {P : Program (PiAtom Nat)} {M : Interp (PiAtom Nat)} (hM : IsWFM P M)
+    (h : collUnsupported P = true) (b : Nat) (a : Item Nat) : M.fls (.coll b a) := by
+  refine mt1_unsupported_false hM fun r hr hh => Or.inl ?_
+  have h := List.all_eq_true.mp h r hr
+  rw [hh] at h
+  obtain ⟨x, hx, hx'⟩ := List.any_eq_true.mp h
+  refine ⟨x, hx, ?_⟩
+  rw [hM.eq_wfsInterp]
+  exact memB_false.mp (Bool.not_eq_true' _ ▸ hx')
+
+set_option maxRecDepth 8192 in
+/-- **Non-vacuity of `pi_mt1_collision_free`.** No `coll` atom of `closedAll` is true or
+undefined, so its model is two-valued and no `obs` atom is true. -/
+theorem nonvacuous_pi_collision_free {M : Interp (PiAtom Nat)} (hM : IsWFM (pi closedAll [allR]) M) :
+    M.TwoValued ∧ ∀ b a, M.fls (.obs b a) :=
+  have h := pi_mt1_collision_free hM (coll_false_of_check hM (by decide))
+  ⟨h.1, h.2.1⟩
 
 end ULFormal.Pi.Examples

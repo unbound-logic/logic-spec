@@ -85,6 +85,7 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- Π(Σ) examples and non-vacuity witnesses.
 #check_axioms symmetric_undetermined inherited_quarantined alphaVariants_collide
   ambiguousCut_error ambiguousUnused_checked meetElsewhere_rejected nonvacuous_live nonvacuous_obs
-  nonvacuous_coll
+  nonvacuous_coll nonvacuous_pi_cycle_false nonvacuous_pi_underivable_false
+  nonvacuous_pi_collision_free
 
 #check_all_axioms
