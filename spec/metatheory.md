@@ -27,6 +27,7 @@ MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, t
    <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_symmetric_conflict_zero_ghost_leakage_across_multihop_mp" min="1" reason="An undetermined symmetric conflict yields only possible downstream records, reported as Collision" -->
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_general_states" min="1" reason="The kernel agrees with the clean-room oracle of Π(Σ) on random states" -->
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_conflict_heavy_states" min="1" reason="The kernel agrees with the oracle on conflict-heavy states with undetermined authority" -->
+   <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_undetermined_states" min="1" reason="The kernel agrees with the oracle on states whose negation cycles leave most models three-valued" -->
    <!-- @assert-count target="test/oracle.test.ts" symbol="function test_oracle_mutual_support_cycle_grounds_nothing" min="1" reason="Mutual-support cycles ground nothing in the well-founded model" -->
    <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_wfm_exists_unique" min="1" reason="MT-1 (1) in Lean: Π(Σ) has exactly one well-founded model" -->
    <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_alternating_fixpoint" min="1" reason="MT-1 (1) in Lean: the alternating fixpoint computes it" -->
