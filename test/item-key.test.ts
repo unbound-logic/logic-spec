@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import {
+  alphaKey,
   and,
   atom,
   bottom,
@@ -20,10 +21,12 @@ import {
   reflStatus,
 } from "../src/syntax.ts";
 
-// audit-item-key-injectivity: itemKey is the identity the kernel gives an item, so it writes a name
-// as a JSON string literal when the name is empty or holds a character that ends a name or opens a
-// form in a key, and as it is otherwise. collectRelations writes relations by the same rule, so a
-// relation named ≈_B is no congruence.
+// audit-item-key-injectivity: itemKey is the key the kernel shows an item by (alphaKey, which reads
+// bound variables without their names, decides whether two items are the same), so it writes a
+// name as a JSON string literal when the name is empty or holds a character that ends a name or
+// opens a form in a key, and as it is otherwise. collectRelations writes relations by the same
+// rule, so a relation named ≈_B is no congruence. audit-item-key-role-order: both keys order an
+// atom's roles by code units.
 
 const PUNCTUATION = [" ", "\t", '"', "(", ")", "[", "]", ",", ":", "@", "~", "∀", "∃", "≈", "⊓", "⊩", "∧", "∨", "→"];
 
@@ -164,7 +167,38 @@ function test_m1_takes_a_relation_named_like_a_congruence_for_a_relation(): void
   assert.notEqual(circular.ok ? "accepted" : circular.violation, "M1-circular");
 }
 
+function test_an_atom_has_one_key_whatever_the_order_of_its_roles(): void {
+  // R21: localeCompare ties these names (NUL is ignorable); code units do not.
+  const one = atom("P", [{ role: "r", handle: "a" }, { role: "r\u0000", handle: "a\u0000" }]);
+  const two = atom("P", [{ role: "r\u0000", handle: "a\u0000" }, { role: "r", handle: "a" }]);
+  assert.equal(itemKey(one), "P(r:a,r\u0000:a\u0000)");
+  assert.equal(itemKey(two), itemKey(one));
+  assert.equal(alphaKey(two), alphaKey(one));
+  // Roles in code-unit order, role first, whatever order they come in: upper case before lower case.
+  const mixed = [{ role: "b", handle: "h" }, { role: "B", handle: "h" }];
+  assert.equal(itemKey(atom("P", mixed)), "P(B:h,b:h)");
+  assert.equal(itemKey(atom("P", [...mixed].reverse())), "P(B:h,b:h)");
+  // A repeated role orders by handle.
+  const repeated = [{ role: "r", handle: "b" }, { role: "r", handle: "a" }];
+  assert.equal(itemKey(atom("P", repeated)), "P(r:a,r:b)");
+  assert.equal(itemKey(atom("P", [...repeated].reverse())), "P(r:a,r:b)");
+  assert.equal(alphaKey(atom("P", repeated)), alphaKey(atom("P", [...repeated].reverse())));
+  // Names are compared as written, with no normalization: é and e + U+0301 stay two handles.
+  const composed = atom("P", [{ role: "r", handle: "é" }]);
+  const decomposed = atom("P", [{ role: "r", handle: "é" }]);
+  assert.notEqual(itemKey(composed), itemKey(decomposed));
+  assert.notEqual(alphaKey(composed), alphaKey(decomposed));
+  // The kernel takes one and two for one atom: +one and -two on B collide.
+  const b = new BoundarySystem();
+  b.defineBoundary("B", { handles: [handle("a"), handle("a\u0000")] });
+  const e = new InquiryEngine(b);
+  e.observePositive("B", one, "o1");
+  e.observeNegative("B", two, "o2");
+  assert.equal(e.evaluate().localStatus("B", one), "Collision");
+}
+
 test("names that hold punctuation are quoted and keep items apart", test_names_that_hold_punctuation_are_quoted_and_keep_items_apart);
+test("an atom has one key whatever the order of its roles", test_an_atom_has_one_key_whatever_the_order_of_its_roles);
 test("items whose names differ only in punctuation are different items", test_items_whose_names_differ_only_in_punctuation_are_different_items);
 test("keys of ordinary names are unchanged", test_keys_of_ordinary_names_are_unchanged);
 test("no relation reads as a congruence", test_no_relation_reads_as_a_congruence);
