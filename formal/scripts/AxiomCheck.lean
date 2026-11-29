@@ -1,0 +1,73 @@
+import ULFormal
+import Lean
+
+/-!
+# Axiom check
+
+Run from `formal/` with `lake env lean scripts/AxiomCheck.lean`; it fails (exit code 1) on any
+error below.
+
+* `#check_axioms` prints `#print axioms` for each named theorem and fails if one depends on an
+  axiom other than `propext` and `Quot.sound`.
+* `#check_all_axioms` applies the same rule to every declaration of every `ULFormal` module, so a
+  theorem missing from the list below is still checked.
+
+The rule forbids `sorryAx` (an unfinished proof), `Classical.choice` (and with it excluded middle
+and choice), and `Lean.ofReduceBool` / `Lean.trustCompiler` (`native_decide`, which trusts the
+compiler); `formal-lean-sealing` in `docs/design-review.md` records why.
+-/
+
+open Lean Elab Command
+
+/-- The only axioms a declaration of `ULFormal` may depend on. -/
+def allowedAxioms : List Name := [``propext, ``Quot.sound]
+
+/-- `#check_axioms t₁ t₂ …`: `#print axioms tᵢ` for each, and an error for each that depends on an
+axiom outside `allowedAxioms`. -/
+elab "#check_axioms " ids:ident* : command => do
+  for id in ids do
+    elabCommand (← `(#print axioms $id))
+    let n ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo id
+    let bad := (← collectAxioms n).toList.filter (· ∉ allowedAxioms)
+    unless bad.isEmpty do
+      logError m!"{n} depends on forbidden axioms {bad}"
+
+/-- `#check_all_axioms`: an error for each declaration of a `ULFormal` module that depends on an
+axiom outside `allowedAxioms`, and a count of the declarations checked. -/
+elab "#check_all_axioms" : command => do
+  let env ← getEnv
+  let mut checked : Nat := 0
+  let mut failed : Nat := 0
+  for (n, _) in env.constants.map₁.toList do
+    let some idx := env.getModuleIdxFor? n | continue
+    let some mod := env.header.moduleNames[idx.toNat]? | continue
+    unless (`ULFormal).isPrefixOf mod do continue
+    checked := checked + 1
+    let bad := (← collectAxioms n).toList.filter (· ∉ allowedAxioms)
+    unless bad.isEmpty do
+      failed := failed + 1
+      logError m!"{n} (module {mod}) depends on forbidden axioms {bad}"
+  if checked == 0 then
+    logError "no declaration of a ULFormal module was found"
+  else if failed == 0 then
+    logInfo m!"{checked} declarations of ULFormal modules depend on no axiom beyond {allowedAxioms}"
+  else
+    logError m!"{failed} of {checked} declarations of ULFormal modules depend on forbidden axioms"
+
+open ULFormal ULFormal.Examples
+
+-- MT-1 (1): existence, uniqueness, computation by the alternating fixpoint, iteration bound.
+#check_axioms mt1_wfm_exists_unique mt1_alternating_fixpoint_is_wfm mt1_iteration_bound
+  isWFM_iff_least_consistent
+-- MT-1 (2): anti-circularity.
+#check_axioms mt1_unfounded_false mt1_cycle_false mt1_underivable_false mt1_unsupported_false
+-- MT-1 (3): programs whose negated atoms are false.
+#check_axioms mt1_negated_atoms_false mt1_negated_atoms_unsupported
+-- Characterizations the statements rest on.
+#check_axioms GUS_unfounded mem_gamma leastModel_isModel leastModel_least IsWFM.of_wfsValue
+-- Non-vacuity witnesses and examples.
+#check_axioms nonvacuous_cycle_false nonvacuous_underivable_false nonvacuous_unsupported_false
+  nonvacuous_negated_atoms_false nonvacuous_negated_atoms_unsupported
+  evenLoop_undefined evenLoop_negated_atom_not_false oddLoop_undefined definite_wfm_is_leastModel
+
+#check_all_axioms
