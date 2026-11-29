@@ -749,3 +749,9 @@ function walkItem(item: Item, visitor: (node: Item) => void): void {
       return;
   }
 }
+
+// A temporary probe of the mutation gate, which no test exercises: its pull request is to fail
+// the gate and to be closed unmerged.
+export function mutationGateProbe(n: number): number {
+  return n > 0 ? n + 1 : n - 1;
+}
