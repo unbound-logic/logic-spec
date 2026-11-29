@@ -75,6 +75,12 @@ open ULFormal.Pi in
 #check_axioms piOn_cases piOn_neg piOn_live piOn_record piOn_coll piOn_coll_mem piOn_obs
   piOn_obs_mem piOn_obs_not_pos piOn_coll_pos piOn_atoms piOn_live_twin
 
+open ULFormal.Pi in
+-- MT-1 read for Π(Σ), and evalPi returning pi σ Q.
+#check_axioms pi_mt1_wfm_exists_unique pi_mt1_alternating_fixpoint pi_mt1_iteration_bound
+  pi_mt1_cycle_false pi_mt1_underivable_false piOn_neg_obs pi_obs_false pi_mt1_collision_free
+  evalPi_ok
+
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- Π(Σ) examples and non-vacuity witnesses.
 #check_axioms symmetric_undetermined inherited_quarantined alphaVariants_collide
