@@ -1,0 +1,55 @@
+name: mutation gate
+
+# The diff gate of a pull request (governance-pr-flow and mutation-triage-and-sharding in
+# docs/design-review.md): the mutants that span a line of src/ the pull request changes, run as a
+# dispatch of mutation.yml runs a diff, on the merge commit GitHub makes of the pull request and
+# its base. The plan diffs from the merge base of the base branch and that commit, which is the
+# commit of the base the merge was made on, even when the branch has moved on since.
+#
+# "mutation gate", the job below, is a required check of `main`. It fails when the plan or a shard
+# fails, when the shards' reports do not hold the plan's mutants exactly once, or when the diff
+# holds an unexplained survivor (Survived or NoCoverage) or a Timeout; a mutant ignored by a comment
+# passes on its reason, which the report lists for the pull request's reviewer. A pull request that
+# changes no line of src/ holds no mutant and passes once the plan has checked the comments and
+# the Stryker configuration. The workflow runs on every pull request with no `paths:` filter: a
+# required check that never reports holds the pull request.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to the pull request cancels the run of the commit before it.
+  group: mutation-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    uses: ./.github/workflows/mutation.yml
+    with:
+      scope: diff
+      base: origin/${{ github.base_ref }}
+      gate: true
+
+  gate:
+    # The one required check. GitHub counts a skipped job as passing, so this job runs whatever
+    # became of the mutation run, cancelled included, and passes only when that run succeeded. It
+    # checks out nothing and runs nothing of the tree.
+    name: mutation gate
+    needs: mutation
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The mutation run passed
+        env:
+          RESULT: ${{ needs.mutation.result }}
+        # Only a result it has matched is printed.
+        run: |
+          case "$RESULT" in
+            success) echo "The mutation gate passes." >> "$GITHUB_STEP_SUMMARY" ;;
+            failure|cancelled|skipped) echo "::error::the mutation run's result is $RESULT: its report job's summary says why"; exit 1 ;;
+            *) echo "::error::the mutation run's result is none GitHub gives"; exit 1 ;;
+          esac

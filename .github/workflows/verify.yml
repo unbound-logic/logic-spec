@@ -1,7 +1,16 @@
 name: verify
 
+# `npm run verify` on Node 22 and 24. Its jobs, "verify (22)" and "verify (24)", are required checks
+# of `main` (governance-pr-flow in docs/design-review.md), so it runs on every pull request with no
+# `paths:` filter: a required check that never reports holds the pull request. A branch's pushes
+# are checked by its pull request, on the merge GitHub makes with the base: a push run of the same
+# commit would report checks of the same names and could stand in for that run's. Pushes to main
+# and v* tags are checked as they land.
+
 on:
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
   # Lets a run be started by hand when a push event never triggered one.
   workflow_dispatch:

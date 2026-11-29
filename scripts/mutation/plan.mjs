@@ -11,7 +11,8 @@
 //        --seconds N --concurrency N --out DIR [--shards N]
 //
 // --scope full takes every mutant; diff, the mutants that span a line of src/ changed between
-// --base (by default the latest v* tag reachable from HEAD) and HEAD; list, the mutants that
+// the merge base of --base (by default the latest v* tag reachable from HEAD) and HEAD, and HEAD;
+// a pull request's gate gives the base branch, origin/<branch>; list, the mutants that
 // --mutate's Stryker patterns select (a file, or file:startLine[:startColumn]-endLine[:endColumn]).
 // --concurrency is the number of mutants a shard runs at once, and --seconds the time the test
 // command took without a mutant when run that many times at once, which is what a mutant no test
@@ -115,6 +116,7 @@ let inScope;
 let described;
 let base = "";
 let baseSha = "";
+let mergeBase = "";
 if (scope === "full") {
   inScope = () => true;
   described = "every mutant of src/";
@@ -133,10 +135,18 @@ if (scope === "full") {
   } catch {
     fail(`the base names no commit: '${base}' (a shallow checkout lacks it; fetch the history and tags)`);
   }
+  // The diff runs from the merge base of the base and HEAD. For a pull request's gate the base is
+  // the base branch and HEAD the merge commit GitHub made on it, whose first parent is the merge
+  // base even when the branch has moved on since.
+  try {
+    mergeBase = git("merge-base", baseSha, "HEAD").trim();
+  } catch {
+    fail(`the base and HEAD have no merge base: '${base}'`);
+  }
   const diff = git("-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--text", "--no-renames", "-U0", `${baseSha}...HEAD`, "--", "src");
   const lines = changedLines(diff);
   inScope = (m) => inDiff(lines, m);
-  described = `the mutants that span a line of src/ changed since ${base} (${baseSha.slice(0, 7)})`;
+  described = `the mutants that span a line of src/ changed since ${base} (${baseSha.slice(0, 7)}${mergeBase === baseSha ? "" : `, from the merge base ${mergeBase.slice(0, 7)}`})`;
 } else {
   if (args.mutate.trim() === "") fail("the list scope needs --mutate");
   let patterns;
@@ -201,6 +211,7 @@ const plan = {
   described,
   base,
   baseSha,
+  mergeBase,
   head: git("rev-parse", "HEAD").trim(),
   seconds,
   concurrency,

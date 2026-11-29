@@ -8,11 +8,14 @@
 // does not hold. A diff run lists each
 // unexplained survivor and each Timeout, which the release rule needs at none. The score is
 // reported, not a gate: survivors and timeouts never fail the job; a shard that failed or a report
-// that does not match the plan does. Rules: `mutation-triage-and-sharding` in
+// that does not match the plan does. With --gate, the report is the diff gate of a pull request
+// (.github/workflows/mutation-gate.yml): it also fails when the scope holds an unexplained
+// survivor or a Timeout, and lists them beside the mutants of the scope that a comment ignores,
+// with each comment's reason. Rules: `mutation-triage-and-sharding` and `governance-pr-flow` in
 // docs/design-review.md.
 //
 //   node scripts/mutation/report.mjs --plan DIR --reports DIR --out DIR
-//        [--plan-result R] [--shards-result R]
+//        [--plan-result R] [--shards-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
 // mutation-shard-K, with Stryker's mutation.json; --out receives summary.md, survivors.txt and
@@ -30,23 +33,31 @@ const { values: args } = parseArgs({
     out: { type: "string" },
     "plan-result": { type: "string", default: "success" },
     "shards-result": { type: "string", default: "success" },
+    gate: { type: "boolean", default: false },
   },
 });
 
 const problems = [];
+// With --gate: what the scope holds that the gate refuses, apart from a run that does not stand.
+const refused = [];
 const out = args.out;
 fs.mkdirSync(out, { recursive: true });
-const lines = ["## Kernel mutation report", ""];
+const lines = [args.gate ? "## Kernel mutation gate" : "## Kernel mutation report", ""];
 const finish = () => {
   if (problems.length > 0) {
     lines.push("### Problems", "", ...problems.slice(0, 100).map((p) => `- ${p}`), "");
     if (problems.length > 100) lines.push(`- … and ${problems.length - 100} more`, "");
   }
+  if (args.gate) {
+    const verdict = problems.length > 0 ? "fails: the run does not stand" : refused.length > 0 ? `fails: ${refused.join(" and ")}` : "passes";
+    lines.push(`**The gate ${verdict}.**`, "");
+  }
   const text = `${lines.join("\n")}\n`;
   fs.writeFileSync(path.join(out, "summary.md"), text);
   console.log(text);
   if (problems.length > 0) console.error(`::error::the mutation run does not stand: ${problems.length} problem(s), listed in the summary`);
-  process.exit(problems.length > 0 ? 1 : 0);
+  if (refused.length > 0) console.error(`::error::the mutation gate fails: ${refused.join(" and ")}, listed in the summary`);
+  process.exit(problems.length + refused.length > 0 ? 1 : 0);
 };
 
 const planFile = path.join(args.plan ?? "", "plan.json");
@@ -59,7 +70,7 @@ lines.push(`Scope: ${plan.scope}, ${plan.described}. Commit ${plan.head.slice(0,
 
 if (plan.mutants.length === 0) {
   if (!["skipped", "success"].includes(args["shards-result"])) problems.push(`the plan made no shard, and the shards' result is ${args["shards-result"]}`);
-  lines.push(`Nothing to mutate: the scope holds no mutant${plan.ignored.length > 0 ? ` (${plan.ignored.length} ignored by a comment)` : ""}.`);
+  lines.push(`Nothing to mutate: the scope holds no mutant${plan.ignored.length > 0 ? ` (${plan.ignored.length} ignored by a comment)` : ""}.`, "");
   finish();
 }
 if (args["shards-result"] !== "success") problems.push(`the plan made ${plan.shards} shard(s), and their result is ${args["shards-result"]}`);
@@ -135,9 +146,15 @@ lines.push(
 const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
 lines.push(
-  `**Unexplained survivors: ${unexplained}. Timeouts: ${all.Timeout}.** Before a v* tag, a diff run since the previous tag must report both at 0.`,
+  `**Unexplained survivors: ${unexplained}. Timeouts: ${all.Timeout}.** ${
+    args.gate ? "This run is a gate: it fails unless both are 0." : "Before a v* tag, a diff run since the previous tag must report both at 0."
+  }`,
   "",
 );
+if (args.gate) {
+  if (unexplained > 0) refused.push(`${unexplained} unexplained survivor(s)`);
+  if (all.Timeout > 0) refused.push(`${all.Timeout} Timeout(s)`);
+}
 
 const survivors = outcomes.filter((m) => m.status === "Survived" || m.status === "NoCoverage");
 const timeouts = outcomes.filter((m) => m.status === "Timeout");
@@ -145,11 +162,23 @@ fs.writeFileSync(
   path.join(out, "survivors.txt"),
   [...survivors.map((m) => `${m.status}\t${describe(m)}`), ...timeouts.map((m) => `Timeout\t${describe(m)}`)].join("\n") + "\n",
 );
-if (plan.scope === "diff") {
-  lines.push(`### Unexplained survivors in the diff since ${plan.base}`, "");
+if (plan.scope === "diff" || args.gate) {
+  const scoped = plan.scope === "diff" ? `the diff since ${plan.base}` : "the scope";
+  lines.push(`### Unexplained survivors in ${scoped}`, "");
   lines.push(...(survivors.length === 0 ? ["None."] : ["```text", ...survivors.map((m) => `${m.status === "NoCoverage" ? "NoCoverage " : ""}${describe(m)}`), "```"]), "");
-  lines.push(`### Timeouts in the diff since ${plan.base}, not counted as caught`, "");
+  lines.push(`### Timeouts in ${scoped}, not counted as caught`, "");
   lines.push(...(timeouts.length === 0 ? ["None."] : ["```text", ...timeouts.map(describe), "```"]), "");
+  if (args.gate) {
+    // What the gate lets pass on a written reason alone, for the pull request's reviewer to read.
+    const excused = [...ignored, ...outcomes.filter((m) => m.equivalent)];
+    lines.push(`### Mutants in ${scoped} that a comment ignores, with its reason`, "");
+    lines.push(
+      ...(excused.length === 0
+        ? ["None."]
+        : ["```text", ...excused.slice(0, 100).map((m) => `${describe(m)}\n    ${m.reason}`), ...(excused.length > 100 ? [`… and ${excused.length - 100} more, in merged.json`] : []), "```"]),
+      "",
+    );
+  }
 } else {
   lines.push("Each survivor and timeout is listed in survivors.txt, in the run's report artifact.", "");
 }

@@ -2,8 +2,12 @@ name: mutation
 
 # Kernel mutation testing with Stryker, started by hand. The score is a reported metric, not a gate
 # (audit-evidence-label-integrity and mutation-triage-and-sharding in docs/design-review.md):
-# survivors and timeouts never fail a run. A run fails when its plan fails, when a shard fails, or
-# when the shards' reports do not hold the plan's mutants, each once.
+# survivors and timeouts never fail a run started here. A run fails when its plan fails, when a
+# shard fails, or when the shards' reports do not hold the plan's mutants, each once.
+#
+# The diff gate of a pull request (.github/workflows/mutation-gate.yml) calls this workflow with
+# the diff scope and `gate`, and only then does an unexplained survivor or a Timeout in the scope
+# fail the report job (governance-pr-flow in docs/design-review.md). A dispatch cannot ask for it.
 #
 # Scopes:
 # - full: every mutant of src/.
@@ -37,6 +41,24 @@ on:
         description: "list: Stryker patterns, comma-separated: src/file.ts, or src/file.ts:startLine-endLine"
         type: string
         default: ""
+  workflow_call:
+    inputs:
+      scope:
+        description: "full, diff or list, as for a dispatch"
+        type: string
+        required: true
+      base:
+        description: "diff: the tag, commit or branch to compare with, from its merge base with the run's commit"
+        type: string
+        default: ""
+      mutate:
+        description: "list: Stryker patterns, comma-separated"
+        type: string
+        default: ""
+      gate:
+        description: "Fail the report job when the scope holds an unexplained survivor or a Timeout"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -188,9 +210,13 @@ jobs:
         env:
           PLAN_RESULT: ${{ needs.plan.result }}
           SHARDS_RESULT: ${{ needs.mutate.result }}
+          # Set only by a caller (workflow_call); a dispatch has no such input, and reports alone.
+          GATE: ${{ inputs.gate }}
         run: |
+          gate=()
+          if [ "$GATE" = true ]; then gate=(--gate); fi
           status=0
-          node scripts/mutation/report.mjs --plan "$RUNNER_TEMP/plan" --reports "$RUNNER_TEMP/reports" --out "$RUNNER_TEMP/report" --plan-result "$PLAN_RESULT" --shards-result "$SHARDS_RESULT" > /dev/null || status=$?
+          node scripts/mutation/report.mjs --plan "$RUNNER_TEMP/plan" --reports "$RUNNER_TEMP/reports" --out "$RUNNER_TEMP/report" --plan-result "$PLAN_RESULT" --shards-result "$SHARDS_RESULT" "${gate[@]}" > /dev/null || status=$?
           cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
