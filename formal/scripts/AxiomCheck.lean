@@ -81,6 +81,10 @@ open ULFormal.Pi in
   pi_mt1_cycle_false pi_mt1_underivable_false piOn_neg_obs pi_obs_false pi_mt1_collision_free
   evalPi_ok
 
+open ULFormal.Pi in
+-- The premise-free rules of Π(Σ), the facts MT-1 (2) derives from.
+#check_axioms nil_mem_choices instances_fact piOn_premise_free piOn_premise_free_of_nonVacuous
+
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- Π(Σ) examples and non-vacuity witnesses.
 #check_axioms symmetric_undetermined inherited_quarantined alphaVariants_collide

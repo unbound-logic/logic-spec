@@ -11,6 +11,7 @@ import ULFormal.Pi.Universe
 import ULFormal.Pi.Program
 import ULFormal.Pi.Shape
 import ULFormal.Pi.MT1
+import ULFormal.Pi.Facts
 import ULFormal.Pi.Examples
 
 /-!
