@@ -200,6 +200,51 @@ export type PiModel = {
   readonly rounds: number;
   /** The row of (boundary, item); throws when the slot is outside 𝔅(Σ) × U(Σ, Q). */
   at(boundary: string, item: Item): PiRow;
+  /**
+   * The ground program the model was computed from, written out as a normal program, and its
+   * well-founded model; an output for checking the evaluation with another engine (the Lean `wfs`,
+   * test/formal/). Reading it changes nothing in the model.
+   */
+  groundProgram(): PiGroundProgram;
+};
+
+/** A rule `head ← pos, not neg` of a ground normal program over numbered atoms. */
+export type PiGroundRule = {
+  readonly head: number;
+  readonly pos: readonly number[];
+  readonly neg: readonly number[];
+};
+
+/**
+ * The ground program of PiModel.groundProgram: the program the oracle evaluates, with its two
+ * implicit parts made explicit. Each guarded clause carries its guard as `not obs(B, A)`, and the
+ * rules `coll(B, A) ← rec(B, +, A), rec(B, -, A)` and `obs(B, A) ← coll(B', A)` for every B' ⊑ B,
+ * which the oracle applies inside Γ, are listed as rules. Γ of the oracle is then the
+ * Gelfond–Lifschitz operator of this program, so its alternating fixpoint is this program's
+ * well-founded model.
+ */
+export type PiGroundProgram = {
+  /**
+   * The name of every atom, indexed by its number: `rec(B, p, A)`, `live(B, p, A)`, `coll(B, A)`,
+   * `obs(B, A)` with A written as its item key, and `aux(n)` for the auxiliary atoms through which
+   * the oracle compiles a requirement with several alternatives.
+   */
+  readonly atoms: readonly string[];
+  readonly rules: readonly PiGroundRule[];
+  /** The value of every atom in the well-founded model the oracle computed, indexed alike. */
+  readonly truth: readonly Truth[];
+  /** The atoms of every slot of 𝔅(Σ) × U(Σ, Q), in the order of PiModel.rows. */
+  readonly slots: readonly PiGroundSlot[];
+};
+
+/** The numbers of the atoms of one slot (B, A) in PiGroundProgram. */
+export type PiGroundSlot = {
+  readonly boundary: string;
+  readonly item: Item;
+  readonly rec: PolarityPair<number>;
+  readonly live: PolarityPair<number>;
+  readonly coll: number;
+  readonly obs: number;
 };
 
 const POLARITIES: readonly Polarity[] = ["+", "-"];
@@ -1356,6 +1401,60 @@ export function evaluatePi(state: PiState): PiModel {
         );
       }
       return row;
+    },
+    groundProgram(): PiGroundProgram {
+      // Atoms 0 … atomCount − 1 keep the oracle's numbers; coll and obs of slot s follow them.
+      const collAtom = (s: number): number => atomCount + s;
+      const obsAtom = (s: number): number => atomCount + nS + s;
+      const atoms: string[] = [];
+      const truth: Truth[] = [];
+      for (let x = 0; x < atomCount; x++) {
+        atoms.push(`aux(${x})`);
+        truth.push(truthOf(under.truth, over.truth, x));
+      }
+      const slots: PiGroundSlot[] = [];
+      for (const b of allB) {
+        universe.forEach((item, a) => {
+          const s = slot(b, a);
+          const where = `${boundaryName(b)}, ${itemKey(item)}`;
+          for (const p of POLARITIES) {
+            atoms[recAtom(p, s)] = `rec(${boundaryName(b)}, ${p}, ${itemKey(item)})`;
+            atoms[liveAtom(p, s)] = `live(${boundaryName(b)}, ${p}, ${itemKey(item)})`;
+          }
+          atoms[collAtom(s)] = `coll(${where})`;
+          truth[collAtom(s)] = truthOf(under.coll, over.coll, s);
+          atoms[obsAtom(s)] = `obs(${where})`;
+          truth[obsAtom(s)] = truthOf(under.obs, over.obs, s);
+          slots.push({
+            boundary: boundaryName(b),
+            item,
+            rec: { "+": recAtom("+", s), "-": recAtom("-", s) },
+            live: { "+": liveAtom("+", s), "-": liveAtom("-", s) },
+            coll: collAtom(s),
+            obs: obsAtom(s),
+          });
+        });
+      }
+      const rules: PiGroundRule[] = [];
+      for (let c = 0; c < nClauses; c++) {
+        const guard = guards[c] ?? -1;
+        rules.push({
+          head: heads[c] ?? -1,
+          pos: [...(bodies[c] ?? [])],
+          neg: guard >= 0 ? [obsAtom(guard)] : [],
+        });
+      }
+      for (let s = 0; s < nS; s++) {
+        rules.push({ head: collAtom(s), pos: [recAtom("+", s), recAtom("-", s)], neg: [] });
+      }
+      for (const b of allB) {
+        for (const sub of subsOf[b] ?? []) {
+          for (let a = 0; a < nu; a++) {
+            rules.push({ head: obsAtom(slot(b, a)), pos: [collAtom(slot(sub, a))], neg: [] });
+          }
+        }
+      }
+      return { atoms, rules, truth, slots };
     },
   };
 }

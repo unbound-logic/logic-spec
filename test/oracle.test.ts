@@ -311,6 +311,78 @@ function test_oracle_symmetric_incompatibility_conflict(): void {
 }
 test("test_oracle_symmetric_incompatibility_conflict", test_oracle_symmetric_incompatibility_conflict);
 
+function test_oracle_ground_program_export_matches_the_rows(): void {
+  const bs = new BoundarySystem();
+  bs.defineBoundary("B");
+  const m = evaluatePi({
+    boundaries: bs,
+    observations: [
+      { boundary: "B", polarity: "+", item: A },
+      { boundary: "B", polarity: "+", item: C },
+    ],
+    incompatibilities: [{ boundary: "B", left: A, right: C }],
+  });
+  const rowsBefore = JSON.stringify(m.rows);
+  const g = m.groundProgram();
+
+  // One slot per row, in row order, whose atoms carry the row's values and the slot's names.
+  assert.equal(g.slots.length, m.rows.length);
+  m.rows.forEach((row, i) => {
+    const slot = g.slots[i];
+    assert.ok(slot !== undefined);
+    assert.equal(slot.boundary, row.boundary);
+    assert.equal(itemKey(slot.item), itemKey(row.item));
+    const where = `${row.boundary}, ${itemKey(row.item)}`;
+    for (const p of ["+", "-"] as const) {
+      assert.equal(g.truth[slot.rec[p]], row.rec[p], `rec ${p} of (${where})`);
+      assert.equal(g.truth[slot.live[p]], row.live[p], `live ${p} of (${where})`);
+      assert.equal(g.atoms[slot.rec[p]], `rec(${row.boundary}, ${p}, ${itemKey(row.item)})`);
+      assert.equal(g.atoms[slot.live[p]], `live(${row.boundary}, ${p}, ${itemKey(row.item)})`);
+    }
+    assert.equal(g.truth[slot.coll], row.coll, `coll of (${where})`);
+    assert.equal(g.truth[slot.obs], row.obs, `obs of (${where})`);
+    assert.equal(g.atoms[slot.coll], `coll(${where})`);
+    assert.equal(g.atoms[slot.obs], `obs(${where})`);
+  });
+  assert.equal(g.truth.length, g.atoms.length);
+
+  // Every rule is over the listed atoms; `not` occurs only as `not obs(B, A)` in a live rule of
+  // the same slot (the guard); coll and obs have the rules Γ applies.
+  const slotOf = new Map<number, (typeof g.slots)[number]>();
+  for (const slot of g.slots) {
+    for (const x of [slot.rec["+"], slot.rec["-"], slot.live["+"], slot.live["-"], slot.coll, slot.obs]) {
+      slotOf.set(x, slot);
+    }
+  }
+  for (const r of g.rules) {
+    for (const x of [r.head, ...r.pos, ...r.neg]) {
+      assert.ok(Number.isInteger(x) && x >= 0 && x < g.atoms.length, `atom ${x} is listed`);
+    }
+    if (r.neg.length > 0) {
+      const slot = slotOf.get(r.head);
+      assert.ok(slot !== undefined && (r.head === slot.live["+"] || r.head === slot.live["-"]), `${g.atoms[r.head]} is a live atom`);
+      assert.deepEqual(r.neg, [slot.obs], `the guard of ${g.atoms[r.head]}`);
+    }
+  }
+  const slotBA = g.slots.find((s) => s.boundary === "B" && itemKey(s.item) === itemKey(A));
+  const slotTopA = g.slots.find((s) => s.boundary === TOP_BOUNDARY && itemKey(s.item) === itemKey(A));
+  assert.ok(slotBA !== undefined && slotTopA !== undefined);
+  const has = (head: number, pos: readonly number[], neg: readonly number[]): boolean =>
+    g.rules.some((r) => r.head === head && JSON.stringify(r.pos) === JSON.stringify(pos) && JSON.stringify(r.neg) === JSON.stringify(neg));
+  // Base: live(B, +, A) ← not obs(B, A), the start of the even loop through negation.
+  assert.ok(has(slotBA.live["+"], [], [slotBA.obs]));
+  assert.ok(has(slotBA.coll, [slotBA.rec["+"], slotBA.rec["-"]], []));
+  // obs(⊤_B, A) ← coll(B, A), since B ⊑ ⊤_B, and obs(B, A) ← coll(B, A).
+  assert.ok(has(slotTopA.obs, [slotBA.coll], []));
+  assert.ok(has(slotBA.obs, [slotBA.coll], []));
+  assert.ok(!has(slotBA.obs, [slotTopA.coll], []), "obs(B, A) has no rule from coll(⊤_B, A)");
+
+  // Reading the program changes nothing.
+  assert.equal(JSON.stringify(m.rows), rowsBefore);
+  assert.deepEqual(m.groundProgram(), g);
+}
+test("test_oracle_ground_program_export_matches_the_rows", test_oracle_ground_program_export_matches_the_rows);
+
 function test_oracle_mutual_support_cycle_grounds_nothing(): void {
   const bs = new BoundarySystem();
   bs.defineBoundary("B");
