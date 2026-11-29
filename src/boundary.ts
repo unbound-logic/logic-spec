@@ -55,6 +55,7 @@ export type BoundaryConfig = {
  */
 function pairKey(a: string, b: string): string {
   // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: the branches differ only for a === b, where both build the same key.
+  // mutation-equivalent next-line EqualityOperator `a < b` -> `a >= b`: every pair is then listed larger member first instead of smaller first, which keeps any two pairs apart as well, and every reader takes a key as an unordered pair: lookups build it with pairKey, and #computeUp reads both members.
   return JSON.stringify(a < b ? [a, b] : [b, a]);
 }
 
@@ -130,6 +131,7 @@ export class BoundarySystem {
     if (this.#defined.has(id)) {
       throw new Error(`Boundary "${id}" is already defined.`);
     }
+    // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B has no native relation to inherit, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
     const parentList = config.parents ?? [TOP_BOUNDARY];
     for (const p of parentList) {
       this.#assertDefined(p);
@@ -255,8 +257,11 @@ export class BoundarySystem {
       if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(pairKey(a, b));
       }
+    // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
+    // mutation-equivalent next-line BlockStatement ```` { throw new Error( // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: this branch is never taken, as the comments above it give, so its message is never built. `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`, ); } ```` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     } else if (this.#hasDisjointAncestors(a, b)) {
       throw new Error(
+        // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: this branch is never taken, as the comments above it give, so its message is never built.
         `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
@@ -294,6 +299,7 @@ export class BoundarySystem {
     for (const x of this.#defined) {
       // ⊤_B is checked as any other boundary: nothing but ⊤_B may lie above it (audit-top-boundary-meet).
       // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
+      // Stryker disable next-line BlockStatement: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
       if (x === BOT_BOUNDARY) {
         continue;
       }
@@ -357,6 +363,10 @@ export class BoundarySystem {
       return true;
     }
     // mutation-equivalent next-line ConditionalExpression `sup === BOT_BOUNDARY` -> `false`: ⊥_B is in no up-set, so #up(sub).has(sup) below answers false for it too.
+    // mutation-equivalent next-line ConditionalExpression `sub === TOP_BOUNDARY` -> `false`: the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B, so #up(sub).has(sup) below answers false for sub = ⊤_B and sup ≠ ⊤_B too.
+    // mutation-equivalent next-line ConditionalExpression `sup === BOT_BOUNDARY || sub === TOP_BOUNDARY` -> `false`: #up(sub).has(sup) below answers false for both: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
+    // Stryker disable next-line LogicalOperator: #up(sub).has(sup) below answers false for both disjuncts: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
+    // Stryker disable next-line BlockStatement: #up(sub).has(sup) below answers false for both disjuncts: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
     if (sup === BOT_BOUNDARY || sub === TOP_BOUNDARY) {
       return false;
     }
@@ -387,9 +397,13 @@ export class BoundarySystem {
     if (a === BOT_BOUNDARY || b === BOT_BOUNDARY) {
       return { kind: "disjoint" };
     }
+    // mutation-equivalent next-line ConditionalExpression `this.refines(a, b)` -> `false`: for a ⊑ b the next check answers a = b, and otherwise the code below reaches overlap a: a meet registered for the pair can only be a (defineMeet refuses any meet below a, which would refine a back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(a), which holds up(b); and a is the one maximal common sub-boundary.
+    // Stryker disable next-line BlockStatement: for a ⊑ b the next check answers a = b, and otherwise the code below reaches overlap a: a meet registered for the pair can only be a (defineMeet refuses any meet below a, which would refine a back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(a), which holds up(b); and a is the one maximal common sub-boundary.
     if (this.refines(a, b)) {
       return { kind: "overlap", meet: a };
     }
+    // mutation-equivalent next-line ConditionalExpression `this.refines(b, a)` -> `false`: for b ⊑ a, a ⋢ b, the code below reaches overlap b: a meet registered for the pair can only be b (defineMeet refuses any meet below b, which would refine b back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(b), which holds up(a); and b is the one maximal common sub-boundary.
+    // Stryker disable next-line BlockStatement: for b ⊑ a, a ⋢ b, the code below reaches overlap b: a meet registered for the pair can only be b (defineMeet refuses any meet below b, which would refine b back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(b), which holds up(a); and b is the one maximal common sub-boundary.
     if (this.refines(b, a)) {
       return { kind: "overlap", meet: b };
     }

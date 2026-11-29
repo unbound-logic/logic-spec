@@ -1904,6 +1904,7 @@ function evaluatePi(input: PiInput): PiReport {
   const bottomIdx = idx(bottom());
   for (const b of allB) {
     emit(b, "-", bottomIdx, [], {
+      // mutation-equivalent next-line StringLiteral `"bottom-excl"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
       rule: "bottom-excl",
       origin: "structural",
       structural: "bottom-excl",
@@ -1912,6 +1913,7 @@ function evaluatePi(input: PiInput): PiReport {
   for (const c of input.collapses) {
     const b = bIndex.get(c.boundary);
     const spec: InstanceSpec = {
+      // mutation-equivalent next-line StringLiteral `"struct-imposs"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
       rule: "struct-imposs",
       origin: "structural",
       structural: "struct-imposs",
@@ -1922,6 +1924,7 @@ function evaluatePi(input: PiInput): PiReport {
   for (const rv of input.reflectionValues) {
     for (const b of allB) {
       emit(b, rv.polarity, idx(rv.item), [], {
+        // mutation-equivalent next-line StringLiteral `"refl-eval"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
         rule: "refl-eval",
         origin: "structural",
         structural: "refl-eval",
@@ -1994,6 +1997,7 @@ function evaluatePi(input: PiInput): PiReport {
             b,
             "-",
             a,
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
             [rec(b, "-", left)],
             { rule: "and-excl-l" },
           );
@@ -2001,6 +2005,7 @@ function evaluatePi(input: PiInput): PiReport {
             b,
             "-",
             a,
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
             [rec(b, "-", right)],
             { rule: "and-excl-r" },
           );
@@ -2028,6 +2033,7 @@ function evaluatePi(input: PiInput): PiReport {
             b,
             "-",
             a,
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
             [rec(b, "-", left), rec(b, "-", right)],
             { rule: "or-excl" },
           );
@@ -2083,6 +2089,7 @@ function evaluatePi(input: PiInput): PiReport {
             b,
             "-",
             a,
+            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
             [rec(b, "-", consequent), lv(b, "+", antecedent)],
             { rule: "counter-implies" },
           );
@@ -2117,6 +2124,7 @@ function evaluatePi(input: PiInput): PiReport {
                 b,
                 "-",
                 a,
+                // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
                 [rec(b, "-", body), ...plusDelta(delta)],
                 { rule: "forall-counter" },
               );
@@ -2198,6 +2206,7 @@ function evaluatePi(input: PiInput): PiReport {
     // Structural: (B, +, t ≈_B t) for t ∈ Dom(B), on its own boundary.
     if (item.left === item.right && dIndex !== undefined && bounds.isAdmissibleHandle(d, item.left)) {
       emit(dIndex, "+", a, [], {
+        // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
         rule: "equiv-refl",
         origin: "structural",
         structural: "equiv-refl",
