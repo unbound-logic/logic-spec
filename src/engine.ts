@@ -23,6 +23,7 @@ import {
   equiv,
   implies,
   itemKey,
+  nameKey,
   or,
   reflectionLevelsAreNatural,
   substituteHandle,
@@ -993,7 +994,8 @@ export class InquiryEngine {
 
     // The request must name a relation of the universal, and the refinement must excise a handle:
     // RefineBoundary narrows the regime past a counterexample (core.md §2 item 7).
-    if (!collectRelations(req.originalUniversal).has(req.targetRelation)) {
+    // collectRelations writes each relation as nameKey does (audit-item-key-injectivity).
+    if (!collectRelations(req.originalUniversal).has(nameKey(req.targetRelation))) {
       return {
         ok: false,
         violation: "M1-target-absent",
@@ -1021,7 +1023,7 @@ export class InquiryEngine {
 
     // M1(i) Non-Circularity: δ cannot reference targetRelation.
     const criterionRels = collectRelations(req.criterionItem);
-    if (criterionRels.has(req.targetRelation)) {
+    if (criterionRels.has(nameKey(req.targetRelation))) {
       return {
         ok: false,
         violation: "M1-circular",

@@ -171,20 +171,38 @@ export function ref(name: string): Item {
   return { kind: "ref", name };
 }
 
-/** Canonical deterministic string key for structural equality and indexing. */
+/**
+ * The characters a key uses to end a name or to open one of its forms: whitespace, the quote, and
+ * `( ) [ ] , : @ ~ ∀ ∃ ≈ ⊓ ⊩ ∧ ∨ →` (audit-item-key-injectivity).
+ */
+const KEY_PUNCTUATION = /[\s"()\[\],:@~∀∃≈⊓⊩∧∨→]/;
+
+/**
+ * A name as itemKey and collectRelations write it: as it is, or as a JSON string literal when it
+ * is empty or holds a character of KEY_PUNCTUATION. A name written as it is then holds no
+ * character that ends a name in a key, and does not start with a quote; a quoted one ends at its
+ * first unescaped quote. So every name in a key reads back as itself, and a key reads back as one
+ * item. Names of ordinary letters, digits and symbols such as `_`, `-` and `⊤` are written as
+ * they are, so their keys are those itemKey always gave.
+ */
+export function nameKey(name: string): string {
+  return name === "" || KEY_PUNCTUATION.test(name) ? JSON.stringify(name) : name;
+}
+
+/** Canonical deterministic string key for structural equality and indexing; see nameKey for names. */
 export function itemKey(item: Item): string {
   switch (item.kind) {
     case "atom": {
       const sortedRoles = [...item.roles].sort((a, b) =>
         a.role === b.role ? a.handle.localeCompare(b.handle) : a.role.localeCompare(b.role),
       );
-      const rendered = sortedRoles.map((r) => `${r.role}:${r.handle}`).join(",");
-      return `${item.relation}(${rendered})`;
+      const rendered = sortedRoles.map((r) => `${nameKey(r.role)}:${nameKey(r.handle)}`).join(",");
+      return `${nameKey(item.relation)}(${rendered})`;
     }
     case "bottom":
       return "⊥";
     case "equiv":
-      return `(${item.left} ≈_${item.boundary} ${item.right})`;
+      return `(${nameKey(item.left)} ≈_${nameKey(item.boundary)} ${nameKey(item.right)})`;
     case "flip":
       return `~(${itemKey(item.inner)})`;
     case "and":
@@ -195,26 +213,26 @@ export function itemKey(item: Item): string {
       return `(${itemKey(item.antecedent)} → ${itemKey(item.consequent)})`;
     case "forall": {
       const dom = item.domainConstraint !== undefined
-        ? `${item.domain} ⊓ [${itemKey(item.domainConstraint)}]`
-        : item.domain;
-      return `∀(${item.variable}:${dom}).${itemKey(item.body)}`;
+        ? `${nameKey(item.domain)} ⊓ [${itemKey(item.domainConstraint)}]`
+        : nameKey(item.domain);
+      return `∀(${nameKey(item.variable)}:${dom}).${itemKey(item.body)}`;
     }
     case "exists": {
       const dom = item.domainConstraint !== undefined
-        ? `${item.domain} ⊓ [${itemKey(item.domainConstraint)}]`
-        : item.domain;
-      return `∃(${item.variable}:${dom}).${itemKey(item.body)}`;
+        ? `${nameKey(item.domain)} ⊓ [${itemKey(item.domainConstraint)}]`
+        : nameKey(item.domain);
+      return `∃(${nameKey(item.variable)}:${dom}).${itemKey(item.body)}`;
     }
     case "refl":
       if (item.targetStatus !== undefined) {
-        return `Refl_${item.reflectedLevel}@Σ${item.targetStage ?? "?"}(${item.targetBoundary} : ${itemKey(item.targetItem)} == ${item.targetStatus})`;
+        return `Refl_${item.reflectedLevel}@Σ${item.targetStage ?? "?"}(${nameKey(item.targetBoundary)} : ${itemKey(item.targetItem)} == ${item.targetStatus})`;
       }
       if (item.targetStage !== undefined) {
-        return `Refl_${item.reflectedLevel}@Σ${item.targetStage}(${item.targetBoundary} ⊩${item.targetPolarity} ${itemKey(item.targetItem)})`;
+        return `Refl_${item.reflectedLevel}@Σ${item.targetStage}(${nameKey(item.targetBoundary)} ⊩${item.targetPolarity} ${itemKey(item.targetItem)})`;
       }
-      return `Refl_${item.reflectedLevel}(${item.targetBoundary} ⊩${item.targetPolarity} ${itemKey(item.targetItem)})`;
+      return `Refl_${item.reflectedLevel}(${nameKey(item.targetBoundary)} ⊩${item.targetPolarity} ${itemKey(item.targetItem)})`;
     case "ref":
-      return `@${item.name}`;
+      return `@${nameKey(item.name)}`;
   }
 }
 
@@ -363,14 +381,18 @@ export function collectBoundaryRefs(item: Item): Set<string> {
   return out;
 }
 
-/** Collect all relation symbol names occurring anywhere inside an item. */
+/**
+ * Collect the relations occurring anywhere inside an item: each relation as nameKey writes it, and
+ * the congruence on B as `≈_` followed by B so written. A relation name holding `≈` is quoted, so
+ * no relation reads as a congruence (audit-item-key-injectivity).
+ */
 export function collectRelations(item: Item): Set<string> {
   const out = new Set<string>();
   walkItem(item, (node) => {
     if (node.kind === "atom") {
-      out.add(node.relation);
+      out.add(nameKey(node.relation));
     } else if (node.kind === "equiv") {
-      out.add(`≈_${node.boundary}`);
+      out.add(`≈_${nameKey(node.boundary)}`);
     }
   });
   return out;
