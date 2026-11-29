@@ -86,6 +86,7 @@ export class BoundarySystem {
   readonly #upCache = new Map<string, ReadonlySet<string>>();
 
   constructor() {
+    // Stryker disable next-line CallExpression: the parent set of ⊤_B is never read: every up-set holds ⊤_B from the start (#computeUp), so the climb never reaches its parents, and clone copies only the entries there are.
     this.#parents.set(TOP_BOUNDARY, new Set());
     this.#parents.set(BOT_BOUNDARY, new Set());
     this.#nativeRelations.set(TOP_BOUNDARY, new Set());
@@ -359,6 +360,7 @@ export class BoundarySystem {
     this.#assertDefined(sub);
     this.#assertDefined(sup);
     // mutation-equivalent next-line ConditionalExpression `sub === sup` -> `false`: an up-set holds its own seed, so #up(sub).has(sup) below answers true when sub === sup, and ⊤_B and ⊥_B are answered by the other disjuncts.
+    // mutation-equivalent next-line ConditionalExpression `sup === TOP_BOUNDARY` -> `false`: every up-set holds ⊤_B (#computeUp), so #up(sub).has(sup) below answers true for sup = ⊤_B too; sub = ⊥_B and sub = ⊤_B are answered by the other disjuncts.
     if (sub === BOT_BOUNDARY || sup === TOP_BOUNDARY || sub === sup) {
       return true;
     }
