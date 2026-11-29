@@ -48,16 +48,22 @@ export type BoundaryConfig = {
   readonly handleFilter?: (handle: HandleSpec) => boolean;
 };
 
+/**
+ * The key of the unordered pair {a, b}. Identifiers are arbitrary strings, so the key is the
+ * pair's JSON, which keeps any two pairs apart, not a join with a separator an identifier may hold
+ * (audit-composite-key-collision).
+ */
 function pairKey(a: string, b: string): string {
   // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: the branches differ only for a === b, where both build the same key.
-  return a < b ? `${a}\0${b}` : `${b}\0${a}`;
+  return JSON.stringify(a < b ? [a, b] : [b, a]);
 }
 
 /** Largest cover the transitivity closure of witnessedCoversOf enumerates. */
 const MAX_COVER_CELLS = 16;
 
+/** The key of a cell set: its sorted cells' JSON, which keeps any two cell sets apart. */
 function coverSignature(cells: readonly string[]): string {
-  return [...cells].sort().join("\0");
+  return JSON.stringify([...cells].sort());
 }
 
 /**
@@ -665,7 +671,7 @@ export class BoundarySystem {
           }
           // Axiom 3 (Meet-Stability), once per cover: the base change to every non-empty B' ⊑ b. A
           // cell whose overlap with B' is unknown may hold part of B', so it blocks the base change.
-          const key = `${b}\0${coverSignature(cover)}`;
+          const key = JSON.stringify([b, coverSignature(cover)]);
           // mutation-equivalent next-line ConditionalExpression `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `false`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           // mutation-equivalent next-line LogicalOperator `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `baseChanged.has(key) && cover.length === 1 && cover[0] === b`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           // mutation-equivalent next-line ConditionalExpression `cover.length === 1 && cover[0] === b` -> `false`: the base change of the identity cover {b} to B' is {B'}, the identity cover already present.
@@ -848,7 +854,7 @@ export class BoundarySystem {
         if (meetId === BOT_BOUNDARY || res.has(meetId)) {
           continue;
         }
-        const [a, b] = key.split("\0") as [string, string];
+        const [a, b] = JSON.parse(key) as [string, string];
         if (res.has(a) && res.has(b)) {
           climb(meetId);
           changed = true;

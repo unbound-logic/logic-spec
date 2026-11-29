@@ -179,7 +179,8 @@ function mergeGroundDeps(
   const out: GroundDependency[] = [];
   for (const list of lists) {
     for (const dep of list) {
-      const k = `${dep.boundary}\0${dep.polarity}\0${itemKey(dep.item)}`;
+      // JSON keeps two dependencies apart whatever characters their names hold (audit-composite-key-collision).
+      const k = JSON.stringify([dep.boundary, dep.polarity, itemKey(dep.item)]);
       if (!seen.has(k)) {
         seen.add(k);
         out.push(dep);
@@ -1429,7 +1430,7 @@ function coversUsed(proof: ProofNode): readonly CoverDependency[] {
   for (const node of proofNodes(proof)) {
     if (node.kind === "or-cover-intro" || node.kind === "cover-glue") {
       const cells = [...new Set(node.cellProofs.map((cp) => cp.cell))].sort();
-      seen.set(`${node.boundary}\0${cells.join("\0")}`, { boundary: node.boundary, cells });
+      seen.set(JSON.stringify([node.boundary, ...cells]), { boundary: node.boundary, cells });
     }
   }
   return [...seen.values()];

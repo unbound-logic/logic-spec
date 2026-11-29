@@ -570,7 +570,8 @@ export class InquiryEngine {
       return undefined;
     }
     const now = this.boundaries;
-    const sig = (cells: readonly string[]): string => [...cells].sort().join("\0");
+    // A cell set's JSON keeps any two cell sets apart (audit-composite-key-collision).
+    const sig = (cells: readonly string[]): string => JSON.stringify([...cells].sort());
     const current = new Map(now.registeredCovers().map((c) => [c.id, c]));
     for (const c of before.registeredCovers()) {
       const after = current.get(c.id);
@@ -1497,13 +1498,13 @@ export class InquiryEngine {
 /** The handle set of Dom(domain) in `bounds`, as a signature a closure anchors. */
 function handleSignature(bounds: BoundarySystem, domain: string): string {
   // Stryker disable next-line MethodExpression: a domain's handles only grow, appended after those it had, so the unsorted list changes exactly when the set does.
-  return bounds
+  const ids = bounds
     .handlesOf(domain)
     // mutation-equivalent next-line ArrowFunction `(h) => h.id` -> `() => undefined`: a domain's handles only grow, so their count alone tells whether the set changed.
     .map((h) => h.id)
-    .sort()
-    // mutation-equivalent next-line StringLiteral `"\0"` -> `""`: a domain's handles only grow, so the ids joined without a separator still change exactly when the set does.
-    .join("\0");
+    .sort();
+  // The ids' JSON keeps any two handle sets apart (audit-composite-key-collision).
+  return JSON.stringify(ids);
 }
 
 /**
@@ -2143,7 +2144,8 @@ function evaluatePi(input: PiInput): PiReport {
   // Congruence items: reflexivity, ≈ symmetry and transitivity, Congruence.
   const equivsByLeft = new Map<string, { readonly item: EquivItem; readonly a: number }[]>();
   for (const e of equivs) {
-    const key = `${e.item.boundary}\u0000${e.item.left}`;
+    // JSON keeps two (boundary, handle) pairs apart whatever characters they hold (audit-composite-key-collision).
+    const key = JSON.stringify([e.item.boundary, e.item.left]);
     const list = equivsByLeft.get(key) ?? [];
     list.push(e);
     equivsByLeft.set(key, list);
@@ -2162,7 +2164,7 @@ function evaluatePi(input: PiInput): PiReport {
         emit(b, "+", swapped, [lv(b, "+", a)], { rule: "equiv-sym" });
       }
     }
-    for (const next of equivsByLeft.get(`${d}\u0000${item.right}`) ?? []) {
+    for (const next of equivsByLeft.get(JSON.stringify([d, item.right])) ?? []) {
       const target = idx(equiv(d, item.left, next.item.right));
       if (target === a || target === next.a) {
         continue; // the conclusion is one of its own premises
@@ -2521,7 +2523,8 @@ function evaluatePi(input: PiInput): PiReport {
       }
       leaves = [...set].sort();
     }
-    const dedupKey = `${s}\u0000${pi}\u0000${leaves.join(",")}`;
+    // JSON keeps two leaf sets apart, whatever characters an observation's identifier holds.
+    const dedupKey = JSON.stringify([s, pi, leaves]);
     if (dedup.has(dedupKey)) {
       return;
     }

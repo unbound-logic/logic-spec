@@ -218,6 +218,14 @@ function opposite(p: Polarity): Polarity {
 }
 
 /**
+ * The key of a row (boundary, item): its JSON, which keeps any two rows apart whatever characters
+ * the boundary's name holds (audit-composite-key-collision).
+ */
+function rowKey(boundary: string, item: Item): string {
+  return JSON.stringify([boundary, itemKey(item)]);
+}
+
+/**
  * U(Σ, Q): the tracked and queried items, closed under direct sub-items, quantifier
  * instances A(w) and δ(w) for w ∈ Dom(D), and congruence rewrites at one position by the
  * handles of the boundaries in 𝔅(Σ). A polarity flip belongs to U(Σ, Q) whenever it arises
@@ -1058,7 +1066,7 @@ export function evaluatePi(state: PiState): PiModel {
   // Congruence items: Structural reflexivity, ≈ symmetry and transitivity, Congruence.
   const equivsByLeft = new Map<string, { readonly item: Equiv; readonly a: number }[]>();
   for (const e of equivs) {
-    const key = `${e.item.boundary}\u0000${e.item.left}`;
+    const key = JSON.stringify([e.item.boundary, e.item.left]);
     const list = equivsByLeft.get(key) ?? [];
     list.push(e);
     equivsByLeft.set(key, list);
@@ -1076,7 +1084,7 @@ export function evaluatePi(state: PiState): PiModel {
       emit(b, "+", swapped, each(L(b, "+", a)));
     }
     // ≈ transitivity: t ≈_D u and u ≈_D v give t ≈_D v.
-    for (const next of equivsByLeft.get(`${d}\u0000${item.right}`) ?? []) {
+    for (const next of equivsByLeft.get(JSON.stringify([d, item.right])) ?? []) {
       const target = idx(equiv(d, item.left, next.item.right));
       for (const b of allB) {
         emit(b, "+", target, each(L(b, "+", a), L(b, "+", next.a)));
@@ -1299,7 +1307,7 @@ export function evaluatePi(state: PiState): PiModel {
         revisionObligation,
       };
       rows.push(row);
-      rowIndex.set(`${boundaryName(b)}\u0000${itemKey(item)}`, row);
+      rowIndex.set(rowKey(boundaryName(b), item), row);
       if (revisionObligation) {
         revisionObligations.push({ boundary: boundaryName(b), item });
       }
@@ -1341,7 +1349,7 @@ export function evaluatePi(state: PiState): PiModel {
     coverObligations,
     rounds,
     at(boundary: string, item: Item): PiRow {
-      const row = rowIndex.get(`${boundary}\u0000${itemKey(item)}`);
+      const row = rowIndex.get(rowKey(boundary, item));
       if (row === undefined) {
         throw new Error(
           `Π(Σ) oracle: (${boundary}, ${itemKey(item)}) is outside 𝔅(Σ) × U(Σ, Q).`,
