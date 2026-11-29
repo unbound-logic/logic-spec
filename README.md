@@ -58,7 +58,7 @@ npm run verify
 `npm run verify` runs six sequential gates declared in `package.json`:
 
 1. `npm run typecheck` — Erasable TypeScript check (`tsc --noEmit`).
-2. `npm test` — Node test runner executing the ten kernel suites in `test/` (`test/*.test.ts`) and the tests of the mutation pipeline's comment format and of its gate (`scripts/mutation/*.test.mjs`).
+2. `npm test` — Node test runner executing the kernel suites in `test/` (`test/*.test.ts`) and the tests of the mutation pipeline's comment format and of its gate (`scripts/mutation/*.test.mjs`).
 3. `npm run spec-graph` — Verifies specification graph links, `README.md` orientation paths/commands, and `docs/design-review.md` registers.
 4. `npm run spec-guard` — Runs all `@assert-count` assertions binding `spec/core.md`, `spec/worked-examples.md`, and `spec/metatheory.md` to executable tests.
 5. `npm run spec-guard:prove` — Shows that each `@assert-count` rule fails when the text it counts is removed (in memory). It checks that the rules can fail; it does not mutate the kernel or check what a named test asserts.
