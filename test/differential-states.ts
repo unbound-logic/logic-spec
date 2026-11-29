@@ -13,7 +13,8 @@
  * retracted), conditionals, incompatibilities, congruences, structural collapses, covers that
  * the topology may leave valid, unverified or invalid (core.md §2 item 5), domain closures, and
  * a Withdraw of some constraint (item 7), with queries built from atoms, `∧`, `∨`, `~`, `→` and
- * quantifiers over closed and unclosed domains.
+ * quantifiers over closed and unclosed domains. The states of UNDETERMINED_SUITE also plant
+ * negation cycles, so that most of their well-founded models are three-valued.
  *
  * UL_FUZZ_MULTIPLIER scales the number of states; UL_FUZZ_SEED replays a single state.
  */
@@ -123,6 +124,14 @@ export type Profile = {
    * variable is `x` and no draw is made, so the states of the profiles below stay as they were.
    */
   readonly variables?: readonly string[];
+  /**
+   * The range of the number of negation cycles a state plants: structures in which the Live
+   * record of a slot depends, through `not obs`, on a collision its own consequences can produce,
+   * so that the well-founded model of Π(Σ) leaves atoms undefined and records Undetermined
+   * (core.md §5 item 14). Without it no cycle is planted and no draw is made, so the states of the
+   * profiles below stay as they were.
+   */
+  readonly cycles?: readonly [number, number];
 };
 
 export const GENERAL: Profile = { conditional: 0.3, incompatibilities: [0, 2], closure: 0.4, quantifier: 0.3, sweep: 0.2, retraction: 0.4, withdrawal: 0.35 };
@@ -130,6 +139,8 @@ export const CONFLICTS: Profile = { conditional: 0.5, incompatibilities: [1, 3],
 export const QUANTIFIERS: Profile = { conditional: 0.2, incompatibilities: [0, 1], closure: 0.6, quantifier: 0.7, sweep: 0.6, retraction: 0.3, withdrawal: 0.35 };
 /** QUANTIFIERS with variables drawn from x and y, so states hold spellings of one item. */
 export const ALPHA_VARIANTS: Profile = { ...QUANTIFIERS, variables: ["x", "y"] };
+/** States that plant one to three negation cycles each, so most models are three-valued. */
+export const UNDETERMINED: Profile = { ...CONFLICTS, incompatibilities: [0, 2], cycles: [1, 3] };
 
 export type RandomState = {
   readonly boundaries: BoundarySystem;
@@ -406,6 +417,70 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     observe(at, rng.bool(0.6) ? "+" : "-", item);
     observe(rng.bool(0.6) ? at : boundary(), rng.bool(0.5) ? "+" : "-", respelled(item, profile.variables, rng));
   }
+  // Negation cycles (item 14): a Live record whose consequences can put its own slot, or a slot
+  // below it, in Collision, which obstructs it. Each cycle sits at a boundary S: its records are
+  // observed at S or above it, so downward heredity brings them to S, and its items name only
+  // nullary atoms and handles of Dom(S), which every boundary above S also has, so `sorted`
+  // leaves them as drawn. Drawn only when the profile asks for cycles, so other suites keep their
+  // states. The incompatibilities they need are registered with the random ones below.
+  const plantedIncompatibilities: PiIncompatibility[] = [];
+  if (profile.cycles !== undefined) {
+    const count = rng.int(profile.cycles[0], profile.cycles[1]);
+    for (let i = 0; i < count; i++) {
+      const s = boundary();
+      const above = [...names, TOP_BOUNDARY].filter((u) => bs.refines(s, u));
+      const pool: Item[] = [
+        ...NULLARY.map((n) => atom(n)),
+        ...bs.handlesOf(s).flatMap((h) => [unary("P", h.id), unary("Q", h.id)]),
+      ];
+      const a = rng.pick(pool);
+      // A positive record of A, observed as +A or as -(~A), which polarity flip turns into +A.
+      const positive = (item: Item): void => {
+        if (rng.bool(0.25)) {
+          observe(rng.pick(above), "-", flip(item));
+        } else {
+          observe(rng.pick(above), "+", item);
+        }
+      };
+      const kinds = implicationFree
+        ? (["mutual", "self", "conjunction"] as const)
+        : (["mutual", "self", "conjunction", "impossible", "self-refuting"] as const);
+      switch (rng.pick(kinds)) {
+        case "mutual": {
+          // +A, +C and A ⊥_K C with S ⊑ K: each Live record excludes the other's item, an even loop.
+          const c = rng.pick(pool.filter((x) => x !== a));
+          positive(a);
+          positive(c);
+          const [left, right] = rng.bool(0.5) ? [a, c] : [c, a];
+          plantedIncompatibilities.push({ boundary: rng.pick(above), left, right });
+          break;
+        }
+        case "self":
+          // +A and A ⊥_K A with S ⊑ K: the Live record excludes its own item, an odd loop.
+          positive(a);
+          plantedIncompatibilities.push({ boundary: rng.pick(above), left: a, right: a });
+          break;
+        case "conjunction":
+          // +(A ∧ ~A): ∧E grounds +A and +~A, polarity flip turns +~A into -A, and ∧ exclusion
+          // turns -A into -(A ∧ ~A), so the Live record collides with its own exclusion.
+          observe(rng.pick(above), "+", rng.bool(0.5) ? and(a, flip(a)) : and(flip(a), a));
+          break;
+        case "impossible":
+          // +A and +(A → ⊥): imposs-excl excludes A from Live (A → ⊥), and Counterexample excludes
+          // A → ⊥ from Live A and the structural (S, -, ⊥), an even loop.
+          positive(a);
+          observe(rng.pick(above), "+", implies(a, bottom()));
+          break;
+        case "self-refuting": {
+          // +A and +(A → ~A) on one boundary: Scoped Cut grounds +~A, polarity flip -A, an odd loop.
+          const at = rng.pick(above);
+          observe(at, "+", a);
+          observe(at, "+", implies(a, flip(a)));
+          break;
+        }
+      }
+    }
+  }
   if (rng.bool(0.25)) {
     observe(rng.pick(["B", "B1"] as const), "+", equiv("B", handle(), handle()));
   }
@@ -441,6 +516,9 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
   const incompatibilityCount = rng.int(profile.incompatibilities[0], profile.incompatibilities[1]);
   for (let i = 0; i < incompatibilityCount; i++) {
     const c = { boundary: boundary(), left: baseAtom(), right: baseAtom() };
+    incompatibilities.push({ ...c, id: engine.addIncompatibility(c.boundary, c.left, c.right) });
+  }
+  for (const c of plantedIncompatibilities) {
     incompatibilities.push({ ...c, id: engine.addIncompatibility(c.boundary, c.left, c.right) });
   }
 
@@ -535,3 +613,11 @@ export const SUITES: { readonly general: Suite; readonly conflicts: Suite; reado
  * when its comparison takes such states.
  */
 export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, profile: ALPHA_VARIANTS };
+
+/**
+ * States that plant negation cycles, so that most well-founded models are three-valued and many
+ * records Undetermined; in SUITES only a few states are. The Lean comparison (test/formal/) runs
+ * it after SUITES and reports and checks it on its own, so its figures for SUITES stay comparable
+ * with earlier runs.
+ */
+export const UNDETERMINED_SUITE: Suite = { id: 5, name: "undetermined", count: 100, profile: UNDETERMINED };

@@ -42,6 +42,7 @@ import {
   Rng,
   SUITES,
   suiteSeeds,
+  UNDETERMINED_SUITE,
   type RandomState,
   type Suite,
 } from "./differential-states.ts";
@@ -51,6 +52,15 @@ type Coverage = {
   states: number;
   retractions: number;
   undetermined: number;
+  undeterminedNegative: number;
+  /** States that evaluate (no ambiguous meet needed). */
+  evaluated: number;
+  /** Evaluated states with some Undetermined record. */
+  undeterminedStates: number;
+  /** rec, live, coll and obs atoms of the rows, and those undefined in the well-founded model. */
+  slotAtoms: number;
+  undefinedSlotAtoms: number;
+  undefinedCollisions: number;
   quarantined: number;
   collisions: number;
   closedUniversalGrounded: number;
@@ -180,7 +190,14 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
   assert.deepEqual(kernelUniverse, oracleUniverse, `${ctx} U(Σ, Q)`);
 
   const queried = new Set(state.queries.map(itemKey));
+  let undeterminedHere = false;
   for (const row of model.rows) {
+    const atoms = [row.rec["+"], row.rec["-"], row.live["+"], row.live["-"], row.coll, row.obs];
+    coverage.slotAtoms += atoms.length;
+    coverage.undefinedSlotAtoms += atoms.filter((t) => t === "undefined").length;
+    if (row.coll === "undefined") {
+      coverage.undefinedCollisions += 1;
+    }
     const label = `${ctx} (${row.boundary}, ${itemKey(row.item)})${queried.has(itemKey(row.item)) ? " [queried]" : ""}`;
     assert.equal(snap.localStatus(row.boundary, row.item), row.localStatus, `${label} local status`);
     for (const p of ["+", "-"] as const) {
@@ -189,6 +206,10 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
       assert.equal(snap.isLive(row.boundary, p, row.item), row.authority[p] === "Live", `${label} isLive ${p}`);
       if (authority === "Undetermined") {
         coverage.undetermined += 1;
+        undeterminedHere = true;
+        if (p === "-") {
+          coverage.undeterminedNegative += 1;
+        }
       } else if (authority === "Quarantined") {
         coverage.quarantined += 1;
       }
@@ -206,6 +227,10 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
     if (closed && row.item.kind === "exists" && row.localStatus === "Excluded") {
       coverage.closedExistentialExcluded += 1;
     }
+  }
+  coverage.evaluated += 1;
+  if (undeterminedHere) {
+    coverage.undeterminedStates += 1;
   }
 
   const kernelRev = snap
@@ -284,6 +309,12 @@ function runSuite({ id, name, count, profile }: Suite): Coverage {
     states: 0,
     retractions: 0,
     undetermined: 0,
+    undeterminedNegative: 0,
+    evaluated: 0,
+    undeterminedStates: 0,
+    slotAtoms: 0,
+    undefinedSlotAtoms: 0,
+    undefinedCollisions: 0,
     quarantined: 0,
     collisions: 0,
     closedUniversalGrounded: 0,
@@ -352,6 +383,29 @@ function test_differential_alpha_variant_states(): void {
   }
 }
 
+/**
+ * Most states of this suite plant negation cycles, so the comparison reaches three-valued models.
+ * The thresholds keep it there: at least half of the states that evaluate hold an Undetermined
+ * record (about 0.87 when written), and at least 2% of the rec, live, coll and obs atoms of the
+ * rows are undefined (about 7.4%; at most 0.21% in any other suite).
+ */
+function test_differential_undetermined_states(): void {
+  const coverage = runSuite(UNDETERMINED_SUITE);
+  if (coverage.states > 1) {
+    assert.ok(
+      2 * coverage.undeterminedStates >= coverage.evaluated,
+      `[suite=undetermined] at least half of the evaluated states hold an Undetermined record (${coverage.undeterminedStates} of ${coverage.evaluated})`,
+    );
+    assert.ok(
+      50 * coverage.undefinedSlotAtoms >= coverage.slotAtoms,
+      `[suite=undetermined] at least 2% of the slot atoms are undefined (${coverage.undefinedSlotAtoms} of ${coverage.slotAtoms})`,
+    );
+    assert.ok(coverage.undeterminedNegative > 0, "[suite=undetermined] some record of polarity - is Undetermined");
+    assert.ok(coverage.undefinedCollisions > 0, "[suite=undetermined] some slot is in Collision with coll undefined");
+    assert.ok(coverage.quarantined > 0, "[suite=undetermined] some record is Quarantined");
+  }
+}
+
 test("differential: general random states", test_differential_general_states);
 test("differential: conflict-heavy random states", test_differential_conflict_heavy_states);
 test(
@@ -359,3 +413,4 @@ test(
   test_differential_quantifiers_over_closed_and_unclosed_domains,
 );
 test("differential: items spelled with different bound variables", test_differential_alpha_variant_states);
+test("differential: states with negation cycles", test_differential_undetermined_states);
