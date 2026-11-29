@@ -2,7 +2,8 @@
 # version in a comment, which Dependabot moves together, and the npm devDependencies of
 # package.json. Each ecosystem is checked weekly and its updates come as one pull request, which
 # passes the required checks and, since these files are gate files (.github/CODEOWNERS), the
-# maintainer's review. Security updates are switched on in the repository settings.
+# maintainer's review. Dependabot's alerts and security updates are repository settings, apart
+# from this file.
 version: 2
 updates:
   - package-ecosystem: github-actions
