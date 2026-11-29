@@ -67,7 +67,7 @@ Rules for `decided` entries:
 
 ## 7. Open Design Problems
 
-No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28.
+No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28. `audit-composite-key-collision`, `audit-top-boundary-meet` and `audit-reflection-level-domain` were found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced against the kernel at commit `04020bb`, and ratified the same day (`decided`).
 
 | Key | Problem | Resolution | Status |
 | :--- | :--- | :--- | :--- |
@@ -95,10 +95,13 @@ No Phase 1 (Layers 1–8) question remains open. The entries below were found on
 | `audit-terminology-drift` | **Descriptive text lags the ratified semantics.** In `docs/glossary.md`, `Inference Quarantine` still cites source-SCC conflict locking instead of `Π(Σ)` and the two status axes, `Pure Cancellation (Retract)` omits `Withdraw`, `Boundary-Scoped Quantifiers` omits `CloseDomain`, and `Structural Anti-Immunization (M1)` lists M1(i)–(iii) without M1(iv) (external review, pre-freeze checklist item 10). In `core.md`, the Scoped Cut of §3 item 11 and the Meet Collision Corollary of item 9 still read the meet condition as `B₁ ⊓ B₂ ≠ ⊥_B`, where item 4 and item 14 now ask for a known overlap (found while checking the review). | **Decided (Norman, 2026-11-28).** Update the four glossary entries to the evaluation program `Π(Σ)` with the two status axes, `Withdraw`, `CloseDomain` and M1(iv), and make the meet conditions of §3 items 9 and 11 read "known to overlap", as items 4 and 14 do. *Permits*: descriptive text that agrees with the ratified items. *Excludes*: definitions that teach superseded mechanics. *Rejected*: deleting the glossary entries (they carry the terminology boundaries that AGENTS.md §2 item 3 asks to record). **Reopen if:** a descriptive passage again disagrees with a ratified item it describes. | done: [`core.md` §3](../spec/core.md#3-dual-polarity-semantics-provenance--derivation-calculus) items 9 and 11; [`glossary.md`](glossary.md) (commit "spec: write ratified readings into items 5 and 14 and flag pending audits", commit "docs: update four glossary entries to the ratified semantics") |
 | `audit-declare-monotone-revocation` | **Under `monotoneOnly`, a boundary edit can withdraw or disable a constraint that `Retract` and `Withdraw` may not touch.** `monotoneOnly` refuses `Retract` and `Withdraw` (`core.md` §4 item 13, "forbid `Retract` and `Withdraw`"), but `#syncBoundaries` in `src/engine.ts` stages every change of the boundary system as a `Declare` without checking what it removes. Three edits each lose a conclusion: `withdrawCover` on the boundary system removes a cover as `Withdraw` would; a new boundary below a cover's target, of unknown overlap with every cell, leaves the cover unverified; and a registered meet makes every boundary below both members of its pair refine it (item 4), which can give the meet, as a cover's target, such a new sub-boundary. In each case `T ⊩ P`, grounded through the cover, returns to `Open` in an engine created with `monotoneOnly`. Found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced at commit `ea8198d`. Executable reproduction: R14 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-28).** Under `monotoneOnly`, a `Declare` may only add to `Σ`. The kernel refuses to stage boundary edits that withdraw a registered cover, leave a cover witnessed at the current stage unwitnessed, or invalidate a closure ([`audit-top-domain-quantifiers`](design-review.md#audit-top-domain-quantifiers)); the error names the constraint, nothing is recorded, and the engine refuses every transition and evaluation until the boundary system restores it, for example by registering the cover again or by declaring structure that settles the new sub-boundary's overlap with a cell. A new `Collision` stays admitted, as after `Observe`, since `No-Gluts` governs it. *Permits*: `monotoneOnly` to mean that no constraint of `C_B` loses its standing, whichever route the change takes. *Excludes*: R14. *Rejected*: staging the edit and marking the inquiry as no longer monotone, so the closure checks of item 13 refuse it (the engine keeps running, but `monotoneOnly` guarantees nothing); refusing only `withdrawCover` and documenting the effect of new structure on cover validity as non-monotone (leaves two of the three reproductions). **Reopen if:** a `Declare` admitted under `monotoneOnly` removes a `Live` conclusion other than through a new `Collision`, or a refused `Declare` withdraws or invalidates nothing. | done: [`core.md`](../spec/core.md) §2 item 7, transition 7, and §4 item 13 (commit "feat: refuse Declare stages that revoke constraints under monotoneOnly", commit "spec: give the top boundary the union domain and restrict Declare under monotone growth") |
 | `audit-top-domain-quantifiers` | **Quantifiers over `⊤_B` range over no handle, so a closure of `⊤_B` grounds every universal over it.** Item 6 lets an observation on `⊤_B`, "which keeps no handle registry", name "the handles of every declared boundary", but `handlesOf(⊤_B)` in `src/boundary.ts` returns that empty registry, and the kernel and the oracle both enumerate a quantifier's instances through it. After `CloseDomain(⊤_B)`, `∀(x : ⊤_B) Q(x)` is `Grounded` with no witness, as over an empty domain, and stays `Grounded` beside a `Live` `−Q(h1)` on `⊤_B`, since no instance can serve as its counterexample. Item 7 states that a closure "anchors the handle set it witnessed and becomes invalid if `Dom(D)` changes", but the kernel records only the closed domain, so nothing would notice a change of `Dom(⊤_B)`, the one domain a `Declare` can change. Found on 2026-11-28 with [`audit-declare-monotone-revocation`](design-review.md#audit-declare-monotone-revocation), reproduced at commit `ea8198d`. Executable reproduction: R15 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-28).** `Dom(⊤_B)` is the union of the domains of the declared boundaries, for quantifiers as for observations. A declared boundary's domain never changes, so `Dom(⊤_B)` is the only domain a transition changes: it grows when a `Declare` adds a boundary with a new handle. `CloseDomain(D)` records the handle set of `Dom(D)` it witnessed and gates enumeration only while `Dom(D)` equals that set; an invalid closure stays a constraint of `C_B` that `Withdraw` can name, and under `monotoneOnly` a `Declare` that invalidates one is refused. The kernel and the oracle both read `Dom(⊤_B)` through `handlesOf`. *Permits*: universals and existentials over the widest boundary, whose enumeration sees every handle an observation there may name. *Excludes*: R15. *Rejected*: refusing `⊤_B` as a quantifier or closure domain (loses quantification over the one boundary every observation may use). **Reopen if:** an observation on `⊤_B` may name a handle that a quantifier over `⊤_B` does not range over, or a closure gates enumeration over a handle set other than the one it witnessed. | done: [`core.md`](../spec/core.md) §2 item 6 and item 7, transition 5; `test/oracle/AMBIGUITIES.md` A42 (commit "feat: range quantifiers over the top boundary across every declared handle and anchor closures", commit "spec: give the top boundary the union domain and restrict Declare under monotone growth", commit "test: record the oracle's reading of the top-boundary domain and closures in force") |
+| `audit-composite-key-collision` | **Internal keys joined with a separator collide, so a meet is not the greatest lower bound, an invalid cover is witnessed, and congruence chains through terms that differ.** Boundary identifiers are strings, which may hold the NUL character, but `src/boundary.ts` keys a pair of boundaries by its members joined with `"\0"` (`pairKey`), a cover by its sorted cells joined the same way (`coverSignature`) and a base change by its target and that signature, and `#computeUp` splits a registered meet's key at `"\0"` to recover its pair. Distinct pairs or covers then share a key. (a) After `declareDisjoint("a", "b\0c")`, `meetStatus("a\0b", "c")` reads that declaration and returns `disjoint`, although `E`, declared under `a\0b` and `c`, lies below both: the meet is not the greatest lower bound of `core.md` §2 item 4. (b) With `{x\0y, z} ▷ T` registered, `judgeCover` finds `{x, y\0z} ▷ T` invalid while `isWitnessedCover` reports it witnessed, against item 5, by which an invalid cover witnesses nothing. (c) `src/deduction.ts` keys a theorem's ground dependencies and the covers a derivation uses the same way, so the grounds `(B, +, s\0+\0R)` and `(B\0+\0s, +, R)` merge into one, and the theorem outlives the retraction of the second. (d) `src/engine.ts` looks up the next step of `≈` transitivity by boundary and handle joined with NUL, so `a ≈_x y\0z` and `z ≈_{x\0y} w`, which share no term, ground `a ≈_x w` on `x\0y`; and it keys a witnessing entry by its slot and its leaves joined with a comma, so an observation named `a,b` hides the entry that rests on the observations `a` and `b`. The engine also joins with NUL the cover signatures that `#revocation` compares under `monotoneOnly` and the handle set a closure anchors, and the oracle in `test/oracle/pi-sigma.ts` joins its row and congruence keys the same way, so the differential suite agrees with the kernel on (d). Found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced at commit `04020bb`. Executable reproduction: R16 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-29).** Every internal composite key is built with an encoding that cannot collide, `JSON.stringify` of the list of its parts, and a pair is read back by parsing its key; the API places no new restriction on identifiers. *Permits*: boundary, relation and handle identifiers of any string, NUL included, with meets, covers and dependencies kept apart. *Excludes*: R16; two distinct pairs, covers, dependencies or handle sets under one key. *Rejected*: refusing identifiers that hold NUL (narrows the types the API declares to protect an internal representation, and every module that builds keys would need the same check); another separator (any character a string may hold collides in the same way, as the comma of the witness key shows). **Reopen if:** two distinct pairs, covers, ground dependencies or handle sets are found under one internal key. | decided |
+| `audit-top-boundary-meet` | **A registered meet whose pair holds `⊤_B` need not be the greatest lower bound.** `core.md` §2 item 4 makes a registered meet the greatest lower bound of its pair, and `defineMeet` in `src/boundary.ts` enforces it by inferring that every boundary below both members lies below the meet, refusing the meet when two distinct boundaries would then refine each other. That check skips `⊤_B`, and a boundary declared with `parents: []` has no `⊤_B` in its up-set, although `refines(x, ⊤_B)` holds for every `x`. So `defineMeet(⊤_B, ⊤_B, M)` is accepted for any `M`: `meetStatus(⊤_B, ⊤_B)` still returns `⊤_B`, while every boundary but `⊤_B`, those defined later included, is inferred to refine `M`, which acts as a second top, against `⊤_B ⊓ ⊤_B = ⊤_B`. For `X` declared with `parents: []` and `m` below it, `defineMeet(X, ⊤_B, m)` is accepted, where with the default parents the same call is refused; `X` then lies below both members of the pair but not below their registered meet. Found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced at commit `04020bb`. Executable reproduction: R17 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-29).** Every boundary's up-set holds `⊤_B`, a boundary declared with `parents: []` included, and the check of inferred refinement no longer skips `⊤_B`. `defineMeet(a, a, m)` and `defineMeet(a, ⊤_B, m)` are then accepted only for `m = a`, `a = ⊤_B` included. *Permits*: `parents: []` as a root directly under `⊤_B`; a meet registered for a pair that holds `⊤_B` when it is the pair's greatest lower bound. *Excludes*: R17; a boundary other than `⊤_B` that `⊤_B` refines. *Rejected*: requiring `meetId = a` in `defineMeet` whenever `a ⊑ b` (repairs the meet while the up-sets still disagree with `refines` on `⊤_B`); refusing a pair that holds `⊤_B` unless the meet is its other member (the same repair, for `⊤_B` alone). **Reopen if:** a meet is registered for a pair of which it is not the greatest lower bound, or an up-set and `refines` disagree on whether one boundary lies below another. | decided |
+| `audit-reflection-level-domain` | **The Curry firewall accepts reflection levels that are not natural numbers.** `core.md` §1 item 3 gives every item and judgment a level `n ∈ ℕ`, and `checkRecursiveDefinitionSystem` in `src/syntax.ts` refuses a definition whose own level is not a non-negative integer, but checks neither a reflection's level nor the values of `externalLevels`, both typed `number`. Every comparison with `NaN` is false, so `K (level 1) := Refl_NaN(B ⊩- K)`, the Liar-shaped self-reference that every integer level refuses, passes with `minLevel: NaN`, and so does a status reflection at level `NaN`; `Refl_1.5` passes at level 3, and external levels of `NaN` and `-1` pass. Evaluation in `src/engine.ts` and `refl-intro` in `src/deduction.ts` refuse a non-integer level for the reflection they evaluate, but compare it with the level of its target, which a `NaN` level nested inside makes `NaN`: `Refl_0@Σ_0(B ⊩+ Refl_NaN(B ⊩+ P))` receives a value and passes `refl-intro`, where both refuse `Refl_0@Σ_0(B ⊩+ Refl_0(B ⊩+ P))`. Found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced at commit `04020bb`. Executable reproduction: R18 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-29).** Every reflection level and external level is held, as a definition's own level is, to a non-negative integer. `checkRecursiveDefinitionSystem` refuses any other value with `stratification-violation`, the violation it gives a definition's invalid level, since a level outside `ℕ` defeats the stratification comparisons; evaluation gives no value to, and `refl-intro` refuses, a reflection whose item holds a reflection of any other level. Integer levels behave as before. *Permits*: the comparisons of §1 item 3 to decide every reflection that reaches them. *Excludes*: R18; a level outside `ℕ` that passes a stratification check. *Rejected*: a new violation kind (the failure is one of stratification, reported as such for a definition's own level, and a new kind widens `WellFormedResult` for every caller); checking levels in the constructors `refl` and `reflStatus` (they check nothing else about an item, and an item of the declared type need not come from them). **Reopen if:** a level outside `ℕ` reaches a stratification comparison without being refused, or an integer level is refused that the comparisons of §1 item 3 admit. | decided |
 
 ### Audit Reproductions
 
-Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
+Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15, `04020bb` for R16–R18). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
 
 #### R1: M1 accepts a criterion that the excised counterexample satisfies
 
@@ -680,6 +683,132 @@ e.closeDomain(TOP_BOUNDARY);
 assert.equal(e.evaluate([all]).localStatus(TOP_BOUNDARY, all), "Grounded"); // no witness at all
 e.observeNegative(TOP_BOUNDARY, Q("h1"), "n1");
 assert.equal(e.evaluate([all]).localStatus(TOP_BOUNDARY, all), "Grounded"); // beside −Q(h1)
+```
+
+#### R16: Keys joined with NUL merge distinct pairs, covers, ground dependencies and congruence steps
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { admitVerifiedDerivation, type ProofNode } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { and, atom, equiv, type Item } from "./src/syntax.ts";
+
+// (a) The pairs (a, b\0c) and (a\0b, c) share one key: the meet of a\0b and c reads the
+// disjointness declared for a and b\0c, although E lies below both.
+const m = new BoundarySystem();
+for (const id of ["a", "b\0c", "a\0b", "c"]) m.defineBoundary(id);
+m.defineBoundary("E", { parents: ["a\0b", "c"] });
+m.declareDisjoint("a", "b\0c");
+assert.equal(m.refines("E", "a\0b") && m.refines("E", "c"), true);
+assert.deepEqual(m.meetStatus("a\0b", "c"), { kind: "disjoint" });
+// (b) The covers {x\0y, z} and {x, y\0z} share one signature: the second is invalid, yet witnessed.
+const c = new BoundarySystem();
+c.defineBoundary("T");
+c.defineBoundary("x\0y", { parents: ["T"] });
+c.defineBoundary("z", { parents: ["T"] });
+c.declareDisjoint("x\0y", "z");
+c.defineBoundary("x", { parents: ["x\0y"] });
+c.defineBoundary("w", { parents: ["x\0y"] });
+c.declareDisjoint("x", "w");
+c.defineBoundary("y\0z", { parents: ["z"] });
+c.registerCover("T", ["x\0y", "z"]);
+assert.deepEqual(c.judgeCover("T", ["x", "y\0z"]), { kind: "invalid", witnesses: ["w"] });
+assert.equal(c.isWitnessedCover("T", ["x", "y\0z"]), true);
+// (c) The proof checker merges the grounds (B, +, s\0+\0R) and (B\0+\0s, +, R) into one
+// dependency, so the theorem outlives the retraction of the second.
+const b = new BoundarySystem();
+b.defineBoundary("B");
+b.defineBoundary("B\0+\0s");
+b.defineBoundary("D", { parents: ["B", "B\0+\0s"] });
+const e = new InquiryEngine(b);
+const left = atom("s\0+\0R");
+const right = atom("R");
+e.observePositive("B", left, "o1");
+e.observePositive("B\0+\0s", right, "o2");
+const ground = (boundary: string, item: Item): ProofNode => ({
+  kind: "weaken-boundary",
+  proof: { kind: "live-ground", boundary, polarity: "+", item },
+  toBoundary: "D",
+});
+const res = admitVerifiedDerivation(e, { kind: "and-intro", left: ground("B", left), right: ground("B\0+\0s", right) }, "thm");
+assert.equal(res.ok && res.requiredGrounds.length, 1);
+e.retract("o2");
+assert.equal(e.evaluate([and(left, right)]).localStatus("D", and(left, right)), "Grounded");
+// (d) The next step of ≈ transitivity is looked up by boundary and handle joined with NUL:
+// a ≈_x y\0z and z ≈_{x\0y} w, which share no term, ground a ≈_x w on x\0y.
+const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+const t = new BoundarySystem();
+t.defineBoundary("x", { handles: [h("a"), h("y\0z"), h("z"), h("w")] });
+t.defineBoundary("x\0y", { parents: ["x"], handles: [h("z"), h("w")] });
+const te = new InquiryEngine(t);
+te.observePositive("x", equiv("x", "a", "y\0z"), "o1");
+te.observePositive("x\0y", equiv("x\0y", "z", "w"), "o2");
+const chained = equiv("x", "a", "w");
+assert.equal(te.evaluate([chained]).localStatus("x\0y", chained), "Grounded");
+```
+
+#### R17: A meet registered for a pair that holds `⊤_B` lies below the greatest lower bound
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem, TOP_BOUNDARY } from "./src/boundary.ts";
+
+// ⊤_B ⊓ ⊤_B is registered as M, although ⊤_B lies below both members and not below M.
+const d = new BoundarySystem();
+d.defineBoundary("M");
+d.defineBoundary("X");
+d.defineMeet(TOP_BOUNDARY, TOP_BOUNDARY, "M");
+assert.deepEqual(d.meetStatus(TOP_BOUNDARY, TOP_BOUNDARY), { kind: "overlap", meet: TOP_BOUNDARY });
+assert.equal(d.refines("X", "M"), true); // every boundary is inferred to lie below M,
+d.defineBoundary("Y");
+assert.equal(d.refines("Y", "M"), true); // those defined later included,
+assert.equal(d.refines(TOP_BOUNDARY, "M"), false); // but not ⊤_B.
+// X, declared with no parents, has no ⊤_B in its up-set: X ⊓ ⊤_B is registered as m ⊏ X.
+const b = new BoundarySystem();
+b.defineBoundary("X", { parents: [] });
+b.defineBoundary("m", { parents: ["X"] });
+b.defineMeet("X", TOP_BOUNDARY, "m");
+assert.deepEqual(b.meetStatus("X", TOP_BOUNDARY), { kind: "overlap", meet: "X" });
+assert.equal(b.refines("X", "m"), false); // X lies below X and ⊤_B, but not below their meet.
+// With the default parents, the same meet is refused.
+const a = new BoundarySystem();
+a.defineBoundary("X");
+a.defineBoundary("m", { parents: ["X"] });
+assert.throws(() => a.defineMeet("X", TOP_BOUNDARY, "m"), /refine each other/);
+```
+
+#### R18: Reflection levels outside ℕ pass the Curry firewall, evaluation and `refl-intro`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, checkRecursiveDefinitionSystem, ref, refl, reflStatus } from "./src/syntax.ts";
+
+const K = ref("K");
+// An integer level refuses the Liar-shaped K := Refl(B ⊩- K); a NaN level passes it.
+assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 1, body: refl(0, "B", "-", K) }]).ok, false);
+assert.deepEqual(checkRecursiveDefinitionSystem([{ name: "K", level: 1, body: refl(NaN, "B", "-", K) }]), { ok: true, minLevel: NaN });
+assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 1, body: reflStatus(NaN, 0, "B", K, "Excluded") }]).ok, true);
+// A fractional reflection level and external levels of NaN and -1 pass as well.
+assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 3, body: refl(1.5, "B", "+", atom("Z")) }]).ok, true);
+assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 1, body: refl(0, "B", "+", ref("Ext")) }], new Map([["Ext", NaN]])).ok, true);
+assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 0, body: ref("Ext") }], new Map([["Ext", -1]])).ok, true);
+// Evaluation and refl-intro compare an outer level with its target's level, which a NaN level
+// nested inside makes NaN: Refl_0 reflects a reflection, which its integer counterpart may not.
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b);
+const P = atom("P");
+e.observePositive("B", P, "p");
+const nestedInteger = refl(0, "B", "+", refl(0, "B", "+", P), 0);
+const nestedNaN = refl(0, "B", "+", refl(NaN, "B", "+", P), 0);
+assert.equal(e.evaluate([nestedInteger]).localStatus("B", nestedInteger), "Open");
+assert.equal(e.evaluate([nestedNaN]).localStatus("B", nestedNaN), "Excluded");
+assert.equal(verifyDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: nestedInteger }).ok, false);
+assert.equal(verifyDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: nestedNaN }).ok, true);
 ```
 
 ## 8. Verification Process
