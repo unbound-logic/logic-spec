@@ -128,6 +128,35 @@ function test_items_that_differ_otherwise_keep_apart(): void {
   assert.equal(itemKey({ ...status, targetPolarity: "-" }), itemKey(status));
 }
 
+function test_alpha_key_writes_the_nameless_tree(): void {
+  // The encoding itself: every tree starts with its item's kind, ⊥ is its kind alone, a binder keeps
+  // its domain and no name, a bound occurrence is the level of its binder (outermost 0), a free
+  // handle is its name, and an atom's role-handle pairs are written as JSON and ordered by code units.
+  const tree = (value: unknown): string => JSON.stringify(value);
+  const pair = (role: string, h: string | number): string => JSON.stringify([role, h]);
+  assert.equal(alphaKey(bottom()), tree("bottom"));
+  assert.equal(alphaKey(C), tree(["atom", "C", []]));
+  assert.equal(alphaKey(ref("r")), tree(["ref", "r"]));
+  assert.equal(alphaKey(equiv("B", "a", "b")), tree(["equiv", "B", "a", "b"]));
+  assert.equal(
+    alphaKey(forall("x", "D", q("x", "a"), p("x"))),
+    tree(["forall", "D", ["atom", "P", [pair("s", 0)]], ["atom", "Q", [pair("o", "a"), pair("s", 0)]]]),
+  );
+  assert.equal(
+    alphaKey(exists("x", "D", forall("y", "D", q("x", "y")))),
+    tree(["exists", "D", null, ["forall", "D", null, ["atom", "Q", [pair("o", 1), pair("s", 0)]]]]),
+  );
+  assert.equal(
+    alphaKey(implies(and(C, flip(C)), or(bottom(), C))),
+    tree(["implies", ["and", ["atom", "C", []], ["flip", ["atom", "C", []]]], ["or", "bottom", ["atom", "C", []]]]),
+  );
+  assert.equal(alphaKey(refl(0, "B", "+", p("a"), 1)), tree(["refl", "0", "1", "B", ["atom", "P", [pair("s", "a")]], "+"]));
+  assert.equal(
+    alphaKey(reflStatus(0, 1, "B", p("a"), "Open")),
+    tree(["refl", "0", "1", "B", ["atom", "P", [pair("s", "a")]], "Open"]),
+  );
+}
+
 function test_capture_renaming_changes_no_item(): void {
   // Substituting x for y under a binder x renames the binder, and the instance stays the same item.
   const open = forall("x", "D", q("x", "y"));
@@ -587,6 +616,7 @@ function test_alpha_key_agrees_with_comparison_after_renaming_binders(): void {
 
 test("items that differ only in bound variable names share a key", test_items_that_differ_only_in_bound_variable_names_share_a_key);
 test("items that differ otherwise keep apart", test_items_that_differ_otherwise_keep_apart);
+test("alphaKey writes the nameless tree", test_alpha_key_writes_the_nameless_tree);
 test("capture renaming changes no item", test_capture_renaming_changes_no_item);
 test("α-variant observations collide", test_alpha_variant_observations_collide);
 test("an observation answers every spelling of its item", test_an_observation_answers_every_spelling_of_its_item);
