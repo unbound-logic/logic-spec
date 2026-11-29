@@ -39,12 +39,12 @@ Atoms are strings; `pos` and `neg` default to `[]`; each output list holds atoms
 
 ## Phase 2: the comparison with the oracle and the kernel
 
-Before `Π(Σ)` is translated in Lean, the evaluation engine is checked on its own. [`test/formal/lean-wfs.ts`](../test/formal/lean-wfs.ts) takes every seeded state of the differential suites ([`test/differential-states.ts`](../test/differential-states.ts)), has the oracle write out its own ground program and well-founded model (`PiModel.groundProgram` in [`test/oracle/pi-sigma.ts`](../test/oracle/pi-sigma.ts): the guarded clauses with their `not obs(B, A)`, and the rules for `coll` and `obs` that the oracle applies inside Γ), gives the program to `wfs`, and requires
+Before `Π(Σ)` is translated in Lean, the evaluation engine is checked on its own. [`test/formal/lean-wfs.ts`](../test/formal/lean-wfs.ts) takes every seeded state of the differential suites `SUITES` and `UNDETERMINED_SUITE` ([`test/differential-states.ts`](../test/differential-states.ts)), has the oracle write out its own ground program and well-founded model (`PiModel.groundProgram` in [`test/oracle/pi-sigma.ts`](../test/oracle/pi-sigma.ts): the guarded clauses with their `not obs(B, A)`, and the rules for `coll` and `obs` that the oracle applies inside Γ), gives the program to `wfs`, and requires
 
 - the Lean model to equal the oracle's atom by atom, for every `rec`, `live`, `coll`, `obs` and auxiliary atom, and
 - the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean model to equal the kernel's, for every slot of 𝔅(Σ) × U(Σ, Q).
 
-A state whose program needs an ambiguous meet has no program (the kernel and the oracle both report the error) and is skipped. With the default suites, 290 of the 320 states have a program, of up to about 9,700 rules and 2,600 atoms (930,000 rules in all), and the run takes under a minute. From the repository root, after `lake build`:
+A state whose program needs an ambiguous meet has no program (the kernel and the oracle both report the error) and is skipped. With `SUITES`, 290 of the 320 states have a program, of up to about 9,700 rules and 2,600 atoms (930,000 rules in all), and 12 of them have an undefined atom (436 of 319,000 atoms). `UNDETERMINED_SUITE`, whose states plant negation cycles, adds 85 states with a program of its 100 (291,000 rules), 74 of them with an undefined atom (7,529 of 101,000 atoms). The script reports the two apart and fails unless at least half of the programs of `UNDETERMINED_SUITE` have an undefined atom. The run takes about a minute. From the repository root, after `lake build`:
 
 ```bash
 node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
@@ -112,7 +112,7 @@ Parts 1 and 2 are the general theorems of phase 1 applied to `pi σ Q`; part 3 r
 
 The algebra comes as tables: 𝔅(Σ), `⊥_B` and the declared boundaries, the refinement pairs, the overlap of every pair of 𝔅(Σ) (`overlap` with its meet, `disjoint`, `unknown` or `ambiguous`), the handles of every declared boundary, the native relations, and the witnessed covers; `pieval` refuses a table with a pair or a boundary missing. Items take the JSON form of the TypeScript kernel (`src/syntax.ts`), and a bound variable's name becomes the index of its binder. The universe is printed locally nameless (`{"bound": i}` or `{"handle": h}` at each handle position, no variable on a quantifier), and `values` holds one entry per slot, boundary by boundary in the order of `boundaries` and `universe`: six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`, `coll(B, A)` and `obs(B, A)`. An error of `evalPi` prints `{"error": {"kind", "message", "cuts"?}}`, listing every Scoped Cut instance that needs an ambiguous meet; a program of more than `maxRules` rules is not evaluated and prints `{"skipped": …}`. Malformed input is reported on standard error with exit code 1.
 
-[`test/formal/lean-pi.ts`](../test/formal/lean-pi.ts) gives every seeded state of the differential suites to `pieval`, with the boundaries read from the kernel's boundary system, and requires
+[`test/formal/lean-pi.ts`](../test/formal/lean-pi.ts) gives every seeded state of `SUITES` and `UNDETERMINED_SUITE` to `pieval`, with the boundaries read from the kernel's boundary system, and requires
 
 - U(Σ, Q) of Lean and of the oracle to be the same set of α-classes, and the `rec`, `live`, `coll` and `obs` values of every row of the oracle to equal those of the Lean slot of its α-class, and
 - the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean values to equal the kernel's, for every slot.
@@ -125,7 +125,7 @@ Items are matched by α-class, under a key that sorts each atom's roles itself, 
 - at the reporting of `OverlapUnknown`: Lean must find no Scoped Cut that needs an ambiguous meet;
 - at judging a cover or at a base change: Lean has no covers to read, and the state is skipped.
 
-A program of more than `UL_PI_MAX_RULES` rules (default 200,000) is skipped as well. The script prints every skip with its reason and fails when no state is compared, no atom is undefined, or no ambiguous Scoped Cut is matched. With the default suites, 290 of the 320 states agree (927,000 rules in all), 1 reports the same ambiguous Scoped Cut, 6 stop only at the reporting of `OverlapUnknown`, and 23 are skipped at a base change; none exceeds the rule limit. The run takes about a minute and a half. From the repository root, after `lake build`:
+A program of more than `UL_PI_MAX_RULES` rules (default 200,000) is skipped as well. The script prints every skip with its reason and fails when no state is compared, no atom is undefined, fewer than half of the compared states of `UNDETERMINED_SUITE` have an undefined atom, or no ambiguous Scoped Cut is matched. With `SUITES`, 290 of the 320 states agree (927,000 rules in all), 1 reports the same ambiguous Scoped Cut, 6 stop only at the reporting of `OverlapUnknown`, and 23 are skipped at a base change. Of the 100 states of `UNDETERMINED_SUITE`, 85 agree (290,000 rules), 74 of them with an undefined atom, 3 report the same ambiguous Scoped Cut, 4 stop only at the reporting of `OverlapUnknown`, and 8 are skipped at a base change. None exceeds the rule limit. The run takes about two and a half minutes. From the repository root, after `lake build`:
 
 ```bash
 node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
