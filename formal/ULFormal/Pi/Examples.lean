@@ -1,5 +1,6 @@
 import ULFormal.AltFixpoint
 import ULFormal.Pi.MT1
+import ULFormal.Pi.Facts
 
 /-!
 # Examples of `Π(Σ)`
@@ -27,6 +28,8 @@ programs, so their premises are satisfiable, and meet the premises of the MT-1 r
 * `closedAll` has no `coll` atom true or undefined, so its model is two-valued and every `obs`
   atom is false (MT-1 (3)); `symmetric` shows the premise is needed, with `coll(⊤_B, P)` and
   `live(⊤_B, +, P)` undefined.
+* `vacuous`: `∀(x : 1) R(r: x)` over the closed boundary `1`, whose `Dom` is empty, is grounded by
+  a rule with no premise, from the closure alone (`ULFormal.Pi.Facts`).
 -/
 
 namespace ULFormal.Pi.Examples
@@ -253,5 +256,36 @@ theorem nonvacuous_pi_collision_free {M : Interp (PiAtom Nat)} (hM : IsWFM (pi c
     M.TwoValued ∧ ∀ b a, M.fls (.obs b a) :=
   have h := pi_mt1_collision_free hM (coll_false_of_check hM (by decide))
   ⟨h.1, h.2.1⟩
+
+/-! ## A premise-free rule from a closed empty domain -/
+
+/-- `∀(x : 1) R(r: x)`: boundary `1` has no handle in `threeBounds`. -/
+def allR1 : Item Nat := .quant .all 1 (.atom 3 [(4, .bvar 0)])
+
+/-- `CloseDomain(1)` and the query `∀(x : 1) R(r: x)`, and nothing else. -/
+def vacuous : State Nat := mkState threeBounds [] [] [1]
+
+theorem vacuous_checked : (evalPi vacuous [allR1]).isOk = true := by decide
+
+/-- The universal is grounded, and `Live`, on every boundary. -/
+theorem vacuous_values :
+    [.record 0 .pos allR1, .live 0 .pos allR1, .record 2 .pos allR1].map
+      (wfsValue (pi vacuous [allR1])) = [.tt, .tt, .tt] := by
+  decide
+
+/-- **Non-vacuity of `piOn_premise_free`.** `Π(Σ)` has a rule with no premise for
+`rec(⊤_B, +, ∀(x : 1) R(r: x))`, and it comes from a source of `FactSource`, here `∀` generic over a
+closed empty domain: neither a base observation nor a structural axiom. -/
+theorem nonvacuous_premise_free :
+    ∃ r ∈ pi vacuous [allR1], r.head = .record 0 .pos allR1 ∧ r.pos = [] ∧
+      ∃ i : Inst Nat, FactSource vacuous i ∧ (r = i.recRule [] ∨ r = i.liveRule []) := by
+  obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
+    (show (pi vacuous [allR1]).any
+        (fun r => decide (r.head = .record 0 .pos allR1) && decide (r.pos = [])) = true by decide)
+  rw [Bool.and_eq_true] at hh
+  have hp : r.pos = [] := of_decide_eq_true hh.2
+  have hcov : ∀ b ∈ vacuous.alg.bounds, [] ∉ vacuous.alg.covers b := fun _ _ h => nomatch h
+  obtain ⟨i, hs, _, _, hri⟩ := piOn_premise_free_of_nonVacuous hcov hr hp
+  exact ⟨r, hr, of_decide_eq_true hh.1, hp, i, hs, hri⟩
 
 end ULFormal.Pi.Examples

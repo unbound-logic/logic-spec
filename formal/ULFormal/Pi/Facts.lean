@@ -19,7 +19,7 @@ no requirement (`piOn_premise_free`), and those are exactly
   for every boundary of `𝔅(Σ)`: `piOn_premise_free_of_nonVacuous` leaves it out.
 
 Recorded theorems are not modelled (A15), so none appears. The third source is the one the added
-words name.
+words name; `nonvacuous_premise_free` exhibits it.
 -/
 
 namespace ULFormal.Pi
