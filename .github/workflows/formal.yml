@@ -4,9 +4,11 @@ name: formal
 # no declaration of the package depends on an axiom beyond propext and Quot.sound, runs the `wfs`
 # executable on its test cases, and has it evaluate the Π(Σ) oracle's ground program of every
 # seeded differential state, whose model must agree with the oracle's and the kernel's
-# (test/formal/lean-wfs.ts). It runs on every pull request with no `paths:` filter, so
-# that its job, "formal", can become a required check of `main`: a required check that never
-# reports holds the pull request. Pushes to main are checked as they land.
+# (test/formal/lean-wfs.ts). The `pieval` executable then builds Π(Σ) of every such state with its
+# own translation, and its model must agree with them too (test/formal/lean-pi.ts). It runs on
+# every pull request with no `paths:` filter, so that its job, "formal", can become a required
+# check of `main`: a required check that never reports holds the pull request. Pushes to main are
+# checked as they land.
 #
 # The organization allows only GitHub's own actions, pinned by full commit SHA, so the Lean
 # toolchain is not installed by leanprover/lean-action or by elan: the step below downloads the
@@ -57,7 +59,7 @@ jobs:
         run: |
           lean --version
           lake --version
-      - name: Build the proofs and the wfs executable
+      - name: Build the proofs and the wfs and pieval executables
         working-directory: formal
         run: lake build
       - name: Check axioms
@@ -65,10 +67,12 @@ jobs:
         run: lake env lean scripts/AxiomCheck.lean
       - name: Run the wfs test cases
         run: bash formal/scripts/test-wfs.sh
-      # The comparison script imports only node: modules and the repository's own TypeScript,
+      # The comparison scripts import only node: modules and the repository's own TypeScript,
       # which Node 24 runs directly, so it needs no npm ci.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
       - name: Compare the wfs models with the oracle and the kernel on the differential states
         run: node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
+      - name: Compare the pieval translation and models with the oracle and the kernel on the differential states
+        run: node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
