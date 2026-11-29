@@ -1903,17 +1903,29 @@ function evaluatePi(input: PiInput): PiReport {
   // Structural: (B, -, ⊥) on every B; a collapse on its own B; t ≈_B t; reflection values.
   const bottomIdx = idx(bottom());
   for (const b of allB) {
-    emit(b, "-", bottomIdx, [], { rule: "bottom-excl", origin: "structural", structural: "bottom-excl" });
+    emit(b, "-", bottomIdx, [], {
+      rule: "bottom-excl",
+      origin: "structural",
+      structural: "bottom-excl",
+    });
   }
   for (const c of input.collapses) {
     const b = bIndex.get(c.boundary);
-    const spec: InstanceSpec = { rule: "struct-imposs", origin: "structural", structural: "struct-imposs" };
+    const spec: InstanceSpec = {
+      rule: "struct-imposs",
+      origin: "structural",
+      structural: "struct-imposs",
+    };
     emit(b, "+", idx(implies(c.item, bottom())), [], spec);
     emit(b, "-", idx(c.item), [], spec);
   }
   for (const rv of input.reflectionValues) {
     for (const b of allB) {
-      emit(b, rv.polarity, idx(rv.item), [], { rule: "refl-eval", origin: "structural", structural: "refl-eval" });
+      emit(b, rv.polarity, idx(rv.item), [], {
+        rule: "refl-eval",
+        origin: "structural",
+        structural: "refl-eval",
+      });
     }
   }
 
@@ -1978,8 +1990,20 @@ function evaluatePi(input: PiInput): PiReport {
           emit(b, "+", a, [lv(b, "+", left), lv(b, "+", right)], { rule: "and-intro" });
           emit(b, "+", left, [lv(b, "+", a)], { rule: "and-elim-l" });
           emit(b, "+", right, [lv(b, "+", a)], { rule: "and-elim-r" });
-          emit(b, "-", a, [rec(b, "-", left)], { rule: "and-excl-l" });
-          emit(b, "-", a, [rec(b, "-", right)], { rule: "and-excl-r" });
+          emit(
+            b,
+            "-",
+            a,
+            [rec(b, "-", left)],
+            { rule: "and-excl-l" },
+          );
+          emit(
+            b,
+            "-",
+            a,
+            [rec(b, "-", right)],
+            { rule: "and-excl-r" },
+          );
         }
         break;
       }
@@ -2000,7 +2024,13 @@ function evaluatePi(input: PiInput): PiReport {
               ),
             });
           }
-          emit(b, "-", a, [rec(b, "-", left), rec(b, "-", right)], { rule: "or-excl" });
+          emit(
+            b,
+            "-",
+            a,
+            [rec(b, "-", left), rec(b, "-", right)],
+            { rule: "or-excl" },
+          );
         }
         // ∨E for every E with A → E and C → E in U(Σ, Q).
         const fromLeft = implicationsByAntecedent.get(itemKey(item.left));
@@ -2049,9 +2079,13 @@ function evaluatePi(input: PiInput): PiReport {
         }
         for (const b of allB) {
           // Counterexample: record (B, -, C) with Live (B, +, A).
-          emit(b, "-", a, [rec(b, "-", consequent), lv(b, "+", antecedent)], {
-            rule: "counter-implies",
-          });
+          emit(
+            b,
+            "-",
+            a,
+            [rec(b, "-", consequent), lv(b, "+", antecedent)],
+            { rule: "counter-implies" },
+          );
           // imposs-excl: Live (B, +, A → ⊥) gives (B, -, A).
           if (item.consequent.kind === "bottom") {
             emit(b, "-", antecedent, [lv(b, "+", a)], { rule: "imposs-excl" });
@@ -2079,7 +2113,13 @@ function evaluatePi(input: PiInput): PiReport {
           if (item.kind === "forall") {
             for (const { body, delta } of instancesOf) {
               emit(b, "+", body, [lv(b, "+", a), ...plusDelta(delta)], { rule: "forall-elim" });
-              emit(b, "-", a, [rec(b, "-", body), ...plusDelta(delta)], { rule: "forall-counter" });
+              emit(
+                b,
+                "-",
+                a,
+                [rec(b, "-", body), ...plusDelta(delta)],
+                { rule: "forall-counter" },
+              );
             }
             if (closed) {
               emit(b, "+", a, [], {
@@ -2157,7 +2197,11 @@ function evaluatePi(input: PiInput): PiReport {
     const dIndex = bIndex.get(d);
     // Structural: (B, +, t ≈_B t) for t ∈ Dom(B), on its own boundary.
     if (item.left === item.right && dIndex !== undefined && bounds.isAdmissibleHandle(d, item.left)) {
-      emit(dIndex, "+", a, [], { rule: "equiv-refl", origin: "structural", structural: "equiv-refl" });
+      emit(dIndex, "+", a, [], {
+        rule: "equiv-refl",
+        origin: "structural",
+        structural: "equiv-refl",
+      });
     }
     // mutation-equivalent next-line ConditionalExpression `item.left !== item.right` -> `true`: for t ≈ t the symmetric item is the item itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
     if (item.left !== item.right) {
