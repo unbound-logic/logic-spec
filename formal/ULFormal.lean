@@ -9,6 +9,7 @@ import ULFormal.Pi.Boundary
 import ULFormal.Pi.State
 import ULFormal.Pi.Universe
 import ULFormal.Pi.Program
+import ULFormal.Pi.Shape
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core

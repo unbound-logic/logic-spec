@@ -70,4 +70,9 @@ open ULFormal ULFormal.Examples
   nonvacuous_negated_atoms_false nonvacuous_negated_atoms_unsupported
   evenLoop_undefined evenLoop_negated_atom_not_false oddLoop_undefined definite_wfm_is_leastModel
 
+open ULFormal.Pi in
+-- Π(Σ) of item 14: the shape of its rules.
+#check_axioms piOn_cases piOn_neg piOn_live piOn_record piOn_coll piOn_coll_mem piOn_obs
+  piOn_obs_mem piOn_obs_not_pos piOn_coll_pos piOn_atoms piOn_live_twin
+
 #check_all_axioms
