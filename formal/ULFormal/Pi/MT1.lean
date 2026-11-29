@@ -16,9 +16,12 @@ of `Π(Σ)`'s `obs` rules (`ULFormal.Pi.Shape`). `evalPi_ok` makes every program
   rules of the ground instantiation.
 * **Part 2** — `pi_mt1_cycle_false` and `pi_mt1_underivable_false`: atoms of `Π(Σ)` that support
   each other only through cycles are false, and so is an atom with no derivation from the facts of
-  `Π(Σ)`. The facts are the rules with an empty body, which come from the instances of item 14's
-  table with no premise, such as Base, Structural and the structural reflexivity of `≈`; this file
-  does not classify them.
+  `Π(Σ)`. The facts are the rules with no positive premise; `ULFormal.Pi.Facts` proves which
+  instances of item 14's table they come from (`piOn_premise_free`): under item 5's Non-Vacuity
+  each is a base observation, a structural axiom or the closure of an empty domain
+  (`piOn_premise_free_of_nonVacuous`; recorded theorems are not modelled). So part 2 is MT-1 (2) in
+  the wording the maintainer adopted on 2026-11-29, which adds "the closure of an empty domain" to
+  the claim's list.
 * **Part 3** — `pi_mt1_collision_free`: if every `coll` atom is false in the well-founded model,
   the model is two-valued, every `obs` atom is false, and the model is the least model of
   `(pi σ Q).positive`. `piOn_neg_obs` makes every negative literal of `Π(Σ)` a `not obs(…)`

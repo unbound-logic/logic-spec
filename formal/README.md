@@ -65,6 +65,7 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Program.lean` | The rule instances of item 14's table, `pi σ Q`, and the checked entry point `evalPi`. |
 | `ULFormal/Pi/Shape.lean` | The shape of the rules of `Π(Σ)` (below). |
 | `ULFormal/Pi/MT1.lean` | MT-1 read for `Π(Σ)` (below). |
+| `ULFormal/Pi/Facts.lean` | The rules of `Π(Σ)` with no positive premise and the instances they come from (below). |
 | `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, a rule of a concrete program for each shape lemma with a premise, and a state that meets the premise of each MT-1 reading (`nonvacuous_*`). |
 | `PiMain.lean` | The `pieval` executable (below). |
 
@@ -85,8 +86,17 @@ The shape lemmas hold for every state `σ` and list of items `U`; `pi σ Q` is `
 `ULFormal/Pi/MT1.lean` reads MT-1 for `pi σ Q`, for every state `σ` and query list `Q`:
 
 - **MT-1 (1)** — `pi_mt1_wfm_exists_unique`, `pi_mt1_alternating_fixpoint`, `pi_mt1_iteration_bound`: `Π(Σ)` has exactly one well-founded model, `wfs (pi σ Q)` computes it, and the computation is bounded by the number of rules of the ground instantiation, as in phase 1.
-- **MT-1 (2)** — `pi_mt1_cycle_false`: atoms of `Π(Σ)` that support each other only through cycles are false. `pi_mt1_underivable_false`: an atom with no derivation from the facts of `Π(Σ)`, even with every `not obs(…)` literal read as satisfied, is false. The facts are the rules with an empty body, which come from the instances of item 14 with no premise, such as Base, Structural and the structural reflexivity of `≈`; which instances these are is not classified in Lean.
+- **MT-1 (2)** — `pi_mt1_cycle_false`: atoms of `Π(Σ)` that support each other only through cycles are false. `pi_mt1_underivable_false`: an atom with no derivation from the facts of `Π(Σ)`, even with every `not obs(…)` literal read as satisfied, is false. The facts are the rules with no positive premise; `ULFormal/Pi/Facts.lean` proves where they come from (below).
 - **MT-1 (3)** — `pi_mt1_collision_free`: if every `coll` atom is false in the well-founded model, the model is two-valued, every `obs` atom is false (`pi_obs_false`), and the model is the least model of `(pi σ Q).positive`. `piOn_neg_obs` makes every negative literal a `not obs(…)` literal, so `positive` deletes exactly those.
+
+`piOn_premise_free` proves where the facts come from, for every state and universe: a rule of `Π(Σ)` with no positive premise is the `rec` or the `live` rule, with no premise, of an instance of item 14 with no requirement, and such an instance (`instances_fact`) is
+
+- Base: `(B, p, A)` for `Observe±(B, A, w)`;
+- Structural: `(B, -, ⊥)`, `(B, +, A → ⊥)` and `(B, -, A)` for a collapse `B ⊓ [A] = ⊥_B`, and `(D, +, t ≈_D t)` for `t ∈ Dom(D)`;
+- `∀` generic or `∃` exclusion over a closed domain `D ≠ ⊥_B` whose `Dom(D)` is empty, true or false vacuously, grounded by the closure;
+- or `∨` by cover or Cover-Gluing over an empty witnessed cover, which item 5's Non-Vacuity rules out for every boundary of 𝔅(Σ), so that `piOn_premise_free_of_nonVacuous` leaves it out.
+
+Recorded theorems are not modelled (A15). `nonvacuous_premise_free` exhibits a premise-free rule from a closed empty domain, which is neither a base observation nor a structural axiom. The maintainer decided on 2026-11-29 that MT-1 (2) names this source: a record with no derivation from base observations, recorded theorems or structural axioms, or the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`), is false. Read so, part 2 is `pi_mt1_underivable_false` with `piOn_premise_free_of_nonVacuous`; the claim's text changes with the pull request that raises MT-1 to `Proved`.
 
 Parts 1 and 2 are the general theorems of phase 1 applied to `pi σ Q`; part 3 rests on `piOn_neg` and `piOn_obs`. `nonvacuous_pi_cycle_false` and `nonvacuous_pi_underivable_false` meet the premises of part 2 with `+(P → C)` and `+(C → P)` alone, and `nonvacuous_pi_collision_free` the premise of part 3 with a state that closes a domain; in `symmetric_undetermined` the premise fails and the model is not two-valued.
 
