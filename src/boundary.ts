@@ -292,8 +292,9 @@ export class BoundarySystem {
    */
   #inferredRefinementProblem(): string | undefined {
     for (const x of this.#defined) {
-      // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊥_B} (no parents, and no non-⊥_B meet has a pair below ⊥_B), so the loop below only skips its one member.
-      if (x === BOT_BOUNDARY || x === TOP_BOUNDARY) {
+      // ⊤_B is checked as any other boundary: nothing but ⊤_B may lie above it (audit-top-boundary-meet).
+      // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
+      if (x === BOT_BOUNDARY) {
         continue;
       }
       const up = this.#up(x);
@@ -825,10 +826,11 @@ export class BoundarySystem {
   /**
    * The seeds and every boundary above them by declared parents, closed under the inferred
    * refinement of item 4: a set holding both members of a pair with a registered non-empty meet
-   * also holds the meet, and everything above it.
+   * also holds the meet, and everything above it. Every boundary refines ⊤_B, so every up-set
+   * holds it, that of a boundary declared with no parents included (audit-top-boundary-meet).
    */
   #computeUp(seeds: readonly string[]): Set<string> {
-    const res = new Set<string>();
+    const res = new Set<string>([TOP_BOUNDARY]);
     const climb = (start: string): void => {
       const stack = [start];
       while (stack.length > 0) {
