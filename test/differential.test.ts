@@ -34,8 +34,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InquiryEngine } from "../src/engine.ts";
-import { itemKey } from "../src/syntax.ts";
+import { alphaKey, itemKey, type Item } from "../src/syntax.ts";
 import {
+  ALPHA_SUITE,
   freeHandles,
   randomState,
   Rng,
@@ -62,10 +63,41 @@ type Coverage = {
   ambiguousErrors: number;
   ambiguousEvaluated: number;
   queryConservative: number;
+  alphaVariants: number;
 };
+
+/** The items and their sub-items outside quantifiers: the spellings a state names directly. */
+function spellings(items: readonly Item[]): Item[] {
+  const out: Item[] = [];
+  const visit = (item: Item): void => {
+    out.push(item);
+    if (item.kind === "flip") {
+      visit(item.inner);
+    } else if (item.kind === "and" || item.kind === "or") {
+      visit(item.left);
+      visit(item.right);
+    } else if (item.kind === "implies") {
+      visit(item.antecedent);
+      visit(item.consequent);
+    }
+  };
+  items.forEach(visit);
+  return out;
+}
 
 /** Assert kernel/oracle agreement on one state and accumulate what it exercised. */
 function compareState(state: RandomState, ctx: string, coverage: Coverage): void {
+  // A state that names two spellings of one item (audit-alpha-equivalent-items).
+  const spelled = spellings([
+    ...state.observations.map((o) => o.item),
+    ...state.incompatibilities.flatMap((c) => [c.left, c.right]),
+    ...state.collapses.map((c) => c.item),
+    ...state.historyItems,
+    ...state.queries,
+  ]);
+  if (new Set(spelled.map(alphaKey)).size < new Set(spelled.map(itemKey)).size) {
+    coverage.alphaVariants += 1;
+  }
   // An ambiguous meet the program needs is an error in both; one that nothing needs is in neither.
   const attempt = <T>(run: () => T): { readonly value?: T; readonly error?: string } => {
     try {
@@ -133,10 +165,11 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
     coverage.ambiguousEvaluated += 1;
   }
 
-  // A retracted observation supplies no record but keeps its item in U(Σ, Q).
-  const kernelKeys = new Set(snap.universe().map(itemKey));
+  // A retracted observation supplies no record but keeps its item in U(Σ, Q), which shows it by
+  // one of its spellings.
+  const kernelKeys = new Set(snap.universe().map(alphaKey));
   for (const item of state.historyItems) {
-    assert.ok(kernelKeys.has(itemKey(item)), `${ctx} retracted item ${itemKey(item)} stays tracked`);
+    assert.ok(kernelKeys.has(alphaKey(item)), `${ctx} retracted item ${itemKey(item)} stays tracked`);
   }
   if (state.historyItems.length > 0) {
     coverage.retractions += 1;
@@ -263,6 +296,7 @@ function runSuite({ id, name, count, profile }: Suite): Coverage {
     ambiguousErrors: 0,
     ambiguousEvaluated: 0,
     queryConservative: 0,
+    alphaVariants: 0,
   };
   const { seeds, replay } = suiteSeeds(id, count);
   for (const seed of seeds) {
@@ -309,9 +343,19 @@ function test_differential_quantifiers_over_closed_and_unclosed_domains(): void 
   }
 }
 
+function test_differential_alpha_variant_states(): void {
+  const coverage = runSuite(ALPHA_SUITE);
+  if (coverage.states > 1) {
+    assert.ok(coverage.alphaVariants > 0, "[suite=alpha-variants] some state spells one item two ways");
+    assert.ok(coverage.collisions > 0, "[suite=alpha-variants] some state reaches Collision");
+    assert.ok(coverage.closedUniversalGrounded > 0, "[suite=alpha-variants] some closed ∀ is Grounded");
+  }
+}
+
 test("differential: general random states", test_differential_general_states);
 test("differential: conflict-heavy random states", test_differential_conflict_heavy_states);
 test(
   "differential: quantifiers over closed and unclosed domains",
   test_differential_quantifiers_over_closed_and_unclosed_domains,
 );
+test("differential: items spelled with different bound variables", test_differential_alpha_variant_states);

@@ -42,10 +42,14 @@
  * A40). Items 6 and 7 as amended for audit-top-domain-quantifiers make Dom(⊤_B) the union of the
  * declared domains, which handlesOf returns, and let a closure gate enumeration only while Dom(D)
  * keeps the handle set it witnessed; the caller passes only the closures in force (A14, A25, A42).
+ * Item 2 as amended for audit-alpha-equivalent-items takes items up to the renaming of bound handle
+ * variables: the oracle reads an item through alphaKey, part of the item syntax it imports, and
+ * shows each class by the spelling with the least itemKey (A43).
  */
 
 import { BOT_BOUNDARY, type BoundarySystem, type MeetStatus } from "../../src/boundary.ts";
 import {
+  alphaKey,
   atom,
   bottom,
   equiv,
@@ -264,10 +268,11 @@ function opposite(p: Polarity): Polarity {
 
 /**
  * The key of a row (boundary, item): its JSON, which keeps any two rows apart whatever characters
- * the boundary's name holds (audit-composite-key-collision).
+ * the boundary's name holds (audit-composite-key-collision), with the item read through alphaKey,
+ * so every spelling of its bound variables names the same row (A43).
  */
 function rowKey(boundary: string, item: Item): string {
-  return JSON.stringify([boundary, itemKey(item)]);
+  return JSON.stringify([boundary, alphaKey(item)]);
 }
 
 /**
@@ -358,7 +363,18 @@ export function buildUniverse(
         break;
     }
   }
-  return items;
+  // A43: items that differ only in the names of their bound variables are one item. The closure
+  // keeps and expands every spelling it meets, so it reaches the same spellings in any order, and
+  // each class is shown by the spelling whose itemKey is least in code-unit order.
+  const classes = new Map<string, Item>();
+  for (const item of items) {
+    const key = alphaKey(item);
+    const shown = classes.get(key);
+    if (shown === undefined || itemKey(item) < itemKey(shown)) {
+      classes.set(key, item);
+    }
+  }
+  return [...classes.values()];
 }
 
 /** A premise of a rule instance: a record premise (live = false) or a Live premise. */
@@ -437,8 +453,9 @@ export function evaluatePi(state: PiState): PiModel {
   ];
   const universe = buildUniverse(bs, boundaries, tracked, queries);
   const nu = universe.length;
-  const uIndex = new Map(universe.map((item, i) => [itemKey(item), i] as const));
-  const idx = (item: Item): number | undefined => uIndex.get(itemKey(item));
+  // A43: an item is read through alphaKey, so every spelling of its bound variables finds its row.
+  const uIndex = new Map(universe.map((item, i) => [alphaKey(item), i] as const));
+  const idx = (item: Item): number | undefined => uIndex.get(alphaKey(item));
 
   // ---------------------------------------------------------------- atoms
   const nS = nb * nu;
@@ -936,9 +953,9 @@ export function evaluatePi(state: PiState): PiModel {
     } else if (item.kind === "atom") {
       relAtoms.push({ item, a, handles: new Set(item.roles.map((r) => r.handle)) });
     } else if (item.kind === "implies") {
-      const key = itemKey(item.antecedent);
+      const key = alphaKey(item.antecedent);
       const byConsequent = implicationsByAntecedent.get(key) ?? new Map<string, number>();
-      byConsequent.set(itemKey(item.consequent), a);
+      byConsequent.set(alphaKey(item.consequent), a);
       implicationsByAntecedent.set(key, byConsequent);
     }
   });
@@ -987,8 +1004,8 @@ export function evaluatePi(state: PiState): PiModel {
           emit(b, "-", a, each(R(b, "-", left), R(b, "-", right)));
         }
         // ∨E for every E with A → E and C → E in U(Σ, Q) (A20).
-        const fromLeft = implicationsByAntecedent.get(itemKey(item.left));
-        const fromRight = implicationsByAntecedent.get(itemKey(item.right));
+        const fromLeft = implicationsByAntecedent.get(alphaKey(item.left));
+        const fromRight = implicationsByAntecedent.get(alphaKey(item.right));
         if (fromLeft !== undefined && fromRight !== undefined) {
           for (const [eKey, leftImpl] of fromLeft) {
             const rightImpl = fromRight.get(eKey);
