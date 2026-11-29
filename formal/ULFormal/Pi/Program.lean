@@ -1,0 +1,396 @@
+import ULFormal.Program
+import ULFormal.Pi.Universe
+
+/-!
+# The evaluation program `Π(Σ)`
+
+`pi σ Q` is the ground normal program of `spec/core.md` §5 item 14 for the inquiry state `σ` and
+the queried items `Q`, over the atoms `rec(B, p, A)`, `live(B, p, A)`, `coll(B, A)` and `obs(B, A)`
+for `B ∈ 𝔅(Σ)` and `A ∈ U(Σ, Q)`:
+
+```text
+coll(B, A) ← rec(B, +, A), rec(B, -, A)
+obs(B, A)  ← coll(B', A)                          for every B' ∈ 𝔅(Σ) with B' ⊑ B
+
+for every instance of a rule with conclusion (B, p, A), record premises R and Live premises L:
+  rec(B, p, A)  ← rec(P) for each P ∈ R, live(P) for each P ∈ L
+  live(B, p, A) ← live(P) for each P ∈ R ∪ L, not obs(B, A)
+```
+
+Each rule of item 14's table becomes a list of instances (`Inst`): a conclusion and a list of
+requirements, each met by any one of its alternatives, an alternative being a conjunction of
+premises. A requirement with several alternatives (`∨` by cover, `∀` generic and `∃` exclusion over
+a constrained domain) stands for one instance per choice (A12), which `choices` spells out: the
+program has no atom besides the four kinds above. An instance whose conclusion lies outside
+`𝔅(Σ) × U(Σ, Q)` does not exist, and an alternative with a premise outside it never holds (A17);
+`instRules` drops both, so every atom of `pi σ Q` lies in `𝔅(Σ) × U(Σ, Q)`. The instances follow
+the clean-room oracle's reading of item 14 (`test/oracle/pi-sigma.ts`, `evaluatePi`), with the
+choices of `test/oracle/AMBIGUITIES.md` cited where they apply.
+
+`pi` is total and leaves out the Scoped Cut instances over pairs whose meet is ambiguous, as item 14
+(Role) does when it asks whether such an instance can fire. `evalPi` is the checked entry point: it
+rejects a state that is not a valid `Σ` (A16), a universe that did not close within its fuel, and a
+Scoped Cut instance over an ambiguous pair whose `Live` premises are both true in `Γ(∅)`, the least
+model of the program read with every `obs` atom false (A31, A40); otherwise it returns `pi σ Q`.
+-/
+
+namespace ULFormal.Pi
+
+open ULFormal
+
+/-- An atom of `Π(Σ)`. -/
+inductive PiAtom (N : Type) where
+  /-- `rec(B, p, A)`: a ground record of polarity `p` for `A` on `B` (named `record`, since Lean
+  reserves `rec` for the recursor). -/
+  | record (b : N) (p : Pol) (a : Item N)
+  /-- `live(B, p, A)`: that record is transmission-authorized. -/
+  | live (b : N) (p : Pol) (a : Item N)
+  | coll (b : N) (a : Item N)
+  | obs (b : N) (a : Item N)
+  deriving DecidableEq, Repr
+
+/-- A premise of a rule instance: the record `(b, p, a)`, as a record premise or a `Live`
+premise. -/
+structure Prem (N : Type) where
+  b : N
+  p : Pol
+  a : Item N
+  live : Bool
+  deriving Repr
+
+/-- A rule instance with conclusion `(b, p, a)`: each requirement is met by any one of its
+alternatives, and an alternative is a conjunction of premises. -/
+structure Inst (N : Type) where
+  b : N
+  p : Pol
+  a : Item N
+  reqs : List (List (List (Prem N)))
+  deriving Repr
+
+variable {N : Type}
+
+/-- The atom a premise contributes to the `rec` rule: `rec(P)` for a record premise, `live(P)` for
+a `Live` premise. -/
+def Prem.recAtom (pr : Prem N) : PiAtom N :=
+  bif pr.live then .live pr.b pr.p pr.a else .record pr.b pr.p pr.a
+
+/-- The atom a premise contributes to the `live` rule: `live(P)`. -/
+def Prem.liveAtom (pr : Prem N) : PiAtom N := .live pr.b pr.p pr.a
+
+/-- The premise lists of the instances a list of requirements stands for: one alternative of each
+requirement, concatenated. A requirement with no alternative leaves no choice. -/
+def choices {α : Type} : List (List (List α)) → List (List α)
+  | [] => [[]]
+  | alts :: rest => alts.flatMap fun alt => (choices rest).map fun ps => alt ++ ps
+
+/-- The two polarities. -/
+def pols : List Pol := [.pos, .neg]
+
+/-- The `coll` rule of every slot. -/
+def collRules (Bs : List N) (U : List (Item N)) : Program (PiAtom N) :=
+  Bs.flatMap fun b => U.map fun a => ⟨.coll b a, [.record b .pos a, .record b .neg a], []⟩
+
+section Decidable
+
+variable [DecidableEq N]
+
+/-- The premise is a record of `𝔅(Σ) × U(Σ, Q)`. -/
+def Prem.inRange (Bs : List N) (U : List (Item N)) (pr : Prem N) : Bool :=
+  memB pr.b Bs && memB pr.a U
+
+/-- The `rec` rule of an instance for the premises `ps`. -/
+def Inst.recRule (i : Inst N) (ps : List (Prem N)) : Rule (PiAtom N) :=
+  ⟨.record i.b i.p i.a, ps.map Prem.recAtom, []⟩
+
+/-- The `live` rule of an instance for the premises `ps`. -/
+def Inst.liveRule (i : Inst N) (ps : List (Prem N)) : Rule (PiAtom N) :=
+  ⟨.live i.b i.p i.a, ps.map Prem.liveAtom, [.obs i.b i.a]⟩
+
+/-- The requirements of an instance with their alternatives reduced to those whose premises all lie
+in `𝔅(Σ) × U(Σ, Q)` (A17). -/
+def Inst.usable (Bs : List N) (U : List (Item N)) (i : Inst N) : List (List (List (Prem N))) :=
+  i.reqs.map fun alts => alts.filter fun alt => alt.all (Prem.inRange Bs U)
+
+/-- The rules of an instance: none when its conclusion lies outside `𝔅(Σ) × U(Σ, Q)`; otherwise a
+`rec` rule and a `live` rule for each choice of a usable alternative per requirement. -/
+def instRules (Bs : List N) (U : List (Item N)) (i : Inst N) : Program (PiAtom N) :=
+  bif memB i.b Bs && memB i.a U then
+    (choices (i.usable Bs U)).flatMap fun ps => [i.recRule ps, i.liveRule ps]
+  else []
+
+/-- The `obs` rules: `obs(B, A) ← coll(B', A)` for every `B' ∈ 𝔅(Σ)` with `B' ⊑ B`. -/
+def obsRules (A : BoundaryAlgebra N) (U : List (Item N)) : Program (PiAtom N) :=
+  A.bounds.flatMap fun b => U.flatMap fun a => (A.subs b).map fun b' => ⟨.obs b a, [.coll b' a], []⟩
+
+end Decidable
+
+/-! ## The rule instances of item 14's table -/
+
+section Instances
+
+variable [DecidableEq N] [Ord N]
+
+/-- A record premise. -/
+def R (b : N) (p : Pol) (a : Item N) : Prem N := ⟨b, p, a, false⟩
+
+/-- A `Live` premise. -/
+def L (b : N) (p : Pol) (a : Item N) : Prem N := ⟨b, p, a, true⟩
+
+/-- Requirements of one premise each. -/
+def each (ps : List (Prem N)) : List (List (List (Prem N))) := ps.map fun pr => [[pr]]
+
+/-- Base: `(B, p, A)` for `Observe±(B, A, w)` in `G±`. -/
+def baseInsts (σ : State N) : List (Inst N) :=
+  σ.observations.map fun o => ⟨o.b, o.p, o.item.canon, []⟩
+
+/-- Structural: `(B, -, ⊥)` on every boundary; `(B, +, A → ⊥)` and `(B, -, A)` for a collapse
+`B ⊓ [A] = ⊥_B`, on that `B` only (A8). Structural reflexivity is with the `≈` rules, and
+reflection values are not modeled (A15). -/
+def structuralInsts (σ : State N) : List (Inst N) :=
+  σ.alg.bounds.map (fun b => ⟨b, .neg, .bot, []⟩) ++
+    σ.collapses.flatMap fun c =>
+      [⟨c.b, .pos, (Item.imp c.item .bot).canon, []⟩, ⟨c.b, .neg, c.item.canon, []⟩]
+
+/-- Downward heredity: `(B', p, A)` from the record `(B, p, A)` for `B' ⊑ B`; `B' = B` adds
+nothing. -/
+def heredityInsts (A : BoundaryAlgebra N) (U : List (Item N)) : List (Inst N) :=
+  A.bounds.flatMap fun b => (A.subs b).flatMap fun b' =>
+    bif decide (b' = b) then []
+    else U.flatMap fun a => pols.map fun p => ⟨b', p, a, each [R b p a]⟩
+
+/-- The instances of `∨E` for `A ∨ C`: `(B, +, E)` for every `E` with `A → E` and `C → E` in
+`U(Σ, Q)` (A20). -/
+def orElimInsts (Bs : List N) (U : List (Item N)) (x y : Item N) : List (Inst N) :=
+  let es := U.filterMap fun i =>
+    match i with
+    | .imp x' e => bif decide (x' = x) && memB (Item.imp y e) U then some e else none
+    | _ => none
+  es.flatMap fun e =>
+    Bs.map fun b => ⟨b, .pos, e, each [L b .pos (.or x y), L b .pos (.imp x e), L b .pos (.imp y e)]⟩
+
+/-- Scoped Cut for `A → C`: `(B₁ ⊓ B₂, +, C)` from `Live (B₁, +, A)` and `Live (B₂, +, A → C)`
+when `B₁` and `B₂` are known to overlap; a disjoint or unknown overlap licenses nothing (A26, A27),
+and an ambiguous one is set aside for `evalPi` (A31, A40). -/
+def cutInsts (A : BoundaryAlgebra N) (x c : Item N) : List (Inst N) :=
+  A.bounds.flatMap fun b1 => A.bounds.flatMap fun b2 =>
+    match A.meet b1 b2 with
+    | .overlap m => [⟨m, .pos, c, each [L b1 .pos x, L b2 .pos (.imp x c)]⟩]
+    | _ => []
+
+/-- `∀E`, `∀` counterexample and `∀` generic, or `∃I` and `∃` exclusion, on boundary `b` for the
+quantifier `a` whose instances are `ws`, each an instance of the body with the instance of the
+constraint if there is one. The enumerative rules need `CloseDomain(D)` with `D ≠ ⊥_B` (A13, A24);
+over an empty `Dom(D)` they have no requirement. -/
+def quantInsts (b : N) (a : Item N) (k : QKind) (closed : Bool)
+    (ws : List (Item N × Option (Item N))) : List (Inst N) :=
+  let plusDelta : Option (Item N) → List (Prem N) := fun
+    | some dw => [L b .pos dw]
+    | none => []
+  match k with
+  | .all =>
+    ws.flatMap (fun w =>
+        [⟨b, .pos, w.1, each (L b .pos a :: plusDelta w.2)⟩,
+          ⟨b, .neg, a, each (R b .neg w.1 :: plusDelta w.2)⟩]) ++
+      (bif closed then
+        [⟨b, .pos, a, ws.map fun w =>
+          match w.2 with
+          | some dw => [[L b .neg dw], [L b .pos w.1, L b .pos dw]]
+          | none => [[L b .pos w.1]]⟩]
+      else [])
+  | .ex =>
+    ws.map (fun w => ⟨b, .pos, a, each (L b .pos w.1 :: plusDelta w.2)⟩) ++
+      (bif closed then
+        [⟨b, .neg, a, ws.map fun w =>
+          match w.2 with
+          | some dw => [[R b .neg w.1], [L b .neg dw]]
+          | none => [[R b .neg w.1]]⟩]
+      else [])
+
+/-- The rules keyed by the shape of an item `a` of `U(Σ, Q)`: polarity flip, `∧`, `∨`, `→` and the
+quantifiers. -/
+def shapeInsts (σ : State N) (U : List (Item N)) (a : Item N) : List (Inst N) :=
+  let A := σ.alg
+  let Bs := A.bounds
+  let closedD : N → Bool := fun d => memB d σ.closed && !decide (d = A.bot)
+  match a with
+  | .flip x =>
+    Bs.flatMap fun b => pols.flatMap fun p =>
+      [⟨b, p.opp, a, each [R b p x]⟩, ⟨b, p.opp, x, each [R b p a]⟩]
+  | .and x y =>
+    Bs.flatMap fun b =>
+      [⟨b, .pos, a, each [L b .pos x, L b .pos y]⟩, ⟨b, .pos, x, each [L b .pos a]⟩,
+        ⟨b, .pos, y, each [L b .pos a]⟩, ⟨b, .neg, a, each [R b .neg x]⟩,
+        ⟨b, .neg, a, each [R b .neg y]⟩]
+  | .or x y =>
+    Bs.flatMap (fun b =>
+        (A.minimalCovers b).map (fun cells =>
+          ⟨b, .pos, a, cells.map fun c => [[L c .pos x], [L c .pos y]]⟩) ++
+        [⟨b, .neg, a, each [R b .neg x, R b .neg y]⟩]) ++
+      orElimInsts Bs U x y
+  | .imp x c =>
+    cutInsts A x c ++
+      Bs.flatMap fun b =>
+        ⟨b, .neg, a, each [R b .neg c, L b .pos x]⟩ ::
+          (match c with
+            | .bot => [⟨b, .neg, x, each [L b .pos a]⟩]
+            | _ => [])
+  | .quant k d body =>
+    Bs.flatMap fun b =>
+      quantInsts b a k (closedD d) ((A.handles d).map fun h => ((body.open h).canon, none))
+  | .quantC k d body δ =>
+    Bs.flatMap fun b =>
+      quantInsts b a k (closedD d)
+        ((A.handles d).map fun h => ((body.open h).canon, some (δ.open h).canon))
+  | _ => []
+
+/-- Incompatibility: `(B', -, C)` from `Live (B', +, A)` and `(B', -, A)` from `Live (B', +, C)`
+for `A ⊥_B C` and every `B' ⊑ B` (A19). -/
+def incompInsts (σ : State N) : List (Inst N) :=
+  σ.incompatibilities.flatMap fun c => (σ.alg.subs c.b).flatMap fun b' =>
+    [⟨b', .neg, c.right.canon, each [L b' .pos c.left.canon]⟩,
+      ⟨b', .neg, c.left.canon, each [L b' .pos c.right.canon]⟩]
+
+/-- Congruence for `t ≈_D u` with `t ≠ u`: `(B, p, R')` from `Live (B, +, t ≈_D u)` and
+`Live (B, p, R)`, for every relational atom `R` of `U(Σ, Q)` of a relation native to `D` (A7),
+every `R'` that replaces one occurrence of `t` in `R` by `u` (A6), and every `B ⊑ D`. -/
+def congruenceInsts (A : BoundaryAlgebra N) (U : List (Item N)) (d : N) (l r : Term N) :
+    List (Inst N) :=
+  U.flatMap fun i =>
+    match i with
+    | .atom rel roles =>
+      bif A.native d rel then
+        (oneReplacements l r roles).flatMap fun rs =>
+          (A.subs d).flatMap fun b => pols.map fun p =>
+            ⟨b, p, (Item.atom rel rs).canon, each [L b .pos (.equiv d l r), L b p i]⟩
+      else []
+    | _ => []
+
+/-- The `≈` rules for an item `t ≈_D u` of `U(Σ, Q)`: structural reflexivity `(D, +, t ≈_D t)` for
+`t ∈ Dom(D)` on `D` itself (A9), symmetry, transitivity with every `u ≈_D v` of `U(Σ, Q)`, and
+congruence. -/
+def equivInsts (A : BoundaryAlgebra N) (U : List (Item N)) : Item N → List (Inst N)
+  | .equiv d l r =>
+    let a := Item.equiv d l r
+    let refl : List (Inst N) :=
+      match l with
+      | .fvar h =>
+        bif decide (l = r) && memB d A.bounds && memB h (A.handles d) then [⟨d, .pos, a, []⟩]
+        else []
+      | .bvar _ => []
+    let trans := U.filterMap fun i =>
+      match i with
+      | .equiv d' l' v => bif decide (d' = d) && decide (l' = r) then some v else none
+      | _ => none
+    refl ++
+      A.bounds.map (fun b => ⟨b, .pos, .equiv d r l, each [L b .pos a]⟩) ++
+      trans.flatMap (fun v =>
+        A.bounds.map fun b => ⟨b, .pos, .equiv d l v, each [L b .pos a, L b .pos (.equiv d r v)]⟩) ++
+      (bif decide (l = r) then [] else congruenceInsts A U d l r)
+  | _ => []
+
+/-- Cover-Gluing: `(B, p, A)` from `Live (Bᵢ, p, A)` for every cell of a minimal witnessed cover
+`{Bᵢ} ▷ B` other than `{B}` (A36). -/
+def gluingInsts (A : BoundaryAlgebra N) (U : List (Item N)) : List (Inst N) :=
+  A.bounds.flatMap fun b => (A.minimalCovers b).flatMap fun cells =>
+    bif decide (cells = [b]) then []
+    else U.flatMap fun a => pols.map fun p => ⟨b, p, a, cells.map fun c => [[L c p a]]⟩
+
+/-- Every rule instance of item 14's table for `σ` over the universe `U`. -/
+def instances (σ : State N) (U : List (Item N)) : List (Inst N) :=
+  baseInsts σ ++ structuralInsts σ ++ heredityInsts σ.alg U ++ U.flatMap (shapeInsts σ U) ++
+    incompInsts σ ++ U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U
+
+/-- `Π(Σ)` over the universe `U`. -/
+def piOn (σ : State N) (U : List (Item N)) : Program (PiAtom N) :=
+  (instances σ U).flatMap (instRules σ.alg.bounds U) ++ collRules σ.alg.bounds U ++
+    obsRules σ.alg U
+
+/-- `Π(Σ)` for the queried items `Q`. -/
+def pi (σ : State N) (Q : List (Item N)) : Program (PiAtom N) := piOn σ (univ σ Q)
+
+/-! ## Ambiguous meets and the checked entry point -/
+
+/-- A Scoped Cut instance over a pair whose meet is ambiguous: `Live (b1, +, ant)` and
+`Live (b2, +, imp)`, where `imp` is `ant → C`. -/
+structure AmbiguousCut (N : Type) where
+  b1 : N
+  b2 : N
+  ant : Item N
+  imp : Item N
+  deriving Repr
+
+/-- The Scoped Cut instances that `pi` leaves out because their meet is ambiguous. -/
+def ambiguousCuts (A : BoundaryAlgebra N) (U : List (Item N)) : List (AmbiguousCut N) :=
+  U.flatMap fun a =>
+    match a with
+    | .imp x _ =>
+      A.bounds.flatMap fun b1 => A.bounds.filterMap fun b2 =>
+        match A.meet b1 b2 with
+        | .ambiguous => some ⟨b1, b2, x, a⟩
+        | _ => none
+    | _ => []
+
+/-- Why `evalPi` gives no program. -/
+inductive PiError (N : Type) where
+  /-- An observation on a boundary outside `𝔅(Σ)`. -/
+  | observationBoundary (b : N)
+  /-- `+⊥` observed, which item 12 excludes (A16). -/
+  | positiveBottom (b : N)
+  | incompatibilityBoundary (b : N)
+  | collapseBoundary (b : N)
+  /-- A closure of a domain not declared in `Σ`. -/
+  | closedDomain (d : N)
+  /-- An item of `U(Σ, Q)` quantifies over, or relates by `≈` on, a boundary not declared in
+  `Σ`. -/
+  | itemBoundary (d : N)
+  /-- An item of `Σ` or `Q` with a variable not bound by an enclosing quantifier. -/
+  | notLocallyClosed (a : Item N)
+  /-- `univ σ Q` is not closed under one more round. -/
+  | notConverged
+  /-- A Scoped Cut instance needs an ambiguous meet (A31, A40). -/
+  | ambiguousMeet (cut : AmbiguousCut N)
+  deriving Repr
+
+/-- The boundary an item of `U(Σ, Q)` needs declared: the domain of a quantifier, the subscript of
+`≈`. -/
+def Item.needsBoundary : Item N → Option N
+  | .quant _ d _ => some d
+  | .quantC _ d _ _ => some d
+  | .equiv d _ _ => some d
+  | _ => none
+
+/-- Rejects a state that is not a valid `Σ` (A16) or has an item that is not closed. -/
+def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := do
+  let A := σ.alg
+  for o in σ.observations do
+    unless memB o.b A.bounds do throw (.observationBoundary o.b)
+    if o.p = .pos ∧ o.item = .bot then throw (.positiveBottom o.b)
+  for c in σ.incompatibilities do
+    unless memB c.b A.bounds do throw (.incompatibilityBoundary c.b)
+  for c in σ.collapses do
+    unless memB c.b A.bounds do throw (.collapseBoundary c.b)
+  for d in σ.closed do
+    unless A.declared d do throw (.closedDomain d)
+  for a in σ.tracked ++ Q do
+    unless a.lcAt 0 do throw (.notLocallyClosed a)
+
+/-- The checked `Π(Σ)`: an error for an invalid state, for a universe that did not close within
+its fuel, or for a Scoped Cut instance over an ambiguous pair whose `Live` premises are both true in
+`Γ(∅)` (item 14, Role; A31, A40); otherwise `pi σ Q`. -/
+def evalPi (σ : State N) (Q : List (Item N)) : Except (PiError N) (Program (PiAtom N)) := do
+  checkState σ Q
+  unless universeClosed σ Q do throw .notConverged
+  let U := univ σ Q
+  for a in U do
+    for d in a.needsBoundary.toList do
+      unless σ.alg.declared d do throw (.itemBoundary d)
+  let P := piOn σ U
+  let G := gamma P []
+  for cut in ambiguousCuts σ.alg U do
+    if memB (PiAtom.live cut.b1 .pos cut.ant) G && memB (PiAtom.live cut.b2 .pos cut.imp) G then
+      throw (.ambiguousMeet cut)
+  return P
+
+end Instances
+
+end ULFormal.Pi
