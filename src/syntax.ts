@@ -190,16 +190,6 @@ export function nameKey(name: string): string {
 }
 
 /**
- * Three-way comparison of two strings by their UTF-16 code units: the order `<` gives strings, which
- * no locale changes and which ties only equal strings (audit-item-key-role-order).
- */
-function compareCodeUnits(a: string, b: string): number {
-  // mutation-equivalent next-line EqualityOperator `a > b` -> `a >= b`: itemKey compares two handles only when their roles are equal and two roles only when they differ, so two equal strings are an identical role and handle, which the key writes alike in either order.
-  // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: itemKey compares two handles only when their roles are equal and two roles only when they differ, so two equal strings are an identical role and handle, which the key writes alike in either order.
-  return Number(a > b) - Number(a < b);
-}
-
-/**
  * The key that shows an item: deterministic, one per item up to the order of an atom's roles, and
  * what messages, history and reports quote; see nameKey for names. It writes the names of bound
  * variables, so two items that differ only in them have different keys: alphaKey, not itemKey,
@@ -208,12 +198,19 @@ function compareCodeUnits(a: string, b: string): number {
 export function itemKey(item: Item): string {
   switch (item.kind) {
     case "atom": {
-      // Roles in code-unit order, role first, so the key follows neither the order the roles come in
-      // nor the locale (audit-item-key-role-order).
-      const sortedRoles = [...item.roles].sort((a, b) =>
-        a.role === b.role ? compareCodeUnits(a.handle, b.handle) : compareCodeUnits(a.role, b.role),
-      );
-      const rendered = sortedRoles.map((r) => `${nameKey(r.role)}:${nameKey(r.handle)}`).join(",");
+      // Roles in code-unit order, role first and handle second, so the key follows neither the
+      // order the roles come in nor the locale (audit-item-key-role-order). Array.prototype.sort
+      // with no comparator orders strings by their UTF-16 code units and ties only equal strings.
+      const roles = [...new Set(item.roles.map((r) => r.role))].sort();
+      const rendered = roles
+        .flatMap((role) =>
+          item.roles
+            .filter((r) => r.role === role)
+            .map((r) => r.handle)
+            .sort()
+            .map((handle) => `${nameKey(role)}:${nameKey(handle)}`),
+        )
+        .join(",");
       return `${nameKey(item.relation)}(${rendered})`;
     }
     case "bottom":
