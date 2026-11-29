@@ -11,6 +11,13 @@
 /scripts/mutation/ @Dancraft3746
 /stryker.config.json @Dancraft3746
 
+# The Lean proofs of the metatheory (formal-lean-sealing in docs/design-review.md). Their axiom
+# check, toolchain pin, package settings and test script decide what the formal check accepts, as
+# the mutation pipeline does for its gate; and their definitions and theorem statements fix what a
+# proof proves, which Lean's kernel checks against nothing in spec/. A Lean file holds statements
+# and proofs together, so the whole directory is listed.
+/formal/ @Dancraft3746
+
 # What `npm run verify` runs: its scripts and pinned tools, the TypeScript settings of its type
 # check, and the settings of spec-graph and spec-guard, whose strictness and claim rules decide
 # what the evidence checks accept.
