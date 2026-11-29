@@ -2,8 +2,9 @@
  * Three-way comparison of Π(Σ) (spec/core.md §5 item 14): the Lean translation and evaluation
  * against the clean-room oracle and the kernel.
  *
- * For every seeded state of the differential suites (test/differential-states.ts), the state Σ and
- * its queries go to the Lean `pieval` executable (formal/PiMain.lean) as JSON. `pieval` builds the
+ * For every seeded state of the differential suites (test/differential-states.ts: SUITES and
+ * UNDETERMINED_SUITE, whose negation cycles make most models three-valued), the state Σ and its
+ * queries go to the Lean `pieval` executable (formal/PiMain.lean) as JSON. `pieval` builds the
  * program with its own translation (`ULFormal.Pi.evalPi`, formal/ULFormal/Pi/Program.lean) and
  * computes its well-founded model with `ULFormal.wfs`. Then
  *
@@ -41,7 +42,8 @@
  * A state whose program has more rules than UL_PI_MAX_RULES (default 200000) is skipped: a
  * requirement with several alternatives yields one rule instance per choice in Lean. Every skip is
  * counted with its reason and printed, and the script fails if the comparison is vacuous: no state
- * compared, no undefined atom, or no ambiguous Scoped Cut matched.
+ * compared, no undefined atom, fewer than half of the undetermined suite's compared states with an
+ * undefined atom, or no ambiguous Scoped Cut matched.
  *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
@@ -53,7 +55,7 @@ import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
 import type { Authority, LocalStatus } from "../../src/engine.ts";
 import { itemKey, type Item } from "../../src/syntax.ts";
-import { randomState, Rng, SUITES, suiteSeeds, type RandomState } from "../differential-states.ts";
+import { randomState, Rng, SUITES, suiteSeeds, UNDETERMINED_SUITE, type RandomState } from "../differential-states.ts";
 import { evaluatePi, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
@@ -299,6 +301,8 @@ type Tally = {
   ambiguousCut: number;
   overlapUnknown: number;
   skipped: Map<string, number>;
+  /** Compared states with some undefined atom. */
+  threeValued: number;
 };
 
 function skip(tally: Tally, reason: string): void {
@@ -383,6 +387,9 @@ function compareModel(
     for (const c of s) {
       tally.values[c as "t" | "f" | "u"] += 1;
     }
+  }
+  if (lean.values.some((s) => s.includes("u"))) {
+    tally.threeValued += 1;
   }
 }
 
@@ -474,7 +481,7 @@ function main(): void {
     console.error("usage: node test/formal/lean-pi.ts <pieval executable>");
     process.exit(2);
   }
-  const tally: Tally = {
+  const fresh = (): Tally => ({
     compared: 0,
     rules: 0,
     slots: 0,
@@ -482,32 +489,49 @@ function main(): void {
     ambiguousCut: 0,
     overlapUnknown: 0,
     skipped: new Map(),
-  };
+    threeValued: 0,
+  });
+  const tally = fresh();
+  const cycles = fresh();
   let replay = false;
   let states = 0;
-  for (const suite of Object.values(SUITES)) {
+  let cycleStates = 0;
+  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE]) {
+    const part = suite === UNDETERMINED_SUITE ? cycles : tally;
     const seeds = suiteSeeds(suite.id, suite.count);
     replay ||= seeds.replay;
     for (const seed of seeds.seeds) {
-      states += 1;
-      checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, tally);
+      if (part === cycles) {
+        cycleStates += 1;
+      } else {
+        states += 1;
+      }
+      checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, part);
     }
   }
-  const skipped = [...tally.skipped].map(([reason, n]) => `${n} ${reason}`);
-  // The comparison is not vacuous: states are compared, their models are three-valued, and an
-  // ambiguous Scoped Cut is matched.
+  // The comparison is not vacuous: states are compared, their models are three-valued, most of
+  // the undetermined suite's are, and an ambiguous Scoped Cut is matched.
   if (!replay) {
-    assert.ok(tally.compared > 0, "some state is compared");
-    assert.ok(tally.values.u > 0, "some atom is undefined in some state");
-    assert.ok(tally.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
+    assert.ok(tally.compared > 0, "some state of SUITES is compared");
+    assert.ok(tally.values.u > 0, "some atom is undefined in some state of SUITES");
+    assert.ok(
+      2 * cycles.threeValued >= cycles.compared,
+      `at least half of the undetermined suite's compared states have an undefined atom (${cycles.threeValued} of ${cycles.compared})`,
+    );
+    assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
   }
-  console.log(
-    `lean-pi: ${tally.compared} of ${states} states agree (${tally.rules} rules, ${tally.slots} slots; atom values ` +
-      `${tally.values.t} true, ${tally.values.f} false, ${tally.values.u} undefined); ` +
-      `${tally.ambiguousCut} report the same ambiguous Scoped Cut; ` +
-      `${tally.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
-      `skipped: ${skipped.length === 0 ? "none" : skipped.join(", ")}`,
-  );
+  const line = (t: Tally, n: number): string => {
+    const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
+    return (
+      `${t.compared} of ${n} states agree (${t.rules} rules, ${t.slots} slots; atom values ` +
+      `${t.values.t} true, ${t.values.f} false, ${t.values.u} undefined; ${t.threeValued} states with an undefined atom); ` +
+      `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
+      `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
+      `skipped: ${skipped.length === 0 ? "none" : skipped.join(", ")}`
+    );
+  };
+  console.log(`lean-pi: SUITES: ${line(tally, states)}`);
+  console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, cycleStates)}`);
 }
 
 main();

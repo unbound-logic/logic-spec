@@ -1,7 +1,8 @@
 /**
  * Three-way check of the evaluation of Π(Σ) (spec/core.md §5 item 14) with the Lean evaluator.
  *
- * For every seeded state of the differential suites (test/differential-states.ts), the oracle's
+ * For every seeded state of the differential suites (test/differential-states.ts: SUITES and
+ * UNDETERMINED_SUITE, whose negation cycles make most models three-valued), the oracle's
  * ground program (PiModel.groundProgram, test/oracle/pi-sigma.ts) goes to the Lean `wfs`
  * executable (formal/Main.lean), which computes its model with `ULFormal.wfs`, the function
  * formal/ULFormal/MT1.lean proves to be the program's well-founded model. Then
@@ -25,7 +26,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import type { Authority, LocalStatus } from "../../src/engine.ts";
 import { itemKey } from "../../src/syntax.ts";
-import { randomState, Rng, SUITES, suiteSeeds, type RandomState } from "../differential-states.ts";
+import { randomState, Rng, SUITES, suiteSeeds, UNDETERMINED_SUITE, type RandomState } from "../differential-states.ts";
 import { evaluatePi, type PiGroundProgram, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
 
 type LeanModel = { readonly true: string[]; readonly false: string[]; readonly undefined: string[] };
@@ -37,6 +38,8 @@ type Tally = {
   rules: number;
   slots: number;
   values: Record<Truth, number>;
+  /** States with some undefined atom. */
+  threeValued: number;
 };
 
 /** Run `wfs` on the program, its atoms written as their numbers; the value of every atom. */
@@ -167,6 +170,9 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
   for (const v of lean) {
     tally.values[v] += 1;
   }
+  if (lean.includes("undefined")) {
+    tally.threeValued += 1;
+  }
 }
 
 function main(): void {
@@ -175,33 +181,42 @@ function main(): void {
     console.error("usage: node test/formal/lean-wfs.ts <wfs executable>");
     process.exit(2);
   }
-  const tally: Tally = {
+  const fresh = (): Tally => ({
     states: 0,
     ambiguous: 0,
     atoms: 0,
     rules: 0,
     slots: 0,
     values: { true: 0, false: 0, undefined: 0 },
-  };
+    threeValued: 0,
+  });
+  const tally = fresh();
+  const cycles = fresh();
   let replay = false;
-  for (const suite of Object.values(SUITES)) {
+  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE]) {
+    const part = suite === UNDETERMINED_SUITE ? cycles : tally;
     const seeds = suiteSeeds(suite.id, suite.count);
     replay ||= seeds.replay;
     for (const seed of seeds.seeds) {
-      checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, tally);
+      checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, part);
     }
   }
-  // The comparison is not vacuous: the programs have undefined atoms (a three-valued model) and
-  // some states need an ambiguous meet.
+  // The comparison is not vacuous: the programs have undefined atoms (a three-valued model), most
+  // of the undetermined suite's do, and some states need an ambiguous meet.
   if (!replay) {
-    assert.ok(tally.values.undefined > 0, "some atom is undefined in some state");
-    assert.ok(tally.ambiguous > 0, "some state needs an ambiguous meet");
+    assert.ok(tally.values.undefined > 0, "some atom is undefined in some state of SUITES");
+    assert.ok(
+      2 * cycles.threeValued >= cycles.states,
+      `at least half of the undetermined suite's states have an undefined atom (${cycles.threeValued} of ${cycles.states})`,
+    );
+    assert.ok(tally.ambiguous + cycles.ambiguous > 0, "some state needs an ambiguous meet");
   }
-  console.log(
-    `lean-wfs: ${tally.states} states agree (${tally.ambiguous} skipped: ambiguous meet); ` +
-      `${tally.rules} rules, ${tally.atoms} atoms (${tally.values.true} true, ${tally.values.false} false, ` +
-      `${tally.values.undefined} undefined), ${tally.slots} slots`,
-  );
+  const line = (t: Tally): string =>
+    `${t.states} states agree (${t.ambiguous} skipped: ambiguous meet); ` +
+    `${t.rules} rules, ${t.atoms} atoms (${t.values.true} true, ${t.values.false} false, ` +
+    `${t.values.undefined} undefined), ${t.slots} slots; ${t.threeValued} states have an undefined atom`;
+  console.log(`lean-wfs: SUITES: ${line(tally)}`);
+  console.log(`lean-wfs: ${UNDETERMINED_SUITE.name}: ${line(cycles)}`);
 }
 
 main();
