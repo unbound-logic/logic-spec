@@ -18,6 +18,7 @@ import {
   exists,
   flip,
   forall,
+  alphaKey,
   implies,
   itemKey,
   or,
@@ -181,7 +182,7 @@ function mergeGroundDeps(
   for (const list of lists) {
     for (const dep of list) {
       // JSON keeps two dependencies apart whatever characters their names hold (audit-composite-key-collision).
-      const k = JSON.stringify([dep.boundary, dep.polarity, itemKey(dep.item)]);
+      const k = JSON.stringify([dep.boundary, dep.polarity, alphaKey(dep.item)]);
       if (!seen.has(k)) {
         seen.add(k);
         out.push(dep);
@@ -405,7 +406,7 @@ function verifyRoot(
             reason: "implies-elim requires positive premise and positive conditional (A → C).",
           };
         }
-        if (itemKey(pRes.item) !== itemKey(cRes.item.antecedent)) {
+        if (alphaKey(pRes.item) !== alphaKey(cRes.item.antecedent)) {
           return {
             ok: false,
             violation: "type-mismatch",
@@ -542,8 +543,8 @@ function verifyRoot(
             reason: `Cells [${cells.join(", ")}] do not form a witnessed exhaustive cover of "${node.boundary}".`,
           };
         }
-        const leftK = itemKey(node.left);
-        const rightK = itemKey(node.right);
+        const leftK = alphaKey(node.left);
+        const rightK = alphaKey(node.right);
         const reqs: (readonly string[])[] = [];
         const groundReqs: (readonly GroundDependency[])[] = [];
         for (const cp of node.cellProofs) {
@@ -551,12 +552,12 @@ function verifyRoot(
           if (!cRes.ok) {
             return cRes;
           }
-          const ck = itemKey(cRes.item);
+          const ck = alphaKey(cRes.item);
           if (cRes.polarity !== "+" || cRes.boundary !== cp.cell || (ck !== leftK && ck !== rightK)) {
             return {
               ok: false,
               violation: "type-mismatch",
-              reason: `Cover cell "${cp.cell}" must witness +(${leftK}) or +(${rightK}) on "${cp.cell}".`,
+              reason: `Cover cell "${cp.cell}" must witness +(${itemKey(node.left)}) or +(${itemKey(node.right)}) on "${cp.cell}".`,
             };
           }
           reqs.push(cRes.requiredBaseIds);
@@ -616,7 +617,7 @@ function verifyRoot(
           rRes.polarity !== "+" ||
           lRes.boundary !== dRes.boundary ||
           rRes.boundary !== dRes.boundary ||
-          itemKey(lRes.item) !== itemKey(rRes.item)
+          alphaKey(lRes.item) !== alphaKey(rRes.item)
         ) {
           return {
             ok: false,
@@ -660,7 +661,7 @@ function verifyRoot(
             reason: `Cells [${cells.join(", ")}] do not form a witnessed exhaustive cover of "${node.boundary}".`,
           };
         }
-        const targetK = itemKey(node.item);
+        const targetK = alphaKey(node.item);
         let agreedPol: Polarity | undefined;
         const reqs: (readonly string[])[] = [];
         const groundReqs: (readonly GroundDependency[])[] = [];
@@ -669,11 +670,11 @@ function verifyRoot(
           if (!cRes.ok) {
             return cRes;
           }
-          if (cRes.boundary !== cp.cell || itemKey(cRes.item) !== targetK) {
+          if (cRes.boundary !== cp.cell || alphaKey(cRes.item) !== targetK) {
             return {
               ok: false,
               violation: "type-mismatch",
-              reason: `cover-glue cell "${cp.cell}" must match item "${targetK}" on "${cp.cell}".`,
+              reason: `cover-glue cell "${cp.cell}" must match item "${itemKey(node.item)}" on "${cp.cell}".`,
             };
           }
           if (agreedPol === undefined) {
@@ -682,7 +683,7 @@ function verifyRoot(
             return {
               ok: false,
               violation: "type-mismatch",
-              reason: `cover-glue cells disagree on polarity for "${targetK}".`,
+              reason: `cover-glue cells disagree on polarity for "${itemKey(node.item)}".`,
             };
           }
           reqs.push(cRes.requiredBaseIds);
@@ -770,7 +771,7 @@ function verifyRoot(
         if (
           bRes.polarity !== "+" ||
           bRes.boundary !== node.boundary ||
-          itemKey(bRes.item) !== itemKey(expectedBody)
+          alphaKey(bRes.item) !== alphaKey(expectedBody)
         ) {
           return {
             ok: false,
@@ -827,7 +828,7 @@ function verifyRoot(
           if (
             cRes.polarity !== "+" ||
             cRes.boundary !== uRes.boundary ||
-            itemKey(cRes.item) !== itemKey(expectedCons)
+            alphaKey(cRes.item) !== alphaKey(expectedCons)
           ) {
             return {
               ok: false,
@@ -890,7 +891,7 @@ function verifyRoot(
           return wRes;
         }
         const expected = substituteHandle(node.templateBody, node.variable, node.witnessTerm);
-        if (wRes.polarity !== "+" || itemKey(wRes.item) !== itemKey(expected)) {
+        if (wRes.polarity !== "+" || alphaKey(wRes.item) !== alphaKey(expected)) {
           return {
             ok: false,
             violation: "type-mismatch",
@@ -911,7 +912,7 @@ function verifyRoot(
           if (
             cRes.polarity !== "+" ||
             cRes.boundary !== wRes.boundary ||
-            itemKey(cRes.item) !== itemKey(expectedCons)
+            alphaKey(cRes.item) !== alphaKey(expectedCons)
           ) {
             return {
               ok: false,

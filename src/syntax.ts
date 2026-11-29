@@ -189,12 +189,29 @@ export function nameKey(name: string): string {
   return name === "" || KEY_PUNCTUATION.test(name) ? JSON.stringify(name) : name;
 }
 
-/** Canonical deterministic string key for structural equality and indexing; see nameKey for names. */
+/**
+ * Three-way comparison of two strings by their UTF-16 code units: the order `<` gives strings, which
+ * no locale changes and which ties only equal strings (audit-item-key-role-order).
+ */
+function compareCodeUnits(a: string, b: string): number {
+  // mutation-equivalent next-line EqualityOperator `a > b` -> `a >= b`: itemKey compares two handles only when their roles are equal and two roles only when they differ, so two equal strings are an identical role and handle, which the key writes alike in either order.
+  // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: itemKey compares two handles only when their roles are equal and two roles only when they differ, so two equal strings are an identical role and handle, which the key writes alike in either order.
+  return Number(a > b) - Number(a < b);
+}
+
+/**
+ * The key that shows an item: deterministic, one per item up to the order of an atom's roles, and
+ * what messages, history and reports quote; see nameKey for names. It writes the names of bound
+ * variables, so two items that differ only in them have different keys: alphaKey, not itemKey,
+ * decides whether two items are the same.
+ */
 export function itemKey(item: Item): string {
   switch (item.kind) {
     case "atom": {
+      // Roles in code-unit order, role first, so the key follows neither the order the roles come in
+      // nor the locale (audit-item-key-role-order).
       const sortedRoles = [...item.roles].sort((a, b) =>
-        a.role === b.role ? a.handle.localeCompare(b.handle) : a.role.localeCompare(b.role),
+        a.role === b.role ? compareCodeUnits(a.handle, b.handle) : compareCodeUnits(a.role, b.role),
       );
       const rendered = sortedRoles.map((r) => `${nameKey(r.role)}:${nameKey(r.handle)}`).join(",");
       return `${nameKey(item.relation)}(${rendered})`;
@@ -233,6 +250,82 @@ export function itemKey(item: Item): string {
       return `Refl_${item.reflectedLevel}(${nameKey(item.targetBoundary)} ⊩${item.targetPolarity} ${itemKey(item.targetItem)})`;
     case "ref":
       return `@${nameKey(item.name)}`;
+  }
+}
+
+/**
+ * The key that decides whether two items are the same item (core.md §1 item 2): two items share it
+ * exactly when they differ at most in the names of the handle variables their quantifiers bind
+ * (α-equivalence, audit-alpha-equivalent-items) and in the order of an atom's roles. The kernel and
+ * the oracle compare and index items by it; itemKey shows them.
+ *
+ * It is the JSON of a nameless tree of the item. Every name stays as written except a bound
+ * variable's: a binder keeps no name, and an occurrence of a bound variable becomes the number of
+ * binders around its own binder (its De Bruijn level), which renaming the binder and its occurrences
+ * leaves as it is. Free handles stay strings, and JSON writes a string and a number apart, so no
+ * free handle reads as a bound occurrence. A quantifier binds its variable in its constraint and its
+ * body, as substituteHandle and collectHandles read it. An atom's roles are ordered by the code units
+ * of their JSON (audit-item-key-role-order). JSON writes distinct trees as distinct text, with every
+ * name quoted and escaped, so items of distinct trees never share a key; and an item can be rebuilt
+ * from its tree up to the names of its binders, so items of one tree differ at most in those.
+ */
+export function alphaKey(item: Item): string {
+  return JSON.stringify(alphaTree(item));
+}
+
+/** A node of the nameless tree that alphaKey writes. */
+type AlphaTree = string | number | null | readonly AlphaTree[];
+
+/**
+ * The nameless tree of an item whose enclosing binders bind `bound`, outermost first. Numbers are
+ * written as itemKey writes them, so levels and stages outside ℕ keep apart as they do there.
+ */
+function alphaTree(item: Item, ...bound: string[]): AlphaTree {
+  const handle = (name: string): AlphaTree => {
+    // The innermost binder of the name binds it.
+    const level = bound.lastIndexOf(name);
+    return level < 0 ? name : level;
+  };
+  switch (item.kind) {
+    case "atom":
+      return [
+        item.kind,
+        item.relation,
+        item.roles.map((r) => JSON.stringify([r.role, handle(r.handle)])).sort(),
+      ];
+    case "bottom":
+      return item.kind;
+    case "equiv":
+      return [item.kind, item.boundary, handle(item.left), handle(item.right)];
+    case "flip":
+      return [item.kind, alphaTree(item.inner, ...bound)];
+    case "and":
+    case "or":
+      return [item.kind, alphaTree(item.left, ...bound), alphaTree(item.right, ...bound)];
+    case "implies":
+      return [item.kind, alphaTree(item.antecedent, ...bound), alphaTree(item.consequent, ...bound)];
+    case "forall":
+    case "exists":
+      return [
+        item.kind,
+        item.domain,
+        item.domainConstraint === undefined
+          ? null
+          : alphaTree(item.domainConstraint, ...bound, item.variable),
+        alphaTree(item.body, ...bound, item.variable),
+      ];
+    case "refl":
+      // A status reflection holds no polarity in its key, as in itemKey.
+      return [
+        item.kind,
+        String(item.reflectedLevel),
+        String(item.targetStage),
+        item.targetBoundary,
+        alphaTree(item.targetItem, ...bound),
+        item.targetStatus ?? item.targetPolarity,
+      ];
+    case "ref":
+      return [item.kind, item.name];
   }
 }
 

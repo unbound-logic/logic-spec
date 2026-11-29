@@ -7,7 +7,7 @@
 
 import { BOT_BOUNDARY } from "./boundary.ts";
 import { EvaluationSnapshot, InquiryEngine } from "./engine.ts";
-import { bottom, flip, itemKey, substituteHandle, type Item, type Polarity } from "./syntax.ts";
+import { alphaKey, bottom, flip, itemKey, substituteHandle, type Item, type Polarity } from "./syntax.ts";
 
 export type MinimalCheckResult =
   | { readonly ok: true; readonly snapshot: EvaluationSnapshot }
@@ -120,8 +120,8 @@ export function evaluateClassicalSpecialization(
     switch (item.kind) {
       case "atom":
       case "equiv": {
-        const k = itemKey(item);
-        // mutation-equivalent next-line ConditionalExpression `!groundAtomMap.has(k)` -> `true`: items of one itemKey are one item to the kernel, since the engine, the snapshot and this check read an item through its key, so keeping the last of them instead of the first changes nothing.
+        const k = alphaKey(item);
+        // mutation-equivalent next-line ConditionalExpression `!groundAtomMap.has(k)` -> `true`: items of one alphaKey are one item to the kernel, since the engine, the snapshot and this check read an item through its key, so keeping the last of them instead of the first changes nothing.
         if (!groundAtomMap.has(k)) {
           groundAtomMap.set(k, item);
         }
@@ -385,7 +385,7 @@ export function evaluateClassicalSpecialization(
     switch (item.kind) {
       case "atom":
       case "equiv":
-        return consideredKeys.has(itemKey(item));
+        return consideredKeys.has(alphaKey(item));
       case "bottom":
         return true;
       case "flip":

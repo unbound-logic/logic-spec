@@ -21,6 +21,7 @@ import {
   collectRelations,
   computeItemLevel,
   equiv,
+  alphaKey,
   implies,
   itemKey,
   nameKey,
@@ -264,7 +265,8 @@ export class EvaluationSnapshot {
     this.#boundaries = report.boundaries;
     this.#boundaryIndex = new Map(report.boundaries.map((b, i) => [b, i] as const));
     this.#universe = report.universe;
-    this.#itemIndex = new Map(report.universe.map((it, i) => [itemKey(it), i] as const));
+    // An item is read through alphaKey, so every spelling of its bound variables finds its slot.
+    this.#itemIndex = new Map(report.universe.map((it, i) => [alphaKey(it), i] as const));
     this.#rec = report.rec;
     this.#live = report.live;
     this.#coll = report.coll;
@@ -290,7 +292,7 @@ export class EvaluationSnapshot {
     if (b === undefined) {
       return undefined;
     }
-    const a = this.#itemIndex.get(itemKey(item));
+    const a = this.#itemIndex.get(alphaKey(item));
     if (a === undefined) {
       return undefined;
     }
@@ -1611,7 +1613,20 @@ function buildUniverse(
         break;
     }
   }
-  return items;
+  // Items that differ only in the names of their bound variables are one item (core.md §1 item 2).
+  // The closure above keeps every spelling it meets and expands each, so it reaches the same
+  // spellings in any order; each class is shown by the spelling whose itemKey is least in code-unit
+  // order, which is then independent of that order too (audit-alpha-equivalent-items).
+  const classes = new Map<string, Item>();
+  for (const item of items) {
+    const key = alphaKey(item);
+    const shown = classes.get(key);
+    // mutation-equivalent next-line EqualityOperator `itemKey(item) < itemKey(shown)` -> `itemKey(item) <= itemKey(shown)`: the closure keeps one item per itemKey, so two spellings of a class never have equal keys.
+    if (shown === undefined || itemKey(item) < itemKey(shown)) {
+      classes.set(key, item);
+    }
+  }
+  return [...classes.values()];
 }
 
 /** Inputs of Π(Σ) for one inquiry state and query set. */
@@ -1673,8 +1688,8 @@ function evaluatePi(input: PiInput): PiReport {
   const nu = universe.length;
   const nS = nb * nu;
   const bIndex = new Map(boundaries.map((b, i) => [b, i] as const));
-  const uIndex = new Map(universe.map((it, i) => [itemKey(it), i] as const));
-  const idx = (item: Item): number | undefined => uIndex.get(itemKey(item));
+  const uIndex = new Map(universe.map((it, i) => [alphaKey(it), i] as const));
+  const idx = (item: Item): number | undefined => uIndex.get(alphaKey(item));
   const slotOf = (b: number, a: number): number => b * nu + a;
   const boundaryOf = (s: number): string => boundaries[Math.floor(s / nu)] ?? BOT_BOUNDARY;
   const itemOf = (s: number): Item => {
@@ -1967,9 +1982,9 @@ function evaluatePi(input: PiInput): PiReport {
         atomsByHandle.set(h, list);
       }
     } else if (item.kind === "implies") {
-      const key = itemKey(item.antecedent);
+      const key = alphaKey(item.antecedent);
       const byConsequent = implicationsByAntecedent.get(key) ?? new Map<string, number>();
-      byConsequent.set(itemKey(item.consequent), a);
+      byConsequent.set(alphaKey(item.consequent), a);
       implicationsByAntecedent.set(key, byConsequent);
     }
   });
@@ -2041,8 +2056,8 @@ function evaluatePi(input: PiInput): PiReport {
           );
         }
         // ∨E for every E with A → E and C → E in U(Σ, Q).
-        const fromLeft = implicationsByAntecedent.get(itemKey(item.left));
-        const fromRight = implicationsByAntecedent.get(itemKey(item.right));
+        const fromLeft = implicationsByAntecedent.get(alphaKey(item.left));
+        const fromRight = implicationsByAntecedent.get(alphaKey(item.right));
         if (fromLeft !== undefined && fromRight !== undefined) {
           for (const [eKey, leftImpl] of fromLeft) {
             const rightImpl = fromRight.get(eKey);
@@ -2737,7 +2752,7 @@ function evaluatePi(input: PiInput): PiReport {
         if (entry === undefined) {
           continue;
         }
-        const s = slotOf(bIndex.get(entry.boundary) ?? 0, uIndex.get(entry.key) ?? 0);
+        const s = slotOf(bIndex.get(entry.boundary) ?? 0, idx(entry.item) ?? 0);
         // Stryker disable next-line ArrayDeclaration: the seeded string is no instance index: mark has no element under it, so runPhase never queues it.
         for (const i of instancesByPrem[s * 2 + polIndex(entry.polarity)] ?? []) {
           // mutation-equivalent next-line ConditionalExpression `mark[i] === 0` -> `true`: an instance queued twice in one round is tried twice with the same entries, and the dedup key cuts the repeat.
