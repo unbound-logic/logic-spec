@@ -91,6 +91,16 @@ theorem exists_not_mem_of_subB_false {x y : List α} (h : subB x y = false) : �
     rw [h] at hsub
     cases hsub
 
+/-- `l` without repetitions, keeping the last occurrence of each element. -/
+def dedupB : List α → List α
+  | [] => []
+  | a :: l => bif memB a (dedupB l) then dedupB l else a :: dedupB l
+
+/-- `x` followed by the elements of `y` that are not in it, each once. -/
+def addNew (x : List α) : List α → List α
+  | [] => x
+  | a :: y => bif memB a x then addNew x y else addNew (x ++ [a]) y
+
 /-! ## Counting and chains -/
 
 /-- The number of positions of `l` whose element lies in `S`. -/
