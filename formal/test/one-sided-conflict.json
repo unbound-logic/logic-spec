@@ -1,0 +1,10 @@
+{"rules": [
+  {"head": "rec(B,+,A)"},
+  {"head": "rec(B,-,C)", "pos": ["live(B,+,A)"]},
+  {"head": "coll(B,A)", "pos": ["rec(B,+,A)", "rec(B,-,A)"]},
+  {"head": "coll(B,C)", "pos": ["rec(B,+,C)", "rec(B,-,C)"]},
+  {"head": "obs(B,A)", "pos": ["coll(B,A)"]},
+  {"head": "obs(B,C)", "pos": ["coll(B,C)"]},
+  {"head": "live(B,+,A)", "neg": ["obs(B,A)"]},
+  {"head": "live(B,-,C)", "pos": ["live(B,+,A)"], "neg": ["obs(B,C)"]}
+]}

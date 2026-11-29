@@ -1,0 +1,2 @@
+# The test script runs under bash, which a CRLF checkout would break.
+*.sh text eol=lf

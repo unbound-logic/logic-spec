@@ -1,0 +1,1 @@
+{"false":["coll(B,A)","coll(B,C)","obs(B,A)","obs(B,C)","rec(B,+,C)","rec(B,-,A)"],"true":["live(B,+,A)","live(B,-,C)","rec(B,+,A)","rec(B,-,C)"],"undefined":[]}

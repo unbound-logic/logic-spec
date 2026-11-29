@@ -1,0 +1,1 @@
+{"rules": [{"head": "p", "neg": ["q"]}, {"head": "r", "pos": ["p"]}, {"head": "q", "pos": ["s"]}]}
