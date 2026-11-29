@@ -36,7 +36,11 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
 
 ## 4. Workflow & Build-from-Zero Policy
 
-- **Explicit Confirmation Gate**: Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation.
+- **Explicit Confirmation Gate**: Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation. Changes reach `main` only through pull requests (§5), and confirmation maps onto them as follows (`governance-pr-flow` in `docs/design-review.md`):
+  - The maintainer's confirmation of a piece of work, given in conversation or recorded as a `decided` entry of `docs/design-review.md`, covers committing that work on a branch, pushing the branch, and opening a pull request for it. It covers nothing beyond the work confirmed.
+  - A pull request that changes a file `.github/CODEOWNERS` assigns to the maintainer merges only after the maintainer approves it on GitHub as code owner. Those files are the gate files (the workflows, the mutation pipeline and the settings of what `npm run verify` runs), this file with `CLAUDE.md` and `SECURITY.md`, and the normative files (`spec/`, `docs/design-review.md`, `docs/glossary.md`, `test/oracle/AMBIGUITIES.md`). That approval is the explicit confirmation of the change as written, and ratified specification files change only so.
+  - Any other pull request, such as one that changes only `src/` and tests, merges once the required checks pass, under the confirmation of its work.
+  - A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time.
 - **Demand-Driven Repository Structure**: Grow the repository strictly as `[Decided]` (or stronger) decisions require; do not pre-create speculative folders. Expected evolution as consensus accumulates:
   - `AGENTS.md` — guardrails, stance, and workflow (Single Source of Truth).
   - `README.md` — concise charter and reading map (added once the charter is ratified).
@@ -53,4 +57,7 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
   - `feat:` — reference kernel or executable implementation additions
   - `test:` — executable test suite and adversarial verification additions
   - `chore:` — repository maintenance or tooling
-- Keep commits small, atomic, and strictly scoped to confirmed changes. Never run `git commit` or `git push` without explicit maintainer approval.
+- Keep commits small, atomic, and strictly scoped to confirmed changes (§4). Run `npm run verify` before each commit: a rebase merge keeps every commit as written, so each must stand on its own.
+- Commit on a branch of your own, never on `main`; push that branch, not `main`, and open a pull request against `main` as the GitHub App `unbound-logic-agent`, never with a personal token. A change that must reach `main` otherwise is an exception the maintainer confirms (§4).
+- A pull request merges only when its required checks pass: `verify (22)` and `verify (24)`, which run `npm run verify`, and `mutation gate`, which fails on an unexplained survivor (`Survived` or `NoCoverage`) or a `Timeout` among the mutants on the lines of `src/` it changes (`mutation-triage-and-sharding` in `docs/design-review.md`). A pull request that changes a code-owner file also needs the maintainer's approval (§4).
+- Merge by rebase only, which keeps the history of `main` linear; never squash, never create a merge commit, and never force-push, rewrite, or delete `main`.
