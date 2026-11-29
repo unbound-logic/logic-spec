@@ -32,3 +32,10 @@ updates:
       npm:
         patterns:
           - "*"
+    ignore:
+      # Hold TypeScript below 7 until Stryker supports TypeScript 7, then lift this. Stryker
+      # 10.1.1 calls ts.parseConfigFileTextToJson, which TypeScript 7 removed, so once d63fdf8
+      # moved to ^7.0.2 no mutation shard could start (mutation-triage-and-sharding in
+      # docs/design-review.md).
+      - dependency-name: typescript
+        versions: [">=7"]
