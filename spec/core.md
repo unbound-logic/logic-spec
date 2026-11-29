@@ -52,6 +52,9 @@ Every normative item below carries one label from the claim status ladder of [AG
    <!-- @assert-count target="test/reflection.test.ts" symbol="function test_stage_archive_isolates_historical_boundary_and_cover_mutations" min="1" reason="Stage archive snapshots isolate historical states from later boundary and cover mutations" -->
    <!-- @assert-count target="test/reflection.test.ts" symbol="function test_cross_stage_reflection_rejects_post_stage_boundaries" min="1" reason="Cross-stage reflection validates targetBoundary and inner domain references against frozen stage Σ_t and tracks witnessCover transitions" -->
    <!-- @assert-count target="test/reflection.test.ts" symbol="function test_reflection_values_and_formal_layer_syntax" min="1" reason="Reflections take no value for Undetermined records, and stage-less reflections and recursive references stay Open" -->
+   <!-- @assert-count target="test/reflection-levels.test.ts" symbol="function test_the_firewall_refuses_reflection_levels_outside_the_naturals" min="1" reason="Levels are natural numbers: the firewall refuses a reflection level outside ℕ" -->
+   <!-- @assert-count target="test/reflection-levels.test.ts" symbol="function test_the_firewall_refuses_external_levels_outside_the_naturals" min="1" reason="Levels are natural numbers: the firewall refuses an external level outside ℕ" -->
+   <!-- @assert-count target="test/reflection-levels.test.ts" symbol="function test_evaluation_gives_no_value_to_a_reflection_holding_a_level_outside_the_naturals" min="1" reason="Cross-stage evaluation gives no value to a reflection holding a level outside ℕ" -->
 
 ---
 
@@ -71,6 +74,9 @@ Every normative item below carries one label from the claim status ladder of [AG
    <!-- @assert-count target="test/boundary-and-inquiry.test.ts" symbol="function test_overlap_unknown_records_obligation_without_collision" min="1" reason="Opposite records across an unknown overlap record OverlapUnknown and no Collision" -->
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_general_states" min="1" reason="Kernel and oracle agree on OverlapUnknown over random topologies with known, declared disjoint and unknown overlaps" -->
    <!-- @assert-count target="test/boundary-and-inquiry.test.ts" symbol="function test_registered_meet_is_the_greatest_lower_bound" min="1" reason="A registered meet is the greatest lower bound: common sub-boundaries lie below it, ambiguities are settled, and domain monotonicity holds" -->
+   <!-- @assert-count target="test/top-boundary-meet.test.ts" symbol="function test_top_meet_top_is_top_alone" min="1" reason="Meet is idempotent on ⊤_B: no boundary other than ⊤_B is registered as ⊤_B ⊓ ⊤_B" -->
+   <!-- @assert-count target="test/top-boundary-meet.test.ts" symbol="function test_a_meet_with_itself_or_top_is_the_boundary_itself" min="1" reason="A registered meet of a boundary with itself or with ⊤_B is that boundary, whatever parents it declares" -->
+   <!-- @assert-count target="test/composite-keys.test.ts" symbol="function test_a_meet_of_identifiers_holding_nul_stays_the_greatest_lower_bound" min="1" reason="Meets stay greatest lower bounds whatever characters the boundaries' names hold" -->
 
 5. `Tested` **CORE-5: Witnessed Exhaustive Covers (`{B_i} ▷ B`)** ([`layer4-conjunction-disjunction-and-covers`](../docs/design-review.md#layer4-conjunction-disjunction-and-covers)):
    - A finite family `{B₁, ..., B_k}` is a **witnessed exhaustive cover** of `B` (written `{B_i} ▷ B` or `B = ⨆_{i=1}^k B_i`) only when structurally witnessed under the following finitary coverage axioms:
@@ -85,6 +91,7 @@ Every normative item below carries one label from the claim status ladder of [AG
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_general_states" min="1" reason="Kernel and oracle agree on cover obligations and minimal witnessed covers over topologies with valid, unverified and invalid covers" -->
    <!-- @assert-count target="test/boundary-and-inquiry.test.ts" symbol="function test_registered_meet_is_the_greatest_lower_bound" min="1" reason="The base change of a valid cover through a registered meet stays valid" -->
    <!-- @assert-count target="test/boundary-and-inquiry.test.ts" symbol="function test_unverified_cover_keeps_no_gluts_query_conservative" min="1" reason="An unverified cover witnesses nothing and keeps its obligation" -->
+   <!-- @assert-count target="test/composite-keys.test.ts" symbol="function test_cover_signatures_keep_cells_holding_nul_apart" min="1" reason="An invalid cover witnesses nothing whatever characters its cells' names hold" -->
 
 6. `Tested` **CORE-6: Co-Reference & Individuation Across Updates (`≈_B`, `I_B`)** ([`layer5-content-and-coreference`](../docs/design-review.md#layer5-content-and-coreference)):
    - Each handle `t` admissible in `B` (written `t ∈ Dom(B)`) carries an explicit boundary-relative **individuation criterion `I_B(t)`**.
