@@ -9,17 +9,17 @@ date: 2026-11-28
 
 This document formalizes the metatheoretic invariants of [core.md](core.md) (`v0.3.0`) and [worked-examples.md](worked-examples.md), and labels each result on the claim status ladder of [AGENTS.md](../AGENTS.md) §2 item 5: a `Tested` result is exercised by bound tests but not proved, a `Decided` result is ratified but not yet met by the reference kernel, and an `Exploratory` result is open.
 
-MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, the same day, approved its revision for the closure conditions of [`audit-universal-existential-import`](../docs/design-review.md#audit-universal-existential-import). No other result is `Proved`; the proof sketches elsewhere are sketches, not proofs.
+MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, the same day, approved its revision for the closure conditions of [`audit-universal-existential-import`](../docs/design-review.md#audit-universal-existential-import). MT-1 is `Proved` by Lean theorems that the maintainer reviewed on 2026-11-29, under the rule of [`formal-lean-sealing`](../docs/design-review.md#formal-lean-sealing) (*Claim labels*). No other result is `Proved`; the proof sketches elsewhere are sketches, not proofs.
 
 ---
 
 ## 1. Well-Foundedness & Fixed-Point Semantics
 
-1. `Tested` **MT-1: Unique Well-Founded Authority and Anti-Circularity** ([core.md](core.md) §3 items 8 and 10, §5 item 14; [`audit-spec-kernel-coupling`](../docs/design-review.md#audit-spec-kernel-coupling)):
+1. `Proved` **MT-1: Unique Well-Founded Authority and Anti-Circularity** ([core.md](core.md) §3 items 8 and 10, §5 item 14; [`audit-spec-kernel-coupling`](../docs/design-review.md#audit-spec-kernel-coupling)). Proof: Lean 4, module `ULFormal.Pi.MT1` ([`formal/ULFormal/Pi/MT1.lean`](../formal/ULFormal/Pi/MT1.lean)), for the translation `pi` of item 14 in `ULFormal.Pi.Program`: (1) `pi_mt1_wfm_exists_unique`, `pi_mt1_alternating_fixpoint` and `pi_mt1_iteration_bound`, the polynomial time proved as an iteration bound, not as a cost model; (2) `pi_mt1_cycle_false` and `pi_mt1_underivable_false`, with `piOn_premise_free_of_nonVacuous` of `ULFormal.Pi.Facts`, under item 5's Non-Vacuity, for the sources of a derivation; (3) `pi_mt1_collision_free`. The `formal` check rechecks them on every pull request, and the bindings below name each of them and the examples that meet their premises. That `pi` reads item 14 as the kernel and the oracle do is tested by the three-way comparison (`test/formal/lean-pi.ts`), not proved.
    - **Kernel**: the reference kernel computes the well-founded model of `Π(Σ)`, and a differential suite compares it with a clean-room oracle written from item 14 alone; non-normative notes are in the [metatheory-to-kernel map](../README.md#metatheory-to-kernel-map).
    - **Statement**: For every inquiry state `Σ` and finite query set `Q`:
      1. `Π(Σ)` has exactly one well-founded model `M`, computable by the alternating fixpoint in time polynomial in the size of its ground instantiation.
-     2. **Anti-circularity**: a record supported only through mutual-support cycles, with no derivation from base observations, recorded theorems or structural axioms, is false in `M`.
+     2. **Anti-circularity**: a record supported only through mutual-support cycles, with no derivation from base observations, recorded theorems or structural axioms, or the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`), is false in `M`.
      3. **Collision-free states**: if no `coll` atom is true or undefined in `M` (in particular under `No-Gluts`), then `M` is two-valued, every `obs` atom is false, and `M` coincides with the least model of the program obtained by deleting every `not obs(...)` literal.
    - **Proof sketch**: `Π(Σ)` is a finite ground normal logic program (item 14, Universe), and negation occurs only through `obs`. Part 1 is the existence and uniqueness of the well-founded model of a normal program and its alternating-fixpoint characterization (Van Gelder, Ross and Schlipf, 1991). Part 2: the atoms of such a cycle form an unfounded set, and unfounded sets are false in the well-founded model. Part 3: `obs` atoms are derived only from `coll` atoms, so if every `coll` atom is false, every `not obs(...)` literal is true in `M`, and the remaining program is definite, whose well-founded model is its least model.
    <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_dual_polarity_statuses_and_well_founded_dag_rejects_cycles" min="1" reason="Acyclic DAG provenance and least-fixpoint status evaluation are verified" -->
@@ -28,6 +28,17 @@ MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, t
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_general_states" min="1" reason="The kernel agrees with the clean-room oracle of Π(Σ) on random states" -->
    <!-- @assert-count target="test/differential.test.ts" symbol="function test_differential_conflict_heavy_states" min="1" reason="The kernel agrees with the oracle on conflict-heavy states with undetermined authority" -->
    <!-- @assert-count target="test/oracle.test.ts" symbol="function test_oracle_mutual_support_cycle_grounds_nothing" min="1" reason="Mutual-support cycles ground nothing in the well-founded model" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_wfm_exists_unique" min="1" reason="MT-1 (1) in Lean: Π(Σ) has exactly one well-founded model" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_alternating_fixpoint" min="1" reason="MT-1 (1) in Lean: the alternating fixpoint computes it" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_iteration_bound" min="1" reason="MT-1 (1) in Lean: within as many rounds as Π(Σ) has rules" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_cycle_false" min="1" reason="MT-1 (2) in Lean: atoms supported only through cycles are false" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_underivable_false" min="1" reason="MT-1 (2) in Lean: an atom with no derivation from the facts is false" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Facts.lean" symbol="theorem piOn_premise_free_of_nonVacuous" min="1" reason="MT-1 (2) in Lean: the facts of Π(Σ) are base observations, structural axioms or the closure of an empty domain" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_collision_free" min="1" reason="MT-1 (3) in Lean: a collision-free model is two-valued and the least model without not obs" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Examples.lean" symbol="theorem nonvacuous_pi_cycle_false" min="1" reason="A concrete state meets the premise of pi_mt1_cycle_false" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Examples.lean" symbol="theorem nonvacuous_pi_underivable_false" min="1" reason="A concrete state meets the premise of pi_mt1_underivable_false" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Examples.lean" symbol="theorem nonvacuous_premise_free" min="1" reason="A concrete state has a fact from the closure of an empty domain" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Examples.lean" symbol="theorem nonvacuous_pi_collision_free" min="1" reason="A concrete state meets the premise of pi_mt1_collision_free" -->
 
 ---
 
