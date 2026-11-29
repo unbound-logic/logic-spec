@@ -140,7 +140,7 @@ def ambiguousCut : State Nat := mkState threeBounds [⟨1, .pos, P⟩, ⟨2, .po
 
 /-- Whether `evalPi` reports a Scoped Cut over an ambiguous pair, from `b1` to `b2`. -/
 def ambiguousAt (b1 b2 : Nat) : Except (PiError Nat) (Program (PiAtom Nat)) → Bool
-  | .error (.ambiguousMeet c) => decide (c.b1 = b1) && decide (c.b2 = b2)
+  | .error (.ambiguousMeet cs) => cs.any fun c => decide (c.b1 = b1) && decide (c.b2 = b2)
   | _ => false
 
 theorem ambiguousCut_error : ambiguousAt 1 2 (evalPi ambiguousCut []) = true := by decide
@@ -150,6 +150,20 @@ needed. -/
 def ambiguousUnused : State Nat := mkState threeBounds [⟨1, .pos, P⟩] [] []
 
 theorem ambiguousUnused_checked : (evalPi ambiguousUnused [.imp P C]).isOk = true := by decide
+
+/-- `threeBounds` with the meet of `1` and `2` placed at `7`, which is not a boundary of `𝔅(Σ)`. -/
+def meetElsewhere : BoundaryAlgebra Nat :=
+  { threeBounds with
+    meet := fun a b => if (a = 1 ∧ b = 2) ∨ (a = 2 ∧ b = 1) then .overlap 7 else threeBounds.meet a b }
+
+/-- Whether `evalPi` reports a known overlap at a meet outside `𝔅(Σ)`. -/
+def meetOutsideB : Except (PiError Nat) (Program (PiAtom Nat)) → Bool
+  | .error (.meetOutside _ _ m) => decide (m = 7)
+  | _ => false
+
+/-- Such an algebra describes no valid `Σ` and is rejected (A1, A16, A26). -/
+theorem meetElsewhere_rejected : meetOutsideB (evalPi (mkState meetElsewhere [] [] []) []) = true := by
+  decide
 
 /-! ## Non-vacuity of the shape lemmas -/
 
