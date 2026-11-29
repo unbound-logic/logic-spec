@@ -35,7 +35,22 @@ The theorems, each for every finite ground normal program `P` over atoms with de
 {"false": [...], "true": [...], "undefined": [...]}
 ```
 
-Atoms are strings; `pos` and `neg` default to `[]`; each output list holds atoms of the program, sorted and without repetition. Malformed input is reported on standard error with exit code 1. It is meant for the three-way comparison of phase 2 with the TypeScript oracle and kernel. It computes with lists: its time is polynomial but steep (in the worst case about the cube of the number of rules, times their length), so large programs will need a faster implementation proved equal to this one.
+Atoms are strings; `pos` and `neg` default to `[]`; each output list holds atoms of the program, sorted and without repetition. Malformed input is reported on standard error with exit code 1. It computes with lists: its time is polynomial but steep in the worst case (about the cube of the number of rules, times their length), a case the programs of the comparison below are far from.
+
+## Phase 2: the comparison with the oracle and the kernel
+
+Before `Π(Σ)` is translated in Lean, the evaluation engine is checked on its own. [`test/formal/lean-wfs.ts`](../test/formal/lean-wfs.ts) takes every seeded state of the differential suites ([`test/differential-states.ts`](../test/differential-states.ts)), has the oracle write out its own ground program and well-founded model (`PiModel.groundProgram` in [`test/oracle/pi-sigma.ts`](../test/oracle/pi-sigma.ts): the guarded clauses with their `not obs(B, A)`, and the rules for `coll` and `obs` that the oracle applies inside Γ), gives the program to `wfs`, and requires
+
+- the Lean model to equal the oracle's atom by atom, for every `rec`, `live`, `coll`, `obs` and auxiliary atom, and
+- the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean model to equal the kernel's, for every slot of 𝔅(Σ) × U(Σ, Q).
+
+A state whose program needs an ambiguous meet has no program (the kernel and the oracle both report the error) and is skipped. With the default suites, 290 of the 320 states have a program, of up to about 9,700 rules and 2,600 atoms (930,000 rules in all), and the run takes under a minute. From the repository root, after `lake build`:
+
+```bash
+node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
+```
+
+`UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` act as in the differential suite. The comparison tests the oracle's evaluation, not its reading of item 14: the program is the oracle's own. Checking the reading is the part of phase 2 that translates `Π(Σ)` in Lean.
 
 ## Building
 
@@ -47,4 +62,4 @@ lake env lean scripts/AxiomCheck.lean
 bash scripts/test-wfs.sh
 ```
 
-[`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.
+[`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps, then the comparison above, on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.

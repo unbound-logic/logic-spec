@@ -15,7 +15,8 @@ computed by `ULFormal.wfs`, the function that `ULFormal.MT1` proves correct:
 
 Each list holds atoms of the program, sorted and without repetition; an atom that occurs nowhere in
 the program is false. Malformed input is reported on standard error with exit code 1. This is the
-Lean side of the planned three-way comparison with the TypeScript oracle and kernel.
+Lean side of the three-way comparison with the TypeScript oracle and kernel, which runs it on the
+oracle's ground programs (test/formal/lean-wfs.ts).
 -/
 
 open Lean ULFormal
