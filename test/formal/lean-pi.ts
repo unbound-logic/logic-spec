@@ -28,6 +28,13 @@
  * ALPHA_SUITE name two members of one α-class, and the script fails unless some compared state
  * does.
  *
+ * Queries are evaluated above Σ (item 14, Atoms; audit-query-conservativity-cycles). The states of
+ * the undetermined suite that plant R32's shape without its theorem, and the ten states of v0.6.0's
+ * generator that broke query conservativity (QUERY_CONSERVATIVITY_SEEDS), hold a query that closes a
+ * negative cycle through Σ when the program is one stratum, so a Lean evaluator left unstratified
+ * would disagree with the kernel and the oracle there. The script fails unless some planted state
+ * and all ten replayed states are compared.
+ *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the
  * kernel's boundary system: 𝔅(Σ) (A1), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
  * or ambiguous (A26, A31), Dom of every declared boundary (A25, A42), the native relations of the
@@ -64,6 +71,7 @@ import type { Authority, LocalStatus } from "../../src/engine.ts";
 import { itemKey, type Item } from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
+  QUERY_CONSERVATIVITY_SEEDS,
   randomState,
   Rng,
   SUITES,
@@ -330,6 +338,8 @@ type Tally = {
   threeValued: number;
   /** Compared states that spell one item two ways (audit-alpha-equivalent-items). */
   alphaVariants: number;
+  /** Compared states that plant a query closing a cycle through Σ (audit-query-conservativity-cycles). */
+  queryCycles: number;
 };
 
 /** Whether the state names two items, or sub-items, that differ only in their bound variables. */
@@ -494,6 +504,9 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
     if (spellsTwoWays(state)) {
       tally.alphaVariants += 1;
     }
+    if (state.queryCycle) {
+      tally.queryCycles += 1;
+    }
     return;
   }
 
@@ -553,6 +566,7 @@ function main(): void {
     skipped: new Map(),
     threeValued: 0,
     alphaVariants: 0,
+    queryCycles: 0,
   });
   // SUITES, the undetermined suite and the alpha-variant suite are tallied apart, so the figures
   // of each stay comparable from run to run.
@@ -574,8 +588,20 @@ function main(): void {
       checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, part);
     }
   }
+  // The states that broke query conservativity, replayed as test/differential.test.ts replays them.
+  const conservativity = fresh();
+  let replayed = 0;
+  for (const { suite, seeds } of QUERY_CONSERVATIVITY_SEEDS) {
+    for (const seed of seeds) {
+      replayed += 1;
+      const state = randomState(new Rng(seed), { ...suite.profile, queryCycle: 0 });
+      checkState(exe, state, `[query-conservativity suite=${suite.name} seed=${seed}]`, conservativity);
+    }
+  }
+  assert.equal(conservativity.compared, replayed, "every state that broke query conservativity is compared");
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
-  // the undetermined suite's are, and an ambiguous Scoped Cut is matched.
+  // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
+  // compared.
   if (!replay) {
     assert.ok(tally.compared > 0, "some state of SUITES is compared");
     assert.ok(tally.values.u > 0, "some atom is undefined in some state of SUITES");
@@ -585,6 +611,7 @@ function main(): void {
     );
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
     assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
+    assert.ok(cycles.queryCycles > 0, "some compared state of the undetermined suite plants a query cycle through Σ");
   }
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
@@ -594,12 +621,14 @@ function main(): void {
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
       `${t.alphaVariants} compared states spell one item two ways; ` +
+      `${t.queryCycles} plant a query cycle through Σ; ` +
       `skipped: ${skipped.length === 0 ? "none" : skipped.join(", ")}`
     );
   };
   console.log(`lean-pi: SUITES: ${line(tally, counts.get(tally) ?? 0)}`);
   console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, counts.get(cycles) ?? 0)}`);
   console.log(`lean-pi: ${ALPHA_SUITE.name}: ${line(alpha, counts.get(alpha) ?? 0)}`);
+  console.log(`lean-pi: query-conservativity seeds: ${line(conservativity, replayed)}`);
 }
 
 main();
