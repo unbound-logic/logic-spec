@@ -1171,6 +1171,48 @@ function test_domain_monotonicity_rejects_sub_boundary_handles(): void {
   b.defineBoundary("D_filtered", { parents: ["D_ab", "D_bc"], handleFilter: (x) => x.id !== "b" });
   assert.deepEqual(ids(b, "D_filtered"), []);
 
+  // Contingent status is inherited (audit-m1-guard-bypasses): a sub-boundary may not redeclare a
+  // contingent handle as structural, while a structural handle may become contingent below.
+  const c = (id: string) => ({ id, criterion: `I(${id})`, kind: "contingent" as const });
+  const kinds = (bs: BoundarySystem, boundary: string) => bs.handlesOf(boundary).map((x) => `${x.id}:${x.kind}`).sort();
+  assert.deepEqual(kinds(b, "D_joint"), ["b:structural"]);
+  const k = new BoundarySystem();
+  k.defineBoundary("Swan", { handles: [c("swan_402"), c("swan_101"), h("AU")] });
+  assert.throws(
+    () => k.defineBoundary("Swan2", { parents: ["Swan"], handles: [h("swan_402"), c("swan_101")] }),
+    /Kind monotonicity violation: handle "swan_402" is contingent in "Swan", so it cannot be structural in "Swan2"/,
+  );
+  assert.throws(() => k.refines("Swan2", "Swan"), /Unknown boundary/);
+  k.defineBoundary("Swan3", { parents: ["Swan"], handles: [c("swan_402"), c("AU")] });
+  assert.deepEqual(kinds(k, "Swan3"), ["AU:contingent", "swan_402:contingent"]);
+
+  // A meet inferred above a boundary passes its contingent handles on too: the meet is refused
+  // when a boundary below its pair declares one of them structural, a boundary declared below the
+  // pair afterwards may not, and the default handles, which the handle filter sees, inherit it.
+  const meetFirst = (): BoundarySystem => {
+    const m = new BoundarySystem();
+    m.defineBoundary("P", { handles: [h("t"), c("u")] });
+    m.defineBoundary("Q", { handles: [h("t"), c("u")] });
+    m.defineBoundary("M", { parents: ["P", "Q"], handles: [c("t"), c("u")] });
+    return m;
+  };
+  const late = meetFirst();
+  late.defineBoundary("X", { parents: ["P", "Q"], handles: [h("t"), c("u")] });
+  assert.throws(
+    () => late.defineMeet("P", "Q", "M"),
+    /Cannot register "M" as the meet of "P" and "Q": "X" would refine "M", but its handle "t" is structural in "X" and contingent in "M" \(kind monotonicity\)/,
+  );
+  const m = meetFirst();
+  m.defineMeet("P", "Q", "M");
+  assert.throws(
+    () => m.defineBoundary("X", { parents: ["P", "Q"], handles: [h("t"), c("u")] }),
+    /Kind monotonicity violation: handle "t" is contingent in "M"/,
+  );
+  m.defineBoundary("X", { parents: ["P", "Q"] });
+  assert.deepEqual(kinds(m, "X"), ["t:contingent", "u:contingent"]);
+  m.defineBoundary("Y", { parents: ["P", "Q"], handleFilter: (x) => x.kind === "contingent" });
+  assert.deepEqual(kinds(m, "Y"), ["t:contingent", "u:contingent"]);
+
   // ⊤_B carries no handle registry and constrains nothing.
   b.defineBoundary("Free", { handles: [h("z")] });
   assert.deepEqual(ids(b, "Free"), ["z"]);

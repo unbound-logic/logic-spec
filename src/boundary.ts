@@ -192,26 +192,36 @@ export class BoundarySystem {
     } else {
       // Default: the handles common to every boundary it refines (core.md §2 item 6), its declared
       // parents and the registered meets inferred above it, so a boundary with several parents
-      // admits only individuals all of them admit.
+      // admits only individuals all of them admit. Contingent status is inherited: a handle that
+      // one of them declares contingent is contingent here.
       const [first, ...rest] = constraining.map((p) => this.#handles.get(p) ?? new Map<string, HandleSpec>());
       for (const [hid, spec] of first ?? new Map<string, HandleSpec>()) {
+        const inherited = rest.some((other) => other.get(hid)?.kind === "contingent")
+          ? { ...spec, kind: "contingent" as const }
+          : spec;
         if (
           rest.every((other) => other.has(hid)) &&
-          (config.handleFilter === undefined || config.handleFilter(spec))
+          (config.handleFilter === undefined || config.handleFilter(inherited))
         ) {
-          handleMap.set(hid, spec);
+          handleMap.set(hid, inherited);
         }
       }
     }
 
     // Domain monotonicity (core.md §2 item 6): Dom(D') ⊆ Dom(D) whenever D' ⊑ D, the inferred
-    // refinements included. ⊤_B carries no handle registry, so it constrains nothing.
+    // refinements included, and a handle contingent in D stays contingent in D'. ⊤_B carries no
+    // handle registry, so it constrains nothing.
     for (const p of constraining) {
       const parentHandles = this.#handles.get(p)!;
       for (const hid of handleMap.keys()) {
         if (!parentHandles.has(hid)) {
           throw new Error(
             `Domain monotonicity violation: handle "${hid}" of "${id}" is not in Dom("${p}"); a sub-boundary's handles must be a subset of every parent's handles.`,
+          );
+        }
+        if (parentHandles.get(hid)!.kind === "contingent" && handleMap.get(hid)!.kind === "structural") {
+          throw new Error(
+            `Kind monotonicity violation: handle "${hid}" is contingent in "${p}", so it cannot be structural in "${id}"; a sub-boundary inherits contingent status.`,
           );
         }
       }
@@ -278,7 +288,7 @@ export class BoundarySystem {
     }
     // A registered meet is the greatest lower bound of its pair (core.md §2 item 4): every boundary
     // below both a and b is inferred to lie below meetId. Refuse the meet when an inferred
-    // refinement breaks domain monotonicity (item 6) or puts a boundary below two disjoint ones.
+    // refinement breaks domain or kind monotonicity (item 6) or puts a boundary below two disjoint ones.
     const problem = this.#inferredRefinementProblem();
     if (problem !== undefined) {
       if (previous === undefined) {
@@ -293,7 +303,7 @@ export class BoundarySystem {
   }
 
   /**
-   * The first boundary whose up-set breaks domain monotonicity, holds a disjoint pair, or holds a
+   * The first boundary whose up-set breaks domain or kind monotonicity, holds a disjoint pair, or holds a
    * distinct boundary that refines it back (two names for one boundary).
    */
   #inferredRefinementProblem(): string | undefined {
@@ -316,6 +326,12 @@ export class BoundarySystem {
         const outside = [...dom.keys()].find((h) => !this.#handles.get(y)!.has(h));
         if (outside !== undefined) {
           return `"${x}" would refine "${y}", but its handle "${outside}" is not in Dom("${y}") (domain monotonicity).`;
+        }
+        const relabelled = [...dom.values()].find(
+          (h) => h.kind === "structural" && this.#handles.get(y)!.get(h.id)!.kind === "contingent",
+        );
+        if (relabelled !== undefined) {
+          return `"${x}" would refine "${y}", but its handle "${relabelled.id}" is structural in "${x}" and contingent in "${y}" (kind monotonicity).`;
         }
         for (const z of up) {
           // mutation-equivalent next-line EqualityOperator `y < z` -> `y <= z`: no pair (y, y) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B is in no up-set.
