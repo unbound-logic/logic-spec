@@ -1451,6 +1451,120 @@ function test_m1_indirect_reference_through_registered_links(): void {
   if (!r2.ok) {
     assert.equal(r2.violation, "M1-circular");
   }
+
+  // ≈ literals link too (audit-m1-guard-bypasses, R24): in δ, on a conditional and through an
+  // incompatibility, each with its polarity, while a relation named ≈_D stays apart from them.
+  const outcome = (r: ReturnType<InquiryEngine["refineBoundary"]>): string => (r.ok ? "admitted" : r.violation);
+  const args = (name: string, ...hs: string[]) =>
+    atom(name, hs.map((h, i) => ({ role: i === 0 ? "subject" : `r${i}`, handle: h })));
+  const linked = (target: string): InquiryEngine => {
+    const d = new BoundarySystem();
+    d.defineBoundary("D", {
+      nativeRelations: ["P", "Q", "≈_D"],
+      handles: [
+        { id: "c", criterion: "I", kind: "structural" },
+        { id: "w", criterion: "I", kind: "contingent" },
+        { id: "u", criterion: "I", kind: "contingent" },
+      ],
+    });
+    d.defineBoundary("D_Rest", { parents: ["D"], handleFilter: (h) => h.id !== "w" });
+    const e = new InquiryEngine(d);
+    e.observeNegative("D", args(target, "w"), "cx");
+    return e;
+  };
+  const split = (criterionItem: Item, target = "P") => ({
+    fromBoundary: "D",
+    toBoundary: "D_Rest",
+    originalUniversal: forall("x", "D", args(target, "x")),
+    targetRelation: target,
+    criterionItem,
+  });
+  const uc = equiv("D", "u", "c");
+  const congruent = linked("P");
+  congruent.observePositive("D", uc, "e_u");
+  congruent.observeNegative("D", equiv("D", "w", "c"), "e_w");
+  congruent.observePositive("D", implies(uc, args("P", "u")), "uc_p");
+  assert.equal(congruent.evaluate([args("P", "u")]).isLive("D", "+", args("P", "u")), true);
+  assert.equal(outcome(congruent.refineBoundary(split(equiv("D", "x", "c")))), "M1-circular");
+  const viaQ = (target = "P"): InquiryEngine => {
+    const e = linked(target);
+    e.observePositive("D", args("Q", "u"), "q_u");
+    e.observeNegative("D", args("Q", "w"), "q_w");
+    return e;
+  };
+  const chain = viaQ();
+  chain.observePositive("D", implies(args("Q", "u"), uc), "q_uc");
+  chain.observePositive("D", implies(uc, args("P", "u")), "uc_p");
+  assert.equal(outcome(chain.refineBoundary(split(args("Q", "x")))), "M1-circular");
+  // Q ⊥ (u ≈_D c) makes Q entail the exclusion of the congruence, which ~(u ≈_D c) → P(u) carries
+  // on to +P, while (u ≈_D c) → P(u) does not.
+  const excluded = (antecedent: Item): string => {
+    const e = viaQ();
+    e.addIncompatibility("D", args("Q", "u"), uc, "q_inc");
+    e.observePositive("D", implies(antecedent, args("P", "u")), "to_p");
+    return outcome(e.refineBoundary(split(args("Q", "x"))));
+  };
+  assert.equal(excluded(flip(uc)), "M1-circular");
+  assert.equal(excluded(uc), "admitted");
+  // A relation named ≈_D is reached by itself and not by the congruence ≈_D.
+  const named = (consequent: Item): string => {
+    const e = viaQ("≈_D");
+    e.observePositive("D", implies(args("Q", "u"), consequent), "q_named");
+    return outcome(e.refineBoundary(split(args("Q", "x"), "≈_D")));
+  };
+  assert.equal(named(uc), "admitted");
+  assert.equal(named(args("≈_D", "u")), "M1-circular");
+
+  // A quantifier's domain constraint is collected with classical polarity, an ∃ keeping it and a
+  // ∀ flipping it, so δ = ∃(y : Swan ⊓ [Marked(x)]) ~⊥ links as Marked(x) and the ∃ of the same
+  // meaning do. Without the link each criterion is admitted.
+  const swanB = new BoundarySystem();
+  swanB.defineBoundary("Swan", {
+    nativeRelations: ["White", "Marked"],
+    handles: [
+      { id: "swan_402", criterion: "I_Swan", kind: "contingent" },
+      { id: "swan_101", criterion: "I_Swan", kind: "contingent" },
+    ],
+  });
+  swanB.defineBoundary("Swan_Rest", { parents: ["Swan"], handleFilter: (h) => h.id !== "swan_402" });
+  const swanSplit = (criterionItem: Item) => ({ ...request, criterionItem });
+  const marked = (criterion: Item, link: boolean): string => {
+    const e = new InquiryEngine(swanB);
+    e.observeNegative("Swan", rel("White", "swan_402"), "obs_black");
+    e.observePositive("Swan", rel("Marked", "swan_101"), "m101");
+    e.observeNegative("Swan", rel("Marked", "swan_402"), "m402");
+    if (link) {
+      e.observePositive("Swan", implies(rel("Marked", "swan_101"), rel("White", "swan_101")), "marked_white");
+    }
+    e.closeDomain("Swan");
+    return outcome(e.refineBoundary(swanSplit(criterion)));
+  };
+  const truth = flip(bottom());
+  for (const criterion of [
+    rel("Marked", "x"),
+    exists("y", "Swan", truth, rel("Marked", "x")),
+    flip(forall("y", "Swan", bottom(), rel("Marked", "x"))),
+    exists("y", "Swan", and(rel("Marked", "x"), truth)),
+  ]) {
+    assert.equal(marked(criterion, true), "M1-circular", itemKey(criterion));
+    assert.equal(marked(criterion, false), "admitted", itemKey(criterion));
+  }
+
+  // The start set is δ's signed literals under classical polarity, a deliberate over-approximation
+  // of what +δ yields under item 14: (Marked(x) → ⊥) → ⊥ yields no +Marked(x) there, and is refused
+  // beside Marked(swan_101) → White(swan_101) all the same.
+  const doubled = (link: boolean): string => {
+    const e = new InquiryEngine(swanB);
+    e.observeNegative("Swan", rel("White", "swan_402"), "obs_black");
+    e.addStructuralCollapse("Swan", implies(rel("Marked", "swan_101"), bottom()));
+    e.addStructuralCollapse("Swan", rel("Marked", "swan_402"));
+    if (link) {
+      e.observePositive("Swan", implies(rel("Marked", "swan_101"), rel("White", "swan_101")), "marked_white");
+    }
+    return outcome(e.refineBoundary(swanSplit(implies(implies(rel("Marked", "x"), bottom()), bottom()))));
+  };
+  assert.equal(doubled(true), "M1-circular");
+  assert.equal(doubled(false), "admitted");
 }
 
 function test_m1_ii_names_only_non_contingent_handles_of_the_refined_boundary(): void {
