@@ -146,4 +146,9 @@ open ULFormal.Pi in
   piOn_mt5_obs_false piOn_mt5_or_elim piOn_mt5_gluing mem_univ_of_imp pi_mt5_base_change
   pi_mt5_or_elim
 
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-5 non-vacuity witnesses, and an invalid cover under which the record of ∨E is obstructed.
+#check_axioms coverFive_laws nonvacuous_base_change coveredPair_mt5_laws nonvacuous_or_elim
+  nonvacuous_gluing invalidCover_laws invalidCover_obstructs
+
 #check_all_axioms
