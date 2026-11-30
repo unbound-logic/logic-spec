@@ -108,11 +108,12 @@ function test_rules_never_reach_outside_the_program(): void {
   e.observePositive("B", P, "wp");
   e.observePositive("B", rel("W", "d1"), "wd1");
   // A ground on ⊥_B, a retracted base and a congruence with an undeclared handle name nothing in the
-  // program, so the rules that need them never fire.
+  // program, so the rules that need them never fire. No theorem names a handle outside every
+  // domain, so a structural collapse supplies the congruence: -~(d1 ≈_B zz) flips to +(d1 ≈_B zz).
   e.recordTheorem("B", "+", Q, "t-off", [], [{ boundary: BOT_BOUNDARY, polarity: "+", item: P }]);
   e.recordTheorem("B", "+", R, "t-gone", ["wp"]);
   e.retract("wp");
-  e.recordTheorem("B", "+", equiv("B", "d1", "zz"), "t-eq");
+  e.addStructuralCollapse("B", flip(equiv("B", "d1", "zz")));
   // Congruence items on an undeclared boundary are inert.
   const snap = e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("Nowhere", "d1", "d2")]);
   assert.equal(snap.hasRecord(TOP_BOUNDARY, "+", bottom()), true);
