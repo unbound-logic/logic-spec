@@ -528,6 +528,11 @@ export class InquiryEngine {
    * becomes a constraint that Withdraw can name; one withdrawn there leaves the constraints. Under
    * monotoneOnly a Declare may only add to Σ: edits that revoke a constraint are refused, and stay
    * refused until the boundary system restores it.
+   *
+   * Every public method of the engine calls it first, reads included, so each answers as of the
+   * stage a syncing call would record and none flips with whether another call has synced
+   * (audit-boundary-sync-reads). The only public reads that skip it are the readonly fields
+   * `boundaries`, the registry itself, and `monotoneOnly`, an option fixed at construction.
    */
   #syncBoundaries(): void {
     if (this.boundaries.version === this.#boundaryVersion) {
@@ -710,6 +715,7 @@ export class InquiryEngine {
     item: Item,
     requiredGrounds: readonly GroundDependency[],
   ): { readonly handle: string; readonly item: Item } | undefined {
+    this.#syncBoundaries();
     return this.#foreignHandle([item, ...requiredGrounds.map((dep) => dep.item)]);
   }
 
@@ -731,6 +737,7 @@ export class InquiryEngine {
    * refinements (core.md §5 item 14).
    */
   mentionedHandles(): ReadonlySet<string> {
+    this.#syncBoundaries();
     const out = new Set<string>();
     for (const item of this.#trackedItems.values()) {
       for (const h of collectHandles(item)) {
@@ -910,11 +917,13 @@ export class InquiryEngine {
 
   /** The incompatibilities A ⊥_B C in force in C_B. */
   incompatibilitiesInForce(): readonly IncompatibilityConstraint[] {
+    this.#syncBoundaries();
     return [...this.#incompatibilities];
   }
 
   /** The structural collapses B ⊓ [A] = ⊥_B in force in C_B. */
   collapsesInForce(): readonly { readonly id: string; readonly boundary: string; readonly item: Item }[] {
+    this.#syncBoundaries();
     return [...this.#structuralCollapses];
   }
 
@@ -996,6 +1005,7 @@ export class InquiryEngine {
     targetBoundary: string,
     targetItem: Item,
   ): boolean {
+    this.#syncBoundaries();
     // Stryker disable next-line LogicalOperator: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
     // Stryker disable next-line BlockStatement: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
     // mutation-equivalent next-line ConditionalExpression `!Number.isInteger(stage) || stage < 0 || stage > this.#stage` -> `false`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
