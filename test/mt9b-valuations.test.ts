@@ -391,8 +391,9 @@ function randomBase(rng: Rng, w: World, vals: ReadonlyMap<string, CellValuation>
   const wantedIncompatibilities = rng.int(0, 2);
   for (let attempt = 0; attempt < 20 && incompatibilities.length < wantedIncompatibilities; attempt++) {
     const b = rng.pick(boundaries);
-    const left = randomItem(rng, w, HANDLES, rng.int(0, 1), true);
-    const right = randomItem(rng, w, HANDLES, rng.int(0, 1), true);
+    // Constraints name only handles of Dom(⊤_B) (audit-constraint-foreign-handles).
+    const left = randomItem(rng, w, domOf(TOP_BOUNDARY), rng.int(0, 1), true);
+    const right = randomItem(rng, w, domOf(TOP_BOUNDARY), rng.int(0, 1), true);
     if (cellsBelow(w, b).every((c) => !vals.get(c)!.value(left) || !vals.get(c)!.value(right))) {
       incompatibilities.push({ boundary: b, left, right });
     }
@@ -401,7 +402,7 @@ function randomBase(rng: Rng, w: World, vals: ReadonlyMap<string, CellValuation>
   if (rng.bool(0.4)) {
     for (let attempt = 0; attempt < 10; attempt++) {
       const b = rng.pick(boundaries);
-      const item = randomItem(rng, w, HANDLES, rng.int(0, 1), false);
+      const item = randomItem(rng, w, domOf(TOP_BOUNDARY), rng.int(0, 1), false);
       if (agreedPolarity(w, vals, b, item) === "-") {
         collapses.push({ boundary: b, item });
         break;

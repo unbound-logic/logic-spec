@@ -515,7 +515,8 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
   const incompatibilities: (PiIncompatibility & { readonly id: string })[] = [];
   const incompatibilityCount = rng.int(profile.incompatibilities[0], profile.incompatibilities[1]);
   for (let i = 0; i < incompatibilityCount; i++) {
-    const c = { boundary: boundary(), left: baseAtom(), right: baseAtom() };
+    // Constraints name only handles of Dom(⊤_B) (audit-constraint-foreign-handles).
+    const c = { boundary: boundary(), left: sorted(TOP_BOUNDARY, baseAtom()), right: sorted(TOP_BOUNDARY, baseAtom()) };
     incompatibilities.push({ ...c, id: engine.addIncompatibility(c.boundary, c.left, c.right) });
   }
   for (const c of plantedIncompatibilities) {
@@ -524,7 +525,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
 
   const collapses: (PiCollapse & { readonly id: string })[] = [];
   if (!implicationFree && rng.bool(0.2)) {
-    const c = { boundary: boundary(), item: baseAtom() };
+    const c = { boundary: boundary(), item: sorted(TOP_BOUNDARY, baseAtom()) };
     collapses.push({ ...c, id: engine.addStructuralCollapse(c.boundary, c.item) });
   }
 
