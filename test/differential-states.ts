@@ -671,3 +671,15 @@ export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, p
  * with earlier runs.
  */
 export const UNDETERMINED_SUITE: Suite = { id: 5, name: "undetermined", count: 100, profile: UNDETERMINED };
+
+/**
+ * The ten states of v0.6.0's generator that broke query conservativity at UL_FUZZ_MULTIPLIER=100
+ * (audit-query-conservativity-cycles), by suite: each holds a query that closes a negative cycle
+ * through the slots of Σ unless queries are evaluated above Σ. Replay them with the suite's profile
+ * and `queryCycle: 0`, as v0.6.0 drew them, without the shape the undetermined suite now plants.
+ */
+export const QUERY_CONSERVATIVITY_SEEDS: readonly { readonly suite: Suite; readonly seeds: readonly number[] }[] = [
+  { suite: ALPHA_SUITE, seeds: [1028444471, 1856376480, 2726716579, 2821141722, 3452144363, 4100213937] },
+  { suite: SUITES.quantifiers, seeds: [678022676] },
+  { suite: UNDETERMINED_SUITE, seeds: [1706804182, 3550124379, 3956344830] },
+];

@@ -39,6 +39,7 @@ import { alphaKey, itemKey, type Item } from "../src/syntax.ts";
 import {
   ALPHA_SUITE,
   freeHandles,
+  QUERY_CONSERVATIVITY_SEEDS,
   randomState,
   Rng,
   SUITES,
@@ -426,13 +427,8 @@ function test_differential_undetermined_states(): void {
  * plants.
  */
 function test_differential_query_conservativity_seeds(): void {
-  const replays: readonly { readonly suite: Suite; readonly seeds: readonly number[] }[] = [
-    { suite: ALPHA_SUITE, seeds: [1028444471, 1856376480, 2726716579, 2821141722, 3452144363, 4100213937] },
-    { suite: SUITES.quantifiers, seeds: [678022676] },
-    { suite: UNDETERMINED_SUITE, seeds: [1706804182, 3550124379, 3956344830] },
-  ];
   const coverage = emptyCoverage();
-  for (const { suite, seeds } of replays) {
+  for (const { suite, seeds } of QUERY_CONSERVATIVITY_SEEDS) {
     const profile: Profile = { ...suite.profile, queryCycle: 0 };
     for (const seed of seeds) {
       const state = randomState(new Rng(seed), profile);
