@@ -47,7 +47,8 @@ function test_eigenvariable_freshness_and_one_position_congruence(): void {
   });
   assert.equal(res.ok ? "accepted" : res.violation, "eigenvariable-not-fresh");
 
-  // ... and equiv-subst rewrites one position at a time, to a handle of a declared boundary.
+  // ... and equiv-subst rewrites one position at a time, to a handle of a declared boundary or to an
+  // eigenvariable or witness variable in scope.
   const c = new BoundarySystem();
   c.defineBoundary("E", {
     nativeRelations: ["Rel"],
@@ -75,22 +76,80 @@ function test_eigenvariable_freshness_and_one_position_congruence(): void {
   if (first.ok) {
     assert.equal(itemKey(first.item), itemKey(rel2("h1", "h0")));
   }
-  // No declared boundary admits "nowhere"; neither observations nor theorems can name it, so a
-  // hypothesis supplies the equivalence.
-  const toNowhere = verifyDerivation(ee, {
+  // A variable in scope stands for a handle of its domain, so congruence may rewrite to it
+  // (audit-equiv-subst-eigenvariable, review of 2026-11-30, F-2).
+  const assume = (assumptionId: string): ProofNode => ({ kind: "assume", assumptionId, boundary: "E" });
+  const source: ProofNode = { kind: "live-ground", boundary: "E", polarity: "+", item: rel2("h0", "h0") };
+  const rewrite = (equivProof: ProofNode, direction: "left-to-right" | "right-to-left"): ProofNode => ({
+    kind: "equiv-subst",
+    direction,
+    equivProof,
+    targetProof: source,
+    position: 0,
+  });
+  const outcome = (r: DerivationResult): string => (r.ok ? itemKey(r.item) : r.violation);
+  // ∀(x : E ⊓ [x ≈_E h0]) Rel(x, h0) from Rel(h0, h0): the constraint hypothesis α ≈ h0 rewrites the
+  // first h0 to α.
+  const constrained: ProofNode = {
+    kind: "forall-intro",
+    boundary: "E",
+    variable: "x",
+    domain: "E",
+    eigenvar: "α",
+    templateBody: rel2("x", "h0"),
+    domainConstraint: equiv("E", "x", "h0"),
+    constraintAssumpId: "hδ",
+    body: rewrite(assume("hδ"), "right-to-left"),
+  };
+  const universal = forall("x", "E", rel2("x", "h0"), equiv("E", "x", "h0"));
+  assert.equal(outcome(verifyDerivation(ee, constrained)), itemKey(universal));
+  // ∀x ((h0 ≈ x) → Rel(x, h0)), through an implies-intro hypothesis.
+  const viaHypothesis: ProofNode = {
+    kind: "forall-intro",
+    boundary: "E",
+    variable: "x",
+    domain: "E",
+    eigenvar: "α",
+    templateBody: implies(equiv("E", "h0", "x"), rel2("x", "h0")),
+    body: { kind: "implies-intro", boundary: "E", assumptionId: "heq", antecedent: equiv("E", "h0", "α"), body: rewrite(assume("heq"), "left-to-right") },
+  };
+  assert.equal(outcome(verifyDerivation(ee, viaHypothesis)), itemKey(forall("x", "E", implies(equiv("E", "h0", "x"), rel2("x", "h0")))));
+  // The witness variable of ∃E: γ ≈ h0 and Rel(h0, h0) give Rel(γ, h0), hence ∃y Rel(y, h0).
+  const witness: ProofNode = {
     kind: "implies-intro",
     boundary: "E",
-    assumptionId: "h",
-    antecedent: equiv("E", "h0", "nowhere"),
+    assumptionId: "hex",
+    antecedent: exists("x", "E", equiv("E", "x", "h0")),
     body: {
-      kind: "equiv-subst",
-      direction: "left-to-right",
-      equivProof: { kind: "assume", assumptionId: "h", boundary: "E" },
-      targetProof: { kind: "live-ground", boundary: "E", polarity: "+", item: rel2("h0", "h0") },
-      position: 0,
+      kind: "exists-elim",
+      existential: assume("hex"),
+      witnessVar: "γ",
+      assumptionId: "hγ",
+      body: { kind: "exists-intro", witnessTerm: "γ", variable: "y", domain: "E", templateBody: rel2("y", "h0"), witnessProof: rewrite(assume("hγ"), "right-to-left") },
     },
+  };
+  assert.equal(outcome(verifyDerivation(ee, witness)), itemKey(implies(exists("x", "E", equiv("E", "x", "h0")), exists("y", "E", rel2("y", "h0")))));
+
+  // No declared boundary admits "nowhere", and out of its scope "α" is a handle of no boundary either.
+  // Neither observations nor theorems can name them, so a hypothesis supplies the equivalence.
+  const unscoped = (to: string): ProofNode => ({
+    kind: "implies-intro",
+    boundary: "E",
+    assumptionId: "heq",
+    antecedent: equiv("E", "h0", to),
+    body: rewrite(assume("heq"), "left-to-right"),
   });
-  assert.equal(toNowhere.ok ? "accepted" : toNowhere.violation, "type-mismatch");
+  for (const to of ["nowhere", "α"]) {
+    const refused = verifyDerivation(ee, unscoped(to));
+    assert.equal(outcome(refused), "type-mismatch", to);
+    // The refusal is equiv-subst's own, not implies-intro's on a malformed body.
+    assert.ok(!refused.ok && refused.reason.includes(`rewrites to "${to}"`), `${to}: the reason names the rewrite`);
+  }
+  assert.equal(outcome(verifyDerivation(ee, unscoped("h1"))), itemKey(implies(equiv("E", "h0", "h1"), rel2("h1", "h0"))));
+
+  // The constrained universal names only handles of E, so it is admitted and Live.
+  assert.equal(admitVerifiedDerivation(ee, constrained, "thm_eq").ok, true);
+  assert.equal(ee.evaluate([universal]).isLive("E", "+", universal), true);
 }
 
 /** Whether the record that theorem `theoremId` supplies for (boundary, +, item) is Live. */
