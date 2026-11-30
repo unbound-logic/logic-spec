@@ -37,3 +37,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run verify
+      # A v* tag also needs every open ledger row that targets it or an earlier release closed
+      # (governance-release-blockers in docs/design-review.md), so a blocker turns the tag's run red.
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: npm run release-blockers -- --release "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
