@@ -710,8 +710,13 @@ export class InquiryEngine {
     item: Item,
     requiredGrounds: readonly GroundDependency[],
   ): { readonly handle: string; readonly item: Item } | undefined {
+    return this.#foreignHandle([item, ...requiredGrounds.map((dep) => dep.item)]);
+  }
+
+  /** The first handle that one of `items` names outside Dom(⊤_B), with its item, if any. */
+  #foreignHandle(items: readonly Item[]): { readonly handle: string; readonly item: Item } | undefined {
     const declared = new Set(this.boundaries.handlesOf(TOP_BOUNDARY).map((h) => h.id));
-    for (const entry of [item, ...requiredGrounds.map((dep) => dep.item)]) {
+    for (const entry of items) {
       const handle = [...collectHandles(entry)].find((h) => !declared.has(h));
       if (handle !== undefined) {
         return { handle, item: entry };
@@ -797,7 +802,8 @@ export class InquiryEngine {
 
   /**
    * Register material incompatibility constraint A ⊥_B C in C_B under `constraintId` (a fresh one
-   * when omitted), and return the identifier.
+   * when omitted), and return the identifier. Both sides name only handles of Dom(⊤_B)
+   * (core.md §2 item 7, audit-constraint-foreign-handles).
    */
   addIncompatibility(boundary: string, left: Item, right: Item, constraintId?: string): string {
     this.#syncBoundaries();
@@ -805,6 +811,12 @@ export class InquiryEngine {
       throw new Error(`Cannot add material incompatibility on "${BOT_BOUNDARY}".`);
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
+    const foreign = this.#foreignHandle([left, right]);
+    if (foreign !== undefined) {
+      throw new Error(
+        `Incompatibility names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+      );
+    }
     const id = this.#claimConstraintId(constraintId, "incompatibility");
     this.#track(left);
     this.#track(right);
@@ -817,7 +829,8 @@ export class InquiryEngine {
 
   /**
    * Register structural boundary collapse B ⊓ [A] = ⊥_B, inducing +(A → ⊥) and -A, under
-   * `constraintId` (a fresh one when omitted), and return the identifier.
+   * `constraintId` (a fresh one when omitted), and return the identifier. A names only handles of
+   * Dom(⊤_B) (core.md §2 item 7, audit-constraint-foreign-handles).
    */
   addStructuralCollapse(boundary: string, item: Item, constraintId?: string): string {
     this.#syncBoundaries();
@@ -825,6 +838,12 @@ export class InquiryEngine {
       throw new Error(`Cannot add structural collapse on "${BOT_BOUNDARY}".`);
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
+    const foreign = this.#foreignHandle([item]);
+    if (foreign !== undefined) {
+      throw new Error(
+        `Structural collapse names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+      );
+    }
     const id = this.#claimConstraintId(constraintId, "collapse");
     this.#track(item);
     this.#track(implies(item, bottom()));
