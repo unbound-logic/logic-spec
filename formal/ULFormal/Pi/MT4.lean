@@ -1,5 +1,6 @@
 import ULFormal.Pi.Flow
 import ULFormal.Pi.MT3
+import ULFormal.Pi.Members
 
 /-!
 # MT-4 for `Π(Σ)`
@@ -25,14 +26,18 @@ it by evaluation:
   collision on `(B₂, A)` does not obstruct `(B₁, A)`. Both are one-step statements about the rules
   of `Π(Σ)` and hold in every state; they do not exclude a record reaching `B₁` from `B₂` in several
   steps, through a common ancestor or a witnessed cover.
-* **Part 3** — `piOn_mt4_selective_survival`, and `pi_mt4_selective_survival` over `U(Σ, Q)`: MT-4 (3)
-  as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below `B₂`, `Σ₀`
-  has no `Collision`, the universe is unchanged, and no witnessed cover of a boundary not at or below
-  `B₂` has a cell at or below `B₂` (`CoversBelow`). Then whatever rules of `Π(Σ₀)` whose heads lie on
-  boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`) derive is true for `Σ₀` and
-  stays true for `Σ₁`. The proof is `piOn_addObs_local`: an atom other than `obs` that `Σ₁` newly
-  derives lies at or below `B₂`, so `Σ₁` has no `Collision` elsewhere (`piOn_addObs_coll_false`),
-  and no node of the derivation is obstructed.
+* **Part 3** — `piOn_mt4_selective_survival`, and `pi_mt4_selective_survival` over `U(Σ, Q)`:
+  MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
+  `B₂`, `Σ₀` has no `Collision`, the universe has the same items, and no witnessed cover of a
+  boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`). Then whatever rules of
+  `Π(Σ₀)` whose heads lie on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`)
+  derive is true for `Σ₀` and stays true for `Σ₁`. The proof is `piOn_addObs_local`: an atom other
+  than `obs` that `Σ₁` newly derives lies at or below `B₂`, so `Σ₁` has no `Collision` elsewhere
+  (`piOn_addObs_coll_false`), and no node of the derivation is obstructed.
+  `pi_mt4_selective_survival_closed` meets the universe condition when the items of the new
+  observations already belong to `U(Σ₀, Q)` and both universes are closed, as `evalPi` checks: the
+  items are the same, though `univ` may list them in another order (`univ_addObs_sameMem`), and
+  `Π(Σ)` and its well-founded model depend only on them (`piOn_congr`, `isWFM_congr`).
 -/
 
 namespace ULFormal.Pi
@@ -373,18 +378,61 @@ theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
   · exact Derivable.least (S := Derivable (piOn (σ.addObs extra) U) (wfs (piOn (σ.addObs extra) U)).2)
       (fun r hr _ ih => .rule r (piOn_sub_addObs (hπ r hr)) (hall r hr) ih) hx
 
-/-- **MT-4 (3) for `pi σ Q`.** The same over `U(Σ₀, Q)`, when `Σ₁` has the same universe, as it
-has when the items of `extra` already belong to `U(Σ₀, Q)` in the order `univ` lists them. -/
+/-- **MT-4 (3) for `pi σ Q`.** The same over `U(Σ₀, Q)`, when `U(Σ₁, Q)` has the same items as
+`U(Σ₀, Q)`, in whatever order: `Π(Σ₁)` then has the rules of `piOn Σ₁ U(Σ₀, Q)` (`piOn_congr`)
+and so its well-founded model (`isWFM_congr`). -/
 theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true) (hU : univ (σ.addObs extra) Q = univ σ Q)
+    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
+    (hU : SameMem (univ (σ.addObs extra) Q) (univ σ Q))
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (pi σ Q) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
   unfold pi at hM₀ hM₁ hπ
-  rw [hU] at hM₁
-  exact piOn_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ hπ hclear hx
+  have hM₁' := (isWFM_congr (piOn_congr hU (σ.addObs extra))).mp hM₁
+  exact piOn_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁' hπ hclear hx
+
+omit [DecidableEq N] [Ord N] in
+theorem mem_tracked_addObs {x : Item N} :
+    x ∈ (σ.addObs extra).tracked ↔ x ∈ σ.tracked ∨ x ∈ extra.map (·.item) := by
+  simp only [State.tracked, State.addObs, List.map_append, List.mem_append, or_comm, or_left_comm]
+
+/-- **The universe of `Σ₁` has the items of the universe of `Σ₀`** when the items of `extra` already
+belong to `U(Σ₀, Q)` and both universes are closed, as `evalPi` checks. `univ` may list them in
+another order: `dedupB` keeps the last occurrence of an item, so an observation that repeats one
+moves it. -/
+theorem univ_addObs_sameMem {Q : List (Item N)} (hc₀ : universeClosed σ Q = true)
+    (hc₁ : universeClosed (σ.addObs extra) Q = true)
+    (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ Q) :
+    SameMem (univ (σ.addObs extra) Q) (univ σ Q) := by
+  refine univ_sameMem rfl hc₀ hc₁ (fun a ha => ?_) (fun a ha => ?_)
+  · obtain ⟨x, hx, rfl⟩ := mem_roots.mp ha
+    rcases List.mem_append.mp hx with hx | hx
+    · rcases mem_tracked_addObs.mp hx with hx | hx
+      · exact roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_left Q hx, rfl⟩)
+      · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hx
+        exact hitems o ho
+    · exact roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_right _ hx, rfl⟩)
+  · obtain ⟨x, hx, rfl⟩ := mem_roots.mp ha
+    refine roots_sub_univ _ Q (mem_roots.mpr ⟨x, ?_, rfl⟩)
+    rcases List.mem_append.mp hx with hx | hx
+    · exact List.mem_append_left Q (mem_tracked_addObs.mpr (Or.inl hx))
+    · exact List.mem_append_right _ hx
+
+/-- **MT-4 (3) for `pi σ Q`, for states that `evalPi` accepts.** The same when the items of `extra`
+already belong to `U(Σ₀, Q)` and both universes are closed (`univ_addObs_sameMem`). -/
+theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
+    (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ Q) (hc₀ : universeClosed σ Q = true)
+    (hc₁ : universeClosed (σ.addObs extra) Q = true)
+    {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (pi σ Q) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
+    (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
+    (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
+    {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x :=
+  pi_mt4_selective_survival htrans hmeet hcov hb₂ hextra (univ_addObs_sameMem hc₀ hc₁ hitems) hM₀
+    hcf hM₁ hπ hclear hx
 
 end Survival
 

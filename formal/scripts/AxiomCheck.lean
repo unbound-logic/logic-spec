@@ -97,6 +97,13 @@ open ULFormal.Pi in
 #check_axioms pi_mt3_non_explosion recordRules_atoms pi_mt3_bot_not_live pi_live_no_opposite
   pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls
 
+open ULFormal ULFormal.Pi in
+-- U(Σ, Q), Π(Σ) and the well-founded model depend only on members.
+#check_axioms SameMem.memB_eq TP_congr Unfounded_congr GUS_congr W_congr isWFM_congr
+  instRules_congr heredityInsts_congr orElimInsts_congr shapeInsts_congr equivInsts_congr
+  gluingInsts_congr instances_congr piOn_congr mem_addNew_iff mem_dedupB mem_roots mem_growU
+  loop_within sub_loop roots_sub_univ univ_sub_of_closed univ_closed univ_sub_univ univ_sameMem
+
 open ULFormal.Pi in
 -- MT-4 (1) and (2) read for Π(Σ): boundary flow and disjoint boundaries.
 #check_axioms piOn_pos_flow instances_flowsIn Flow.related pi_premise_meets
@@ -106,13 +113,13 @@ open ULFormal.Pi in
 -- MT-4 (3) read for Π(Σ): locality and selective survival.
 #check_axioms Flow.below instances_addObs mem_piOn_addObs piOn_sub_addObs piOn_addObs_local
   piOn_tru_of_collision_free piOn_addObs_coll_false piOn_mt4_selective_survival
-  pi_mt4_selective_survival
+  pi_mt4_selective_survival mem_tracked_addObs univ_addObs_sameMem pi_mt4_selective_survival_closed
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
 #check_axioms nonvacuous_bot_not_live nonvacuous_non_explosion disjointPair_laws
   nonvacuous_no_premise_on_disjoint nonvacuous_zero_leakage nonvacuous_local_non_obstruction
-  nonvacuous_selective_survival upstream_counterexample ancestor_counterexample₀
+  surviveExtra_items nonvacuous_selective_survival upstream_counterexample ancestor_counterexample₀
   ancestor_counterexample₁ ancestor_checked
 
 open ULFormal.Pi in

@@ -15,6 +15,7 @@ import ULFormal.Pi.Facts
 import ULFormal.Pi.Examples
 import ULFormal.Pi.Flow
 import ULFormal.Pi.MT3
+import ULFormal.Pi.Members
 import ULFormal.Pi.MT4
 import ULFormal.Pi.ExamplesMT34
 import ULFormal.Pi.Valuation
