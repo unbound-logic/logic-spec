@@ -125,4 +125,9 @@ open ULFormal.Pi in
   instances_sound piOn_rule_sound piOn_derivable_sound piOn_mt9b_soundness piOn_mt9b_no_gluts
   piOn_mt1_collision_free pi_mt9b agrees_cellFacts piOn_mt9b_closure
 
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-9b non-vacuity witnesses, and a base that agrees on the cells alone and collides.
+#check_axioms coveredPair_cells coveredPair_laws coveredPair_coverage tableVal_valuations
+  agreeing_agrees nonvacuous_mt9b nonvacuous_mt9b_closure glueClash_collides
+
 #check_all_axioms
