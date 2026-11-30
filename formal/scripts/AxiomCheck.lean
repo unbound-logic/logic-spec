@@ -108,4 +108,11 @@ open ULFormal.Pi in
   piOn_tru_of_collision_free piOn_addObs_coll_false piOn_mt4_selective_survival
   pi_mt4_selective_survival
 
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
+#check_axioms nonvacuous_bot_not_live nonvacuous_non_explosion disjointPair_laws
+  nonvacuous_no_premise_on_disjoint nonvacuous_zero_leakage nonvacuous_local_non_obstruction
+  nonvacuous_selective_survival upstream_counterexample ancestor_counterexample₀
+  ancestor_counterexample₁ ancestor_checked
+
 #check_all_axioms
