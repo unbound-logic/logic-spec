@@ -67,6 +67,10 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/MT1.lean` | MT-1 read for `Π(Σ)` (below). |
 | `ULFormal/Pi/Facts.lean` | The rules of `Π(Σ)` with no positive premise and the instances they come from (below). |
 | `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, a rule of a concrete program for each shape lemma with a premise, and a state that meets the premise of each MT-1 reading (`nonvacuous_*`). |
+| `ULFormal/Pi/Flow.lean` | Boundary flow: where the premises of a rule of `Π(Σ)` lie relative to its head (below). |
+| `ULFormal/Pi/MT3.lean` | MT-3 read for `Π(Σ)`, and lemmas on true atoms of a well-founded model (below). |
+| `ULFormal/Pi/MT4.lean` | The laws of items 4 and 5 that MT-4 uses, and MT-4 read for `Π(Σ)` (below). |
+| `ULFormal/Pi/ExamplesMT34.lean` | States that meet the premises of the MT-3 and MT-4 readings (`nonvacuous_*`), an algebra whose laws `decide` checks, and the two states that refute MT-4 (3) as first stated. |
 | `PiMain.lean` | The `pieval` executable (below). |
 
 A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16), an algebra in which two boundaries of 𝔅(Σ) are known to overlap at a meet outside 𝔅(Σ) (item 4 makes that meet a declared boundary other than `⊥_B`, so a member of 𝔅(Σ): A1, A26), or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it. Every program it returns is `pi σ Q` (`evalPi_ok`).
@@ -99,6 +103,49 @@ The shape lemmas hold for every state `σ` and list of items `U`; `pi σ Q` is `
 Recorded theorems are not modelled (A15). `nonvacuous_premise_free` exhibits a premise-free rule from a closed empty domain, which is neither a base observation nor a structural axiom. The maintainer decided on 2026-11-29 that MT-1 (2) names this source: a record with no derivation from base observations, recorded theorems or structural axioms, or the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`), is false. Read so, part 2 is `pi_mt1_underivable_false` with `piOn_premise_free_of_nonVacuous`; MT-1 cites these theorems by `Proof:` and is `Proved` (`formal-lean-sealing`, *Claim labels*).
 
 Parts 1 and 2 are the general theorems of phase 1 applied to `pi σ Q`; part 3 rests on `piOn_neg` and `piOn_obs`. `nonvacuous_pi_cycle_false` and `nonvacuous_pi_underivable_false` meet the premises of part 2 with `+(P → C)` and `+(C → P)` alone, and `nonvacuous_pi_collision_free` the premise of part 3 with a state that closes a domain; in `symmetric_undetermined` the premise fails and the model is not two-valued.
+
+## MT-3 and MT-4 for `Π(Σ)`
+
+`ULFormal/Pi/MT3.lean` reads MT-3 for `pi σ Q`, for every state `σ` and query list `Q`:
+
+- **MT-3 (2)** — `pi_mt3_bot_not_live`: `live(B, +, ⊥)` is never true in the well-founded model. The proof follows the sketch. A true `live` atom has a true `rec` twin (`pi_record_of_live`, from `piOn_live_twin`), so `live(B, +, A)` and `rec(B, -, A)` are never both true (`pi_live_no_opposite`). The structural `rec(B, -, ⊥)` is a fact. The theorem holds in every state, with or without base admissibility (`⊥ ∉ G⁺`); its one hypothesis is that `⊑` is reflexive on 𝔅(Σ) (A18), which `BoundaryAlgebra` does not state.
+- **MT-3 (1)** — `pi_mt3_non_explosion`: every `rec` or `live` atom that is true or undefined in the well-founded model has a derivation from the facts of `Π(Σ)` by `recordRules (pi σ Q)`. Those are the rules for `rec` and `live` atoms with their `not obs(…)` literals deleted, and no `coll` or `obs` atom occurs in them (`recordRules_atoms`). A collision therefore supplies no premise to any record.
+
+`ULFormal/Pi/Flow.lean` proves where the premises of a rule lie (`piOn_pos_flow`). A premise of a rule whose head lies on a boundary `bh` lies on one of these:
+
+- `bh` itself;
+- a boundary that `bh` refines (downward heredity), or one of the pair whose known meet is `bh` (Scoped Cut);
+- a cell of a minimal witnessed cover of `bh` (`∨` by cover, Cover-Gluing);
+- for an `obs(B, A)` rule, the premise `coll(B', A)` with `B' ⊑ B`.
+
+`BoundaryAlgebra` states no law of items 4 and 5, so `ULFormal/Pi/MT4.lean` takes the laws it uses as hypotheses over 𝔅(Σ). They are `ReflOn`, `TransOn`, `MeetBelow` (a known meet refines both boundaries), `DisjointBelow` (no boundary refines two disjoint ones) and `CellsBelow` (the cells of a witnessed cover refine the boundary). Under these laws:
+
+- **MT-4 (1) and (2)** — `pi_mt4_no_premise_on_disjoint`: if `B₁` and `B₂` are disjoint, no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on `B₂`. Its readings:
+  - `pi_mt4_zero_leakage`: no rule for a record or authority on a sub-boundary of `B₁` takes a record or authority on `B₂`, so `B₂ ⊩⁻ A` is not inherited onto it.
+  - `pi_mt4_local_non_obstruction`: no rule for `obs(B₁, A)` takes `coll(B₂, A)`, so a collision on `(B₂, A)` does not obstruct `(B₁, A)`.
+
+  These are one-step statements about the rules of `Π(Σ)` and hold in every state; a record can still reach `B₁` from `B₂` in several steps, through a common ancestor or a witnessed cover.
+- **MT-4 (3)** — `piOn_mt4_selective_survival`, and `pi_mt4_selective_survival` over `U(Σ, Q)`. This is selective survival as the maintainer restated it on 2026-11-30.
+  - Premises:
+    - `Σ₁` adds to `Σ₀` observations, of either polarity, on boundaries at or below `B₂` (`State.addObs`);
+    - `Σ₀` has no `Collision`: every `coll` atom is false;
+    - the universe is unchanged;
+    - no witnessed cover of a boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`);
+    - `TransOn` and `MeetBelow` hold.
+  - Conclusion: an atom derived by rules of `Π(Σ₀)` is true for `Σ₀` and stays true for `Σ₁`. Those rules must have their heads, the nodes of the provenance DAG, on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`). The derivation reads every `not obs(…)` as satisfied.
+  - Proof: `piOn_addObs_local` shows that an atom other than `obs` that `Σ₁` newly derives lies at or below `B₂`, by `Flow.below`. So `Σ₁` has no `Collision` on a boundary not at or below `B₂` (`piOn_addObs_coll_false`). Every `obs` atom of a node is then false, and the derivation stands in the reduct that gives the true atoms of `Σ₁`.
+  - The `pi` form takes `univ σ₁ Q = univ σ₀ Q` as its premise. That holds when the items `Σ₁` adds already belong to `U(Σ₀, Q)` and `univ` lists the same items in the same order. Lean does not prove that `U(Σ, Q)` as a set determines the rules of `Π(Σ)`.
+
+The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT34.lean` meet each premise:
+
+- `nonvacuous_bot_not_live`: in `+P` and `+(P → ⊥)` on `⊤_B`, `live(⊤_B, +, ⊥)` has a rule and is undefined, not false.
+- `nonvacuous_non_explosion`: in `+P` and `-P` on `⊤_B` with the query `C`, `(⊤_B, P)` is in `Collision` and `C` has no record.
+- `disjointPair_laws`: an algebra with two disjoint boundaries meets the five laws.
+- `nonvacuous_no_premise_on_disjoint`, `nonvacuous_zero_leakage`, `nonvacuous_local_non_obstruction`: in `+P` on `1`, and `+P` and `-P` on the disjoint `2`, `(2, P)` collides while `+P` on `1` stays `Live` and `1` holds no record of `-P`.
+- `nonvacuous_selective_survival`: `Σ₀` is collision-free, with `+P` and `+(P → C)` on `1` and `+P` on `2`. Adding `-P` on `2` makes `(2, P)` collide and obstructs `⊤_B`, while `live(1, +, C)`, derived on `1` by Scoped Cut, stays true.
+- `upstream_counterexample`, and `ancestor_counterexample₀` with `ancestor_counterexample₁`: the two states that refute MT-4 (3) as first stated, whose only node condition was "no node above `B₂`".
+  - `upstream_counterexample`: a node on `B_mid` has the sub-boundary `B_mid ⊓ B₂`, where the new `-P` collides with the inherited `+P` and obstructs `B_mid`.
+  - `ancestor_counterexample₀` and `ancestor_counterexample₁`: `Σ₀` has a `Collision`, and the new observation removes the record behind it.
 
 ## Phase 2: the `pieval` executable and the three-way comparison
 
