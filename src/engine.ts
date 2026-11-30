@@ -627,6 +627,7 @@ export class InquiryEngine {
     baseId: string,
     handleAuth?: HandleAuth,
   ): void {
+    this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw new Error(
         `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive witness.`,
@@ -647,6 +648,7 @@ export class InquiryEngine {
     baseId: string,
     handleAuth?: HandleAuth,
   ): void {
+    this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw new Error(`Cannot record base observation on "${BOT_BOUNDARY}".`);
     }
@@ -1508,7 +1510,6 @@ export class InquiryEngine {
     baseId: string,
     handleAuth?: HandleAuth,
   ): void {
-    this.#syncBoundaries();
     this.boundaries.nonEmptySubBoundaries(boundary);
     if (this.#usedBaseIds.has(baseId)) {
       throw new Error(

@@ -153,6 +153,25 @@ function test_a_refused_theorem_stages_a_pending_declare_first(): void {
   }
 }
 
+function test_an_observation_refused_on_bottom_stages_a_pending_declare_first(): void {
+  // audit-boundary-sync-reads: Observe± applies the pending Declare before it refuses ⊥_B or a
+  // positive witness of ⊥, as recordTheorem does above, so a later edit is a Declare of its own.
+  const refusals: readonly [(e: InquiryEngine) => void, RegExp][] = [
+    [(e) => e.observePositive(BOT_BOUNDARY, P, "w"), /Non-Witnessing Law violation/],
+    [(e) => e.observePositive("B", bottom(), "w"), /Unsatisfiable item "⊥"/],
+    [(e) => e.observeNegative(BOT_BOUNDARY, P, "n"), /Cannot record base observation on "⊥_B"/],
+  ];
+  for (const [refuse, reason] of refusals) {
+    const b = new BoundarySystem();
+    b.defineBoundary("B");
+    const e = new InquiryEngine(b);
+    b.defineBoundary("D1");
+    assert.throws(() => refuse(e), reason);
+    b.defineBoundary("D2");
+    assert.deepEqual(e.transitionLog, ["Σ1:Declare(boundaries)", "Σ2:Declare(boundaries)"]);
+  }
+}
+
 function test_transitions_refuse_bottom_and_unknown_boundaries(): void {
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -301,6 +320,10 @@ test("snapshot built without obligations reports none", test_snapshot_built_with
 test("every transition stages a pending Declare first", test_every_transition_stages_a_pending_declare_first);
 test("failed retract leaves the stage", test_failed_retract_leaves_the_stage);
 test("a refused theorem stages a pending Declare first", test_a_refused_theorem_stages_a_pending_declare_first);
+test(
+  "an observation refused on ⊥_B stages a pending Declare first",
+  test_an_observation_refused_on_bottom_stages_a_pending_declare_first,
+);
 test("transitions refuse ⊥_B and unknown boundaries", test_transitions_refuse_bottom_and_unknown_boundaries);
 test("theorem grounds are tracked", test_theorem_grounds_are_tracked);
 test(
