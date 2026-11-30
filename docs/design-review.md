@@ -67,7 +67,7 @@ Rules for `decided` entries:
 
 ## 7. Open Design Problems
 
-No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28. `audit-composite-key-collision`, `audit-top-boundary-meet` and `audit-reflection-level-domain` were found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced against the kernel at commit `04020bb`, and ratified the same day (`decided`). All three closed as `done` on 2026-11-29. `audit-item-key-injectivity` was found while closing them and `audit-closure-pass-bound` in the same triage, both at commit `2022a7c`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-alpha-equivalent-items` was found on 2026-11-29 during phase 2 of [`formal-lean-sealing`](design-review.md#formal-lean-sealing) and `audit-item-key-role-order` while fixing it, both reproduced at commit `59fd51e`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-mt4-selective-survival` was found on 2026-11-30 while proving MT-4 in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). `audit-mt9b-statement` was found on 2026-11-30 while stating MT-9b for a proof in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). Both closed as `done` on 2026-11-30. `audit-reflection-first-values` was found on 2026-11-30 while writing the argument for the reflection values of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values), reproduced against the kernel at commit `2419af8`, and ratified the same day (`decided`); it closed as `done` the same day. The entries from `audit-eigenvariable-reflection` to `audit-stale-descriptions` were raised by an external review of v0.5.0 (commit `695091d`) on 2026-11-30, reproduced against the kernel at that commit with read-only probes (`audit-cover-id-reuse` was found while checking it), and ratified by the maintainer the same day (`decided`). `audit-constraint-foreign-handles` was found by the maintainer the same day, reproduced against the kernel at commit `ec8dc8f`, and ratified then (`decided`). `audit-refinement-universal-foreign-handles` and `audit-undeclared-boundary-references` were found on 2026-11-30 while closing the external review of v0.5.0, confirmed against the kernel at commit `d834123`, and ratified by the maintainer the same day (`decided`) with the target v0.7.0: they are the first rows to name the release they must close before, under [`governance-release-blockers`](design-review.md#governance-release-blockers). Both closed as `done` on 2026-11-30. `audit-query-conservativity-cycles` was found on 2026-11-30 during the survivor triage of the v0.6.0 mutation run, reproduced against the kernel at commit `cecee24`, and left `open` by the maintainer the same day with the target v0.7.0.
+No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28. `audit-composite-key-collision`, `audit-top-boundary-meet` and `audit-reflection-level-domain` were found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced against the kernel at commit `04020bb`, and ratified the same day (`decided`). All three closed as `done` on 2026-11-29. `audit-item-key-injectivity` was found while closing them and `audit-closure-pass-bound` in the same triage, both at commit `2022a7c`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-alpha-equivalent-items` was found on 2026-11-29 during phase 2 of [`formal-lean-sealing`](design-review.md#formal-lean-sealing) and `audit-item-key-role-order` while fixing it, both reproduced at commit `59fd51e`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-mt4-selective-survival` was found on 2026-11-30 while proving MT-4 in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). `audit-mt9b-statement` was found on 2026-11-30 while stating MT-9b for a proof in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). Both closed as `done` on 2026-11-30. `audit-reflection-first-values` was found on 2026-11-30 while writing the argument for the reflection values of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values), reproduced against the kernel at commit `2419af8`, and ratified the same day (`decided`); it closed as `done` the same day. The entries from `audit-eigenvariable-reflection` to `audit-stale-descriptions` were raised by an external review of v0.5.0 (commit `695091d`) on 2026-11-30, reproduced against the kernel at that commit with read-only probes (`audit-cover-id-reuse` was found while checking it), and ratified by the maintainer the same day (`decided`). `audit-constraint-foreign-handles` was found by the maintainer the same day, reproduced against the kernel at commit `ec8dc8f`, and ratified then (`decided`). `audit-refinement-universal-foreign-handles` and `audit-undeclared-boundary-references` were found on 2026-11-30 while closing the external review of v0.5.0, confirmed against the kernel at commit `d834123`, and ratified by the maintainer the same day (`decided`) with the target v0.7.0: they are the first rows to name the release they must close before, under [`governance-release-blockers`](design-review.md#governance-release-blockers). Both closed as `done` on 2026-11-30. `audit-query-conservativity-cycles` was found on 2026-11-30 during the survivor triage of the v0.6.0 mutation run, reproduced against the kernel at commit `cecee24`, and left `open` by the maintainer the same day with the target v0.7.0. `audit-wfs-collision-over-report` and `audit-mt6-retraction-overclaim` were found on 2026-11-30 while proposing a resolution of `audit-query-conservativity-cycles`, reproduced against the kernel at commit `2376924`, and left `open` by the maintainer the same day with the target v0.7.0.
 
 | Key | Problem | Resolution | Status |
 | :--- | :--- | :--- | :--- |
@@ -118,10 +118,12 @@ No Phase 1 (Layers 1–8) question remains open. The entries below were found on
 | `audit-refinement-universal-foreign-handles` | **`RefineBoundary` tracks its universal and criterion whatever handles they name.** `refineBoundary` in `src/engine.ts` holds `originalUniversal` to M2, which asks only that the universal be `Excluded` on the refined boundary, and then tracks the universal and the criterion's instance at each handle of that boundary, but checks neither against the domains of `𝔅(Σ)`. With `Swan` admitting `s1`, `s2` and `zero`, `Rest ⊑ Swan` admitting `s1` and `s2`, and `-White(zero)` observed on `Swan`, the universal `∀(x : Swan) (White(x) ∧ Z(zz))`, where no boundary admits `zz`, is `Excluded` by `-White(zero)` alone and passes M2; the refinement by `~(x ≈_Swan zero)` is admitted, and `zz` enters `mentionedHandles` and, since the universal is tracked, `U(Σ, ∅)`. An observation that names `zz` is refused ([`audit-free-handle-policy`](design-review.md#audit-free-handle-policy)), and so is a constraint ([`audit-constraint-foreign-handles`](design-review.md#audit-constraint-foreign-handles), whose measurement found two checker fixtures for eigenvariable freshness that take their handle from such a universal). This is the transition left by which a handle no domain registers enters `Σ`, so the premise of query conservativity in [core.md](../spec/core.md) §5 item 14, that every handle the items of `Σ` name belongs to a domain of `𝔅(Σ)`, still fails for a state that transitions alone built. §2 item 7 states M1 and M2 for `RefineBoundary` but no rule for the handles its universal and criterion may name. Found on 2026-11-30 while closing the external review of v0.5.0, and reproduced against the kernel at commit `d834123`. Executable reproduction: R30 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** The universal and the criterion of `RefineBoundary` name, besides the variables their own quantifiers bind and the criterion's template variable, only handles of `Dom(⊤_B)`: `refineBoundary` refuses a request whose universal or criterion names a handle outside every domain, before M2 and before it tracks anything, so a refused refinement leaves `Σ` as it was. This is the many-sorted rule of `audit-constraint-foreign-handles`, with its bound: the universal of a refinement of `B` may name a handle of another boundary's domain, as a constraint on `B` may, since heredity brings to `B` records that name such handles. The specification states the rule with `RefineBoundary` in §2 item 7, and a test refuses a foreign handle in the universal and in the criterion and admits a handle of another domain and the bound and template variables. The two checker fixtures that take their handle from such a universal need another source first. *Permits*: refinements whose universal and criterion range over the individuals of any declared regime, `⊤_B` included. *Excludes*: an admitted refinement that brings into `Σ` a handle no domain registers (R30). *Rejected*: holding the universal and the criterion to `Dom(B)` of the refined boundary (it refuses universals that meet the records heredity brings to `B` from a coarser boundary, the reason `audit-constraint-foreign-handles` bounds constraints by `Dom(⊤_B)`); relying on M2 (it asks only for exclusion, which one counterexample gives whatever else the universal names); exempting refinements as transitions that track items without asserting them (tracking alone puts the handle into `U(Σ, ∅)`). **Reopen if:** a ratified example needs a refinement whose universal or criterion names an individual before any boundary admits it. | done: [CORE-7](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.4) in `core.md` §2 item 7 (`RefineBoundary`), and `refineBoundary` in `src/engine.ts`, with `test_refinements_name_only_handles_of_a_domain` bound under CORE-7. No transition now carries into `Σ` a handle that no domain registers, so the two checker fixtures for eigenvariable freshness name theirs through the `mentionedHandles` of an engine that adds it, and the loop of `mentionedHandles` over the tracked items, which adds nothing its loop over the boundaries does not, has its mutants marked equivalent (commit "test: name the freshness fixtures' foreign handle through mentionedHandles", commit "feat: refuse refinements that name a handle outside every domain", commit "spec: hold refinements to Dom(⊤_B) and items to the boundaries Σ declares") |
 | `audit-undeclared-boundary-references` | **The entry points accept items that name a boundary nobody declared.** An item names boundaries in its congruences (`a ≈_D b`), its quantifier domains (`∀(x : D)`, `∃(x : D)`) and its reflections (`Refl_k@Σ_t(D ⊩± A)`), at any depth. `observePositive`, `observeNegative`, `addIncompatibility`, `addStructuralCollapse` and `recordTheorem` in `src/engine.ts` check the boundary they act on but not the boundaries their items name. With only `B` declared, an observation of `+(d1 ≈_Nowhere d2)` on `B` is accepted and the congruence is `Grounded` on `B`, a ground under no declared regime; `∀(x : Nowhere) P(x)` is accepted as an observation, as a side of an incompatibility and as a recorded theorem, and `d1 ≈_Nowhere d1` as a structural collapse. Once a quantifier over `Nowhere` is tracked, every `evaluate()` throws `Unknown boundary "Nowhere"`, whatever it queries; `RefineBoundary` throws the same error when M2 evaluates a universal that names such a domain, a refusal by accident rather than by rule. Under `monotoneOnly`, where `Retract` and `Withdraw` are refused, the items cannot be removed, and only a later `Declare` of a boundary named `Nowhere` restores evaluation: a boundary declared to repair the state, not for the inquiry. [core.md](../spec/core.md) §5 item 14 builds `U(Σ, Q)` over `𝔅(Σ)`, the boundaries declared in `Σ`, and §2 items 6 and 7 and §3 item 12 hold the handles of observations, constraints and recorded theorems to its domains, but no sentence holds the boundaries an item names to `𝔅(Σ)`. Found on 2026-11-30 while closing the external review of v0.5.0; already so at commit `ec8dc8f`, and reproduced against the kernel at commit `d834123`. Executable reproduction: R31 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** Every entry point refuses an item that names a boundary not declared in `𝔅(Σ)`: the boundary of a congruence, the domain of a quantifier and the boundary of a reflection, at any depth of the item, the items of a reflection's judgment included. The rule covers `Observe±`, both constraints, theorem admission, `RefineBoundary` (its universal and its criterion) and the derivations of the proof checker. Each refuses before it claims an identifier or starts a stage, so a refused item leaves `Σ` as it was, as the many-sorted rules of [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy) and `audit-constraint-foreign-handles` do for handles. The specification states the rule with `𝔅(Σ)` or at the transitions of §2 item 7, and a test refuses each kind of reference at each entry point. *Permits*: items over any declared boundary, `⊤_B` included, and over a boundary from the `Declare` that introduces it on. *Excludes*: a transition after which every evaluation throws, and a ground under no declared regime (R31). *Rejected*: reading an undeclared boundary as an empty one (it would answer for a regime that does not exist, and a later `Declare` of that name would change the reading of items already in `Σ`); refusing at evaluation, as now (an accepted transition then blocks every reading, under `monotoneOnly` until an arbitrary `Declare`); checking `Observe±` alone (the same items reach `Σ` through constraints, theorems, refinements and derivations). **Reopen if:** a ratified example needs an item that names a boundary before any `Declare` introduces it. | done: [CORE-7](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.4) in `core.md` §2 item 7 and [CORE-12](../spec/core.md#3-dual-polarity-semantics-provenance--derivation-calculus.5) in §3 item 12 (Declared boundaries), and `observePositive`, `observeNegative`, `addIncompatibility`, `addStructuralCollapse`, `recordTheorem` and `refineBoundary` in `src/engine.ts` and `verifyDerivation` in `src/deduction.ts`, with `test_transitions_refuse_undeclared_boundaries` bound under CORE-7 and `test_derivations_refuse_undeclared_boundaries` under CORE-12. Admission also refuses a theorem that requires a cover whose target or cell is undeclared, and the checker gives a cover step with an undeclared cell a violation, where evaluation and the cover check threw. `⊥_B` lies outside `𝔅(Σ)` and is refused too, and a query that names an undeclared boundary still throws `Unknown boundary` at `evaluate` (commit "feat: refuse items that name a boundary Σ does not declare", commit "spec: hold refinements to Dom(⊤_B) and items to the boundaries Σ declares") |
 | `audit-query-conservativity-cycles` | **Query conservativity fails with every handle in a domain: a query can close a negative cycle through the slots of `Σ`.** The query conservativity sentence of [CORE-14](../spec/core.md#5-evaluation-program) (core.md §5 item 14, `[Tested]`) says that when every handle the items of `Σ` and of `Q` name belongs to a domain of `𝔅(Σ)`, adding items to `Q` changes neither the local status nor the authority of any slot over `U(Σ, ∅)`, nor `No-Gluts`. Let `X` admit only `b` and be closed, observe `+P(b)` and `−Q(b)` on `X`, and record a theorem `+Q(b)` on `X` grounded on `+P(b)`: then `(X, P(b))` is `Grounded`, with `+P(b)` `Live`. The query `∀(x : X ⊓ [~Q(x)]) ~P(x)` names only `b` and `X`, yet with it `(X, P(b))` is `Collision`, with `+P(b)` `Undetermined`. The query brings `~Q(b)`, `~P(b)` and the constrained universal into `U(Σ, Q)`. `Live` `+P(b)` gives `+Q(b)`, so `~Q(b)` collides, and the domain constraint holds at `b` only in the over-approximation. There `∀` generic holds through its negative instance, `∀E` gives `+~P(b)` through its positive one, and `flip-elim` gives `−P(b)`; the possible collision of `P(b)` then blocks `Live` `+P(b)`. This is a negative cycle through the queried items, which the well-founded model leaves undefined, and an undefined `coll` reads `Collision`. The oracle agrees with the kernel, so `Π(Σ)` as specified behaves so; the comparison of `test/differential.test.ts` checks the sentence, but its default seeds miss the pattern, and at `UL_FUZZ_MULTIPLIER=100` ten seeds of the alpha-variant, quantifier and undetermined suites fail it (for example `UL_FUZZ_SEED=1856376480` and `UL_FUZZ_SEED=1706804182`). It was already so at v0.4.0 and v0.5.0. This meets the reopening condition of [`audit-unverified-cover-authority`](design-review.md#audit-unverified-cover-authority), "query conservativity fails with valid covers alone", here with no cover at all. Found on 2026-11-30 during the survivor triage of the v0.6.0 mutation run, and reproduced against the kernel at commit `cecee24`. Executable reproduction: R32 under [Audit Reproductions](design-review.md#audit-reproductions). | No resolution is ratified yet. The maintainer set the target on 2026-11-30: a resolution is proposed, ratified and landed before v0.7.0, and v0.6.0 records this entry as a known issue. | open (before v0.7.0) |
+| `audit-wfs-collision-over-report` | **`Π(Σ)` reports `Collision` where no two-valued model of it has one, and tracking an item that has no record of its own can cause it.** [CORE-14](../spec/core.md#5-evaluation-program) (core.md §5 item 14, `[Tested]`) reads `Π(Σ)` in its well-founded model and reports `Collision` when `coll(B, A)` is true or undefined, "so a possible conflict is never hidden". The well-founded model does not reason by cases. A cycle through a single `not obs` literal whose positive part needs both an atom `L` and its failure therefore stays undefined, though every two-valued model of the program settles it. Take the `Σ` of R32: `X` admits only `b` and is closed, `+P(b)` and `−Q(b)` are observed, and a theorem `+Q(b)` is grounded on `+P(b)`. There `(X, P(b))` is `Grounded`, with `+P(b)` `Live`. Observe `+(R(b) ∨ ∀(x : X ⊓ [~Q(x)]) ~P(x))`, with no query. The universal gets no record of its own, yet `(X, P(b))` reads `Collision` with `+P(b)` `Undetermined`, and no `−P(b)` record is present. Observing the universal negatively and retracting that observation has the same effect, and so does registering the universal as a side of an incompatibility. The same transitions with another item in its place leave `(X, P(b))` `Grounded`. The cycle is R32's, with the universal tracked instead of queried. A `−P(b)` record needs `∀` generic through its vacuous branch at `b`. That branch's premise `−~Q(b)` needs `L = live(X, +, P(b))`, which gives `+Q(b)`, and also the failure of `L`, without which `~Q(b)` collides. No quantifier is needed either. Observe `+P`, `+(P → C)` and `−C` on `B`: `(B, P)` is `Grounded` with `+P` `Live`, since the counterexample `−(P → C)` quarantines `+(P → C)`. Registering `C ⊥_B P` makes `(B, P)` `Collision` with `+P` `Undetermined`, and `(B, C)` `Collision` with `−C` `Undetermined`. A `−P` record needs `+C`, `+C` needs a `Live` `+(P → C)`, and that needs `+P` not to be `Live`. In each case the oracle's ground program has exactly one stable model, and in it `P(b)` (resp. `P`) is `Live` and does not collide; for R33 this was checked on theorem-free variants, since the oracle has no theorems. Random states with two handles were also checked: 20,000 states, of which those with at most 14 undefined `obs` atoms were enumerated. Of their 2,931 undefined `coll` atoms, 1,284 were false in every stable model. Principle 4's tie-break ("report the weaker status") supports the reading. MT-6 (2) ([`audit-mt6-retraction-overclaim`](design-review.md#audit-mt6-retraction-overclaim)) and the expectation that tracking an item changes nothing by itself cut the other way. Once [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles) is resolved by stratified queries, a query no longer causes this; tracking still does. It was already so at v0.4.0, v0.5.0 and v0.6.0. Found on 2026-11-30 while proposing a resolution of [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles), and reproduced against the kernel at commit `2376924`. Executable reproductions: R33 and R34 under [Audit Reproductions](design-review.md#audit-reproductions). | No resolution is ratified yet. The maintainer set the target on 2026-11-30: a resolution is proposed, ratified and landed before v0.7.0. | open (before v0.7.0) |
+| `audit-mt6-retraction-overclaim` | **MT-6 (1) and (2) claim more than `Π(Σ)` gives: a retraction can reinstate an exclusion that it suppressed, and can leave a collision in place.** MT-6 ([metatheory.md](../spec/metatheory.md) §4, `[Tested]`) makes two claims, both for states in which no stage-indexed reflection item reads the current stage. In (1): if `(B, A)` was `Grounded` (resp. `Excluded`) in `Σ` solely via a unique base leaf `g`, then in `Retract(g)(Σ)` its status becomes `Open`, never `Excluded` (resp. `Grounded`). In (2): if `(B, A)` was in `Collision` between `+A [g⁺]` and `−A [g⁻]`, then `Retract(g⁻)` removes the collision and restores `Live` authority to `+A [g⁺]` and to the derivations that depend solely on `g⁺` and other `Live` leaves. Its proof sketch shows only that `Retract` adds no leaf. It does not show what the evaluation then derives from the leaves that remain. **(1) fails in the two-valued sense.** Observe `+A [g]` and `+C` on `B`, register `A ⊥_B C`, and record a theorem `−C` that names `g`; Incompatibility derives it from `+A`. Then `(B, A)` is `Grounded` solely via `g`, and `+C` is `Quarantined`. After `Retract(g)` the theorem is disabled and `+C` is `Live`, so `(B, A)` is `Excluded`, with `−A` `Live`. **(2) fails in two ways.** First, with `+A [gp]`, `−A [gn]`, `+C` and `A ⊥_B C`, `(B, A)` collides and `+C` stays `Live`. After `Retract(gn)`, `−A` keeps a source in `+C`, and `+A` and `+C` exclude each other, so `(B, A)` and `(B, C)` both read `Collision`. The oracle's program then has two stable models, one for each side. Second, take the `Σ` of R33 and add `−P(b) [wn]`. Then `(X, P(b))` collides between `+P(b) [wp]` and `−P(b) [wn]`, each with its base observation as its only ground. After `Retract(wn)` no `−P(b)` record is present, yet `(X, P(b))` stays `Collision` with `+P(b)` `Undetermined`, through the cycle of [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report). So (2) fails even when `−A` has no ground other than `g⁻`. Random states show how common this is. On 30,000 random states in which a base `+A` and a base `−A` collide, retracting `−A` left `+A` without `Live` authority in 4,837. In 2,466 of them `coll(B, A)` was true, in 1,472 it was undefined, and in 899 `(B, A)` no longer collided but a collision on a sub-boundary still obstructed `+A`. The bound tests exercise states in which the claims hold. MT-7, MT-8a and MT-8b were checked against the same cycles and hold. The exclusion of a universal by a counterexample rests on a record premise, which no cycle removes. `No-Gluts` already fails on an undefined `coll`. A `Live` theorem record needs every required ground true in the well-founded model. It was already so at v0.4.0, v0.5.0 and v0.6.0. Found on 2026-11-30 while proposing a resolution of [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles), and reproduced against the kernel at commit `2376924`. Executable reproductions: R35, R36 and R37 under [Audit Reproductions](design-review.md#audit-reproductions). | No resolution is ratified yet. The maintainer set the target on 2026-11-30: a resolution is proposed, ratified and landed before v0.7.0. | open (before v0.7.0) |
 
 ### Audit Reproductions
 
-Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15, `04020bb` for R16–R18, `2022a7c` for R19, `59fd51e` for R20–R21, `695091d` for R22–R27, `86151a9` for R28, `ec8dc8f` for R29, `d834123` for R30–R31, `cecee24` for R32). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
+Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15, `04020bb` for R16–R18, `2022a7c` for R19, `59fd51e` for R20–R21, `695091d` for R22–R27, `86151a9` for R28, `ec8dc8f` for R29, `d834123` for R30–R31, `cecee24` for R32, `2376924` for R33–R37). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
 
 #### R1: M1 accepts a criterion that the excised counterexample satisfies
 
@@ -1382,6 +1384,189 @@ assert.equal(plain.authorityOf("X", "+", P("b")), "Live");
 const snap = e.evaluate([forall("x", "X", flip(P("x")), flip(Q("x")))]);
 assert.equal(snap.localStatus("X", P("b")), "Collision");
 assert.equal(snap.authorityOf("X", "+", P("b")), "Undetermined");
+```
+
+#### R33: Tracking a universal that has no record of its own changes the status of a slot of `Σ`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, flip, forall, or } from "./src/syntax.ts";
+
+const P = (x: string) => atom("P", [{ role: "arg", handle: x }]);
+const Q = (x: string) => atom("Q", [{ role: "arg", handle: x }]);
+const R = (x: string) => atom("R", [{ role: "arg", handle: x }]);
+const S = (x: string) => atom("S", [{ role: "arg", handle: x }]);
+const ALL = forall("x", "X", flip(P("x")), flip(Q("x")));
+// The Σ of R32: X admits only b and is closed; +P(b), −Q(b), and a theorem +Q(b) grounded on +P(b).
+const sigma = (): InquiryEngine => {
+  const b = new BoundarySystem();
+  b.defineBoundary("X", { handles: [{ id: "b", criterion: "I(b)", kind: "structural" }] });
+  const e = new InquiryEngine(b);
+  e.observePositive("X", P("b"), "wp");
+  e.observeNegative("X", Q("b"), "wq");
+  e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
+  e.closeDomain("X");
+  return e;
+};
+const plain = sigma().evaluate();
+assert.equal(plain.localStatus("X", P("b")), "Grounded");
+assert.equal(plain.authorityOf("X", "+", P("b")), "Live");
+// With no query, observing +(R(b) ∨ ∀(x : X ⊓ [~Q(x)]) ~P(x)) tracks the universal, which gets no record of its own.
+const e1 = sigma();
+e1.observePositive("X", or(R("b"), ALL), "wor");
+const s1 = e1.evaluate();
+assert.equal(s1.localStatus("X", P("b")), "Collision");
+assert.equal(s1.authorityOf("X", "+", P("b")), "Undetermined");
+assert.equal(s1.hasRecord("X", "-", P("b")), false);
+assert.equal(s1.hasRecord("X", "+", ALL), false);
+// Observing the universal negatively and retracting that observation leaves it tracked, with the same effect.
+const e2 = sigma();
+e2.observeNegative("X", ALL, "wa");
+e2.retract("wa");
+const s2 = e2.evaluate();
+assert.equal(s2.localStatus("X", P("b")), "Collision");
+assert.equal(s2.authorityOf("X", "+", P("b")), "Undetermined");
+// The same observation with S(b) in place of the universal leaves (X, P(b)) as it was.
+const e3 = sigma();
+e3.observePositive("X", or(R("b"), S("b")), "wor");
+assert.equal(e3.evaluate().localStatus("X", P("b")), "Grounded");
+```
+
+#### R34: Without a quantifier, a cycle through one `not obs` literal reads `Collision` where no two-valued model has one
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, implies } from "./src/syntax.ts";
+
+const P = atom("P");
+const C = atom("C");
+const sigma = (incompatible: boolean): InquiryEngine => {
+  const b = new BoundarySystem();
+  b.defineBoundary("B");
+  const e = new InquiryEngine(b);
+  e.observePositive("B", P, "wp");
+  e.observePositive("B", implies(P, C), "wpc");
+  e.observeNegative("B", C, "wc");
+  if (incompatible) e.addIncompatibility("B", C, P);
+  return e;
+};
+// Without an incompatibility, the counterexample −(P → C) quarantines +(P → C), so Scoped Cut gives no +C.
+const plain = sigma(false).evaluate();
+assert.equal(plain.localStatus("B", P), "Grounded");
+assert.equal(plain.authorityOf("B", "+", P), "Live");
+assert.equal(plain.localStatus("B", implies(P, C)), "Collision");
+assert.equal(plain.localStatus("B", C), "Excluded");
+// With C ⊥_B P, a −P record needs +C, which needs a Live +(P → C), which needs +P not to be Live.
+// No quantifier is involved, yet (B, P) reads Collision and (B, C) loses its Live exclusion.
+const snap = sigma(true).evaluate();
+assert.equal(snap.localStatus("B", P), "Collision");
+assert.equal(snap.authorityOf("B", "+", P), "Undetermined");
+assert.equal(snap.hasRecord("B", "-", P), false);
+assert.equal(snap.localStatus("B", C), "Collision");
+assert.equal(snap.authorityOf("B", "-", C), "Undetermined");
+```
+
+#### R35: Retracting the only ground of `−A` leaves `(B, A)` in `Collision`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, flip, forall, or } from "./src/syntax.ts";
+
+const P = (x: string) => atom("P", [{ role: "arg", handle: x }]);
+const Q = (x: string) => atom("Q", [{ role: "arg", handle: x }]);
+const R = (x: string) => atom("R", [{ role: "arg", handle: x }]);
+const ALL = forall("x", "X", flip(P("x")), flip(Q("x")));
+const b = new BoundarySystem();
+b.defineBoundary("X", { handles: [{ id: "b", criterion: "I(b)", kind: "structural" }] });
+const e = new InquiryEngine(b);
+e.observePositive("X", P("b"), "wp");
+e.observeNegative("X", Q("b"), "wq");
+e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
+e.closeDomain("X");
+e.observePositive("X", or(R("b"), ALL), "wor");
+e.observeNegative("X", P("b"), "wn");
+// (X, P(b)) is in Collision between +P(b) [wp] and −P(b) [wn], and each side has its base observation as its only ground.
+const before = e.evaluate();
+assert.equal(before.localStatus("X", P("b")), "Collision");
+assert.deepEqual(before.allGrounds("X", "+", P("b")).map((g) => g.provenance), [{ kind: "base", baseId: "wp" }]);
+assert.deepEqual(before.allGrounds("X", "-", P("b")).map((g) => g.provenance), [{ kind: "base", baseId: "wn" }]);
+// MT-6 (2) says Retract(wn) removes the collision and restores Live authority to +P(b) [wp]. It does neither.
+e.retract("wn");
+const after = e.evaluate();
+assert.equal(after.hasRecord("X", "-", P("b")), false);
+assert.equal(after.localStatus("X", P("b")), "Collision");
+assert.equal(after.authorityOf("X", "+", P("b")), "Undetermined");
+```
+
+#### R36: Retracting `−A [g⁻]` leaves a symmetric incompatibility in `Collision`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom } from "./src/syntax.ts";
+
+const A = atom("A");
+const C = atom("C");
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b);
+e.observePositive("B", A, "gp");
+e.observeNegative("B", A, "gn");
+e.observePositive("B", C, "gc");
+e.addIncompatibility("B", A, C);
+// (B, A) is in Collision between +A [gp] and −A [gn]; +A is Quarantined, so +C stays Live.
+const before = e.evaluate();
+assert.equal(before.localStatus("B", A), "Collision");
+assert.equal(before.authorityOf("B", "+", A), "Quarantined");
+assert.equal(before.localStatus("B", C), "Grounded");
+assert.equal(before.authorityOf("B", "+", C), "Live");
+// MT-6 (2) says Retract(gn) removes the collision and restores Live authority to +A [gp].
+// −A keeps a source in +C, and +A and +C now exclude each other: both slots read Collision.
+e.retract("gn");
+const after = e.evaluate();
+assert.equal(after.localStatus("B", A), "Collision");
+assert.equal(after.authorityOf("B", "+", A), "Undetermined");
+assert.equal(after.localStatus("B", C), "Collision");
+```
+
+#### R37: Retracting the only ground of `+A` reinstates an exclusion of `A`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom } from "./src/syntax.ts";
+
+const A = atom("A");
+const C = atom("C");
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b);
+e.observePositive("B", A, "g");
+e.observePositive("B", C, "gc");
+e.addIncompatibility("B", A, C);
+// A theorem −C naming the base observation g; Incompatibility derives it from +A.
+e.recordTheorem("B", "-", C, "t", ["g"], []);
+// (B, A) is Grounded solely via g: no −A record, and g is the only ground of +A. +C is Quarantined.
+const before = e.evaluate();
+assert.equal(before.localStatus("B", A), "Grounded");
+assert.deepEqual(before.allGrounds("B", "+", A).map((g) => g.provenance), [{ kind: "base", baseId: "g" }]);
+assert.equal(before.hasRecord("B", "-", A), false);
+assert.equal(before.localStatus("B", C), "Collision");
+// MT-6 (1) says that in Retract(g)(Σ) the status of (B, A) becomes Open, never Excluded.
+// Retracting g disables the theorem, +C becomes Live, and the Incompatibility excludes A.
+e.retract("g");
+const after = e.evaluate();
+assert.equal(after.localStatus("B", A), "Excluded");
+assert.equal(after.authorityOf("B", "-", A), "Live");
+assert.equal(after.localStatus("B", C), "Grounded");
 ```
 
 ## 8. Verification Process
