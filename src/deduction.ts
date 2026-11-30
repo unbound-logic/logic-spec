@@ -217,6 +217,36 @@ function isAdmissibleTerm(
   return boundaries.isAdmissibleHandle(domain, term);
 }
 
+/**
+ * An eigenvariable or witness variable of `eigenScope` that occurs free inside a reflection
+ * sub-item of `item`, if any. A reflection value is read from a frozen stage, where a variable has
+ * no record, so it is no value valid for every handle the variable stands for (core.md §1 item 3,
+ * §3 item 12). A name the item itself binds is no occurrence of the variable.
+ */
+function reflectionNamesScopedVar(item: Item, eigenScope: ReadonlyMap<string, string>): string | undefined {
+  const visit = (node: Item, bound: ReadonlySet<string>): string | undefined => {
+    switch (node.kind) {
+      case "refl":
+        return [...collectHandles(node.targetItem)].find((h) => !bound.has(h) && eigenScope.has(h));
+      case "flip":
+        return visit(node.inner, bound);
+      case "and":
+      case "or":
+        return visit(node.left, bound) ?? visit(node.right, bound);
+      case "implies":
+        return visit(node.antecedent, bound) ?? visit(node.consequent, bound);
+      case "forall":
+      case "exists": {
+        const inner = new Set(bound).add(node.variable);
+        return (node.domainConstraint === undefined ? undefined : visit(node.domainConstraint, inner)) ?? visit(node.body, inner);
+      }
+    }
+    // Atoms, ⊥, congruence items and named references hold no reflection.
+    return undefined;
+  };
+  return visit(item, new Set());
+}
+
 function isHandleInAssumptions(
   handle: string,
   assumptions: ReadonlyMap<string, ActiveAssumption>,
@@ -250,6 +280,16 @@ function verifyRoot(
             ok: false,
             violation: "invalid-boundary",
             reason: `Boundary "${node.boundary}" must be a defined non-empty boundary.`,
+          };
+        }
+        // The snapshot values a reflection on a variable as on a handle absent from the reflected
+        // stage, a value no instance need share, so no cited ground names one (core.md §1 item 3).
+        const reflVar = reflectionNamesScopedVar(node.item, eigenScope);
+        if (reflVar !== undefined) {
+          return {
+            ok: false,
+            violation: "inadmissible-term",
+            reason: `live-ground cannot cite ${itemKey(node.item)}: a reflection in it names the variable "${reflVar}" in scope.`,
           };
         }
         const live = snapshot.liveGrounds(node.boundary, node.polarity, node.item);
@@ -1232,6 +1272,14 @@ function verifyRoot(
             ok: false,
             violation: "invalid-boundary",
             reason: `Reflected target boundary "${targetBoundary}" or inner boundary reference was not defined and non-empty at stage Σ_${targetStage}.`,
+          };
+        }
+        const reflVar = reflectionNamesScopedVar(node.reflItem, eigenScope);
+        if (reflVar !== undefined) {
+          return {
+            ok: false,
+            violation: "inadmissible-term",
+            reason: `refl-intro cannot evaluate ${itemKey(node.reflItem)}: it names the variable "${reflVar}" in scope, which has no value valid for every handle it stands for.`,
           };
         }
         const priorSnap = engine.evaluateAtStage(targetStage, [targetItem]);
