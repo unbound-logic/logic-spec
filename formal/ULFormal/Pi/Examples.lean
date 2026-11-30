@@ -183,7 +183,7 @@ theorem nonvacuous_live :
   obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
     (show (pi inherited []).any (fun r => decide (r.head = .live 0 .pos P)) = true by decide)
   have hh : r.head = .live 0 .pos P := of_decide_eq_true hh
-  exact ⟨r, hr, hh, piOn_live hr hh⟩
+  exact ⟨r, hr, hh, piOn_live (pi_sub hr) hh⟩
 
 /-- An `obs` rule from a proper sub-boundary, as `piOn_obs` describes. -/
 theorem nonvacuous_obs :
@@ -200,7 +200,7 @@ theorem nonvacuous_coll :
   obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
     (show (pi inherited []).any (fun r => decide (r.head = .coll 1 P)) = true by decide)
   have hh : r.head = .coll 1 P := of_decide_eq_true hh
-  exact ⟨r, hr, hh, (piOn_coll hr hh).1⟩
+  exact ⟨r, hr, hh, (piOn_coll (pi_sub hr) hh).1⟩
 
 /-! ## Non-vacuity of the MT-1 readings -/
 
@@ -285,7 +285,7 @@ theorem nonvacuous_premise_free :
   rw [Bool.and_eq_true] at hh
   have hp : r.pos = [] := of_decide_eq_true hh.2
   have hcov : ∀ b ∈ vacuous.alg.bounds, [] ∉ vacuous.alg.covers b := fun _ _ h => nomatch h
-  obtain ⟨i, hs, _, _, hri⟩ := piOn_premise_free_of_nonVacuous hcov hr hp
+  obtain ⟨i, hs, _, _, hri⟩ := piOn_premise_free_of_nonVacuous hcov (pi_sub hr) hp
   exact ⟨r, hr, of_decide_eq_true hh.1, hp, i, hs, hri⟩
 
 end ULFormal.Pi.Examples

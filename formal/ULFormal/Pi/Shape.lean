@@ -148,7 +148,7 @@ section Shape
 
 variable [DecidableEq N] [Ord N] {σ : State N} {U : List (Item N)} {r : Rule (PiAtom N)}
 
-theorem pi_eq (σ : State N) (Q : List (Item N)) : pi σ Q = piOn σ (univ σ Q) := rfl
+theorem pi_eq (σ : State N) (Q : List (Item N)) : pi σ Q = piOn₂ σ (univ σ []) (univ σ Q) := rfl
 
 theorem mem_piOn :
     r ∈ piOn σ U ↔ (∃ i ∈ instances σ U, r ∈ instRules σ.alg.bounds U i) ∨
@@ -313,5 +313,202 @@ theorem piOn_live_twin {b : N} {p : Pol} {a : Item N} (h : r ∈ piOn σ U)
     cases hh
 
 end Shape
+
+/-! ## Queries evaluated above `Σ`
+
+`pi σ Q` is `piOn₂ σ (univ σ []) (univ σ Q)`: the rules of `piOn σ (univ σ Q)` less those whose head
+lies over `U(Σ, ∅)` and one of whose premises does not (item 14, Atoms). `mem_piOn₂_iff` states this,
+and every fact of `piOn` that speaks of the rules a program holds, not of the rules it lacks, carries
+over through `piOn₂_sub`. -/
+
+/-- Filtering the alternatives more strictly leaves fewer choices. -/
+theorem choices_filter_mono {α : Type} {p q : List α → Bool}
+    (hpq : ∀ alt, p alt = true → q alt = true) :
+    ∀ (L : List (List (List α))) {ps : List α}, ps ∈ choices (L.map fun alts => alts.filter p) →
+      ps ∈ choices (L.map fun alts => alts.filter q)
+  | [], _, h => h
+  | alts :: rest, _, h => by
+    simp only [List.map_cons] at h ⊢
+    obtain ⟨alt, halt, hps⟩ := List.mem_flatMap.mp h
+    obtain ⟨qs, hqs, rfl⟩ := List.mem_map.mp hps
+    obtain ⟨halt, hp⟩ := List.mem_filter.mp halt
+    exact List.mem_flatMap.mpr ⟨alt, List.mem_filter.mpr ⟨halt, hpq alt hp⟩,
+      List.mem_map.mpr ⟨qs, choices_filter_mono hpq rest hqs, rfl⟩⟩
+
+/-- A choice whose elements all satisfy `g` is a choice among the alternatives that satisfy `g`. -/
+theorem choices_filter_all {α : Type} {p : List α → Bool} {g : α → Bool} :
+    ∀ (L : List (List (List α))) {ps : List α}, ps ∈ choices (L.map fun alts => alts.filter p) →
+      (∀ x ∈ ps, g x = true) →
+      ps ∈ choices (L.map fun alts => alts.filter fun alt => p alt && alt.all g)
+  | [], _, h, _ => h
+  | alts :: rest, _, h, hg => by
+    simp only [List.map_cons] at h ⊢
+    obtain ⟨alt, halt, hps⟩ := List.mem_flatMap.mp h
+    obtain ⟨qs, hqs, rfl⟩ := List.mem_map.mp hps
+    obtain ⟨halt, hp⟩ := List.mem_filter.mp halt
+    refine List.mem_flatMap.mpr ⟨alt, List.mem_filter.mpr ⟨halt, ?_⟩, List.mem_map.mpr
+      ⟨qs, choices_filter_all rest hqs fun x hx => hg x (List.mem_append_right _ hx), rfl⟩⟩
+    rw [hp, Bool.true_and, List.all_eq_true]
+    exact fun x hx => hg x (List.mem_append_left _ hx)
+
+section Strata
+
+variable [DecidableEq N]
+
+/-- The rules of `instRules₂` are rules of `instRules`. -/
+theorem instRules₂_sub {Bs : List N} {U₀ U : List (Item N)} {i : Inst N} {r : Rule (PiAtom N)}
+    (h : r ∈ instRules₂ Bs U₀ U i) : r ∈ instRules Bs U i := by
+  unfold instRules₂ at h
+  cases ha : memB i.a U₀ <;> simp only [ha, Bool.cond_true, Bool.cond_false] at h
+  · exact h
+  · obtain ⟨hb, haU, ps, hps, hr⟩ := mem_instRules.mp h
+    refine mem_instRules.mpr ⟨hb, (List.mem_filter.mp haU).1, ps, ?_, hr⟩
+    unfold Inst.usable at hps ⊢
+    refine choices_filter_mono (fun alt halt => ?_) _ hps
+    rw [List.all_eq_true] at halt ⊢
+    intro pr hpr
+    have h := halt pr hpr
+    unfold Prem.inRange at h ⊢
+    rw [Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, memB_iff.mpr (List.mem_filter.mp (memB_iff.mp h.2)).1⟩
+
+/-- A rule of `instRules` whose premises lie over `U₀` when its conclusion does is a rule of
+`instRules₂`. -/
+theorem instRules₂_mem {Bs : List N} {U₀ U : List (Item N)} {i : Inst N} {r : Rule (PiAtom N)}
+    (h : r ∈ instRules Bs U i) (hlow : i.a ∈ U₀ → ∀ y ∈ r.pos, y.item ∈ U₀) :
+    r ∈ instRules₂ Bs U₀ U i := by
+  unfold instRules₂
+  cases ha : memB i.a U₀ <;> simp only [Bool.cond_true, Bool.cond_false]
+  · exact h
+  · obtain ⟨hb, haU, ps, hps, hr⟩ := mem_instRules.mp h
+    have hps₀ : ∀ pr ∈ ps, (fun pr : Prem N => memB pr.a U₀) pr = true := by
+      intro pr hpr
+      apply memB_iff.mpr
+      have hl := hlow (memB_iff.mp ha)
+      rcases hr with rfl | rfl
+      · have h' := hl pr.recAtom (List.mem_map_of_mem hpr)
+        rwa [Prem.recAtom_item] at h'
+      · exact hl pr.liveAtom (List.mem_map_of_mem hpr)
+    refine mem_instRules.mpr ⟨hb, List.mem_filter.mpr ⟨haU, ha⟩, ps, ?_, hr⟩
+    unfold Inst.usable at hps ⊢
+    refine choices_filter_mono (fun alt halt => ?_) _ (choices_filter_all _ hps hps₀)
+    rw [Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at halt
+    rw [List.all_eq_true]
+    intro pr hpr
+    have h1 := halt.1 pr hpr
+    unfold Prem.inRange at h1 ⊢
+    rw [Bool.and_eq_true] at h1 ⊢
+    exact ⟨h1.1, memB_iff.mpr (List.mem_filter.mpr ⟨memB_iff.mp h1.2, halt.2 pr hpr⟩)⟩
+
+/-- With equal strata, `instRules₂` is `instRules`. -/
+theorem instRules₂_self (Bs : List N) (U : List (Item N)) : instRules₂ Bs U U = instRules Bs U := by
+  funext i
+  unfold instRules₂
+  have hf : (U.filter fun a => memB a U) = U :=
+    List.filter_eq_self.mpr fun a ha => memB_iff.mpr ha
+  rw [hf, Bool.cond_self]
+
+variable [Ord N] {σ : State N} {U₀ U : List (Item N)} {r : Rule (PiAtom N)}
+
+/-- With equal strata, `piOn₂` is `piOn`: in particular `pi σ []` is `piOn σ (univ σ [])`. -/
+theorem piOn₂_self (σ : State N) (U : List (Item N)) : piOn₂ σ U U = piOn σ U := by
+  unfold piOn₂ piOn
+  rw [instRules₂_self]
+
+theorem pi_nil (σ : State N) : pi σ [] = piOn σ (univ σ []) := piOn₂_self σ _
+
+theorem mem_piOn₂ :
+    r ∈ piOn₂ σ U₀ U ↔ (∃ i ∈ instances σ U, r ∈ instRules₂ σ.alg.bounds U₀ U i) ∨
+      r ∈ collRules σ.alg.bounds U ∨ r ∈ obsRules σ.alg U := by
+  unfold piOn₂
+  rw [List.mem_append, List.mem_append, List.mem_flatMap, or_assoc]
+
+/-- **Stratified queries.** The rules of `piOn₂ σ U₀ U` are the rules of `piOn σ U` whose positive
+premises lie over `U₀` when their head does. -/
+theorem mem_piOn₂_iff :
+    r ∈ piOn₂ σ U₀ U ↔ r ∈ piOn σ U ∧ (r.head.item ∈ U₀ → ∀ y ∈ r.pos, y.item ∈ U₀) := by
+  constructor
+  · intro h
+    rcases mem_piOn₂.mp h with ⟨i, hi, hr⟩ | hr | hr
+    · refine ⟨mem_piOn.mpr (Or.inl ⟨i, hi, instRules₂_sub hr⟩), fun hh y hy => ?_⟩
+      have hia : i.a ∈ U₀ := by
+        obtain ⟨_, _, ps, _, hr'⟩ := mem_instRules.mp (instRules₂_sub hr)
+        rcases hr' with rfl | rfl <;> exact hh
+      unfold instRules₂ at hr
+      rw [memB_iff.mpr hia, Bool.cond_true] at hr
+      obtain ⟨_, _, ps, hps, rfl | rfl⟩ := mem_instRules.mp hr
+      · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
+        rw [Prem.recAtom_item]
+        exact memB_iff.mp (List.mem_filter.mp (inRange_of_mem_choices hps pr hpr).2).2
+      · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
+        exact memB_iff.mp (List.mem_filter.mp (inRange_of_mem_choices hps pr hpr).2).2
+    · refine ⟨mem_piOn.mpr (Or.inr (Or.inl hr)), fun hh y hy => ?_⟩
+      obtain ⟨b, _, a, _, rfl⟩ := mem_collRules.mp hr
+      rcases List.mem_cons.mp hy with rfl | hy
+      · exact hh
+      · rw [List.mem_singleton.mp hy]
+        exact hh
+    · refine ⟨mem_piOn.mpr (Or.inr (Or.inr hr)), fun hh y hy => ?_⟩
+      obtain ⟨b, _, a, _, b', _, _, rfl⟩ := mem_obsRules.mp hr
+      rw [List.mem_singleton.mp hy]
+      exact hh
+  · rintro ⟨h, hlow⟩
+    rcases mem_piOn.mp h with ⟨i, hi, hr⟩ | hr | hr
+    · refine mem_piOn₂.mpr (Or.inl ⟨i, hi, instRules₂_mem hr fun ha => hlow ?_⟩)
+      obtain ⟨_, _, ps, _, rfl | rfl⟩ := mem_instRules.mp hr <;> exact ha
+    · exact mem_piOn₂.mpr (Or.inr (Or.inl hr))
+    · exact mem_piOn₂.mpr (Or.inr (Or.inr hr))
+
+/-- Every rule of `piOn₂ σ U₀ U` is a rule of `piOn σ U`. -/
+theorem piOn₂_sub (h : r ∈ piOn₂ σ U₀ U) : r ∈ piOn σ U := (mem_piOn₂_iff.mp h).1
+
+/-- A rule of `piOn σ U` whose positive premises lie over `U₀` when its head does is a rule of
+`piOn₂ σ U₀ U`. -/
+theorem piOn₂_mem (h : r ∈ piOn σ U) (hlow : r.head.item ∈ U₀ → ∀ y ∈ r.pos, y.item ∈ U₀) :
+    r ∈ piOn₂ σ U₀ U :=
+  mem_piOn₂_iff.mpr ⟨h, hlow⟩
+
+/-- A rule of `piOn₂ σ U₀ U` whose head lies over `U₀` has every premise over `U₀`, its negative
+premise included. -/
+theorem piOn₂_lower (h : r ∈ piOn₂ σ U₀ U) (hh : r.head.item ∈ U₀) :
+    ∀ y ∈ r.pos ++ r.neg, y.item ∈ U₀ := by
+  intro y hy
+  rcases List.mem_append.mp hy with hy | hy
+  · exact (mem_piOn₂_iff.mp h).2 hh y hy
+  · rcases piOn_neg (piOn₂_sub h) with hn | ⟨b, p, a, hha, hn⟩
+    · rw [hn] at hy
+      cases hy
+    · rw [hn, List.mem_singleton] at hy
+      subst hy
+      rw [hha] at hh
+      exact hh
+
+/-- A rule of `pi σ Q` is a rule of `piOn σ (univ σ Q)`. -/
+theorem pi_sub {Q : List (Item N)} (h : r ∈ pi σ Q) : r ∈ piOn σ (univ σ Q) := piOn₂_sub h
+
+theorem piOn₂_coll_mem {b : N} {a : Item N} (hb : b ∈ σ.alg.bounds) (ha : a ∈ U) :
+    (⟨.coll b a, [.record b .pos a, .record b .neg a], []⟩ : Rule (PiAtom N)) ∈ piOn₂ σ U₀ U :=
+  mem_piOn₂.mpr (Or.inr (Or.inl (mem_collRules.mpr ⟨b, hb, a, ha, rfl⟩)))
+
+theorem piOn₂_obs_mem {b b' : N} {a : Item N} (hb : b ∈ σ.alg.bounds) (hb' : b' ∈ σ.alg.bounds)
+    (hr : σ.alg.refines b' b = true) (ha : a ∈ U) :
+    (⟨.obs b a, [.coll b' a], []⟩ : Rule (PiAtom N)) ∈ piOn₂ σ U₀ U :=
+  mem_piOn₂.mpr (Or.inr (Or.inr (mem_obsRules.mpr ⟨b, hb, a, ha, b', hb', hr, rfl⟩)))
+
+/-- `piOn_live_twin` for `piOn₂`: the `rec` twin of a `live` rule has the same premises, so it
+survives the stratification whenever the `live` rule does. -/
+theorem piOn₂_live_twin {b : N} {p : Pol} {a : Item N} (h : r ∈ piOn₂ σ U₀ U)
+    (hh : r.head = .live b p a) :
+    ∃ ps : List (Prem N), (∀ pr ∈ ps, pr.b ∈ σ.alg.bounds ∧ pr.a ∈ U) ∧
+      r.pos = ps.map Prem.liveAtom ∧ r.neg = [.obs b a] ∧
+      (⟨.record b p a, ps.map Prem.recAtom, []⟩ : Rule (PiAtom N)) ∈ piOn₂ σ U₀ U := by
+  obtain ⟨ps, hrange, hps, hneg, htwin⟩ := piOn_live_twin (piOn₂_sub h) hh
+  refine ⟨ps, hrange, hps, hneg, piOn₂_mem htwin fun ha y hy => ?_⟩
+  have hlow := (mem_piOn₂_iff.mp h).2 (by rw [hh]; exact ha)
+  obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
+  rw [Prem.recAtom_item]
+  exact hlow pr.liveAtom (by rw [hps]; exact List.mem_map_of_mem hpr)
+
+end Strata
 
 end ULFormal.Pi

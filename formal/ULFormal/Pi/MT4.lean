@@ -26,18 +26,21 @@ it by evaluation:
   collision on `(B₂, A)` does not obstruct `(B₁, A)`. Both are one-step statements about the rules
   of `Π(Σ)` and hold in every state; they do not exclude a record reaching `B₁` from `B₂` in several
   steps, through a common ancestor or a witnessed cover.
-* **Part 3** — `piOn_mt4_selective_survival`, and `pi_mt4_selective_survival` over `U(Σ, Q)`:
+* **Part 3** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified
+  program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
   `B₂`, `Σ₀` has no `Collision`, the universe has the same items, and no witnessed cover of a
   boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`). Then whatever rules of
   `Π(Σ₀)` whose heads lie on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`)
-  derive is true for `Σ₀` and stays true for `Σ₁`. The proof is `piOn_addObs_local`: an atom other
+  derive is true for `Σ₀` and stays true for `Σ₁`. The proof is `piOn₂_addObs_local`: an atom other
   than `obs` that `Σ₁` newly derives lies at or below `B₂`, so `Σ₁` has no `Collision` elsewhere
-  (`piOn_addObs_coll_false`), and no node of the derivation is obstructed.
-  `pi_mt4_selective_survival_closed` meets the universe condition when the items of the new
-  observations already belong to `U(Σ₀, Q)` and both universes are closed, as `evalPi` checks: the
+  (`piOn₂_addObs_coll_false`), and no node of the derivation is obstructed.
+  `pi_mt4_selective_survival_closed` meets the universe conditions when the items of the new
+  observations already belong to `U(Σ₀, ∅)` and the universes are closed, as `evalPi` checks: the
   items are the same, though `univ` may list them in another order (`univ_addObs_sameMem`), and
-  `Π(Σ)` and its well-founded model depend only on them (`piOn_congr`, `isWFM_congr`).
+  `Π(Σ)` and its well-founded model depend only on them (`piOn₂_congr`, `isWFM_congr`). It asks
+  for `U(Σ₀, ∅)`, not `U(Σ₀, Q)`, by the maintainer's ruling of 2026-11-30: an observation of an
+  item that was only queried moves it into the lower stratum, which changes the instances.
 -/
 
 namespace ULFormal.Pi
@@ -114,8 +117,8 @@ theorem pi_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     {y : PiAtom N} (hy : y ∈ r.pos) :
     σ.alg.refines y.bnd r.head.bnd = true ∨ σ.alg.refines r.head.bnd y.bnd = true ∨
       y.bnd = r.head.bnd := by
-  have hhb := (piOn_atoms hr r.head (List.mem_cons_self ..)).1
-  rcases piOn_pos_flow hr hy with hf | ⟨b, a, hh, _, hyb⟩
+  have hhb := (piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)).1
+  rcases piOn_pos_flow (pi_sub hr) hy with hf | ⟨b, a, hh, _, hyb⟩
   · exact hf.related hhb hmeet hcells
   · rw [hh]
     exact Or.inl hyb
@@ -128,13 +131,13 @@ theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.T
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     (hh : σ.alg.refines r.head.bnd b₁ = true) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ := by
-  have hhb := (piOn_atoms hr r.head (List.mem_cons_self ..)).1
+  have hhb := (piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)).1
   -- A boundary of `𝔅(Σ)` below `B₁` is not `B₂`, and no boundary below `B₁` refines `B₂`.
   have hnot : ∀ c ∈ σ.alg.bounds, σ.alg.refines c b₁ = true → σ.alg.refines c b₂ = true → False :=
     hdisj _ hb₁ _ hb₂ h12
   intro y hy hyb
   rcases List.mem_append.mp hy with hy | hy
-  · have hyB := (piOn_atoms hr y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
+  · have hyB := (piOn_atoms (pi_sub hr) y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
     rcases pi_premise_meets hr hmeet hcells hy with h | h | h
     · -- `B₂ ⊑ bh ⊑ B₁`.
       rw [hyb] at h hyB
@@ -145,7 +148,7 @@ theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.T
     · rw [hyb] at h
       rw [← h] at hh
       exact hnot b₂ hb₂ hh (hrefl _ hb₂)
-  · rcases piOn_neg hr with hn | ⟨b, p, a, hrh, hn⟩
+  · rcases piOn_neg (pi_sub hr) with hn | ⟨b, p, a, hrh, hn⟩
     · rw [hn] at hy
       exact absurd hy List.not_mem_nil
     · rw [hn, List.mem_singleton] at hy
@@ -281,6 +284,43 @@ theorem piOn_sub_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) : r ∈ piOn
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr h)
 
+/-- `mem_piOn_addObs` for `piOn₂`: the lower stratum `U₀` is the same for both states. -/
+theorem mem_piOn₂_addObs {U₀ : List (Item N)} {r : Rule (PiAtom N)}
+    (h : r ∈ piOn₂ (σ.addObs extra) U₀ U) : r ∈ piOn₂ σ U₀ U ∨ ∃ o ∈ extra, r.head.bnd = o.b := by
+  obtain ⟨h, hlow⟩ := mem_piOn₂_iff.mp h
+  rcases mem_piOn_addObs h with h | h
+  · exact Or.inl (piOn₂_mem h hlow)
+  · exact Or.inr h
+
+theorem piOn₂_sub_addObs {U₀ : List (Item N)} {r : Rule (PiAtom N)} (h : r ∈ piOn₂ σ U₀ U) :
+    r ∈ piOn₂ (σ.addObs extra) U₀ U := by
+  obtain ⟨h, hlow⟩ := mem_piOn₂_iff.mp h
+  exact piOn₂_mem (piOn_sub_addObs h) hlow
+
+/-- **Locality**, for `piOn₂`. -/
+theorem piOn₂_addObs_local {U₀ : List (Item N)} (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
+    {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true) {y : PiAtom N}
+    (hy : Derivable (piOn₂ (σ.addObs extra) U₀ U) [] y) :
+    (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn₂ σ U₀ U) [] y := by
+  refine Derivable.least (S := fun y =>
+    (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn₂ σ U₀ U) [] y) ?_ hy
+  intro r hr _ ih hno hnb
+  rcases mem_piOn₂_addObs hr with hr0 | ⟨o, ho, he⟩
+  · refine .rule r hr0 (fun _ _ h => nomatch h) fun y hy => ?_
+    have hr1 := piOn₂_sub hr0
+    have hbh := (piOn_atoms hr1 r.head (List.mem_cons_self ..)).1
+    have hbp := (piOn_atoms hr1 y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
+    refine ih y hy (fun b a he => piOn_obs_not_pos hr1 (he ▸ hy)) ?_
+    cases hyb : σ.alg.refines y.bnd b₂
+    · rfl
+    · rcases piOn_pos_flow hr1 hy with hf | ⟨b, a, hh, _, _⟩
+      · rw [hf.below hbh hbp hb₂ htrans hmeet hcov hyb] at hnb
+        cases hnb
+      · exact absurd hh (hno b a)
+  · rw [he, hextra o ho] at hnb
+    cases hnb
+
 /-- **Locality.** Under the laws used, an atom other than `obs` that is derivable in `Π(Σ₁)`, read
 with every `not obs(…)` satisfied, on a boundary not at or below `B₂` is derivable so in `Π(Σ₀)`,
 when `Σ₁` adds to `Σ₀` only observations at or below `B₂`. -/
@@ -289,37 +329,46 @@ theorem piOn_addObs_local (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true) {y : PiAtom N}
     (hy : Derivable (piOn (σ.addObs extra) U) [] y) :
     (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn σ U) [] y := by
-  refine Derivable.least (S := fun y =>
-    (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn σ U) [] y) ?_ hy
-  intro r hr _ ih hno hnb
-  rcases mem_piOn_addObs hr with hr0 | ⟨o, ho, he⟩
-  · refine .rule r hr0 (fun _ _ h => nomatch h) fun y hy => ?_
-    have hbh := (piOn_atoms hr0 r.head (List.mem_cons_self ..)).1
-    have hbp := (piOn_atoms hr0 y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
-    refine ih y hy (fun b a he => piOn_obs_not_pos hr0 (he ▸ hy)) ?_
-    cases hyb : σ.alg.refines y.bnd b₂
-    · rfl
-    · rcases piOn_pos_flow hr0 hy with hf | ⟨b, a, hh, _, _⟩
-      · rw [hf.below hbh hbp hb₂ htrans hmeet hcov hyb] at hnb
-        cases hnb
-      · exact absurd hh (hno b a)
-  · rw [he, hextra o ho] at hnb
-    cases hnb
+  rw [← piOn₂_self (σ.addObs extra) U] at hy
+  rw [← piOn₂_self σ U]
+  exact piOn₂_addObs_local htrans hmeet hcov hb₂ hextra hy
 
-/-- With `Σ₀` collision-free, every rule of `Π(Σ₀)` survives the reduct by the atoms of its model
-that are not false, so its derivations with every `not obs(…)` satisfied give true atoms. -/
-theorem piOn_tru_of_collision_free {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ U) M)
-    (hcf : ∀ b a, M.fls (.coll b a)) {x : PiAtom N} (hx : Derivable (piOn σ U) [] x) : M.tru x := by
+/-- With no `coll` atom true or undefined, every rule of a program whose rules are rules of
+`Π(Σ)` survives the reduct by the atoms of its model that are not false, so its derivations with
+every `not obs(…)` satisfied give true atoms. -/
+theorem tru_of_collision_free {P : Program (PiAtom N)}
+    (hP : ∀ r ∈ P, r ∈ piOn σ U) {M : Interp (PiAtom N)} (hM : IsWFM P M)
+    (hcf : ∀ b a, M.fls (.coll b a)) {x : PiAtom N} (hx : Derivable P [] x) : M.tru x := by
   have hobs : ∀ b a, M.fls (.obs b a) := fun b a =>
     mt1_unsupported_false hM fun _ hr hh => by
-      obtain ⟨b', _, _, hpos, _⟩ := piOn_obs hr hh
+      obtain ⟨b', _, _, hpos, _⟩ := piOn_obs (hP _ hr) hh
       exact Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, hcf b' a⟩
-  have hall : ∀ r ∈ piOn σ U, r.Allowed (wfs (piOn σ U)).2 := fun r hr y hy hyK => by
-    obtain ⟨b, a, rfl⟩ := piOn_neg_obs hr hy
+  have hall : ∀ r ∈ P, r.Allowed (wfs P).2 := fun r hr y hy hyK => by
+    obtain ⟨b, a, rfl⟩ := piOn_neg_obs (hP r hr) hy
     have h := hobs b a
     rw [hM.eq_wfsInterp] at h
     exact h hyK
   exact hM.tru_iff_derivable.mpr (hx.of_allowed hall)
+
+/-- With `Σ₀` collision-free, every rule of `Π(Σ₀)` survives the reduct by the atoms of its model
+that are not false, so its derivations with every `not obs(…)` satisfied give true atoms. -/
+theorem piOn_tru_of_collision_free {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ U) M)
+    (hcf : ∀ b a, M.fls (.coll b a)) {x : PiAtom N} (hx : Derivable (piOn σ U) [] x) : M.tru x :=
+  tru_of_collision_free (fun _ h => h) hM hcf hx
+
+/-- `piOn_addObs_coll_false` for `piOn₂`. -/
+theorem piOn₂_addObs_coll_false {U₀ : List (Item N)} (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
+    {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn₂ σ U₀ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
+    (hM₁ : IsWFM (piOn₂ (σ.addObs extra) U₀ U) M₁) {b : N} (hb : σ.alg.refines b b₂ = false)
+    (a : Item N) : M₁.fls (.coll b a) := by
+  have hfls : ¬ M₁.fls (.coll b a) → False := fun hn => by
+    have hd := hM₁.derivable_of_not_fls hn
+    have hd0 := piOn₂_addObs_local htrans hmeet hcov hb₂ hextra hd (fun _ _ h => nomatch h) hb
+    exact hM₀.consistent _ (tru_of_collision_free (fun _ h => piOn₂_sub h) hM₀ hcf hd0) (hcf b a)
+  rw [hM₁.eq_wfsInterp] at hfls ⊢
+  exact fun hx => hfls fun hn => hn hx
 
 /-- With `Σ₀` collision-free, `Σ₁` holds no `Collision` on a boundary that is not at or below
 `B₂`. -/
@@ -329,12 +378,47 @@ theorem piOn_addObs_coll_false (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBel
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn σ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn (σ.addObs extra) U) M₁) {b : N} (hb : σ.alg.refines b b₂ = false)
     (a : Item N) : M₁.fls (.coll b a) := by
-  have hfls : ¬ M₁.fls (.coll b a) → False := fun hn => by
-    have hd := hM₁.derivable_of_not_fls hn
-    have hd0 := piOn_addObs_local htrans hmeet hcov hb₂ hextra hd (fun _ _ h => nomatch h) hb
-    exact hM₀.consistent _ (piOn_tru_of_collision_free hM₀ hcf hd0) (hcf b a)
-  rw [hM₁.eq_wfsInterp] at hfls ⊢
-  exact fun hx => hfls fun hn => hn hx
+  rw [← piOn₂_self σ U] at hM₀
+  rw [← piOn₂_self (σ.addObs extra) U] at hM₁
+  exact piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ hb a
+
+/-- **MT-4 (3) for `piOn₂`.** The statement of `piOn_mt4_selective_survival` below, for the
+stratified program, when both states share the lower stratum `U₀` as well as the universe `U`. -/
+theorem piOn₂_mt4_selective_survival {U₀ : List (Item N)} (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
+    {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn₂ σ U₀ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
+    (hM₁ : IsWFM (piOn₂ (σ.addObs extra) U₀ U) M₁) {π : Program (PiAtom N)}
+    (hπ : ∀ r ∈ π, r ∈ piOn₂ σ U₀ U) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
+    {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
+  -- Every `obs` atom on a node of `π` is false for `Σ₁`.
+  have hobs : ∀ r ∈ π, ∀ y ∈ r.neg, M₁.fls y := fun r hr y hy => by
+    rcases piOn_neg (piOn₂_sub (hπ r hr)) with hn | ⟨b, p, a, hh, hn⟩
+    · rw [hn] at hy
+      exact absurd hy List.not_mem_nil
+    rw [hn, List.mem_singleton] at hy
+    subst hy
+    have hcl : σ.alg.Clear b₂ b := by
+      have h := hclear r hr
+      rw [hh] at h
+      exact h
+    refine mt1_unsupported_false hM₁ fun r' hr' hh' => ?_
+    obtain ⟨b', hb', hbb', hpos, _⟩ := piOn_obs (piOn₂_sub hr') hh'
+    refine Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, ?_⟩
+    refine piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ ?_ a
+    cases hb'₂ : σ.alg.refines b' b₂
+    · rfl
+    · exact absurd (hcl b' hb' hbb' hb'₂) id
+  have hall : ∀ r ∈ π, r.Allowed (wfs (piOn₂ (σ.addObs extra) U₀ U)).2 := fun r hr y hy hyK => by
+    have h := hobs r hr y hy
+    rw [hM₁.eq_wfsInterp] at h
+    exact h hyK
+  refine ⟨tru_of_collision_free (fun _ h => piOn₂_sub h) hM₀ hcf ?_, hM₁.tru_iff_derivable.mpr ?_⟩
+  · exact Derivable.least (S := Derivable (piOn₂ σ U₀ U) []) (fun r hr _ ih =>
+      .rule r (hπ r hr) (fun _ _ h => nomatch h) ih) hx
+  · exact Derivable.least
+      (S := Derivable (piOn₂ (σ.addObs extra) U₀ U) (wfs (piOn₂ (σ.addObs extra) U₀ U)).2)
+      (fun r hr _ ih => .rule r (piOn₂_sub_addObs (hπ r hr)) (hall r hr) ih) hx
 
 /-- **MT-4 (3) for `Π(Σ)`, selective survival.** Let `Σ₁` add to `Σ₀` observations, of either
 polarity, on boundaries at or below `B₂`, over the same universe `U`, and suppose the laws used
@@ -350,48 +434,36 @@ theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
     (hM₁ : IsWFM (piOn (σ.addObs extra) U) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ piOn σ U) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
-  -- Every `obs` atom on a node of `π` is false for `Σ₁`.
-  have hobs : ∀ r ∈ π, ∀ y ∈ r.neg, M₁.fls y := fun r hr y hy => by
-    rcases piOn_neg (hπ r hr) with hn | ⟨b, p, a, hh, hn⟩
-    · rw [hn] at hy
-      exact absurd hy List.not_mem_nil
-    rw [hn, List.mem_singleton] at hy
-    subst hy
-    have hcl : σ.alg.Clear b₂ b := by
-      have h := hclear r hr
-      rw [hh] at h
-      exact h
-    refine mt1_unsupported_false hM₁ fun r' hr' hh' => ?_
-    obtain ⟨b', hb', hbb', hpos, _⟩ := piOn_obs hr' hh'
-    refine Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, ?_⟩
-    refine piOn_addObs_coll_false htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ ?_ a
-    cases hb'₂ : σ.alg.refines b' b₂
-    · rfl
-    · exact absurd (hcl b' hb' hbb' hb'₂) id
-  have hall : ∀ r ∈ π, r.Allowed (wfs (piOn (σ.addObs extra) U)).2 := fun r hr y hy hyK => by
-    have h := hobs r hr y hy
-    rw [hM₁.eq_wfsInterp] at h
-    exact h hyK
-  refine ⟨piOn_tru_of_collision_free hM₀ hcf ?_, hM₁.tru_iff_derivable.mpr ?_⟩
-  · exact Derivable.least (S := Derivable (piOn σ U) []) (fun r hr _ ih =>
-      .rule r (hπ r hr) (fun _ _ h => nomatch h) ih) hx
-  · exact Derivable.least (S := Derivable (piOn (σ.addObs extra) U) (wfs (piOn (σ.addObs extra) U)).2)
-      (fun r hr _ ih => .rule r (piOn_sub_addObs (hπ r hr)) (hall r hr) ih) hx
+  rw [← piOn₂_self σ U] at hM₀ hπ
+  rw [← piOn₂_self (σ.addObs extra) U] at hM₁
+  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ hπ hclear hx
+
+/-- Lower strata and universes with the same items give `piOn₂` the same rules. -/
+theorem piOn₂_congr {U₀ U₀' U' : List (Item N)} (h₀ : SameMem U₀ U₀') (h : SameMem U U') :
+    SameMem (piOn₂ σ U₀ U) (piOn₂ σ U₀' U') := fun r => by
+  rw [mem_piOn₂_iff, mem_piOn₂_iff]
+  constructor
+  · rintro ⟨hr, hlow⟩
+    exact ⟨(piOn_congr h σ r).mp hr, fun hh y hy => (h₀ _).mp (hlow ((h₀ _).mpr hh) y hy)⟩
+  · rintro ⟨hr, hlow⟩
+    exact ⟨(piOn_congr h σ r).mpr hr, fun hh y hy => (h₀ _).mpr (hlow ((h₀ _).mp hh) y hy)⟩
 
 /-- **MT-4 (3) for `pi σ Q`.** The same over `U(Σ₀, Q)`, when `U(Σ₁, Q)` has the same items as
-`U(Σ₀, Q)`, in whatever order: `Π(Σ₁)` then has the rules of `piOn Σ₁ U(Σ₀, Q)` (`piOn_congr`)
-and so its well-founded model (`isWFM_congr`). -/
+`U(Σ₀, Q)` and `U(Σ₁, ∅)` the same items as `U(Σ₀, ∅)`, in whatever order: `Π(Σ₁)` then has the
+rules of `piOn₂ Σ₁ U(Σ₀, ∅) U(Σ₀, Q)` (`piOn₂_congr`) and so its well-founded model
+(`isWFM_congr`). Queries are evaluated above `Σ`, so the lower stratum `U(Σ, ∅)` decides which
+rule instances exist, and both states must share it. -/
 theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
+    (hU₀ : SameMem (univ (σ.addObs extra) []) (univ σ []))
     (hU : SameMem (univ (σ.addObs extra) Q) (univ σ Q))
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (pi σ Q) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
-  unfold pi at hM₀ hM₁ hπ
-  have hM₁' := (isWFM_congr (piOn_congr hU (σ.addObs extra))).mp hM₁
-  exact piOn_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁' hπ hclear hx
+  have hM₁' := (isWFM_congr (piOn₂_congr (σ := σ.addObs extra) hU₀ hU)).mp hM₁
+  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁' hπ hclear hx
 
 omit [DecidableEq N] [Ord N] in
 theorem mem_tracked_addObs {x : Item N} :
@@ -421,18 +493,25 @@ theorem univ_addObs_sameMem {Q : List (Item N)} (hc₀ : universeClosed σ Q = t
     · exact List.mem_append_right _ hx
 
 /-- **MT-4 (3) for `pi σ Q`, for states that `evalPi` accepts.** The same when the items of `extra`
-already belong to `U(Σ₀, Q)` and both universes are closed (`univ_addObs_sameMem`). -/
+already belong to `U(Σ₀, ∅)` and the four universes are closed, as `evalPi` checks: then
+`U(Σ₁, ∅)` has the items of `U(Σ₀, ∅)` and `U(Σ₁, Q)` those of `U(Σ₀, Q)`
+(`univ_addObs_sameMem`). The premise asks for `U(Σ₀, ∅)`, not `U(Σ₀, Q)`, by the maintainer's
+ruling of 2026-11-30 on `audit-query-conservativity-cycles`: an observation of an item that was only
+queried moves it into the lower stratum and changes which rule instances exist. That is a limit of
+this proof, not a known counterexample. With `Q = []` the two premises are one. -/
 theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
-    (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ Q) (hc₀ : universeClosed σ Q = true)
+    (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ []) (hn₀ : universeClosed σ [] = true)
+    (hn₁ : universeClosed (σ.addObs extra) [] = true) (hc₀ : universeClosed σ Q = true)
     (hc₁ : universeClosed (σ.addObs extra) Q = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (pi σ Q) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x :=
-  pi_mt4_selective_survival htrans hmeet hcov hb₂ hextra (univ_addObs_sameMem hc₀ hc₁ hitems) hM₀
-    hcf hM₁ hπ hclear hx
+  pi_mt4_selective_survival htrans hmeet hcov hb₂ hextra (univ_addObs_sameMem hn₀ hn₁ hitems)
+    (univ_addObs_sameMem hc₀ hc₁ fun o ho => univ_nil_sub hc₀ _ (hitems o ho)) hM₀ hcf hM₁ hπ
+    hclear hx
 
 end Survival
 

@@ -288,6 +288,14 @@ theorem univ_sub_univ {σ σ' : State N} {Q Q' : List (Item N)} (halg : σ'.alg 
     ∀ a ∈ univ σ' Q', a ∈ univ σ Q :=
   univ_sub_of_closed hroots fun a ha b hb => univ_closed hc a ha b (halg ▸ hb)
 
+/-- **`U(Σ, ∅)` lies in a closed `U(Σ, Q)`.** -/
+theorem univ_nil_sub {σ : State N} {Q : List (Item N)} (hc : universeClosed σ Q = true) :
+    ∀ a ∈ univ σ [], a ∈ univ σ Q :=
+  univ_sub_univ rfl hc fun a ha => by
+    obtain ⟨x, hx, rfl⟩ := mem_roots.mp ha
+    rw [List.append_nil] at hx
+    exact roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_left Q hx, rfl⟩)
+
 /-- **Two closed universes over one algebra whose roots lie in each other have the same items.** In
 particular `U(Σ, Q)` depends only on the members of its roots. -/
 theorem univ_sameMem {σ σ' : State N} {Q Q' : List (Item N)} (halg : σ'.alg = σ.alg)
