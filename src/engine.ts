@@ -688,6 +688,17 @@ export class InquiryEngine {
         `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
       );
     }
+    this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [item, ...requiredGrounds.map((dep) => dep.item)]);
+    // So do the covers it requires, target and cells, which every evaluation judges.
+    const declared = new Set(this.boundaries.nonEmptyBoundaries());
+    for (const cover of requiredCovers) {
+      const undeclared = [cover.boundary, ...cover.cells].find((b) => !declared.has(b));
+      if (undeclared !== undefined) {
+        throw new Error(
+          `Theorem "${theoremId}" names the boundary "${undeclared}" in a cover of "${cover.boundary}" it requires, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
+        );
+      }
+    }
     if (this.#usedTheoremIds.has(theoremId)) {
       throw new Error(`Theorem identifier "${theoremId}" is already used in this inquiry.`);
     }
@@ -722,6 +733,39 @@ export class InquiryEngine {
   ): { readonly handle: string; readonly item: Item } | undefined {
     this.#syncBoundaries();
     return this.#foreignHandle([item, ...requiredGrounds.map((dep) => dep.item)]);
+  }
+
+  /**
+   * The first boundary that one of `items` names outside 𝔅(Σ), the non-empty boundaries Σ declares,
+   * with its item, if any: the boundary of a congruence, the domain of a quantifier or the boundary
+   * of a reflection, at any depth, the items of a reflection's judgment included (core.md §2 item 7,
+   * audit-undeclared-boundary-references). The proof checker asks it of the items a derivation
+   * introduces (core.md §3 item 12).
+   */
+  undeclaredBoundary(items: readonly Item[]): { readonly boundary: string; readonly item: Item } | undefined {
+    this.#syncBoundaries();
+    return this.#undeclaredBoundary(items);
+  }
+
+  #undeclaredBoundary(items: readonly Item[]): { readonly boundary: string; readonly item: Item } | undefined {
+    const declared = new Set(this.boundaries.nonEmptyBoundaries());
+    for (const entry of items) {
+      const boundary = [...collectBoundaryRefs(entry)].find((b) => !declared.has(b));
+      if (boundary !== undefined) {
+        return { boundary, item: entry };
+      }
+    }
+    return undefined;
+  }
+
+  /** Refuse the transition `what` when one of `items` names a boundary outside 𝔅(Σ). */
+  #refuseUndeclaredBoundary(what: string, items: readonly Item[]): void {
+    const undeclared = this.#undeclaredBoundary(items);
+    if (undeclared !== undefined) {
+      throw new Error(
+        `${what} names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
+      );
+    }
   }
 
   /** The first handle that one of `items` names outside Dom(⊤_B), with its item, if any. */
@@ -832,6 +876,7 @@ export class InquiryEngine {
         `Incompatibility names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
       );
     }
+    this.#refuseUndeclaredBoundary("Incompatibility", [left, right]);
     const id = this.#claimConstraintId(constraintId, "incompatibility");
     this.#track(left);
     this.#track(right);
@@ -859,6 +904,7 @@ export class InquiryEngine {
         `Structural collapse names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
       );
     }
+    this.#refuseUndeclaredBoundary("Structural collapse", [item]);
     const id = this.#claimConstraintId(constraintId, "collapse");
     this.#track(item);
     this.#track(implies(item, bottom()));
@@ -1081,6 +1127,9 @@ export class InquiryEngine {
         );
       }
     }
+    // Both name only boundaries of 𝔅(Σ), so M2 never evaluates a domain that Σ does not declare
+    // (audit-undeclared-boundary-references).
+    this.#refuseUndeclaredBoundary("RefineBoundary", [req.originalUniversal, req.criterionItem]);
 
     // The request must name a relation of the universal, and the refinement must excise a handle:
     // RefineBoundary narrows the regime past a counterexample (core.md §2 item 7).
@@ -1554,6 +1603,7 @@ export class InquiryEngine {
         `Many-sorted observation: handle "${foreign}" of ${itemKey(item)} is not in Dom("${boundary}") (core.md §2 item 6).`,
       );
     }
+    this.#refuseUndeclaredBoundary("Observation", [item]);
     this.#track(item);
     const key = itemKey(item);
     this.#usedBaseIds.add(baseId);

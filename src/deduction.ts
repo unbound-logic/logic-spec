@@ -204,6 +204,19 @@ function isDefinedNonEmptyBoundary(boundaries: BoundarySystem, boundary: string)
   }
 }
 
+/**
+ * The refusal of a cover step whose cell is no boundary of 𝔅(Σ), if any: a cell names a boundary
+ * as the items of a derivation do (core.md §3 item 12, audit-undeclared-boundary-references), and
+ * the cover check would throw on an undeclared one.
+ */
+function undeclaredCellRefusal(boundaries: BoundarySystem, cells: readonly string[]): DerivationResult | undefined {
+  const cell = cells.find((c) => !isDefinedNonEmptyBoundary(boundaries, c));
+  if (cell === undefined) {
+    return undefined;
+  }
+  return { ok: false, violation: "invalid-boundary", reason: `Cover cell "${cell}" must be defined and non-empty.` };
+}
+
 function isAdmissibleTerm(
   boundaries: BoundarySystem,
   term: string,
@@ -574,6 +587,10 @@ function verifyRoot(
           };
         }
         const cells = node.cellProofs.map((cp) => cp.cell);
+        const cellRefusal = undeclaredCellRefusal(boundaries, cells);
+        if (cellRefusal !== undefined) {
+          return cellRefusal;
+        }
         // mutation-equivalent next-line ConditionalExpression `cells.length === 0` -> `false`: BoundarySystem.isWitnessedCover refuses an empty cell list for every target but ⊥_B, which the boundary check above refuses.
         if (cells.length === 0 || !boundaries.isWitnessedCover(node.boundary, cells)) {
           return {
@@ -692,6 +709,10 @@ function verifyRoot(
           };
         }
         const cells = node.cellProofs.map((cp) => cp.cell);
+        const cellRefusal = undeclaredCellRefusal(boundaries, cells);
+        if (cellRefusal !== undefined) {
+          return cellRefusal;
+        }
         // mutation-equivalent next-line ConditionalExpression `cells.length === 0` -> `false`: BoundarySystem.isWitnessedCover refuses an empty cell list for every target but ⊥_B, which the boundary check above refuses.
         if (cells.length === 0 || !boundaries.isWitnessedCover(node.boundary, cells)) {
           return {
@@ -1443,6 +1464,16 @@ export function verifyDerivation(
   // Stryker disable next-line StringLiteral: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
   mode: DeductionMode = "UL-Core",
 ): DerivationResult {
+  // A derivation names only boundaries of 𝔅(Σ) (core.md §3 item 12), refused before the evaluation
+  // below, which would throw on a cited item that names another (audit-undeclared-boundary-references).
+  const undeclared = engine.undeclaredBoundary(introducedItems(proof));
+  if (undeclared !== undefined) {
+    return {
+      ok: false,
+      violation: "invalid-boundary",
+      reason: `The derivation names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare.`,
+    };
+  }
   const snapshot = engine.evaluate(collectLiveGroundItems(proof));
   if (mode === "UL-Minimal" || mode === "UL-Intuitionistic") {
     if (!engine.monotoneOnly || !snapshot.isCollisionFree()) {
@@ -1493,6 +1524,45 @@ function proofNodes(proof: ProofNode): ProofNode[] {
     }
   };
   visit(proof);
+  return out;
+}
+
+/**
+ * The items a derivation takes as given rather than derives: a cited ground, the antecedent of
+ * `→I`, the side `∨I` adds, both sides of a cover disjunction, the domain constraint of `∀I` and the
+ * target of ex falso. Every other item of a derivation is one of these, a part or an instance of a
+ * premise's item, or matched against one: the template of `∀I` and `∃I`, the domain constraint of
+ * `∃I` and the item of `cover-glue` against what their premises derive. The boundaries a rule names
+ * outside its items, a quantifier's domain, a congruence's boundary in `equiv-refl` and a reflection's
+ * in `refl-intro`, are checked by the rule itself.
+ */
+function introducedItems(proof: ProofNode): readonly Item[] {
+  // Stryker disable next-line ArrayDeclaration: a seeded non-item names no boundary, so the search for an undeclared one passes over it.
+  const out: Item[] = [];
+  for (const node of proofNodes(proof)) {
+    switch (node.kind) {
+      case "live-ground":
+        out.push(node.item);
+        break;
+      case "implies-intro":
+        out.push(node.antecedent);
+        break;
+      case "or-intro":
+        out.push(node.other);
+        break;
+      case "or-cover-intro":
+        out.push(node.left, node.right);
+        break;
+      case "forall-intro":
+        if (node.domainConstraint !== undefined) {
+          out.push(node.domainConstraint);
+        }
+        break;
+      case "ex-falso-bottom":
+        out.push(node.target);
+        break;
+    }
+  }
   return out;
 }
 
