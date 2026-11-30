@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
-import { InquiryEngine } from "../src/engine.ts";
-import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or } from "../src/syntax.ts";
+import { InquiryEngine, type M1RefinementRequest } from "../src/engine.ts";
+import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 
 function test_boundary_meet_semilattice_and_non_witnessing_bottom(): void {
   const b = new BoundarySystem();
@@ -1453,6 +1453,93 @@ function test_m1_indirect_reference_through_registered_links(): void {
   }
 }
 
+function test_m1_ii_names_only_non_contingent_handles_of_the_refined_boundary(): void {
+  const c = (id: string) => ({ id, criterion: "I_Swan", kind: "contingent" as const });
+  const s = (id: string) => ({ id, criterion: "I_Swan", kind: "structural" as const });
+  const rel = (name: string, ...hs: string[]) =>
+    atom(name, hs.map((h, i) => ({ role: i === 0 ? "subject" : `r${i}`, handle: h })));
+  const outcome = (r: ReturnType<InquiryEngine["refineBoundary"]>): string => (r.ok ? "admitted" : r.violation);
+  const swans = (extra: ReturnType<typeof c>[] = []): BoundarySystem => {
+    const b = new BoundarySystem();
+    b.defineBoundary("Swan", {
+      nativeRelations: ["White", "Habitat", "Marked"],
+      handles: [c("swan_402"), c("swan_101"), s("AU"), ...extra],
+    });
+    b.defineBoundary("Swan_Rest", { parents: ["Swan"], handleFilter: (h) => h.id !== "swan_402" });
+    return b;
+  };
+  const request = (criterionItem: Item, rest: Partial<M1RefinementRequest> = {}): M1RefinementRequest => ({
+    fromBoundary: "Swan",
+    toBoundary: "Swan_Rest",
+    originalUniversal: forall("x", "Swan", rel("White", "x")),
+    targetRelation: "White",
+    criterionItem,
+    ...rest,
+  });
+
+  // The template variable is no handle (audit-m1-guard-bypasses, R24): a contingent handle named x
+  // does not block δ, under the universal's variable or one the request names, and the structural
+  // constant AU of Swan passes. Under a named variable y, x is a handle again.
+  const habitat = (): InquiryEngine => {
+    const e = new InquiryEngine(swans([c("x")]));
+    e.observeNegative("Swan", rel("White", "swan_402"), "black");
+    e.observePositive("Swan", rel("Habitat", "swan_402", "AU"), "h402");
+    e.observeNegative("Swan", rel("Habitat", "swan_101", "AU"), "h101");
+    return e;
+  };
+  assert.equal(outcome(habitat().refineBoundary(request(flip(rel("Habitat", "x", "AU"))))), "admitted");
+  const underY = request(flip(rel("Habitat", "y", "AU")), { criterionVariable: "y" });
+  assert.equal(outcome(habitat().refineBoundary(underY)), "admitted");
+  const namesX = request(and(flip(rel("Habitat", "y", "AU")), flip(equiv("Swan", "y", "x"))), { criterionVariable: "y" });
+  assert.equal(outcome(habitat().refineBoundary(namesX)), "M1-contingent-excision");
+
+  // A variable that a quantifier of δ binds is no handle either.
+  const marked = new InquiryEngine(swans());
+  marked.observeNegative("Swan", rel("White", "swan_402"), "black");
+  marked.observePositive("Swan", rel("Marked", "swan_101"), "m101");
+  marked.observeNegative("Swan", rel("Marked", "swan_402"), "m402");
+  marked.closeDomain("Swan");
+  assert.equal(outcome(marked.refineBoundary(request(exists("z", "Swan", and(rel("Marked", "x"), flip(bottom())))))), "admitted");
+
+  // δ names only handles of Dom(Swan). The tag of a sibling registry is no alias for swan_402,
+  // whether that registry declares it contingent or structural, although the heredity of
+  // +(swan_402 ≈_⊤ tag_7) from ⊤_B gives Swan the Live -δ(swan_402) domain binding asks for.
+  for (const kind of ["contingent", "structural"] as const) {
+    const b = swans();
+    b.defineBoundary("Registry", { handles: [{ id: "tag_7", criterion: "I_Reg", kind }] });
+    const e = new InquiryEngine(b);
+    e.observeNegative("Swan", rel("White", "swan_402"), "black");
+    e.observePositive(TOP_BOUNDARY, equiv(TOP_BOUNDARY, "swan_402", "tag_7"), "alias");
+    e.observeNegative(TOP_BOUNDARY, equiv(TOP_BOUNDARY, "swan_101", "tag_7"), "not_alias");
+    const alias = equiv(TOP_BOUNDARY, "swan_402", "tag_7");
+    assert.equal(e.evaluate([alias]).isLive("Swan", "+", alias), true, kind);
+    assert.equal(outcome(e.refineBoundary(request(flip(equiv(TOP_BOUNDARY, "x", "swan_402"))))), "M1-contingent-excision", kind);
+    const viaTag = e.refineBoundary(request(flip(equiv(TOP_BOUNDARY, "x", "tag_7"))));
+    assert.equal(outcome(viaTag), "M1-foreign-handle", kind);
+    assert.match(viaTag.ok ? "" : viaTag.reason, /names handle "tag_7", which is not in Dom\("Swan"\)/);
+  }
+
+  // The refined boundary's kinds are those it inherits: a sub-boundary of Swan cannot declare
+  // swan_402 structural, and the one that inherits it may not excise it by name.
+  const b = swans();
+  assert.throws(
+    () => b.defineBoundary("Swan2", { parents: ["Swan"], handles: [s("swan_402"), c("swan_101"), s("AU")] }),
+    /Kind monotonicity violation/,
+  );
+  b.defineBoundary("Swan2", { parents: ["Swan"] });
+  b.defineBoundary("Swan2_Rest", { parents: ["Swan2"], handleFilter: (h) => h.id !== "swan_402" });
+  const e = new InquiryEngine(b);
+  e.observeNegative("Swan", rel("White", "swan_402"), "black");
+  const relabel = e.refineBoundary({
+    fromBoundary: "Swan2",
+    toBoundary: "Swan2_Rest",
+    originalUniversal: forall("x", "Swan2", rel("White", "x")),
+    targetRelation: "White",
+    criterionItem: flip(equiv("Swan2", "x", "swan_402")),
+  });
+  assert.equal(outcome(relabel), "M1-contingent-excision");
+}
+
 function test_m1_survivor_exclusion_records_refinement_obligation(): void {
   const b = new BoundarySystem();
   b.defineBoundary("Swan", {
@@ -1749,6 +1836,7 @@ test("domain monotonicity rejects sub-boundary handles", test_domain_monotonicit
 test("CloseDomain gates enumerative quantifiers", test_close_domain_gates_enumerative_quantifiers);
 test("M1 binding rejects criteria not shown to exclude excised handles", test_m1_binding_rejects_criteria_not_shown_to_exclude_excised_handles);
 test("M1 indirect reference through registered links", test_m1_indirect_reference_through_registered_links);
+test("M1(ii) names only non-contingent handles of the refined boundary", test_m1_ii_names_only_non_contingent_handles_of_the_refined_boundary);
 test("M1 survivor exclusion records a refinement obligation", test_m1_survivor_exclusion_records_refinement_obligation);
 test("meet status is three-valued", test_meet_status_is_three_valued);
 test("overlap unknown records an obligation without collision", test_overlap_unknown_records_obligation_without_collision);
