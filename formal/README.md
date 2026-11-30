@@ -69,6 +69,7 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, a rule of a concrete program for each shape lemma with a premise, and a state that meets the premise of each MT-1 reading (`nonvacuous_*`). |
 | `ULFormal/Pi/Flow.lean` | Boundary flow: where the premises of a rule of `Π(Σ)` lie relative to its head (below). |
 | `ULFormal/Pi/MT3.lean` | MT-3 read for `Π(Σ)`, and lemmas on true atoms of a well-founded model (below). |
+| `ULFormal/Pi/Members.lean` | U(Σ, Q), `Π(Σ)` and the well-founded model depend only on members, not on the order of the lists that hold them (below). |
 | `ULFormal/Pi/MT4.lean` | The laws of items 4 and 5 that MT-4 uses, and MT-4 read for `Π(Σ)` (below). |
 | `ULFormal/Pi/ExamplesMT34.lean` | States that meet the premises of the MT-3 and MT-4 readings (`nonvacuous_*`), an algebra whose laws `decide` checks, and the two states that refute MT-4 (3) as first stated. |
 | `ULFormal/Pi/Valuation.lean` | `Item.val`, the classical value of an item under an assignment of atoms and congruence items (MT-9 (1)), with `val_open` for quantifier instances and `val_canon` for the canonical order of roles (below). |
@@ -135,12 +136,16 @@ Parts 1 and 2 are the general theorems of phase 1 applied to `pi σ Q`; part 3 r
   - Premises:
     - `Σ₁` adds to `Σ₀` observations, of either polarity, on boundaries at or below `B₂` (`State.addObs`);
     - `Σ₀` has no `Collision`: every `coll` atom is false;
-    - the universe is unchanged;
+    - the universe has the same items, in whatever order (`SameMem`);
     - no witnessed cover of a boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`);
     - `TransOn` and `MeetBelow` hold.
   - Conclusion: an atom derived by rules of `Π(Σ₀)` is true for `Σ₀` and stays true for `Σ₁`. Those rules must have their heads, the nodes of the provenance DAG, on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`). The derivation reads every `not obs(…)` as satisfied.
   - Proof: `piOn_addObs_local` shows that an atom other than `obs` that `Σ₁` newly derives lies at or below `B₂`, by `Flow.below`. So `Σ₁` has no `Collision` on a boundary not at or below `B₂` (`piOn_addObs_coll_false`). Every `obs` atom of a node is then false, and the derivation stands in the reduct that gives the true atoms of `Σ₁`.
-  - The `pi` form takes `univ σ₁ Q = univ σ₀ Q` as its premise. That holds when the items `Σ₁` adds already belong to `U(Σ₀, Q)` and `univ` lists the same items in the same order. Lean does not prove that `U(Σ, Q)` as a set determines the rules of `Π(Σ)`.
+  - The `pi` form takes as its premise that `univ σ₁ Q` and `univ σ₀ Q` have the same items, not that they are equal lists. `dedupB` keeps the last occurrence of an item and `State.addObs` appends, so an observation that repeats an item moves it, and `univ` lists the same items in another order. `ULFormal/Pi/Members.lean` shows that the order does not matter:
+    - programs with the same rules have the same well-founded models (`isWFM_congr`);
+    - universes with the same items give `Π(Σ)` the same rules (`piOn_congr`);
+    - a closed universe is the least set that holds the roots and is closed under `succs` (`univ_sub_of_closed`), so two closed universes over one algebra whose roots lie in each other have the same items (`univ_sameMem`).
+  - `pi_mt4_selective_survival_closed` meets that premise when the items `Σ₁` adds already belong to `U(Σ₀, Q)` and both universes are closed (`univ_addObs_sameMem`), as `evalPi` checks of every state it accepts.
 
 The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT34.lean` meet each premise:
 
@@ -149,6 +154,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT34.lean` meet each premise
 - `disjointPair_laws`: an algebra with two disjoint boundaries meets the five laws.
 - `nonvacuous_no_premise_on_disjoint`, `nonvacuous_zero_leakage`, `nonvacuous_local_non_obstruction`: in `+P` on `1`, and `+P` and `-P` on the disjoint `2`, `(2, P)` collides while `+P` on `1` stays `Live` and `1` holds no record of `-P`.
 - `nonvacuous_selective_survival`: `Σ₀` is collision-free, with `+P` and `+(P → C)` on `1` and `+P` on `2`. Adding `-P` on `2` makes `(2, P)` collide and obstructs `⊤_B`, while `live(1, +, C)`, derived on `1` by Scoped Cut, stays true.
+- `reorder_univ` and `nonvacuous_selective_survival_reordered`: the same observations in another order, `+P` on `1` and `2` before `+(P → C)` on `1`. Adding `-P` on `2` moves `P` behind `P → C` in the roots, so `univ σ₁ []` and `univ σ₀ []` are different lists with the same items, and `live(1, +, C)` stays true.
 - `upstream_counterexample`, and `ancestor_counterexample₀` with `ancestor_counterexample₁`: the two states that refute MT-4 (3) as first stated, whose only node condition was "no node above `B₂`".
   - `upstream_counterexample`: a node on `B_mid` has the sub-boundary `B_mid ⊓ B₂`, where the new `-P` collides with the inherited `+P` and obstructs `B_mid`.
   - `ancestor_counterexample₀` and `ancestor_counterexample₁`: `Σ₀` has a `Collision`, and the new observation removes the record behind it.

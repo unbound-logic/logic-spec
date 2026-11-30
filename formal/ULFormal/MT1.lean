@@ -5,9 +5,9 @@ import ULFormal.AltFixpoint
 
 `spec/metatheory.md` MT-1 states three properties of the well-founded model of `Π(Σ)`; its proof
 sketch rests on `Π(Σ)` being a finite ground normal program in which negation occurs only through
-`obs`. This file proves the three properties for every finite ground normal program; reading them
-for `Π(Σ)` needs the translation of `spec/core.md` §5 item 14 into a `Program`, which is not part of
-this library yet (`formal-lean-sealing` in `docs/design-review.md`).
+`obs`. This file proves the three properties for every finite ground normal program;
+`ULFormal.Pi.Program` translates `spec/core.md` §5 item 14 into the `Program` `pi σ Q`, and
+`ULFormal.Pi.MT1` reads the three properties for it.
 
 * **Part 1** — `mt1_wfm_exists_unique`, `mt1_alternating_fixpoint_is_wfm` and
   `mt1_iteration_bound`: the well-founded model exists, is unique, and is the alternating fixpoint
