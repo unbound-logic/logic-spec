@@ -770,7 +770,9 @@ export class BoundarySystem {
   /**
    * Return all handles in Dom(boundary). ⊤_B keeps no handle registry: Dom(⊤_B) is the union of
    * the domains of the declared boundaries (core.md §2 item 6), each handle given by the first
-   * boundary, in declaration order, that admits it.
+   * boundary, in declaration order, that admits it, with the conservative kind: contingent when
+   * any declared boundary declares it contingent, so no declaration order decides it
+   * (audit-top-boundary-kind). The reading is ⊤_B's alone: each declared boundary keeps its kind.
    */
   handlesOf(boundary: string): readonly HandleSpec[] {
     this.#assertDefined(boundary);
@@ -778,8 +780,11 @@ export class BoundarySystem {
       const union = new Map<string, HandleSpec>();
       for (const b of this.#defined) {
         for (const [id, spec] of this.#handles.get(b)!) {
-          if (!union.has(id)) {
+          const first = union.get(id);
+          if (first === undefined) {
             union.set(id, spec);
+          } else if (spec.kind === "contingent") {
+            union.set(id, { ...first, kind: "contingent" });
           }
         }
       }
