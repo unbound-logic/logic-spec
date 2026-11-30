@@ -2125,6 +2125,24 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
           requiredGrounds: [g("B", flip(EQ), "-"), g("B", flip(rel("h1", "zz")), "-")],
         },
       },
+      {
+        name: "a rewrite to the eigenvariable in scope",
+        build: () =>
+          built(
+            given([o("+", "B", r("h1"))]),
+            overH(
+              implies(equiv("B", "h1", "x"), r("x")),
+              intro("B", "heq", equiv("B", "h1", "e1"), { kind: "equiv-subst", equivProof: hyp("heq"), targetProof: live("B", r("h1")), direction: "left-to-right" }),
+            ),
+          ),
+        expect: {
+          boundary: "B",
+          polarity: "+",
+          item: forall("x", "H", implies(equiv("B", "h1", "x"), r("x"))),
+          requiredBaseIds: [],
+          requiredGrounds: [g("B", r("h1"))],
+        },
+      },
     ],
     reject: [
       {

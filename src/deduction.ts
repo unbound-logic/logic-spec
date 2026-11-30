@@ -1191,13 +1191,17 @@ function verifyRoot(
         }
         const fromHandle = node.direction === "left-to-right" ? eqRes.item.left : eqRes.item.right;
         const toHandle = node.direction === "left-to-right" ? eqRes.item.right : eqRes.item.left;
-        // Congruence rewrites one occurrence at a time, to a handle of a domain of 𝔅(Σ)
-        // (core.md §2 item 6, §5 item 14).
-        if (!boundaries.nonEmptyBoundaries().some((b) => boundaries.getHandle(b, toHandle) !== undefined)) {
+        // Congruence rewrites one occurrence at a time, to a handle of a domain of 𝔅(Σ) or to an
+        // eigenvariable in scope, which stands for a handle of its domain (core.md §2 item 6, §3
+        // item 12, §5 item 14).
+        if (
+          !eigenScope.has(toHandle) &&
+          !boundaries.nonEmptyBoundaries().some((b) => boundaries.getHandle(b, toHandle) !== undefined)
+        ) {
           return {
             ok: false,
             violation: "type-mismatch",
-            reason: `equiv-subst rewrites to "${toHandle}", which is the handle of no declared boundary.`,
+            reason: `equiv-subst rewrites to "${toHandle}", which is neither a variable in scope nor the handle of a declared boundary.`,
           };
         }
         const occurrences = tRes.item.roles.flatMap((r, i) => (r.handle === fromHandle ? [i] : []));
