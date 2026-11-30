@@ -115,4 +115,14 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   nonvacuous_selective_survival upstream_counterexample ancestor_counterexample₀
   ancestor_counterexample₁ ancestor_checked
 
+open ULFormal.Pi in
+-- Classical valuations of items: instances and canonical order.
+#check_axioms Term.resolve_openAt Item.val_openAt Item.val_open sortRoles_perm Item.val_canon
+
+open ULFormal.Pi in
+-- MT-9b read for Π(Σ): sound rules, soundness, no gluts, and the cell facts.
+#check_axioms atomicCells_atomic choices_sub quantInsts_sound shapeInsts_sound equivInsts_sound
+  instances_sound piOn_rule_sound piOn_derivable_sound piOn_mt9b_soundness piOn_mt9b_no_gluts
+  piOn_mt1_collision_free pi_mt9b agrees_cellFacts piOn_mt9b_closure
+
 #check_all_axioms
