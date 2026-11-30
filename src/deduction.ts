@@ -1528,6 +1528,16 @@ export function admitVerifiedDerivation(
       reason: "The derivation uses ex-falso-bottom, which lies outside UL-Core; it is verified but not admitted into Σ.",
     };
   }
+  // A result whose item or required grounds name a handle outside every domain, such as an
+  // eigenvariable, is verified but not admitted (core.md §3 item 12).
+  const foreign = engine.handleOutsideEveryDomain(res.item, res.requiredGrounds);
+  if (foreign !== undefined) {
+    return {
+      ok: false,
+      violation: "inadmissible-term",
+      reason: `The derivation names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ); it is verified but not admitted into Σ.`,
+    };
+  }
   engine.recordTheorem(
     res.boundary,
     res.polarity,

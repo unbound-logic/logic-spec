@@ -11,7 +11,7 @@
  * model; they explain records and never decide them.
  */
 
-import { BOT_BOUNDARY, BoundarySystem, type MeetStatus } from "./boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus } from "./boundary.ts";
 import {
   and,
   atom,
@@ -671,6 +671,12 @@ export class InquiryEngine {
       );
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
+    const foreign = this.handleOutsideEveryDomain(item, requiredGrounds);
+    if (foreign !== undefined) {
+      throw new Error(
+        `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
+      );
+    }
     if (this.#usedTheoremIds.has(theoremId)) {
       throw new Error(`Theorem identifier "${theoremId}" is already used in this inquiry.`);
     }
@@ -691,6 +697,26 @@ export class InquiryEngine {
     this.#stage += 1;
     this.#history.push(`Σ${this.#stage}:Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`);
     this.#captureStage();
+  }
+
+  /**
+   * The first handle that a theorem's item, or the item of a ground it requires, names outside every
+   * domain of 𝔅(Σ), that is outside Dom(⊤_B), if any. No eigenvariable, witness variable or handle
+   * outside every domain enters Σ through a recorded theorem (core.md §3 item 12): an eigenvariable
+   * is fresh against every handle a domain registers, so it lies outside Dom(⊤_B) too.
+   */
+  handleOutsideEveryDomain(
+    item: Item,
+    requiredGrounds: readonly GroundDependency[],
+  ): { readonly handle: string; readonly item: Item } | undefined {
+    const declared = new Set(this.boundaries.handlesOf(TOP_BOUNDARY).map((h) => h.id));
+    for (const entry of [item, ...requiredGrounds.map((dep) => dep.item)]) {
+      const handle = [...collectHandles(entry)].find((h) => !declared.has(h));
+      if (handle !== undefined) {
+        return { handle, item: entry };
+      }
+    }
+    return undefined;
   }
 
   /**

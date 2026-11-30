@@ -59,7 +59,6 @@ function test_eigenvariable_freshness_and_one_position_congruence(): void {
   const ee = new InquiryEngine(c);
   const rel2 = (x: string, y: string) => atom("Rel", [{ role: "from", handle: x }, { role: "to", handle: y }]);
   ee.observePositive("E", equiv("E", "h0", "h1"), "w_eq");
-  ee.recordTheorem("E", "+", equiv("E", "h0", "nowhere"), "t_free"); // observations cannot name it
   ee.observePositive("E", rel2("h0", "h0"), "w_rel");
   const subst = (equivItem: ReturnType<typeof equiv>, position?: number) =>
     verifyDerivation(ee, {
@@ -76,7 +75,22 @@ function test_eigenvariable_freshness_and_one_position_congruence(): void {
   if (first.ok) {
     assert.equal(itemKey(first.item), itemKey(rel2("h1", "h0")));
   }
-  assert.equal(subst(equiv("E", "h0", "nowhere"), 0).ok, false); // no declared boundary admits "nowhere"
+  // No declared boundary admits "nowhere"; neither observations nor theorems can name it, so a
+  // hypothesis supplies the equivalence.
+  const toNowhere = verifyDerivation(ee, {
+    kind: "implies-intro",
+    boundary: "E",
+    assumptionId: "h",
+    antecedent: equiv("E", "h0", "nowhere"),
+    body: {
+      kind: "equiv-subst",
+      direction: "left-to-right",
+      equivProof: { kind: "assume", assumptionId: "h", boundary: "E" },
+      targetProof: { kind: "live-ground", boundary: "E", polarity: "+", item: rel2("h0", "h0") },
+      position: 0,
+    },
+  });
+  assert.equal(toNowhere.ok ? "accepted" : toNowhere.violation, "type-mismatch");
 }
 
 /** Whether the record that theorem `theoremId` supplies for (boundary, +, item) is Live. */

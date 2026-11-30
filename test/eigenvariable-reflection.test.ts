@@ -9,7 +9,7 @@ import { and, atom, exists, flip, forall, itemKey, refl, reflStatus, type Item }
 // stage, where an eigenvariable or witness variable has no record, so it is the value of a handle
 // absent there. No instance need share it, and ∀I or ∃E that read it generalise a false fact over
 // every handle of the domain. refl-intro and live-ground refuse an item in which a variable in scope
-// occurs inside a reflection.
+// occurs inside a reflection, and no variable or unregistered handle enters Σ through a theorem.
 
 const MODES: readonly DeductionMode[] = ["UL-Core", "UL-Minimal", "UL-Intuitionistic"];
 
@@ -218,8 +218,57 @@ function test_the_witness_variable_escapes_into_no_required_ground(): void {
   assert.equal(clean.ok && itemKey(clean.item), itemKey(Q));
 }
 
+function test_admission_refuses_a_theorem_naming_a_handle_outside_every_domain(): void {
+  // No eigenvariable, witness variable or handle outside every domain enters Σ through a recorded
+  // theorem, in its item or in the item of a ground it requires.
+  // A free handle outside every domain (case E of the review) is verified but not admitted.
+  const e = frozen();
+  const stage = e.stage;
+  const free = reflIntro(reflP("zzz"));
+  assert.equal(outcome(verifyDerivation(e, free, "UL-Minimal")), "accepted");
+  const freeAdm = admitVerifiedDerivation(e, free, "thm_free", "UL-Minimal");
+  assert.equal(outcome(freeAdm), "inadmissible-term");
+  assert.ok(!freeAdm.ok && freeAdm.reason.includes('"zzz"'), "the reason names the handle");
+  assert.equal(e.stage, stage);
+  assert.equal(e.mentionedHandles().has("zzz"), false);
+
+  // An eigenvariable in a required ground (case F): verified, not admitted, so the name stays fresh.
+  e.observeNegative("B", R, "wr");
+  const parametric = overB((h) => flip(and(P(h), R)), ground(flip(and(P("alpha"), R))));
+  const fStage = e.stage;
+  assert.equal(outcome(verifyDerivation(e, parametric, "UL-Minimal")), "accepted");
+  const fAdm = admitVerifiedDerivation(e, parametric, "thm_f", "UL-Minimal");
+  assert.equal(outcome(fAdm), "inadmissible-term");
+  assert.ok(!fAdm.ok && fAdm.reason.includes('"alpha"'), "the reason names the eigenvariable");
+  assert.equal(e.stage, fStage);
+  assert.equal(e.mentionedHandles().has("alpha"), false);
+
+  // A handle that some domain holds is admitted, on any boundary: G1, a reflection on a handle
+  // declared after the reflected stage, is admitted on B although only B2 admits n.
+  e.boundaries.defineBoundary("B2", { nativeRelations: ["P"], handles: [{ id: "n", criterion: "I(n)", kind: "structural" }] });
+  e.observePositive("B2", P("n"), "wn");
+  const onB = admitVerifiedDerivation(e, reflIntro(refl(0, TOP_BOUNDARY, "+", P("n"), 1)), "thm_n_on_B", "UL-Minimal");
+  assert.equal(onB.ok && onB.polarity, "-");
+  const onTop: ProofNode = { kind: "refl-intro", boundary: TOP_BOUNDARY, reflItem: refl(0, TOP_BOUNDARY, "+", P("n"), 1) };
+  const topAdm = admitVerifiedDerivation(e, onTop, "thm_n_on_top", "UL-Minimal");
+  assert.equal(topAdm.ok && topAdm.polarity, "-");
+  assert.equal(e.evaluate([refl(0, TOP_BOUNDARY, "+", P("n"), 1)]).isCollisionFree(), true);
+
+  // recordTheorem refuses a handle outside every domain in the item and in a required ground alike.
+  const before = e.stage;
+  assert.throws(() => e.recordTheorem("B", "+", P("zzz"), "thm_item"), /Theorem "thm_item" names "zzz" in .*, a handle in no domain/);
+  assert.throws(
+    () => e.recordTheorem("B", "+", Q, "thm_ground", [], [{ boundary: "B", polarity: "+", item: P("nowhere") }]),
+    /Theorem "thm_ground" names "nowhere" in .*, a handle in no domain/,
+  );
+  assert.equal(e.stage, before);
+  e.recordTheorem("B", "+", Q, "thm_ok", [], [{ boundary: "B", polarity: "+", item: P("n") }]);
+  assert.equal(e.stage, before + 1);
+}
+
 test("refl-intro refuses a reflection naming a scoped variable", test_refl_intro_refuses_a_reflection_naming_a_scoped_variable);
 test("live-ground refuses a reflection naming a scoped variable", test_live_ground_refuses_a_reflection_naming_a_scoped_variable);
 test("schematic proofs keep concrete reflections and reflection-free grounds", test_schematic_proofs_keep_concrete_reflections_and_reflection_free_grounds);
 test("reflection attacks leave UL-Minimal collision-free", test_reflection_attacks_leave_ul_minimal_collision_free);
 test("the witness variable escapes into no required ground", test_the_witness_variable_escapes_into_no_required_ground);
+test("admission refuses a theorem naming a handle outside every domain", test_admission_refuses_a_theorem_naming_a_handle_outside_every_domain);

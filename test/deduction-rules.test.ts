@@ -2202,16 +2202,17 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
       },
       {
         name: "a rewrite to a handle no boundary declares",
-        build: () => {
-          const engine = given([o("+", "B", rel("h1", "zz"))]);
-          engine.recordTheorem("B", "+", equiv("B", "h1", "nowhere"), "t_free"); // observations cannot name it
-          return built(engine, {
-            kind: "equiv-subst",
-            equivProof: live("B", equiv("B", "h1", "nowhere")),
-            targetProof: live("B", rel("h1", "zz")),
-            direction: "left-to-right",
-          });
-        },
+        // Neither observations nor theorems can name it, so a hypothesis supplies the equivalence.
+        build: () =>
+          built(
+            given([o("+", "B", rel("h1", "zz"))]),
+            intro("B", "h", equiv("B", "h1", "nowhere"), {
+              kind: "equiv-subst",
+              equivProof: hyp("h"),
+              targetProof: live("B", rel("h1", "zz")),
+              direction: "left-to-right",
+            }),
+          ),
         violation: "type-mismatch",
       },
       {
