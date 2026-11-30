@@ -108,18 +108,18 @@ function test_rules_never_reach_outside_the_program(): void {
   e.observePositive("B", P, "wp");
   e.observePositive("B", rel("W", "d1"), "wd1");
   // A ground on ⊥_B, a retracted base and a congruence with an undeclared handle name nothing in the
-  // program, so the rules that need them never fire. No theorem names a handle outside every
-  // domain, so a structural collapse supplies the congruence: -~(d1 ≈_B zz) flips to +(d1 ≈_B zz).
+  // program, so the rules that need them never fire. No transition names a handle outside every
+  // domain (audit-constraint-foreign-handles), so the query supplies the congruence: its symmetric
+  // item (zz ≈_B d1) lies outside U(Σ, Q), and the instance that would conclude it does not exist.
   e.recordTheorem("B", "+", Q, "t-off", [], [{ boundary: BOT_BOUNDARY, polarity: "+", item: P }]);
   e.recordTheorem("B", "+", R, "t-gone", ["wp"]);
   e.retract("wp");
-  e.addStructuralCollapse("B", flip(equiv("B", "d1", "zz")));
   // Congruence items on an undeclared boundary are inert.
-  const snap = e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("Nowhere", "d1", "d2")]);
+  const snap = e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("Nowhere", "d1", "d2"), equiv("B", "d1", "zz")]);
   assert.equal(snap.hasRecord(TOP_BOUNDARY, "+", bottom()), true);
   assert.equal(snap.localStatus("B", Q), "Open");
   assert.equal(snap.localStatus("B", R), "Open");
-  assert.equal(snap.authorityOf("B", "+", equiv("B", "d1", "zz")), "Live");
+  assert.equal(snap.localStatus("B", equiv("B", "d1", "zz")), "Open");
   assert.equal(snap.localStatus("B", equiv("Nowhere", "d1", "d1")), "Open");
 }
 

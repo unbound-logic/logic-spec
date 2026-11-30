@@ -21,15 +21,38 @@ import {
   type Item,
 } from "../src/syntax.ts";
 
+/**
+ * Make Σ track `handle`, which no boundary registers. Observations, theorems and constraints name
+ * only handles of a domain (audit-free-handle-policy, audit-eigenvariable-reflection,
+ * audit-constraint-foreign-handles); the universal of an admitted RefineBoundary is still tracked
+ * whatever it names (core.md §5 item 14), so a refinement excising the structural handle p1 of a
+ * probe boundary carries it in: -Mark(p1) excludes ∀(x : Probe) (Mark(x) ∧ Mark(handle)).
+ */
+function trackHandleOutsideEveryDomain(engine: InquiryEngine, handle: string): void {
+  const probe = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const mark = (h: string) => atom("Mark", [{ role: "arg", handle: h }]);
+  engine.boundaries.defineBoundary("Probe", { handles: [probe("p0"), probe("p1")] });
+  engine.boundaries.defineBoundary("ProbeRest", { parents: ["Probe"], handles: [probe("p0")] });
+  engine.observeNegative("Probe", mark("p1"), "probe_excl");
+  const refined = engine.refineBoundary({
+    fromBoundary: "Probe",
+    toBoundary: "ProbeRest",
+    originalUniversal: forall("x", "Probe", and(mark("x"), mark(handle))),
+    targetRelation: "Mark",
+    criterionItem: flip(equiv("Probe", "x", "p1")),
+  });
+  assert.equal(refined.ok, true);
+  assert.equal(engine.mentionedHandles().has(handle), true);
+}
+
 function test_eigenvariable_freshness_and_one_position_congruence(): void {
-  // audit-deduction-freshness-and-congruence (R8): a handle named only by a withdrawn constraint is
-  // still tracked, so it is no fresh eigenvariable ...
+  // audit-deduction-freshness-and-congruence (R8): a handle that Σ tracks is no fresh eigenvariable,
+  // though no domain registers it ...
   const b = new BoundarySystem();
   b.defineBoundary("D", { nativeRelations: ["R"], handles: [{ id: "t1", criterion: "I", kind: "structural" }] });
   const e = new InquiryEngine(b);
   const r = (x: string) => atom("R", [{ role: "arg", handle: x }]);
-  const inc = e.addIncompatibility("D", r("ghost"), r("t1"));
-  e.withdraw(inc); // R(ghost) stays tracked (core.md §5 item 14)
+  trackHandleOutsideEveryDomain(e, "ghost");
   const res = verifyDerivation(e, {
     kind: "forall-intro",
     boundary: "D",
@@ -720,9 +743,8 @@ function test_schematic_forall_intro_eigenvariable_soundness_on_open_domains(): 
   assert.equal(exElim.ok, true);
 
   // 4. Eigenvariable escape & freshness adversarial tests (all must be rejected!)
-  // Observations are many-sorted, so a handle that Σ names but no boundary registers comes from a
-  // constraint.
-  engine.addIncompatibility("D", white("swan_1"), q("swan_1"));
+  // A handle that Σ names but no boundary registers comes from a refinement's universal.
+  trackHandleOutsideEveryDomain(engine, "swan_1");
 
   // 4a) Reusing handle mentioned in Σ (swan_1)
   const badSigmaReuse = verifyDerivation(engine, {
