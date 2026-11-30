@@ -546,9 +546,12 @@ export class InquiryEngine {
         );
       }
     }
+    // A cover registered directly takes an identifier this inquiry has never used: one held by a
+    // constraint in force, of any kind but a cover, or by a withdrawn one is refused, and the
+    // earlier constraint keeps its kind (audit-cover-id-reuse).
     const registered = new Set(this.boundaries.registeredCovers().map((c) => c.id));
     for (const id of registered) {
-      if (!this.#constraintKinds.has(id)) {
+      if (this.#constraintKinds.get(id) !== "cover") {
         if (this.#usedConstraintIds.has(id)) {
           throw new Error(`The cover "${id}" registered on the boundary system reuses a constraint identifier of this inquiry.`);
         }
