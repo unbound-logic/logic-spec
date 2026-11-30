@@ -2077,6 +2077,7 @@ function evaluatePi(input: PiInput): PiReport {
     }
     for (const dep of thm.requiredGrounds) {
       const db = bIndex.get(dep.boundary);
+      // mutation-equivalent next-line ConditionalExpression `db === undefined` -> `false`: recordTheorem tracks the theorem's item and its grounds' items, and Retract and Withdraw untrack nothing, so all lie in U(Σ, ∅); for a ground on a boundary outside 𝔅(Σ), lv(undefined, …) then gives a premise on slot NaN, whose row NaN % nu is no row of U(Σ, ∅), so emit drops the instance through feedsBack, as it drops one with an undefined premise.
       prems.push(db === undefined ? undefined : lv(db, dep.polarity, idx(dep.item)));
     }
     emit(bIndex.get(thm.boundary), thm.polarity, idx(thm.item), prems, {
