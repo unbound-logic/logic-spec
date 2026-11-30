@@ -16,9 +16,9 @@
  * status, the authority of each polarity, obstruction and the revision obligations; on the
  * OverlapUnknown and cover obligations; and on the ⊆-minimal witnessed covers of every boundary.
  * Where a meet the program needs is ambiguous, both must report an error (core.md §5 item 14,
- * Role); where no rule needs it, both must evaluate. When every handle the items name belongs to a
- * domain, the kernel must also be query-conservative (item 14), which the states of the undetermined
- * suite that plant R32's shape put to the test (audit-query-conservativity-cycles).
+ * Role); where no rule needs it, both must evaluate. Whatever handles the items name, the kernel must
+ * also be query-conservative (item 14), which the states of the undetermined suite that plant R32's
+ * shape put to the test (audit-query-conservativity-cycles).
  * Recorded theorems and reflection values are not generated, since the oracle omits those two
  * rows (AMBIGUITIES.md A15).
  *
@@ -38,7 +38,6 @@ import type { InquiryEngine } from "../src/engine.ts";
 import { alphaKey, itemKey, type Item } from "../src/syntax.ts";
 import {
   ALPHA_SUITE,
-  freeHandles,
   QUERY_CONSERVATIVITY_SEEDS,
   randomState,
   Rng,
@@ -147,37 +146,23 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
   const snap = kernel.value as ReturnType<InquiryEngine["evaluate"]>;
   const model = oracle.value as ReturnType<typeof evaluatePi>;
 
-  // Query conservativity (core.md §5 item 14): when every handle the items name belongs to a domain
-  // of 𝔅(Σ), the queried items add slots and change neither the local status nor the authority of
-  // any slot of U(Σ, ∅), nor No-Gluts.
-  const named = new Set<string>();
-  const items = [
-    ...state.observations.map((o) => o.item),
-    ...state.incompatibilities.flatMap((c) => [c.left, c.right]),
-    ...state.collapses.map((c) => c.item),
-    ...state.historyItems,
-    ...state.queries,
-  ];
-  for (const it of items) {
-    freeHandles(it, new Set(), named);
-  }
-  const domains = new Set(state.boundaries.nonEmptyBoundaries().flatMap((b) => state.boundaries.handlesOf(b).map((h) => h.id)));
-  if ([...named].every((h) => domains.has(h))) {
-    const plain = state.engine.evaluate();
-    for (const item of plain.universe()) {
-      for (const b of model.boundaries) {
-        const where = `${ctx} query conservativity at (${b}, ${itemKey(item)})`;
-        assert.equal(snap.localStatus(b, item), plain.localStatus(b, item), `${where} local status`);
-        for (const p of ["+", "-"] as const) {
-          assert.equal(snap.authorityOf(b, p, item), plain.authorityOf(b, p, item), `${where} authority ${p}`);
-        }
+  // Query conservativity (core.md §5 item 14): whatever handles the items name, the queried items
+  // add slots and change neither the local status nor the authority of any slot of U(Σ, ∅), nor
+  // No-Gluts.
+  const plain = state.engine.evaluate();
+  for (const item of plain.universe()) {
+    for (const b of model.boundaries) {
+      const where = `${ctx} query conservativity at (${b}, ${itemKey(item)})`;
+      assert.equal(snap.localStatus(b, item), plain.localStatus(b, item), `${where} local status`);
+      for (const p of ["+", "-"] as const) {
+        assert.equal(snap.authorityOf(b, p, item), plain.authorityOf(b, p, item), `${where} authority ${p}`);
       }
     }
-    assert.equal(snap.isCollisionFree(), plain.isCollisionFree(), `${ctx} query conservativity of No-Gluts`);
-    coverage.queryConservative += 1;
-    if (state.queryCycle) {
-      coverage.queryCycles += 1;
-    }
+  }
+  assert.equal(snap.isCollisionFree(), plain.isCollisionFree(), `${ctx} query conservativity of No-Gluts`);
+  coverage.queryConservative += 1;
+  if (state.queryCycle) {
+    coverage.queryCycles += 1;
   }
   if (state.ambiguous) {
     coverage.ambiguousEvaluated += 1;
