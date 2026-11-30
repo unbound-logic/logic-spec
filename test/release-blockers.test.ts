@@ -1,0 +1,371 @@
+// Tests of scripts/release-blockers.ts (governance-release-blockers in docs/design-review.md): how a
+// register row's status cell names the release it must close before, which rows block a release,
+// and the report and strict modes of the command line.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import {
+  blockersOf,
+  compareVersions,
+  isMajorRelease,
+  main,
+  parseRegister,
+  parseVersion,
+  readRegisterConfig,
+  splitRow,
+  statusWord,
+  strictBlockersOf,
+  type RegisterRow,
+  type Version,
+} from "../scripts/release-blockers.ts";
+
+const CONFIG = {
+  registers: {
+    files: ["docs/ledger.md"],
+    resolution: "Resolution",
+    statuses: {
+      open: {},
+      proposed: { needs: ["resolution"] },
+      decided: { needs: ["resolution"] },
+      done: { closes: true, needs: ["citation", "commit"] },
+      superseded: { closes: true, needs: ["citation"] },
+    },
+  },
+};
+const CLOSING = new Set(["done", "superseded"]);
+
+function v(text: string): Version {
+  const parsed = parseVersion(text);
+  assert.ok(parsed, `${text} is a version`);
+  return parsed;
+}
+
+function table(...rows: string[]): string {
+  return ["| Key | Problem | Resolution | Status |", "| :--- | :--- | :--- | :--- |", ...rows].join("\r\n");
+}
+
+function row(key: string, status: string): string {
+  return `| \`${key}\` | A problem. | **Decided (Norman, 2026-11-30).** A rule. | ${status} |`;
+}
+
+function keysOf(rows: readonly RegisterRow[]): string[] {
+  return rows.map((r) => r.key);
+}
+
+const roots: string[] = [];
+after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+/** A root holding `.spec-graph.json` and `docs/ledger.md` with `ledger`, removed once the tests end. */
+function rootWith(ledger: string, config: unknown = CONFIG): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-blockers-"));
+  roots.push(root);
+  fs.mkdirSync(path.join(root, "docs"));
+  fs.writeFileSync(path.join(root, ".spec-graph.json"), JSON.stringify(config));
+  fs.writeFileSync(path.join(root, "docs", "ledger.md"), ledger);
+  return root;
+}
+
+function run(argv: string[], root: string): { code: number; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = main(argv, root, { out: (line) => out.push(line), err: (line) => err.push(line) });
+  return { code, out, err };
+}
+
+const LEDGER = [
+  "# Ledger",
+  "",
+  table(
+    row("a-done", 'done: [`core.md`](../spec/core.md) §2 (commit "spec: x")'),
+    row("b-seven", "decided (before v0.7.0)"),
+    row("c-seven-open", "open (before v0.7.0)"),
+    row("d-ten", "proposed (before v0.10.0)"),
+    row("e-untargeted", "decided"),
+    row("f-done-targeted", 'done (before v0.7.0): `x` (commit "feat: y")'),
+    row("g-two-one", "decided (before v2.1.0)"),
+  ),
+  "",
+].join("\r\n");
+
+test("the parser reads the key and status of each register row, as spec-graph finds them", () => {
+  const text = [
+    "Intro | with a pipe, not a table.",
+    "",
+    "| Key | Status |",
+    "| --- | :---: |",
+    "| `k1` | decided |",
+    "| [`k2`](#k2) | **done**: [a link](x.md) |",
+    "",
+    "A table with no status column is no register:",
+    "",
+    "| Key | Note |",
+    "| --- | --- |",
+    "| `n1` | decided (before v0.1.0) |",
+    "",
+    "```md",
+    "| Key | Status |",
+    "| --- | --- |",
+    "| `fenced` | open (before v0.1.0) |",
+    "```",
+    "",
+    "<!--",
+    "| Key | Status |",
+    "| --- | --- |",
+    "| `commented` | open |",
+    "-->",
+    "",
+    "| Status | Note | ID |",
+    "| --- | --- | --- |",
+    "| superseded | x | `k3` |",
+    "| open | a row with no key |  |",
+    "| open | a placeholder key | - |",
+  ].join("\r\n");
+  const { rows, warnings } = parseRegister(text, "docs/x.md");
+  assert.deepEqual(keysOf(rows), ["k1", "k2", "k3"]);
+  assert.deepEqual(
+    rows.map((r) => [r.line, r.status, r.rawStatus]),
+    [
+      [5, "decided", "decided"],
+      [6, "done", "done: a link"],
+      [28, "superseded", "superseded"],
+    ],
+  );
+  assert.equal(rows[0]!.file, "docs/x.md");
+  assert.deepEqual(warnings, []);
+});
+
+test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
+  assert.deepEqual(splitRow("| `k` | `a | b` and \\| c | decided |"), ["`k`", "`a | b` and \\| c", "decided"]);
+  assert.deepEqual(splitRow("| ``a ` | b`` | x"), ["``a ` | b``", "x"]);
+  // An unclosed backtick is literal, so the pipe after it splits.
+  assert.deepEqual(splitRow("| `a | b |"), ["`a", "b"]);
+  assert.deepEqual(splitRow("no pipe here"), []);
+  const { rows } = parseRegister(table("| `k` | `|Dom(B)|` is empty | x | decided (before v0.7.0) |"), "f.md");
+  assert.deepEqual(rows.map((r) => [r.key, r.status, r.target]), [["k", "decided", { major: 0, minor: 7, patch: 0 }]]);
+});
+
+test("a status cell may name the release its row must close before, and spec-graph still reads the status word", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      row("plain", "decided (before v0.7.0)"),
+      row("spaced", "Decided (  BEFORE   V1.2.3 )"),
+      row("tight", "open(before v0.7.0)"),
+      row("cited", 'done (before v0.6.0): `x` (commit "feat: y")'),
+      row("bare", "decided"),
+    ),
+    "f.md",
+  );
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.status, r.target]),
+    [
+      ["plain", "decided", { major: 0, minor: 7, patch: 0 }],
+      ["spaced", "decided", { major: 1, minor: 2, patch: 3 }],
+      ["tight", "open", { major: 0, minor: 7, patch: 0 }],
+      ["cited", "done", { major: 0, minor: 6, patch: 0 }],
+      ["bare", "decided", undefined],
+    ],
+  );
+  // spec-graph's statusWord cuts at whitespace and "(", so the target leaves the status as it was.
+  assert.equal(statusWord("decided (before v0.7.0)"), "decided");
+  assert.equal(statusWord("Done: x"), "done");
+  assert.equal(statusWord(""), "");
+});
+
+test("a malformed or misplaced target is a warning naming its row, untargeted for the blocker rule and a blocker of every strict check", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      row("no-v", "decided (before 0.7.0)"),
+      row("two-numbers", "decided (before v0.7)"),
+      row("bare-v", "decided (before 0.7)"),
+      row("pre-release", "decided (before v0.7.0-rc.1)"),
+      row("unclosed", "decided (before v0.7.0"),
+      row("misplaced", "decided: wait (before v0.7.0)"),
+      row("prose", "decided (beforehand)"),
+    ),
+    "docs/ledger.md",
+  );
+  assert.ok(rows.every((r) => r.target === undefined && r.status === "decided"));
+  assert.deepEqual(
+    warnings.map((w) => [w.key, w.line, w.file]),
+    [
+      ["no-v", 3, "docs/ledger.md"],
+      ["two-numbers", 4, "docs/ledger.md"],
+      ["bare-v", 5, "docs/ledger.md"],
+      ["pre-release", 6, "docs/ledger.md"],
+      ["unclosed", 7, "docs/ledger.md"],
+      ["misplaced", 8, "docs/ledger.md"],
+    ],
+  );
+  assert.match(warnings[1]!.message, /malformed release target "\(before v0\.7\)"/);
+  assert.match(warnings[5]!.message, /must follow the status word directly/);
+  // By the blocker rule a malformed target counts as untargeted: it blocks the next major release, and no minor one.
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.7.0"))), []);
+  assert.equal(blockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
+  // The strict check fails closed: every malformed target blocks every release, and prose that names no target does not.
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.malformedTarget]),
+    [
+      ["no-v", true],
+      ["two-numbers", true],
+      ["bare-v", true],
+      ["pre-release", true],
+      ["unclosed", true],
+      ["misplaced", true],
+      ["prose", false],
+    ],
+  );
+  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced"]);
+  assert.equal(strictBlockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
+});
+
+test("versions compare by number at each place, so v0.10.0 is above v0.9.0", () => {
+  assert.deepEqual(parseVersion("v0.10.0"), { major: 0, minor: 10, patch: 0 });
+  assert.deepEqual(parseVersion("0.10.0"), { major: 0, minor: 10, patch: 0 });
+  assert.deepEqual(parseVersion(" V1.2.3 "), { major: 1, minor: 2, patch: 3 });
+  for (const bad of ["v0.7", "0.7", "v0.7.0.1", "v0.7.0-rc.1", "vv0.7.0", "", "release"]) {
+    assert.equal(parseVersion(bad), undefined, bad);
+  }
+  assert.ok(compareVersions(v("v0.10.0"), v("v0.9.0")) > 0);
+  assert.ok(compareVersions(v("v0.9.0"), v("v0.10.0")) < 0);
+  assert.ok(compareVersions(v("v1.0.0"), v("v0.99.99")) > 0);
+  assert.ok(compareVersions(v("v0.7.10"), v("v0.7.9")) > 0);
+  assert.equal(compareVersions(v("v0.7.0"), v("0.7.0")), 0);
+  // Target at or below the release blocks it; above does not.
+  const { rows } = parseRegister(LEDGER, "docs/ledger.md");
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.6.9"))), []);
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.7.0"))), ["b-seven", "c-seven-open"]);
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.9.0"))), ["b-seven", "c-seven-open"]);
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.10.0"))), ["b-seven", "c-seven-open", "d-ten"]);
+});
+
+test("a major release waits for every open row, targeted at or below it or untargeted", () => {
+  assert.equal(isMajorRelease(v("v1.0.0")), true);
+  assert.equal(isMajorRelease(v("v2.0.0")), true);
+  assert.equal(isMajorRelease(v("v0.0.0")), false);
+  assert.equal(isMajorRelease(v("v1.0.1")), false);
+  assert.equal(isMajorRelease(v("v1.1.0")), false);
+  const { rows } = parseRegister(LEDGER, "docs/ledger.md");
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v1.0.0"))), ["b-seven", "c-seven-open", "d-ten", "e-untargeted"]);
+  // A row targeted past the major release does not block it, and a minor release after it skips the untargeted rows.
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v1.0.1"))), ["b-seven", "c-seven-open", "d-ten"]);
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v2.0.0"))), ["b-seven", "c-seven-open", "d-ten", "e-untargeted"]);
+  assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v2.1.0"))), ["b-seven", "c-seven-open", "d-ten", "g-two-one"]);
+});
+
+test("the closing statuses are those .spec-graph.json marks closes: true", () => {
+  const config = readRegisterConfig(JSON.stringify(CONFIG));
+  assert.deepEqual(config.files, ["docs/ledger.md"]);
+  assert.deepEqual([...config.closing].sort(), ["done", "superseded"]);
+  const retired = { registers: { files: ["docs/ledger.md"], statuses: { open: {}, Retired: { closes: true }, done: {} } } };
+  assert.deepEqual([...readRegisterConfig(JSON.stringify(retired)).closing], ["retired"]);
+  const { rows } = parseRegister(table(row("x", "retired (before v0.1.0)"), row("y", "done (before v0.1.0)")), "f.md");
+  assert.deepEqual(keysOf(blockersOf(rows, readRegisterConfig(JSON.stringify(retired)).closing, v("v0.1.0"))), ["y"]);
+  assert.throws(() => readRegisterConfig("{}"), /names no registers/);
+  assert.throws(() => readRegisterConfig(JSON.stringify({ registers: { files: [], statuses: {} } })), /registers.files/);
+  assert.throws(() => readRegisterConfig(JSON.stringify({ registers: { files: ["docs/*.md"], statuses: {} } })), /is a pattern/);
+  assert.throws(() => readRegisterConfig(JSON.stringify({ registers: { files: ["a.md"], statuses: { open: {} } } })), /no register status closes/);
+});
+
+test("report mode lists the open rows by target and the untargeted ones, and never fails", () => {
+  const root = rootWith(LEDGER + "\r\n" + table(row("h-bad", "decided (before v0.8)")));
+  const { code, out, err } = run([], root);
+  assert.equal(code, 0);
+  assert.deepEqual(out, [
+    "release-blockers: 8 register rows, 6 open",
+    "  before v0.7.0: 2 rows block it: b-seven, c-seven-open",
+    "  before v0.10.0: 1 row blocks it: d-ten",
+    "  before v2.1.0: 1 row blocks it: g-two-one",
+    "  untargeted: 2 rows block the next major release: e-untargeted, h-bad",
+  ]);
+  assert.equal(err.length, 1);
+  assert.match(err[0]!, /^warning: docs\/ledger\.md:\d+ h-bad: malformed release target "\(before v0\.8\)"/);
+  const clean = run([], rootWith(table(row("a", "done: x (commit \"y\")"))));
+  assert.equal(clean.code, 0);
+  assert.deepEqual(clean.out, [
+    "release-blockers: 1 register row, 0 open",
+    "  no open row names a release target",
+    "  untargeted: 0 rows block the next major release",
+  ]);
+});
+
+test("strict mode fails and lists the blockers of the release while any remain", () => {
+  const root = rootWith(LEDGER);
+  const blocked = run(["--release", "v0.7.0"], root);
+  assert.equal(blocked.code, 1);
+  assert.deepEqual(blocked.out, []);
+  assert.deepEqual(blocked.err, [
+    "release-blockers: 2 rows block v0.7.0 (open rows targeted at or below it):",
+    "  docs/ledger.md:6 b-seven (decided, before v0.7.0)",
+    "  docs/ledger.md:7 c-seven-open (open, before v0.7.0)",
+  ]);
+  const major = run(["--release=1.0.0"], root);
+  assert.equal(major.code, 1);
+  assert.equal(major.err[0], "release-blockers: 4 rows block v1.0.0 (a major release waits for every open row):");
+  assert.match(major.err[4]!, /e-untargeted \(decided, no target\)$/);
+  const clear = run(["--release", "0.6.0"], root);
+  assert.equal(clear.code, 0);
+  assert.deepEqual(clear.out, ["release-blockers: v0.6.0 is clear: no open row targets it or an earlier release"]);
+  assert.deepEqual(clear.err, []);
+  const done = run(["--release", "v1.0.0"], rootWith(table(row("a", "superseded: by [b](#b)"))));
+  assert.equal(done.code, 0);
+  assert.deepEqual(done.out, ["release-blockers: v1.0.0 is clear: no open row remains"]);
+});
+
+test("strict mode fails closed on a malformed target, at a minor and at a major release", () => {
+  // h-bad is open and meant v0.7; i-done-bad is closed, but its target cannot be read either.
+  const root = rootWith(LEDGER + "\r\n" + table(row("h-bad", "decided (before v0.7)"), row("i-done-bad", "done (before 0.6.0): x (commit \"y\")")));
+  const warnings = [
+    /^warning: docs\/ledger\.md:15 h-bad: malformed release target "\(before v0\.7\)"/,
+    /^warning: docs\/ledger\.md:16 i-done-bad: malformed release target "\(before 0\.6\.0\)"/,
+  ];
+  // A minor release that no well-formed target reaches still fails.
+  const minor = run(["--release", "v0.6.0"], root);
+  assert.equal(minor.code, 1);
+  assert.deepEqual(minor.out, []);
+  assert.equal(minor.err.length, 5);
+  assert.match(minor.err[0]!, warnings[0]!);
+  assert.match(minor.err[1]!, warnings[1]!);
+  assert.deepEqual(minor.err.slice(2), [
+    "release-blockers: 2 rows block v0.6.0 (open rows targeted at or below it; a malformed target blocks every release):",
+    "  docs/ledger.md:15 h-bad (decided, malformed target)",
+    "  docs/ledger.md:16 i-done-bad (done, malformed target)",
+  ]);
+  // At a major release the open malformed row is listed once, as a malformed target, beside the other open rows.
+  const major = run(["--release", "v1.0.0"], root);
+  assert.equal(major.code, 1);
+  assert.deepEqual(major.err.slice(2), [
+    "release-blockers: 6 rows block v1.0.0 (a major release waits for every open row; a malformed target blocks every release):",
+    "  docs/ledger.md:6 b-seven (decided, before v0.7.0)",
+    "  docs/ledger.md:7 c-seven-open (open, before v0.7.0)",
+    "  docs/ledger.md:8 d-ten (proposed, before v0.10.0)",
+    "  docs/ledger.md:9 e-untargeted (decided, no target)",
+    "  docs/ledger.md:15 h-bad (decided, malformed target)",
+    "  docs/ledger.md:16 i-done-bad (done, malformed target)",
+  ]);
+  // Report mode only warns.
+  const reported = run([], root);
+  assert.equal(reported.code, 0);
+  assert.equal(reported.err.length, 2);
+});
+
+test("a bad argument, version, configuration or register exits 2", () => {
+  const root = rootWith(LEDGER);
+  for (const argv of [["--release"], ["--release", "v0.7"], ["--release", "v1.0.0", "--release", "v2.0.0"], ["v0.7.0"], ["--strict"]]) {
+    const { code, out } = run(argv, root);
+    assert.equal(code, 2, argv.join(" "));
+    assert.deepEqual(out, []);
+  }
+  assert.match(run(["--release", "v0.7"], root).err[0]!, /"v0\.7" is not a release version/);
+  const noRegister = run([], rootWith(LEDGER, { registers: { files: ["docs/missing.md"], statuses: CONFIG.registers.statuses } }));
+  assert.equal(noRegister.code, 2);
+  assert.match(noRegister.err[0]!, /ENOENT/);
+  const badConfig = run(["--release", "v0.7.0"], rootWith(LEDGER, { patterns: [] }));
+  assert.equal(badConfig.code, 2);
+  assert.match(badConfig.err[0]!, /names no registers/);
+});
