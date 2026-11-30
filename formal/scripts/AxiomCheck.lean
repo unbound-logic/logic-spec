@@ -92,4 +92,20 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   nonvacuous_coll nonvacuous_pi_cycle_false nonvacuous_pi_underivable_false
   nonvacuous_pi_collision_free vacuous_values nonvacuous_premise_free
 
+open ULFormal.Pi in
+-- MT-3 read for Π(Σ): non-explosion and non-witnessing of ⊥.
+#check_axioms pi_mt3_non_explosion recordRules_atoms pi_mt3_bot_not_live pi_live_no_opposite
+  pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls
+
+open ULFormal.Pi in
+-- MT-4 (1) and (2) read for Π(Σ): boundary flow and disjoint boundaries.
+#check_axioms piOn_pos_flow instances_flowsIn Flow.related pi_premise_meets
+  pi_mt4_no_premise_on_disjoint pi_mt4_zero_leakage pi_mt4_local_non_obstruction
+
+open ULFormal.Pi in
+-- MT-4 (3) read for Π(Σ): locality and selective survival.
+#check_axioms Flow.below instances_addObs mem_piOn_addObs piOn_sub_addObs piOn_addObs_local
+  piOn_tru_of_collision_free piOn_addObs_coll_false piOn_mt4_selective_survival
+  pi_mt4_selective_survival
+
 #check_all_axioms
