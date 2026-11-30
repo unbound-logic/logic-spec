@@ -130,4 +130,20 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 #check_axioms coveredPair_cells coveredPair_laws coveredPair_coverage tableVal_valuations
   agreeing_agrees nonvacuous_mt9b nonvacuous_mt9b_closure glueClash_collides
 
+open ULFormal.Pi in
+-- The laws of witnessed covers (item 5) and their checks.
+#check_axioms BoundaryAlgebra.minimalCovers_eq BoundaryAlgebra.mem_allCovers
+  BoundaryAlgebra.identity_mem_allCovers BoundaryAlgebra.exists_minimal_sub
+  BoundaryAlgebra.mem_baseChange BoundaryAlgebra.baseChange_ne_nil BoundaryAlgebra.reflOn_of_check
+  BoundaryAlgebra.transOn_of_check BoundaryAlgebra.meetBelow_of_check
+  BoundaryAlgebra.disjointBelow_of_check BoundaryAlgebra.cellsBelow_of_check
+  BoundaryAlgebra.meetIn_of_check BoundaryAlgebra.valid_of_check BoundaryAlgebra.meetStable_of_check
+
+open ULFormal.Pi in
+-- MT-5 read for Π(Σ): base change of a cover-witnessed disjunction, and ∨E gluing.
+#check_axioms IsWFM.fls_rule IsWFM.not_fls_of_rule IsWFM.fls_em piOn_live_down
+  piOn_record_not_fls_down piOn_neg_false_of_live_imp piOn_orCover_fires piOn_mt5_base_change
+  piOn_mt5_obs_false piOn_mt5_or_elim piOn_mt5_gluing mem_univ_of_imp pi_mt5_base_change
+  pi_mt5_or_elim
+
 #check_all_axioms
