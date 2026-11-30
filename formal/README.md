@@ -71,6 +71,9 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/MT3.lean` | MT-3 read for `Π(Σ)`, and lemmas on true atoms of a well-founded model (below). |
 | `ULFormal/Pi/MT4.lean` | The laws of items 4 and 5 that MT-4 uses, and MT-4 read for `Π(Σ)` (below). |
 | `ULFormal/Pi/ExamplesMT34.lean` | States that meet the premises of the MT-3 and MT-4 readings (`nonvacuous_*`), an algebra whose laws `decide` checks, and the two states that refute MT-4 (3) as first stated. |
+| `ULFormal/Pi/Valuation.lean` | `Item.val`, the classical value of an item under an assignment of atoms and congruence items (MT-9 (1)), with `val_open` for quantifier instances and `val_canon` for the canonical order of roles (below). |
+| `ULFormal/Pi/MT9b.lean` | MT-9b read for `Π(Σ)`: the hypotheses as structures, the soundness of every rule, and (a)–(c) (below). |
+| `ULFormal/Pi/ExamplesMT9b.lean` | States that meet the premises of the MT-9b readings (`nonvacuous_*`), and a base that agrees with the valuations on the cells alone and collides. |
 | `PiMain.lean` | The `pieval` executable (below). |
 
 A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16), an algebra in which two boundaries of 𝔅(Σ) are known to overlap at a meet outside 𝔅(Σ) (item 4 makes that meet a declared boundary other than `⊥_B`, so a member of 𝔅(Σ): A1, A26), or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it. Every program it returns is `pi σ Q` (`evalPi_ok`).
@@ -146,6 +149,50 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT34.lean` meet each premise
 - `upstream_counterexample`, and `ancestor_counterexample₀` with `ancestor_counterexample₁`: the two states that refute MT-4 (3) as first stated, whose only node condition was "no node above `B₂`".
   - `upstream_counterexample`: a node on `B_mid` has the sub-boundary `B_mid ⊓ B₂`, where the new `-P` collides with the inherited `+P` and obstructs `B_mid`.
   - `ancestor_counterexample₀` and `ancestor_counterexample₁`: `Σ₀` has a `Collision`, and the new observation removes the record behind it.
+
+## MT-9b for `Π(Σ)`
+
+`ULFormal/Pi/Valuation.lean` extends an assignment `v` of atoms and congruence items to every item by the clauses of MT-9 (1) (`Item.val`). `⊥` is `0`; `~`, `∧`, `∨` and `→` are classical; a quantifier over `D` takes the minimum or the maximum over `Dom(D)`, restricted by its constraint, with `min ∅ = 1` and `max ∅ = 0`. An environment lists the handles the enclosing quantifiers stand for, so `Item.val` values an open body directly. `val_open` says the instance `A(w)` has the value of the body with `w` for its variable, and `val_canon` that the canonical order of an atom's roles changes no value when `v` ignores that order. Reflection items and named references are valued `0`; MT-9b assumes none occurs ((C2)), and the Lean theorems do not need that assumption.
+
+`ULFormal/Pi/MT9b.lean` reads MT-9b for `piOn σ U`, for every state `σ` and list of items `U`, and for a list `cells` with an assignment `v₀ c` for each cell. Its value of an item on a cell is `cellVal`. The hypotheses are:
+
+- the laws `TransOn` and `MeetBelow` of item 4, which `BoundaryAlgebra` does not state;
+- **Coverage** (`Coverage`): the cells lie in 𝔅(Σ); every boundary of 𝔅(Σ) has a cell below it; every cell below the target of a witnessed cover refines one of its cells. Lean takes this as a hypothesis because `BoundaryAlgebra` states no validity law for covers;
+- **Valuations and Congruence** (`CellValuations`):
+  - `v₀ c` ignores the order of an atom's roles;
+  - its `≈_D` is symmetric and transitive for every `D`, and reflexive on `Dom(D)` when `c ⊑ D` and `D ∈ 𝔅(Σ)`;
+  - it is substitutive in every relation native to `D` when `c` lies below some `B ⊑ D` of 𝔅(Σ), which under transitivity of `⊑` is `c ⊑ D`;
+- **Agreement on every boundary** (`Agrees`): every observation, incompatibility and collapse on a boundary `B` agrees with every cell `c ⊑ B`, and an incompatibility lies on a boundary of 𝔅(Σ). Recorded theorems are not modeled (A15).
+
+The proof follows the plan in MT-9b's status note:
+
+- With every `not obs(…)` premise read as satisfied, each rule of `Π(Σ)` takes sound positive premises to a sound head (`instances_sound`, `piOn_rule_sound`).
+- A record is sound when every cell below its boundary values its item by its polarity, and `coll(B, A)` is sound when `B ∈ 𝔅(Σ)` and no cell lies below `B` (`AtomSound`).
+- So every derivable atom is sound (`piOn_derivable_sound`).
+
+The proof does not assume (C4). The conclusions:
+
+- **(a) Soundness**: `piOn_mt9b_soundness`. An atom that is not false in the well-founded model is sound.
+- **(b) No-Gluts**: `piOn_mt9b_no_gluts`. Every `coll` atom is false, since Coverage puts a cell below every boundary. So the model is two-valued and every `obs` atom is false (`piOn_mt1_collision_free`, MT-1 (3) over any universe).
+- `pi_mt9b`: (a) for `rec` atoms and (b), for `pi σ Q`.
+- **(c) Closure**: `piOn_mt9b_closure`. The setting adds the record `(c, v^c(A), A)` for every cell `c` and every `A ∈ U` as a base observation (`cellFacts`). It needs no cell refining another, which holds for the atomic cells (`atomicCells`, `atomicCells_atomic`), and `ReflOn`. Then:
+  - (a) and (b) still hold;
+  - the facts decide every item of `U` on every cell: the record of `v^c(A)` is true and the opposite record false, for each `A ∈ U` whose canonical form lies in `U`.
+
+The statement is general in two places, with the following scope:
+
+- **Cells.** It takes any list of cells that meets Coverage, so it covers MT-9b's atomic cells 𝒞.
+- **Universe.** It holds for any universe `U`. For (c), take `U = univ σ Q` with the state `σ.addObs (cellFacts …)`; that is `Π(Σ)` over `U(Σ, Q)` with the facts added.
+
+The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT9b.lean` use `coveredPair`: `⊤_B` covered by the disjoint cells `1` and `2`, whose atomic cells `decide` computes (`coveredPair_cells`). Every table of nullary atoms meets the hypotheses on valuations (`tableVal_valuations`).
+
+- `nonvacuous_mt9b` (`agreeing`: `+P` on `⊤_B`, `-C` on `1`, `+C` on `2`, the query `C ∨ ~C`):
+  - `∨` by the cover `{1, 2} ▷ ⊤_B` grounds `+(C ∨ ~C)` on `⊤_B`, while neither `+C` nor `-C` holds there;
+  - the record is sound on both cells, and there is no `Collision`.
+- `nonvacuous_mt9b_closure`: with the cell facts added over the universe of `agreeing`, `C` and `C ∨ ~C` are decided on both cells, and there is no `Collision`.
+- `glueClash_collides` (`+C` on both cells and `-C` on `⊤_B`):
+  - valuations with `C` true on both cells agree with every observation on a cell, but not with the one on `⊤_B`;
+  - `(1, C)` is in `Collision`, so hypothesis 4 must cover every boundary.
 
 ## Phase 2: the `pieval` executable and the three-way comparison
 
