@@ -20,6 +20,8 @@ import ULFormal.Pi.ExamplesMT34
 import ULFormal.Pi.Valuation
 import ULFormal.Pi.MT9b
 import ULFormal.Pi.ExamplesMT9b
+import ULFormal.Pi.Cover
+import ULFormal.Pi.MT5
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
