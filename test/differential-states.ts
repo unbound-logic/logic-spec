@@ -132,6 +132,13 @@ export type Profile = {
    * profiles below stay as they were.
    */
   readonly cycles?: readonly [number, number];
+  /**
+   * The probability that a state also plants a query that would close a negative cycle through the
+   * slots of Σ unless queries are evaluated above Σ (audit-query-conservativity-cycles): R32's
+   * shape without its theorem. It is drawn after everything else, so a state that does not plant it
+   * is the state drawn without it.
+   */
+  readonly queryCycle?: number;
 };
 
 export const GENERAL: Profile = { conditional: 0.3, incompatibilities: [0, 2], closure: 0.4, quantifier: 0.3, sweep: 0.2, retraction: 0.4, withdrawal: 0.35 };
@@ -139,8 +146,11 @@ export const CONFLICTS: Profile = { conditional: 0.5, incompatibilities: [1, 3],
 export const QUANTIFIERS: Profile = { conditional: 0.2, incompatibilities: [0, 1], closure: 0.6, quantifier: 0.7, sweep: 0.6, retraction: 0.3, withdrawal: 0.35 };
 /** QUANTIFIERS with variables drawn from x and y, so states hold spellings of one item. */
 export const ALPHA_VARIANTS: Profile = { ...QUANTIFIERS, variables: ["x", "y"] };
-/** States that plant one to three negation cycles each, so most models are three-valued. */
-export const UNDETERMINED: Profile = { ...CONFLICTS, incompatibilities: [0, 2], cycles: [1, 3] };
+/**
+ * States that plant one to three negation cycles each, so most models are three-valued, and some of
+ * them a query that would close one through Σ.
+ */
+export const UNDETERMINED: Profile = { ...CONFLICTS, incompatibilities: [0, 2], cycles: [1, 3], queryCycle: 0.3 };
 
 export type RandomState = {
   readonly boundaries: BoundarySystem;
@@ -155,6 +165,8 @@ export type RandomState = {
   /** The kind of the constraint withdrawn, if any. */
   readonly withdrawn: string | undefined;
   readonly ambiguous: boolean;
+  /** Whether the state planted a query that would close a negative cycle through Σ. */
+  readonly queryCycle: boolean;
 };
 
 function handleSpec(id: string): HandleSpec {
@@ -580,6 +592,42 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     queries.push(respelled(rng.pick(observations).item, profile.variables, rng));
   }
 
+  // R32 without its theorem (audit-query-conservativity-cycles): on a boundary S with a handle w,
+  // +P(w), +(P(w) → Q(w)) and -Q(w), +Q(v) at every other handle v of Dom(S), the closure of S, and
+  // the query ∀(x : S ⊓ [~Q(x)]) ~P(x). Live +P(w) grounds +Q(w), so ~Q(w) is excluded and the
+  // universal holds vacuously at w and through +Q(v) at each v; ∀E at w then needs ~Q(w) grounded,
+  // and flip-elim takes its ~P(w) to -P(w). Evaluated with the query, as one stratum, the cycle
+  // stays undefined and (S, P(w)) reads Collision; above Σ, the query supplies nothing to it.
+  let queryCycle = false;
+  const planted = names.filter((n) => bs.handlesOf(n).length > 0);
+  if (profile.queryCycle !== undefined && planted.length > 0 && rng.bool(profile.queryCycle)) {
+    queryCycle = true;
+    const s = rng.pick(planted);
+    const domain = bs.handlesOf(s).map((h) => h.id);
+    const w = rng.pick(domain);
+    const plant = (polarity: Polarity, item: Item): void => {
+      next += 1;
+      const id = `w${next}`;
+      if (polarity === "+") {
+        engine.observePositive(s, item, id);
+      } else {
+        engine.observeNegative(s, item, id);
+      }
+      observations.push({ boundary: s, polarity, item });
+    };
+    plant("+", unary("P", w));
+    plant("+", implies(unary("P", w), unary("Q", w)));
+    plant("-", unary("Q", w));
+    for (const v of domain.filter((v) => v !== w)) {
+      plant("+", unary("Q", v));
+    }
+    if (!closedDomains.includes(s)) {
+      engine.closeDomain(s);
+      closedDomains.push(s);
+    }
+    queries.push(forall("x", s, flip(unary("P", "x")), flip(unary("Q", "x"))));
+  }
+
   return {
     boundaries: bs,
     engine,
@@ -591,6 +639,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     historyItems,
     withdrawn,
     ambiguous: topology === "ambiguous-diamond",
+    queryCycle,
   };
 }
 

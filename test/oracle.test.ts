@@ -1859,3 +1859,45 @@ test(
   "test_oracle_withdrawn_constraints_keep_their_items_tracked",
   test_oracle_withdrawn_constraints_keep_their_items_tracked,
 );
+
+/**
+ * Queries are evaluated above Σ (A44; core.md §5 item 14, Atoms). R32 without its theorem, which
+ * the oracle omits (A15): X admits only b and is closed, and +P(b), +(P(b) → Q(b)) and -Q(b) are
+ * observed. Querying ∀(x : X ⊓ [~Q(x)]) ~P(x) would close a negative cycle through (X, P(b)): the
+ * vacuous branch of ∀ generic needs Live -~Q(b), which +Q(b) from Live +P(b) gives, ∀E needs Live
+ * +~Q(b), which that +Q(b) takes away, and flip-elim returns -P(b). No instance concludes over U(Σ, ∅) from
+ * a queried premise, so every row of U(Σ, ∅) reads as it does with Q = ∅, while the queried items
+ * read the records of Σ.
+ */
+function test_oracle_queries_are_evaluated_above_sigma(): void {
+  const bs = new BoundarySystem();
+  bs.defineBoundary("X", { handles: [handle("b")] });
+  const P = unary("P", "b");
+  const Q = unary("Q", "b");
+  const all = forall("x", "X", flip(unary("P", "x")), flip(unary("Q", "x")));
+  const state = {
+    boundaries: bs,
+    observations: [
+      { boundary: "X", polarity: "+" as const, item: P },
+      { boundary: "X", polarity: "+" as const, item: implies(P, Q) },
+      { boundary: "X", polarity: "-" as const, item: Q },
+    ],
+    closedDomains: ["X"],
+  };
+  const plain = evaluatePi(state);
+  const queried = evaluatePi({ ...state, queries: [all] });
+  expectRow(plain, "X", P, GROUNDED_LIVE);
+  expectRow(queried, "X", P, GROUNDED_LIVE);
+  for (const row of plain.rows) {
+    const same = queried.at(row.boundary, row.item);
+    const where = `(${row.boundary}, ${itemKey(row.item)})`;
+    assert.deepEqual([same.rec, same.live, same.coll, same.obs], [row.rec, row.live, row.coll, row.obs], where);
+  }
+  assert.ok(queried.rows.length > plain.rows.length);
+  // The queried items read Σ: +P(b) excludes ~P(b) and grounds the counterexample -∀ at b, where
+  // -Q(b) grounds δ(b) = ~Q(b).
+  expectRow(queried, "X", flip(P), EXCLUDED_LIVE);
+  expectRow(queried, "X", flip(Q), GROUNDED_LIVE);
+  expectRow(queried, "X", all, EXCLUDED_LIVE);
+}
+test("test_oracle_queries_are_evaluated_above_sigma", test_oracle_queries_are_evaluated_above_sigma);

@@ -1405,6 +1405,8 @@ export class InquiryEngine {
       bounds,
       boundaries,
       universe,
+      // Stratified queries (item 14, Atoms): U(Σ, ∅) of the stage evaluated.
+      lowerKeys: new Set(buildUniverse(bounds, boundaries, trackedItemsOf(record)).map(alphaKey)),
       observations: [...record.baseObservations.values()],
       baseObservations: record.baseObservations,
       theorems: [...record.theorems.values()],
@@ -1785,6 +1787,8 @@ type PiInput = {
   readonly boundaries: readonly string[];
   /** U(Σ, Q). */
   readonly universe: readonly Item[];
+  /** The alphaKeys of U(Σ, ∅), the items Σ tracks and their closure, without the queried items. */
+  readonly lowerKeys: ReadonlySet<string>;
   readonly observations: readonly BaseObservation[];
   readonly baseObservations: ReadonlyMap<string, BaseObservation>;
   readonly theorems: readonly RecordedTheorem[];
@@ -1840,6 +1844,16 @@ function evaluatePi(input: PiInput): PiReport {
   const uIndex = new Map(universe.map((it, i) => [alphaKey(it), i] as const));
   const idx = (item: Item): number | undefined => uIndex.get(alphaKey(item));
   const slotOf = (b: number, a: number): number => b * nu + a;
+  // Stratified queries (item 14, Atoms): the rows of U(Σ, ∅); every other row is a queried item's.
+  const lower = universe.map((it) => input.lowerKeys.has(alphaKey(it)));
+  const lowerItem = (a: number | undefined): boolean => lower[a ?? nu] === true;
+  /**
+   * Whether an instance that concludes item `a` from premises on `slots` concludes over U(Σ, ∅)
+   * from a queried premise: such an instance does not exist (item 14, Atoms), so a queried item
+   * reads the records of Σ and supplies none to its items.
+   */
+  const feedsBack = (a: number | undefined, slots: readonly number[]): boolean =>
+    lowerItem(a) && slots.some((s) => !lowerItem(s % nu));
   const boundaryOf = (s: number): string => boundaries[Math.floor(s / nu)] ?? BOT_BOUNDARY;
   const itemOf = (s: number): Item => {
     const it = universe[s % nu];
@@ -1976,6 +1990,11 @@ function evaluatePi(input: PiInput): PiReport {
         return;
       }
       concrete.push(pr);
+    }
+    // The premises of a choice (the disjuncts on the cells of ∨ by cover, the instances of ∀ generic
+    // and ∃ exclusion) are sub-items or instances of the conclusion, which U(Σ, ∅) holds with it.
+    if (feedsBack(a, concrete.map((pr) => pr.slot))) {
+      return;
     }
     const choices: (readonly Prem[])[][] = [];
     for (const req of spec.choices ?? []) {
@@ -2236,8 +2255,10 @@ function evaluatePi(input: PiInput): PiReport {
               continue;
             }
             if (m === MEET_AMBIGUOUS) {
+              // An instance that would conclude over U(Σ, ∅) from a queried conditional does not exist,
+              // so it needs no meet (item 14, Atoms).
               // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
-              if (antecedent !== undefined) {
+              if (antecedent !== undefined && !feedsBack(consequent, [slotOf(b1, antecedent), slotOf(b2, a)])) {
                 ambiguousCuts.push({
                   key: b1 * nb + b2,
                   antecedent: slotOf(b1, antecedent),

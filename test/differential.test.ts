@@ -17,7 +17,8 @@
  * OverlapUnknown and cover obligations; and on the ⊆-minimal witnessed covers of every boundary.
  * Where a meet the program needs is ambiguous, both must report an error (core.md §5 item 14,
  * Role); where no rule needs it, both must evaluate. When every handle the items name belongs to a
- * domain, the kernel must also be query-conservative (item 14).
+ * domain, the kernel must also be query-conservative (item 14), which the states of the undetermined
+ * suite that plant R32's shape put to the test (audit-query-conservativity-cycles).
  * Recorded theorems and reflection values are not generated, since the oracle omits those two
  * rows (AMBIGUITIES.md A15).
  *
@@ -43,6 +44,7 @@ import {
   SUITES,
   suiteSeeds,
   UNDETERMINED_SUITE,
+  type Profile,
   type RandomState,
   type Suite,
 } from "./differential-states.ts";
@@ -73,6 +75,8 @@ type Coverage = {
   ambiguousErrors: number;
   ambiguousEvaluated: number;
   queryConservative: number;
+  /** States checked for query conservativity that plant R32's shape. */
+  queryCycles: number;
   alphaVariants: number;
 };
 
@@ -170,6 +174,9 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
     }
     assert.equal(snap.isCollisionFree(), plain.isCollisionFree(), `${ctx} query conservativity of No-Gluts`);
     coverage.queryConservative += 1;
+    if (state.queryCycle) {
+      coverage.queryCycles += 1;
+    }
   }
   if (state.ambiguous) {
     coverage.ambiguousEvaluated += 1;
@@ -304,8 +311,8 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
   coverage.states += 1;
 }
 
-function runSuite({ id, name, count, profile }: Suite): Coverage {
-  const coverage: Coverage = {
+function emptyCoverage(): Coverage {
+  return {
     states: 0,
     retractions: 0,
     undetermined: 0,
@@ -327,8 +334,13 @@ function runSuite({ id, name, count, profile }: Suite): Coverage {
     ambiguousErrors: 0,
     ambiguousEvaluated: 0,
     queryConservative: 0,
+    queryCycles: 0,
     alphaVariants: 0,
   };
+}
+
+function runSuite({ id, name, count, profile }: Suite): Coverage {
+  const coverage = emptyCoverage();
   const { seeds, replay } = suiteSeeds(id, count);
   for (const seed of seeds) {
     const ctx = `[suite=${name} seed=${seed}]`;
@@ -403,7 +415,32 @@ function test_differential_undetermined_states(): void {
     assert.ok(coverage.undeterminedNegative > 0, "[suite=undetermined] some record of polarity - is Undetermined");
     assert.ok(coverage.undefinedCollisions > 0, "[suite=undetermined] some slot is in Collision with coll undefined");
     assert.ok(coverage.quarantined > 0, "[suite=undetermined] some record is Quarantined");
+    assert.ok(coverage.queryCycles > 0, "[suite=undetermined] some state plants a query that would close a cycle through Σ");
   }
+}
+
+/**
+ * The ten states of v0.6.0's generator that broke query conservativity at UL_FUZZ_MULTIPLIER=100
+ * (audit-query-conservativity-cycles): each holds a query that closed a negative cycle through the
+ * slots of Σ. They are replayed as they were drawn, without the shape the undetermined suite now
+ * plants.
+ */
+function test_differential_query_conservativity_seeds(): void {
+  const replays: readonly { readonly suite: Suite; readonly seeds: readonly number[] }[] = [
+    { suite: ALPHA_SUITE, seeds: [1028444471, 1856376480, 2726716579, 2821141722, 3452144363, 4100213937] },
+    { suite: SUITES.quantifiers, seeds: [678022676] },
+    { suite: UNDETERMINED_SUITE, seeds: [1706804182, 3550124379, 3956344830] },
+  ];
+  const coverage = emptyCoverage();
+  for (const { suite, seeds } of replays) {
+    const profile: Profile = { ...suite.profile, queryCycle: 0 };
+    for (const seed of seeds) {
+      const state = randomState(new Rng(seed), profile);
+      assert.equal(state.queryCycle, false);
+      compareState(state, `[suite=${suite.name} seed=${seed}]`, coverage);
+    }
+  }
+  assert.equal(coverage.queryConservative, 10, "every replayed state is checked for query conservativity");
 }
 
 test("differential: general random states", test_differential_general_states);
@@ -414,3 +451,4 @@ test(
 );
 test("differential: items spelled with different bound variables", test_differential_alpha_variant_states);
 test("differential: states with negation cycles", test_differential_undetermined_states);
+test("differential: the states that broke query conservativity", test_differential_query_conservativity_seeds);
