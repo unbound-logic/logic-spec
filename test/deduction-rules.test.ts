@@ -253,6 +253,22 @@ function stagedUndetermined(): { readonly engine: InquiryEngine; readonly t: num
 const T = staged().t;
 const TU = stagedUndetermined().t;
 
+/** Refl_0@Σ_T(B ⊩+ R(h)): no R(h) is recorded at stage T of staged(), so its value is -. */
+const reflR = (h: string): Item => refl(0, "B", "+", r(h), T);
+
+/** A forall-intro over H with eigenvariable e1, whose body proves templateBody[x := e1]. */
+function overH(templateBody: Item, body: ProofNode): ProofNode {
+  return { kind: "forall-intro", boundary: "B", variable: "x", domain: "H", eigenvar: "e1", templateBody, body };
+}
+
+/**
+ * A forall-intro whose body cites (B, -, item[x := e1]) and flips it. Each item is Live whatever
+ * handle stands for x, so only a check on the eigenvariable refuses the citation.
+ */
+function citesNegated(item: (h: string) => Item): Built {
+  return built(staged().engine, overH(flip(item("x")), { kind: "flip-intro", inner: live("B", item("e1"), { polarity: "-" }) }));
+}
+
 function exFalsoProof(bottomProof: ProofNode): ProofNode {
   return intro("B", "h", A, { kind: "ex-falso-bottom", bottomProof, target: C });
 }
@@ -278,6 +294,22 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
         build: () => built(given([["-", "B", N, "n"]]), live("B", N, { polarity: "-" })),
         expect: { boundary: "B", polarity: "-", item: N, requiredBaseIds: [], requiredGrounds: [g("B", N, "-")] },
       },
+      {
+        name: "a reflection outside any scope on a handle no domain holds",
+        build: () => built(staged().engine, live("B", reflR("e1"), { polarity: "-" })),
+        expect: { boundary: "B", polarity: "-", item: reflR("e1"), requiredBaseIds: [], requiredGrounds: [g("B", reflR("e1"), "-")] },
+      },
+      {
+        name: "a reflection whose own quantifier binds the eigenvariable's name",
+        build: () => built(staged().engine, overH(exists("y", "H", flip(reflR("y"))), live("B", exists("e1", "H", flip(reflR("e1")))))),
+        expect: {
+          boundary: "B",
+          polarity: "+",
+          item: forall("x", "H", exists("y", "H", flip(reflR("y")))),
+          requiredBaseIds: [],
+          requiredGrounds: [g("B", exists("e1", "H", flip(reflR("e1"))))],
+        },
+      },
     ],
     reject: [
       { name: "an undefined boundary", build: () => built(given([["+", "B", P, "p"]]), live("Nowhere", P)), violation: "invalid-boundary" },
@@ -292,6 +324,31 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
         name: "a named base observation that does not exist",
         build: () => built(given([["+", "B", P, "p"]]), live("B", P, { baseId: "nope" })),
         violation: "ground-not-live",
+      },
+      { name: "a reflection naming the eigenvariable in scope", build: () => citesNegated(reflR), violation: "inadmissible-term" },
+      {
+        name: "a polarity flip of a reflection naming the eigenvariable",
+        build: () => built(staged().engine, overH(flip(reflR("x")), live("B", flip(reflR("e1"))))),
+        violation: "inadmissible-term",
+      },
+      {
+        name: "a status reflection naming the eigenvariable",
+        build: () => built(staged().engine, overH(reflStatus(0, T, "B", r("x"), "Open"), live("B", reflStatus(0, T, "B", r("e1"), "Open")))),
+        violation: "inadmissible-term",
+      },
+      { name: "a reflection in a conjunction", build: () => citesNegated((h) => and(reflR(h), P)), violation: "inadmissible-term" },
+      { name: "a reflection in a disjunction", build: () => citesNegated((h) => or(reflR(h), bottom())), violation: "inadmissible-term" },
+      { name: "a reflection in an antecedent", build: () => citesNegated((h) => implies(flip(reflR(h)), bottom())), violation: "inadmissible-term" },
+      { name: "a reflection under a universal", build: () => citesNegated((h) => forall("y", "H", reflR(h))), violation: "inadmissible-term" },
+      {
+        name: "a reflection under an existential",
+        build: () => built(staged().engine, overH(exists("y", "H", flip(reflR("x"))), live("B", exists("y", "H", flip(reflR("e1")))))),
+        violation: "inadmissible-term",
+      },
+      {
+        name: "a reflection in a domain constraint",
+        build: () => citesNegated((h) => forall("y", "H", bottom(), flip(reflR(h)))),
+        violation: "inadmissible-term",
       },
     ],
   },
@@ -1165,6 +1222,23 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
         build: () =>
           built(given([o("+", "B", P)]), { kind: "forall-intro", boundary: "B", variable: "x", domain: "H", eigenvar: "e1", templateBody: P, body: viaFlip("B", P) }),
         expect: { boundary: "B", polarity: "+", item: forall("x", "H", P), requiredBaseIds: [], requiredGrounds: [g("B", flip(P), "-")] },
+      },
+      {
+        name: "a body citing a reflection-free ground that names the eigenvariable",
+        build: () => built(given([]), overH(flip(and(r("x"), bottom())), live("B", flip(and(r("e1"), bottom()))))),
+        expect: {
+          boundary: "B",
+          polarity: "+",
+          item: forall("x", "H", flip(and(r("x"), bottom()))),
+          requiredBaseIds: [],
+          requiredGrounds: [g("B", flip(and(r("e1"), bottom())))],
+        },
+      },
+      {
+        name: "a body that reflects on a concrete handle",
+        build: () =>
+          built(staged().engine, overH(implies(r("x"), flip(reflR("h1"))), intro("B", "h", r("e1"), { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: reflR("h1") } }))),
+        expect: { boundary: "B", polarity: "+", item: forall("x", "H", implies(r("x"), flip(reflR("h1")))), requiredBaseIds: [], requiredGrounds: [] },
       },
     ],
     reject: [
@@ -2260,6 +2334,42 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
           return built(engine, { kind: "refl-intro", boundary: "B", reflItem: refl(0, "B", "+", P, t) });
         },
         violation: "ground-not-live",
+      },
+      {
+        name: "a reflection naming the eigenvariable in scope",
+        build: () => built(staged().engine, overH(flip(reflR("x")), { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: reflR("e1") } })),
+        violation: "inadmissible-term",
+      },
+      {
+        name: "a nested reflection naming the eigenvariable",
+        build: () => {
+          const nested = (h: string): Item => refl(1, "B", "-", refl(0, "B", "+", r(h), 0), T);
+          return built(staged().engine, overH(nested("x"), { kind: "refl-intro", boundary: "B", reflItem: nested("e1") }));
+        },
+        violation: "inadmissible-term",
+      },
+      {
+        name: "a status reflection naming the witness variable",
+        build: () => {
+          const { engine } = staged();
+          engine.observePositive("B", X, "x_later");
+          const open = (h: string): Item => reflStatus(0, T, "B", r(h), "Open");
+          return built(engine, {
+            kind: "exists-elim",
+            existential: live("B", X),
+            witnessVar: "w1",
+            assumptionId: "hw",
+            body: {
+              kind: "exists-intro",
+              witnessTerm: "w1",
+              variable: "y",
+              domain: "H",
+              templateBody: open("y"),
+              witnessProof: { kind: "refl-intro", boundary: "B", reflItem: open("w1") },
+            },
+          });
+        },
+        violation: "inadmissible-term",
       },
     ],
   },
