@@ -252,6 +252,23 @@ function test_congruence_rules(): void {
   assert.deepEqual(grounds(refl1, "B", "+", rel("W", "d1")), ["base:w1"]);
 }
 
+function test_a_tracked_reflexive_congruence_rewrites_nothing(): void {
+  // A queried d1 ≈_B d1 supplies no instance to W(d1), which Σ tracks (core.md §5 item 14, Atoms), so
+  // only a tracked one would reach it. Σ tracks this one through its observation: a congruence through
+  // it would rewrite W(d1) to itself and add entries to it.
+  const b = new BoundarySystem();
+  b.defineBoundary("B", {
+    nativeRelations: ["W"],
+    handles: ["d1", "d2"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })),
+  });
+  const e = new InquiryEngine(b);
+  e.observePositive("B", rel("W", "d1"), "w1");
+  e.observePositive("B", equiv("B", "d1", "d1"), "r11");
+  const snap = e.evaluate();
+  assert.deepEqual(grounds(snap, "B", "+", equiv("B", "d1", "d1")), ["base:r11", "structural:equiv-refl"]);
+  assert.deepEqual(grounds(snap, "B", "+", rel("W", "d1")), ["base:w1"]);
+}
+
 function test_cover_rules_take_one_witness_per_cell(): void {
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -357,6 +374,7 @@ test("or elimination", test_or_elimination);
 test("quantifier rules", test_quantifier_rules);
 test("incompatibility entries carry their tag", test_incompatibility_entries_carry_their_tag);
 test("congruence rules", test_congruence_rules);
+test("a tracked reflexive congruence rewrites nothing", test_a_tracked_reflexive_congruence_rewrites_nothing);
 test("cover rules take one witness per cell", test_cover_rules_take_one_witness_per_cell);
 test("enumeration takes one witness per instance", test_enumeration_takes_one_witness_per_instance);
 test("derivations with distinct leaves stay apart", test_derivations_with_distinct_leaves_stay_apart);
