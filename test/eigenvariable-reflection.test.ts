@@ -195,7 +195,31 @@ function test_reflection_attacks_leave_ul_minimal_collision_free(): void {
   }
 }
 
+function test_the_witness_variable_escapes_into_no_required_ground(): void {
+  // γ stands for no handle outside its box: a ground naming it is refused like a conclusion naming
+  // it, also when the ground holds no reflection.
+  const e = frozen();
+  e.observeNegative("B", R, "wr");
+  const viaGround: ProofNode = fromWitness({
+    kind: "exists-intro",
+    witnessTerm: "w",
+    variable: "x",
+    domain: "B",
+    templateBody: flip(and(P("x"), R)),
+    witnessProof: ground(flip(and(P("w"), R))),
+  });
+  const res = verifyDerivation(e, viaGround, "UL-Minimal");
+  assert.equal(outcome(res), "eigenvariable-escape");
+  assert.ok(!res.ok && res.reason.includes("required ground"), "the reason names the ground");
+  // The conclusion check is unchanged.
+  assert.equal(outcome(verifyDerivation(e, fromWitness({ kind: "assume", assumptionId: "h", boundary: "B" }), "UL-Minimal")), "eigenvariable-escape");
+  // A body whose grounds name only handles of Σ passes.
+  const clean = verifyDerivation(e, fromWitness(ground(Q)), "UL-Minimal");
+  assert.equal(clean.ok && itemKey(clean.item), itemKey(Q));
+}
+
 test("refl-intro refuses a reflection naming a scoped variable", test_refl_intro_refuses_a_reflection_naming_a_scoped_variable);
 test("live-ground refuses a reflection naming a scoped variable", test_live_ground_refuses_a_reflection_naming_a_scoped_variable);
 test("schematic proofs keep concrete reflections and reflection-free grounds", test_schematic_proofs_keep_concrete_reflections_and_reflection_free_grounds);
 test("reflection attacks leave UL-Minimal collision-free", test_reflection_attacks_leave_ul_minimal_collision_free);
+test("the witness variable escapes into no required ground", test_the_witness_variable_escapes_into_no_required_ground);

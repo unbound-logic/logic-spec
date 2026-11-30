@@ -1065,6 +1065,16 @@ function verifyRoot(
             reason: `Existential witness variable "${node.witnessVar}" escapes into conclusion "${itemKey(bRes.item)}".`,
           };
         }
+        // γ stands for no handle outside the box, so it escapes into the grounds the derivation
+        // requires no more than into E (core.md §3 item 12).
+        const escaped = bRes.requiredGrounds.find((dep) => collectHandles(dep.item).has(node.witnessVar));
+        if (escaped !== undefined) {
+          return {
+            ok: false,
+            violation: "eigenvariable-escape",
+            reason: `Existential witness variable "${node.witnessVar}" escapes into required ground (${escaped.boundary} ⊩${escaped.polarity} ${itemKey(escaped.item)}).`,
+          };
+        }
         return {
           ok: true,
           boundary: eRes.boundary,

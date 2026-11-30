@@ -1970,6 +1970,25 @@ const RULE_CASES: { readonly [K in ProofNode["kind"]]: RuleCases } = {
         build: () => built(given([o("+", "B", X)]), { kind: "exists-elim", existential: live("B", X), witnessVar: "w1", assumptionId: "hw", body: hyp("hw") }),
         violation: "eigenvariable-escape",
       },
+      {
+        name: "a witness variable that escapes into a required ground",
+        build: () =>
+          built(given([o("+", "B", X)]), {
+            kind: "exists-elim",
+            existential: live("B", X),
+            witnessVar: "w1",
+            assumptionId: "hw",
+            body: {
+              kind: "exists-intro",
+              witnessTerm: "w1",
+              variable: "y",
+              domain: "H",
+              templateBody: flip(and(r("y"), bottom())),
+              witnessProof: live("B", flip(and(r("w1"), bottom()))),
+            },
+          }),
+        violation: "eigenvariable-escape",
+      },
     ],
   },
 
