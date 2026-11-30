@@ -28,11 +28,14 @@ name is the variable of an enclosing quantifier (the innermost, if several) is t
 other is a handle. The items are read into the locally nameless items of `ULFormal.Pi.Item`, where
 a quantifier keeps no name.
 
-Output, one line: `{"ok": {"boundaries": [B…], "universe": [item…], "rules": n, "values": [s…]}}`,
+Output, one line:
+`{"ok": {"boundaries": [B…], "universe": [item…], "rules": n, "values": [s…], "laws": {…}}}`,
 where `values` has one string per slot, boundary-major in the order of `boundaries` and `universe`,
 of six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`,
 `coll(B, A)` and `obs(B, A)`; the items of `universe` are locally nameless, a bound position written
-`{"bound": i}` (de Bruijn index) and a quantifier without its variable. Or
+`{"bound": i}` (de Bruijn index) and a quantifier without its variable. `laws` gives the result of
+each check of `ULFormal.Pi.BoundaryAlgebra.lawsB` on the algebra: the laws of items 4 and 5 that
+the theorems take as hypotheses, each check proved to imply its law. Or
 `{"error": {"kind", "message", "cuts"?}}` when `evalPi` reports an error, or
 `{"skipped": {"reason": "rules", "rules": n, "limit": m}}` when `Π(Σ)` has more rules than
 `maxRules`. Malformed input is reported on standard error with exit code 1.
@@ -263,7 +266,8 @@ def run (j : Json) : Except String Json := do
     let U := univ σ Q
     return Json.mkObj [("ok", Json.mkObj [("boundaries", toJson σ.alg.bounds),
       ("universe", Json.arr (U.toArray.map writeItem)), ("rules", P.length),
-      ("values", Json.arr (slotValues P σ.alg.bounds U))])]
+      ("values", Json.arr (slotValues P σ.alg.bounds U)),
+      ("laws", Json.mkObj (σ.alg.lawsB.map fun (name, ok) => (name, toJson ok)))])]
 
 partial def readAll (s : IO.FS.Stream) (acc : String) : IO String := do
   let line ← s.getLine

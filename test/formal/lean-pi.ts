@@ -12,7 +12,12 @@
  *   oracle the Lean values of rec(B, ±, A), live(B, ±, A), coll(B, A) and obs(B, A) must equal the
  *   oracle's;
  * - the local status, the authority of each polarity, obstruction and the revision obligations
- *   read from the Lean values must equal the kernel's (src/engine.ts) for every slot.
+ *   read from the Lean values must equal the kernel's (src/engine.ts) for every slot;
+ * - the boundaries and the covers must meet the eight laws of items 4 and 5 that the Lean theorems
+ *   take as hypotheses (reflexivity and transitivity of ⊑ on 𝔅(Σ), a known meet lies in 𝔅(Σ) and
+ *   refines both boundaries, no boundary refines two disjoint ones, and the covers' Refinement,
+ *   Validity and Meet-Stability), by the checks `pieval` prints, each proved to imply its law
+ *   (`BoundaryAlgebra.lawsB`, formal/ULFormal/Pi/Cover.lean).
  *
  * Items are matched by α-class. Lean's items are locally nameless, so items that differ only in
  * the names of their bound variables are one Lean item (`audit-alpha-equivalent-items`); each
@@ -59,6 +64,8 @@ import { randomState, Rng, SUITES, suiteSeeds, UNDETERMINED_SUITE, type RandomSt
 import { evaluatePi, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
+/** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`). */
+const LAWS = 8;
 
 // ---------------------------------------------------------------- α-classes
 
@@ -258,7 +265,15 @@ function sigmaJson(state: RandomState, covers: Covers): string {
 
 type LeanCut = { readonly b1: string; readonly b2: string };
 type LeanOutput =
-  | { readonly ok: { readonly boundaries: string[]; readonly universe: unknown[]; readonly rules: number; readonly values: string[] } }
+  | {
+      readonly ok: {
+        readonly boundaries: string[];
+        readonly universe: unknown[];
+        readonly rules: number;
+        readonly values: string[];
+        readonly laws: Readonly<Record<string, boolean>>;
+      };
+    }
   | { readonly error: { readonly kind: string; readonly message: string; readonly cuts?: LeanCut[] } }
   | { readonly skipped: { readonly reason: string; readonly rules: number; readonly limit: number } };
 
@@ -379,6 +394,13 @@ function compareModel(
     return JSON.stringify([r.boundary, key]);
   });
   assert.deepEqual([...new Set(kernelRevision)].sort(), [...leanRevision].sort(), `${ctx} revision obligations: kernel and Lean`);
+
+  // The laws of items 4 and 5 that the Lean theorems take as hypotheses hold of these boundaries
+  // and covers, by checks proved to imply them (BoundaryAlgebra.lawsB, formal/ULFormal/Pi/Cover.lean).
+  assert.equal(Object.keys(lean.laws).length, LAWS, `${ctx} Lean checks ${LAWS} laws`);
+  for (const [law, holds] of Object.entries(lean.laws)) {
+    assert.equal(holds, true, `${ctx} the boundaries and the oracle's covers meet ${law}`);
+  }
 
   tally.compared += 1;
   tally.rules += lean.rules;
@@ -523,7 +545,7 @@ function main(): void {
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
     return (
-      `${t.compared} of ${n} states agree (${t.rules} rules, ${t.slots} slots; atom values ` +
+      `${t.compared} of ${n} states agree and meet the ${LAWS} laws (${t.rules} rules, ${t.slots} slots; atom values ` +
       `${t.values.t} true, ${t.values.f} false, ${t.values.u} undefined; ${t.threeValued} states with an undefined atom); ` +
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
