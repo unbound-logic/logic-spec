@@ -240,6 +240,53 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
     hx
   exact ⟨(hM₁.of_wfsValue _).1 (by decide), (hM₁.of_wfsValue _).1 (by decide), h.1, h.2⟩
 
+/-! ### When the repeated observation reorders the universe -/
+
+/-- The observations of `survive₀` in another order: `+P` on boundaries `1` and `2`, then `+(P → C)`
+on `1`. -/
+def reorder₀ : State Nat :=
+  mkState disjointPair [⟨1, .pos, P⟩, ⟨2, .pos, P⟩, ⟨1, .pos, .imp P C⟩] [] []
+
+/-- `-P` on `2` repeats the item `P`. `dedupB` keeps the last occurrence of an item, so the roots go
+from `[P, P → C, ⊥]` to `[P → C, P, ⊥]`, and `univ` lists the same items in another order. -/
+theorem reorder_univ :
+    (evalPi reorder₀ []).isOk = true ∧ (evalPi (reorder₀.addObs surviveExtra) []).isOk = true ∧
+      roots reorder₀ [] = [P, .imp P C, .bot] ∧
+      roots (reorder₀.addObs surviveExtra) [] = [.imp P C, P, .bot] ∧
+      univ (reorder₀.addObs surviveExtra) [] ≠ univ reorder₀ [] := by
+  decide
+
+/-- The rules of `Π(Σ₀)` whose heads lie on boundary `1`. -/
+def reorderPi : Program (PiAtom Nat) := (pi reorder₀ []).filter fun r => r.head.bnd == 1
+
+/-- **Non-vacuity of `pi_mt4_selective_survival_closed` when `univ` reorders.** The same as
+`nonvacuous_selective_survival` for `reorder₀`, whose universe `Σ₁` lists in another order
+(`reorder_univ`), so that the list equality `univ Σ₁ [] = univ Σ₀ []` fails. -/
+theorem nonvacuous_selective_survival_reordered {M₀ M₁ : Interp (PiAtom Nat)}
+    (hM₀ : IsWFM (pi reorder₀ []) M₀) (hM₁ : IsWFM (pi (reorder₀.addObs surviveExtra) []) M₁) :
+    M₁.tru (.coll 2 P) ∧ M₁.tru (.obs 0 P) ∧ M₀.tru (.live 1 .pos C) ∧
+      M₁.tru (.live 1 .pos C) := by
+  obtain ⟨_, htrans, hmeet, _, _⟩ := disjointPair_laws
+  have hcov : reorder₀.alg.CoversBelow 2 := by
+    unfold BoundaryAlgebra.CoversBelow
+    decide
+  have hclear : reorder₀.alg.Clear 2 1 := by
+    unfold BoundaryAlgebra.Clear
+    decide
+  have hx : Derivable reorderPi [] (.live 1 .pos C) :=
+    mem_gamma.mp (memB_iff.mp
+      (show memB (PiAtom.live 1 .pos C) (gamma reorderPi []) = true by decide))
+  have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hcov two_mem (by decide)
+    (surviveExtra_items (by decide)) (by decide) (by decide) hM₀
+    (coll_false_of_check hM₀ (by decide)) hM₁ (π := reorderPi)
+    (fun r hr => (List.mem_filter.mp hr).1)
+    (fun r hr => by
+      have h1 : r.head.bnd = 1 := Nat.eq_of_beq_eq_true (List.mem_filter.mp hr).2
+      rw [h1]
+      exact hclear)
+    hx
+  exact ⟨(hM₁.of_wfsValue _).1 (by decide), (hM₁.of_wfsValue _).1 (by decide), h.1, h.2⟩
+
 /-! ## MT-4 (3) as first stated fails
 
 The first statement of MT-4 (3) asked only that the provenance DAG have no node on a boundary above

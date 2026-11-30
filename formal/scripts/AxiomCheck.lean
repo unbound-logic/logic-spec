@@ -119,7 +119,8 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
 #check_axioms nonvacuous_bot_not_live nonvacuous_non_explosion disjointPair_laws
   nonvacuous_no_premise_on_disjoint nonvacuous_zero_leakage nonvacuous_local_non_obstruction
-  surviveExtra_items nonvacuous_selective_survival upstream_counterexample ancestor_counterexample₀
+  surviveExtra_items nonvacuous_selective_survival reorder_univ
+  nonvacuous_selective_survival_reordered upstream_counterexample ancestor_counterexample₀
   ancestor_counterexample₁ ancestor_checked
 
 open ULFormal.Pi in
