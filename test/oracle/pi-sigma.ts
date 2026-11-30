@@ -44,7 +44,9 @@
  * keeps the handle set it witnessed; the caller passes only the closures in force (A14, A25, A42).
  * Item 2 as amended for audit-alpha-equivalent-items takes items up to the renaming of bound handle
  * variables: the oracle reads an item through alphaKey, part of the item syntax it imports, and
- * shows each class by the spelling with the least itemKey (A43).
+ * shows each class by the spelling with the least itemKey (A43). Item 14 as amended for
+ * audit-query-conservativity-cycles evaluates queries above Σ: an instance whose conclusion lies in
+ * U(Σ, ∅) exists only when all its premises do (A44).
  */
 
 import { BOT_BOUNDARY, type BoundarySystem, type MeetStatus } from "../../src/boundary.ts";
@@ -456,6 +458,11 @@ export function evaluatePi(state: PiState): PiModel {
   // A43: an item is read through alphaKey, so every spelling of its bound variables finds its row.
   const uIndex = new Map(universe.map((item, i) => [alphaKey(item), i] as const));
   const idx = (item: Item): number | undefined => uIndex.get(alphaKey(item));
+  // A44: queries are evaluated above Σ. An instance whose conclusion lies in U(Σ, ∅) exists only
+  // when all its premises do, so the rows of U(Σ, ∅) are marked once.
+  const lowerKeys = new Set(buildUniverse(bs, boundaries, tracked, []).map(alphaKey));
+  const isLower = (a: number | undefined): boolean =>
+    a !== undefined && lowerKeys.has(alphaKey(universe[a] ?? bottom()));
 
   // ---------------------------------------------------------------- atoms
   const nS = nb * nu;
@@ -863,8 +870,11 @@ export function evaluatePi(state: PiState): PiModel {
     }
     const usable: Alt[][] = [];
     for (const req of reqs) {
-      // A17: a premise outside U(Σ, Q) has no atom and can never hold.
-      const alts = req.filter((alt) => alt.every((pr) => pr.a !== undefined));
+      // A17: a premise outside U(Σ, Q) has no atom and can never hold. A44: an alternative that
+      // concludes over U(Σ, ∅) from a premise outside it is no instance either.
+      const alts = req.filter(
+        (alt) => alt.every((pr) => pr.a !== undefined) && (!isLower(a) || alt.every((pr) => isLower(pr.a))),
+      );
       if (alts.length === 0) {
         return;
       }
@@ -1032,7 +1042,9 @@ export function evaluatePi(state: PiState): PiModel {
             const m = pairMeet(b1, b2);
             if (m.kind === "overlap") {
               emit(m.meet, "+", consequent, each(L(b1, "+", antecedent), L(b2, "+", a)));
-            } else if (m.kind === "ambiguous" && antecedent !== undefined) {
+            } else if (m.kind === "ambiguous" && antecedent !== undefined && (!isLower(consequent) || isLower(a))) {
+              // A44: an instance that would conclude over U(Σ, ∅) from a queried conditional does
+              // not exist, so only the others can need the meet.
               ambiguousCuts.push({ b1, b2, antecedent, implication: a, reason: m.reason });
             }
           }
