@@ -1,0 +1,417 @@
+// Release blockers of the design review ledger (governance-release-blockers in docs/design-review.md).
+//
+// A row of a register that .spec-graph.json names may write its status cell as
+// `<status> (before vX.Y.Z)`, such as `decided (before v0.7.0)`: the row must close before release
+// vX.Y.Z. spec-graph reads the status word alone, since its `statusWord` cuts at whitespace and `(`,
+// so the target changes nothing it checks. This script reads the targets.
+//
+// The blockers of a release V are the rows whose status does not close them (the statuses that
+// .spec-graph.json marks `closes: true`) and whose target is at or below V; for a major release
+// (X ≥ 1, Y = 0, Z = 0) also the rows with no target, by rule (3) of milestone-v1-evidence.
+//
+//   node scripts/release-blockers.ts                    report mode: lists the open targeted rows
+//                                                       by target and the untargeted ones; exits 0
+//   node scripts/release-blockers.ts --release vX.Y.Z   strict mode: exits 1 and lists the blockers
+//                                                       of vX.Y.Z if any remain
+//
+// A target that does not follow the pattern is a warning naming its row, and in report mode the row
+// counts as untargeted. Strict mode fails closed: every malformed target also blocks the release,
+// whatever its version and the row's status, since the intended target cannot be read, so a typo
+// never lets a tag pass. A configuration or register that cannot be read exits 2. The pattern is
+// fixed by agreement with spec-graph, which plans to read the same targets; it is not configurable.
+
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+export interface Version {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+}
+
+export interface RegisterRow {
+  readonly file: string;
+  readonly line: number;
+  readonly key: string;
+  /** The status cell as spec-graph reads it: link labels, no code or emphasis marks, one line. */
+  readonly rawStatus: string;
+  /** The word the status opens with, in lower case, as spec-graph's `statusWord` reads it. */
+  readonly status: string;
+  readonly target: Version | undefined;
+  /** The cell writes a target that does not follow the pattern, or not directly after the status word. */
+  readonly malformedTarget: boolean;
+}
+
+export interface Warning {
+  readonly file: string;
+  readonly line: number;
+  readonly key: string;
+  readonly message: string;
+}
+
+export interface Ledger {
+  readonly rows: readonly RegisterRow[];
+  readonly warnings: readonly Warning[];
+}
+
+export interface RegisterConfig {
+  readonly files: readonly string[];
+  readonly closing: ReadonlySet<string>;
+}
+
+const VERSION = /^v?(\d+)\.(\d+)\.(\d+)$/i;
+/** A target written directly after the status word, in the agreed form. */
+const TARGET = /^\s*\(\s*before\s+v(\d+)\.(\d+)\.(\d+)\s*\)/i;
+/** A target written directly after the status word, in any form. */
+const TARGET_ATTEMPT = /^\s*\(\s*before\b[^)]*\)?/i;
+/** A target anywhere in the status cell. */
+const TARGET_ANYWHERE = /\(\s*before\b/i;
+/** spec-graph's register columns: the first header naming a key, and the first naming a status. */
+const KEY_COLUMNS = /^(?:id|ids|ref|reference|key|no|number|#|adr|rfc|kep|oi|decision|spec|specification)$/;
+const STATUS_COLUMNS = /^(?:status|state|stage|lifecycle|phase)$/;
+const EMPTY_CELL = /^(?:-+|—|–|n\/?a|none|nil|tbd|\.)$/i;
+const NAMES = /[\p{L}\p{N}]/u;
+const DELIMITER_CELL = /^:?-+:?$/;
+const LINK = /!?\[([^\]]*)\]\(([^)]*)\)/g;
+const GLOB = /[*?[\]{}]/;
+
+/** Reads `vX.Y.Z` or `X.Y.Z`; anything else is no version. */
+export function parseVersion(text: string): Version | undefined {
+  const m = VERSION.exec(text.trim());
+  if (m === null) return undefined;
+  return { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) };
+}
+
+export function formatVersion(v: Version): string {
+  return `v${v.major}.${v.minor}.${v.patch}`;
+}
+
+/** Negative, zero or positive as `a` is below, equal to or above `b`, by number at each place. */
+export function compareVersions(a: Version, b: Version): number {
+  return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+}
+
+/** A major release: X ≥ 1, Y = 0, Z = 0. */
+export function isMajorRelease(v: Version): boolean {
+  return v.major >= 1 && v.minor === 0 && v.patch === 0;
+}
+
+/** spec-graph's `statusWord`: the word a status opens with, cut at whitespace, `:`, `;`, `,` or `(`. */
+export function statusWord(rawStatus: string): string {
+  return (rawStatus.trim().split(/[\s:;,(]/)[0] ?? "").toLowerCase();
+}
+
+/** A cell's text as spec-graph reads it: link labels rather than links, no `*_~` or code marks. */
+export function flatCell(text: string): string {
+  return text.replace(LINK, "$1").replace(/[`*_~]/g, "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Splits a table line into cells at its unescaped pipes, as spec-graph does: a pipe inside a code
+ * span or after a backslash is content, and a pipe opening or closing the line is a border. A line
+ * with no such pipe has no cells.
+ */
+export function splitRow(line: string): string[] {
+  const bounds: number[] = [];
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "\\") {
+      i += 2;
+    } else if (ch === "`") {
+      const n = runOf(line, i);
+      const close = closingRun(line, i + n, n);
+      i = close === -1 ? i + n : close + n;
+    } else {
+      if (ch === "|") bounds.push(i);
+      i += 1;
+    }
+  }
+  if (bounds.length === 0) return [];
+  const cells: string[] = [];
+  let cursor = line.slice(0, bounds[0]).trim() === "" ? (bounds.shift() as number) + 1 : 0;
+  for (const bound of bounds) {
+    cells.push(line.slice(cursor, bound).trim());
+    cursor = bound + 1;
+  }
+  const rest = line.slice(cursor).trim();
+  if (rest.length > 0) cells.push(rest);
+  return cells;
+}
+
+function runOf(line: string, at: number): number {
+  let end = at;
+  while (line[end] === "`") end += 1;
+  return end - at;
+}
+
+/** The start of the next run of exactly `n` backticks from `from`, or -1. */
+function closingRun(line: string, from: number, n: number): number {
+  let j = from;
+  while (j < line.length) {
+    if (line[j] === "`") {
+      const m = runOf(line, j);
+      if (m === n) return j;
+      j += m;
+    } else {
+      j += 1;
+    }
+  }
+  return -1;
+}
+
+function headerName(text: string): string {
+  return flatCell(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9/#\s-]/g, "")
+    .trim();
+}
+
+/** Reads the release target that the status word may carry; a warning where it is malformed. */
+function readTarget(rawStatus: string): { target: Version | undefined; problem: string | undefined } {
+  const word = rawStatus.trim().split(/[\s:;,(]/)[0] ?? "";
+  const rest = rawStatus.trim().slice(word.length);
+  const m = TARGET.exec(rest);
+  if (m !== null) {
+    return { target: { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) }, problem: undefined };
+  }
+  const attempt = TARGET_ATTEMPT.exec(rest);
+  if (attempt !== null) {
+    return {
+      target: undefined,
+      problem: `malformed release target "${attempt[0].trim()}": write "(before vX.Y.Z)" with the leading v and all three numbers; it blocks every strict check, and report mode counts the row as untargeted`,
+    };
+  }
+  if (TARGET_ANYWHERE.test(rest)) {
+    return {
+      target: undefined,
+      problem: `a release target must follow the status word directly, as in "decided (before vX.Y.Z)"; it blocks every strict check, and report mode counts the row as untargeted`,
+    };
+  }
+  return { target: undefined, problem: undefined };
+}
+
+/**
+ * The rows of the register tables of one Markdown file: tables whose header names a key column
+ * and a status column, as spec-graph finds them. Fenced code blocks and HTML comments hold no
+ * table. Each row's status word and release target are read from its status cell.
+ */
+export function parseRegister(text: string, file: string): Ledger {
+  const lines = text.split(/\r?\n/);
+  const rows: RegisterRow[] = [];
+  const warnings: Warning[] = [];
+  // Lines that can hold a table row: not in a fence or comment, not a heading, not blank.
+  const usable: boolean[] = [];
+  let fence: { char: string; length: number } | undefined;
+  let comment = false;
+  for (const line of lines) {
+    if (fence !== undefined) {
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+      if (close !== null && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined;
+      usable.push(false);
+      continue;
+    }
+    if (comment) {
+      if (line.includes("-->")) comment = false;
+      usable.push(false);
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (open !== null) {
+      fence = { char: open[1]![0]!, length: open[1]!.length };
+      usable.push(false);
+      continue;
+    }
+    if (/^\s*<!--/.test(line)) {
+      comment = !line.includes("-->", line.indexOf("<!--") + 4);
+      usable.push(false);
+      continue;
+    }
+    usable.push(line.trim() !== "" && !/^ {0,3}#/.test(line));
+  }
+
+  for (let i = 0; i + 1 < lines.length; i += 1) {
+    if (!usable[i] || !usable[i + 1]) continue;
+    const headers = splitRow(lines[i]!);
+    if (headers.length === 0) continue;
+    const marks = splitRow(lines[i + 1]!);
+    if (marks.length !== headers.length || !marks.every((cell) => DELIMITER_CELL.test(cell))) continue;
+    let keyColumn = -1;
+    let statusColumn = -1;
+    headers.forEach((header, column) => {
+      const name = headerName(header);
+      if (keyColumn === -1 && KEY_COLUMNS.test(name)) keyColumn = column;
+      else if (statusColumn === -1 && STATUS_COLUMNS.test(name)) statusColumn = column;
+    });
+    let j = i + 2;
+    for (; j < lines.length && usable[j]; j += 1) {
+      const cells = splitRow(lines[j]!);
+      if (cells.length === 0) break;
+      if (keyColumn === -1 || statusColumn === -1) continue;
+      const keyCell = cells[keyColumn];
+      if (keyCell === undefined) continue;
+      const key = flatCell(keyCell);
+      if (!NAMES.test(key) || EMPTY_CELL.test(key)) continue;
+      const said = flatCell(cells[statusColumn] ?? "");
+      const rawStatus = EMPTY_CELL.test(said) ? "" : said;
+      const { target, problem } = readTarget(rawStatus);
+      const line = j + 1;
+      rows.push({ file, line, key, rawStatus, status: statusWord(rawStatus), target, malformedTarget: problem !== undefined });
+      if (problem !== undefined) warnings.push({ file, line, key, message: problem });
+    }
+    i = j - 1;
+  }
+  return { rows, warnings };
+}
+
+/** The register files and closing statuses of `.spec-graph.json`. */
+export function readRegisterConfig(configText: string): RegisterConfig {
+  const config: unknown = JSON.parse(configText);
+  const registers = isRecord(config) ? config["registers"] : undefined;
+  if (!isRecord(registers)) throw new Error(".spec-graph.json names no registers");
+  const files = registers["files"];
+  if (!Array.isArray(files) || files.length === 0 || !files.every((f) => typeof f === "string")) {
+    throw new Error(".spec-graph.json: registers.files must list the register files");
+  }
+  const glob = files.find((f) => GLOB.test(f));
+  if (glob !== undefined) throw new Error(`.spec-graph.json: registers.files entry "${glob}" is a pattern; this script reads file paths only`);
+  const statuses = registers["statuses"];
+  if (!isRecord(statuses)) throw new Error(".spec-graph.json: registers.statuses is missing");
+  const closing = new Set<string>();
+  for (const [word, status] of Object.entries(statuses)) {
+    if (isRecord(status) && status["closes"] === true) closing.add(word.toLowerCase());
+  }
+  if (closing.size === 0) throw new Error(".spec-graph.json: no register status closes a row");
+  return { files: files as string[], closing };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The rows that block release `v`: open rows targeted at or below it, and for a major release the untargeted open rows too. */
+export function blockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<string>, v: Version): RegisterRow[] {
+  return rows.filter(
+    (row) => !closing.has(row.status) && (row.target === undefined ? isMajorRelease(v) : compareVersions(row.target, v) <= 0),
+  );
+}
+
+/**
+ * The rows that fail the strict check of release `v`: its blockers, and every row whose target is
+ * malformed, whatever `v` and the row's status, since the release that row meant cannot be read.
+ */
+export function strictBlockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<string>, v: Version): RegisterRow[] {
+  const blockers = new Set(blockersOf(rows, closing, v));
+  return rows.filter((row) => row.malformedTarget || blockers.has(row));
+}
+
+export interface Output {
+  out(line: string): void;
+  err(line: string): void;
+}
+
+function describe(row: RegisterRow): string {
+  const target = row.malformedTarget ? "malformed target" : row.target === undefined ? "no target" : `before ${formatVersion(row.target)}`;
+  return `${row.file}:${row.line} ${row.key} (${row.status || "no status"}, ${target})`;
+}
+
+/** Report mode: the open rows by target, and the untargeted ones that block the next major release. Never fails. */
+export function report(ledger: Ledger, closing: ReadonlySet<string>, io: Output): number {
+  for (const w of ledger.warnings) io.err(`warning: ${w.file}:${w.line} ${w.key}: ${w.message}`);
+  const open = ledger.rows.filter((row) => !closing.has(row.status));
+  const byTarget = new Map<string, { version: Version; keys: string[] }>();
+  for (const row of open) {
+    if (row.target === undefined) continue;
+    const name = formatVersion(row.target);
+    const entry = byTarget.get(name) ?? { version: row.target, keys: [] };
+    entry.keys.push(row.key);
+    byTarget.set(name, entry);
+  }
+  const untargeted = open.filter((row) => row.target === undefined).map((row) => row.key);
+  io.out(`release-blockers: ${ledger.rows.length === 1 ? "1 register row" : `${ledger.rows.length} register rows`}, ${open.length} open`);
+  const targets = [...byTarget.values()].sort((a, b) => compareVersions(a.version, b.version));
+  if (targets.length === 0) io.out("  no open row names a release target");
+  for (const { version, keys } of targets) {
+    io.out(`  before ${formatVersion(version)}: ${blocks(keys.length)} it: ${keys.join(", ")}`);
+  }
+  io.out(`  untargeted: ${blocks(untargeted.length)} the next major release${untargeted.length > 0 ? `: ${untargeted.join(", ")}` : ""}`);
+  return 0;
+}
+
+/** Strict mode: exits 1 and lists the rows that block `v`, malformed targets included, if any remain. */
+export function check(ledger: Ledger, closing: ReadonlySet<string>, v: Version, io: Output): number {
+  for (const w of ledger.warnings) io.err(`warning: ${w.file}:${w.line} ${w.key}: ${w.message}`);
+  const blockers = strictBlockersOf(ledger.rows, closing, v);
+  const major = isMajorRelease(v);
+  if (blockers.length === 0) {
+    const clear = major ? "no open row remains" : "no open row targets it or an earlier release";
+    io.out(`release-blockers: ${formatVersion(v)} is clear: ${clear}`);
+    return 0;
+  }
+  const scope = major ? "a major release waits for every open row" : "open rows targeted at or below it";
+  const malformed = blockers.some((row) => row.malformedTarget) ? "; a malformed target blocks every release" : "";
+  io.err(`release-blockers: ${blocks(blockers.length)} ${formatVersion(v)} (${scope}${malformed}):`);
+  for (const row of blockers) io.err(`  ${describe(row)}`);
+  return 1;
+}
+
+function blocks(n: number): string {
+  return n === 1 ? "1 row blocks" : `${n} rows block`;
+}
+
+/** Reads every register file that `.spec-graph.json` under `root` names. */
+export function readLedger(root: string): { ledger: Ledger; closing: ReadonlySet<string> } {
+  const config = readRegisterConfig(fs.readFileSync(path.join(root, ".spec-graph.json"), "utf8"));
+  const rows: RegisterRow[] = [];
+  const warnings: Warning[] = [];
+  for (const file of config.files) {
+    const parsed = parseRegister(fs.readFileSync(path.join(root, file), "utf8"), file);
+    rows.push(...parsed.rows);
+    warnings.push(...parsed.warnings);
+  }
+  return { ledger: { rows, warnings }, closing: config.closing };
+}
+
+const USAGE = "usage: node scripts/release-blockers.ts [--release vX.Y.Z]";
+
+/** The command line: report mode with no arguments, strict mode with `--release <V>`. Returns the exit code. */
+export function main(argv: readonly string[], root: string, io: Output): number {
+  let release: string | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--release" && i + 1 < argv.length && release === undefined) {
+      release = argv[i + 1];
+      i += 1;
+    } else if (arg.startsWith("--release=") && release === undefined) {
+      release = arg.slice("--release=".length);
+    } else {
+      io.err(`release-blockers: unexpected argument "${arg}"`);
+      io.err(USAGE);
+      return 2;
+    }
+  }
+  let version: Version | undefined;
+  if (release !== undefined) {
+    version = parseVersion(release);
+    if (version === undefined) {
+      io.err(`release-blockers: "${release}" is not a release version: write vX.Y.Z or X.Y.Z`);
+      return 2;
+    }
+  }
+  let read: ReturnType<typeof readLedger>;
+  try {
+    read = readLedger(root);
+  } catch (error) {
+    io.err(`release-blockers: ${error instanceof Error ? error.message : String(error)}`);
+    return 2;
+  }
+  return version === undefined ? report(read.ledger, read.closing, io) : check(read.ledger, read.closing, version, io);
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  process.exitCode = main(process.argv.slice(2), process.cwd(), {
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
+}
