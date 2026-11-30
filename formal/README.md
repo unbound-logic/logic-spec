@@ -74,6 +74,9 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Valuation.lean` | `Item.val`, the classical value of an item under an assignment of atoms and congruence items (MT-9 (1)), with `val_open` for quantifier instances and `val_canon` for the canonical order of roles (below). |
 | `ULFormal/Pi/MT9b.lean` | MT-9b read for `Π(Σ)`: the hypotheses as structures, the soundness of every rule, and (a)–(c) (below). |
 | `ULFormal/Pi/ExamplesMT9b.lean` | States that meet the premises of the MT-9b readings (`nonvacuous_*`), and a base that agrees with the valuations on the cells alone and collides. |
+| `ULFormal/Pi/Cover.lean` | The laws of item 5 that MT-5 uses, stated over the covers `Π(Σ)` reads, the base change of a cover, and a check of each law of items 4 and 5 that the theorems take as hypotheses, proved to imply it (below). |
+| `ULFormal/Pi/MT5.lean` | MT-5 read for `Π(Σ)` (below). |
+| `ULFormal/Pi/ExamplesMT5.lean` | States that meet the premises of the MT-5 readings (`nonvacuous_*`), and an invalid cover under which the record of `∨E` is obstructed. |
 | `PiMain.lean` | The `pieval` executable (below). |
 
 A requirement with several alternatives (`∨` by cover, and `∀` generic and `∃` exclusion over a constrained domain) stands for one rule instance per choice (A12), so the program has only `rec`, `live`, `coll` and `obs` atoms; the oracle compiles the same choices through auxiliary atoms. The Scoped Cut instances over a pair whose meet is ambiguous are left out of `pi`. `evalPi` reports one of them when both its `Live` premises are in `gamma (pi σ Q) []` (A31, A40); it also rejects an invalid state (A16), an algebra in which two boundaries of 𝔅(Σ) are known to overlap at a meet outside 𝔅(Σ) (item 4 makes that meet a declared boundary other than `⊥_B`, so a member of 𝔅(Σ): A1, A26), or an item that is not closed, and reports a universe that did not close within its bound rather than truncate it. Every program it returns is `pi σ Q` (`evalPi_ok`).
@@ -194,6 +197,41 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT9b.lean` use `coveredPair`
   - valuations with `C` true on both cells agree with every observation on a cell, but not with the one on `⊤_B`;
   - `(1, C)` is in `Collision`, so hypothesis 4 must cover every boundary.
 
+## MT-5 for `Π(Σ)`
+
+`BoundaryAlgebra.covers` is plain data: the provider of the witnessed covers, here the oracle's ⊆-minimal witnessed covers, judges and closes them, and `Π(Σ)` reads them with the identity cover `{B}` (`allCovers`, whose ⊆-minimal members `minimalCovers` keeps). `ULFormal/Pi/Cover.lean` states the laws of item 5 that MT-5 uses over exactly the covers `Π(Σ)` reads, as hypotheses over 𝔅(Σ) like the laws of `ULFormal/Pi/MT4.lean`:
+
+- `MeetIn` (item 4): the meet of two boundaries of 𝔅(Σ) known to overlap lies in 𝔅(Σ), as `evalPi` checks (A1, A26).
+- `MeetStable` (Axiom 3, Meet-Stability): if `{Bᵢ} ▷ B`, `B' ⊑ B` and the overlap of every cell with `B'` is known, some cover of `B'` has all its cells in the base change `{Bᵢ ⊓ B' | Bᵢ known to overlap B'}` (`baseChange`). `Π(Σ)` holds the rule instances of the ⊆-minimal covers only, and every cover contains a ⊆-minimal one (`exists_minimal_sub`).
+- `Valid` (Validity): every `B' ⊑ B` of 𝔅(Σ) is known to overlap some cell of every cover of `B`. With `DisjointBelow` it makes no base change empty (`baseChange_ne_nil`).
+- Refinement is `CellsBelow` of `ULFormal/Pi/MT4.lean`, and Identity is built into `allCovers`.
+
+No law makes `meet` symmetric: the base change reads `meet Bᵢ B'` and Validity `meet B' Bᵢ`, as the oracle does.
+
+`ULFormal/Pi/MT5.lean` reads MT-5 for `piOn σ U`, for every state `σ` and list of items `U`, and for `pi σ Q` over U(Σ, Q). "`B ⊩⁺ (A ∨ C)` grounded by `{Bᵢ} ▷ B`" reads: `live(B, +, A ∨ C)` is true, `{Bᵢ}` is a cover of `B` that `Π(Σ)` reads, and every cell has a true `live(Bᵢ, +, A)` or `live(Bᵢ, +, C)`.
+
+- **MT-5 (1)** — `piOn_mt5_base_change`, and `pi_mt5_base_change`, under `TransOn`, `MeetBelow`, `MeetIn`, `DisjointBelow`, `MeetStable` and `Valid`. For every `B' ⊑ B` of 𝔅(Σ) whose overlap with every cell is known, the base change
+  - is not empty;
+  - has a true `live(·, +, A)` or `live(·, +, C)` on each of its cells, inherited from the cell it comes from;
+  - contains a ⊆-minimal witnessed cover of `B'` whose instance of `∨` by cover has a `rec` rule of `Π(Σ)` with a true body, so it witnesses `B' ⊩⁺ (A ∨ C)`;
+
+  and `live(B', +, A ∨ C)` is true.
+- **MT-5 (2)** — `piOn_mt5_or_elim`, and `pi_mt5_or_elim`, under `TransOn`, `MeetBelow`, `MeetIn`, `CellsBelow` and `Valid`. If moreover `live(B, +, A → E)` and `live(B, +, C → E)` are true and `E ∈ U`, then `live(Bᵢ, +, E)` is true on every cell and `live(B, +, E)` is true. The `pi` form takes `universeClosed σ Q`, which `evalPi` checks, in place of `E ∈ U`.
+  - Proof: `∨E` records `+E` on `B`; what needs proof is that nothing obstructs `(B, E)` (`piOn_mt5_obs_false`). Take a record `-E` on some `z ⊑ B` of 𝔅(Σ). Validity gives a cell `Bⱼ` known to overlap `z` at `m`, which inherits `-E` from `z`, and `Live A` (or `Live C`) and `+(A → E)` from `Bⱼ` and `B`. On `m`, `Live A` and `-E` record the counterexample `-(A → E)`, which collides with `+(A → E)` and so obstructs `(B, A → E)`, against its `Live` (`piOn_neg_false_of_live_imp`). So no `-E` lies below `B`, and every cell inherits `live(B, +, E)`.
+  - `piOn_mt5_gluing`: on a ⊆-minimal witnessed cover other than `{B}`, the `Live` witnesses on the cells fire the Cover-Gluing instance over them, which also concludes `(B, +, E)`.
+
+Validity is needed in (2): `invalidCover_obstructs` below has `E` `Live` on both cells while `+E` on `B` is obstructed.
+
+The laws are hypotheses because `BoundaryAlgebra` states none, and Lean does not compute the witnessed covers: judging the registered covers and closing them (A33–A37) stay with the provider. `pieval` checks, for every state it evaluates, the eight laws of items 4 and 5 that the MT-3, MT-4, MT-5 and MT-9b theorems take as hypotheses, and the comparison below requires them of every compared state. MT-9b's Coverage, which speaks of a list of cells, is not among them.
+
+The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT5.lean`:
+
+- `coverFive_laws`: `⊤_B` covered by the disjoint `1` and `2`; `3`, above `2`, overlapping `1` at `4`; and `{4, 2} ▷ 3`. It meets the six laws of (1).
+- `nonvacuous_base_change` (`split`: `+P` on `1`, `+C` on `2`, the query `P ∨ C`): `+(P ∨ C)` on `⊤_B` is grounded by `{1, 2} ▷ ⊤_B`, while neither `+P` nor `+C` is recorded on `⊤_B` or on `3`. The base change to `3` is `{4, 2}`, a ⊆-minimal witnessed cover of `3` whose instance of `∨` by cover fires, and `+(P ∨ C)` is `Live` on `3`.
+- `coveredPair_mt5_laws`: `coveredPair` of `ULFormal/Pi/ExamplesMT9b.lean` meets the five laws of (2).
+- `nonvacuous_or_elim` and `nonvacuous_gluing` (`glued`: `+P` on `1`, `+C` on `2`, `+(P → E)` and `+(C → E)` on `⊤_B`, the query `P ∨ C`; its universe is closed): `+(P ∨ C)`, `+(P → E)` and `+(C → E)` are `Live` on `⊤_B` while neither `+P` nor `+C` is recorded there; `E` is `Live` on both cells and on `⊤_B`, and the Cover-Gluing instance for `E` over `{1, 2}` fires.
+- `invalidCover_laws` and `invalidCover_obstructs`: `⊤_B` covered by `{1, 2}`, with a third boundary `3 ⊑ ⊤_B` disjoint from both, which makes the cover invalid; every other law of (2) holds. With the records of `glued` and `-E` on `3`, `E` is `Live` on both cells, but `+E` on `⊤_B`, recorded by `∨E`, is inherited by `3`, collides there with `-E`, and is obstructed.
+
 ## Phase 2: the `pieval` executable and the three-way comparison
 
 `pieval` reads Σ and `Q` as JSON on standard input, builds `Π(Σ)` with its own translation `evalPi`, computes the well-founded model with `wfs`, and prints it; by `evalPi_ok`, the theorems about `pi σ Q` hold of the program it evaluates.
@@ -201,15 +239,17 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT9b.lean` use `coveredPair`
 ```text
 {"algebra": {"bounds", "bot", "declared", "refines", "meets", "handles", "native", "covers"},
  "observations", "incompatibilities", "collapses", "closedDomains", "history", "queries", "maxRules"?}
-{"ok": {"boundaries": [...], "universe": [...], "rules": n, "values": ["ffttff", ...]}}
+{"ok": {"boundaries": [...], "universe": [...], "rules": n, "values": ["ffttff", ...],
+        "laws": {"reflOn": true, "transOn": true, ..., "meetStable": true}}}
 ```
 
-The algebra comes as tables: 𝔅(Σ), `⊥_B` and the declared boundaries, the refinement pairs, the overlap of every pair of 𝔅(Σ) (`overlap` with its meet, `disjoint`, `unknown` or `ambiguous`), the handles of every declared boundary, the native relations, and the witnessed covers; `pieval` refuses a table with a pair or a boundary missing. Items take the JSON form of the TypeScript kernel (`src/syntax.ts`), and a bound variable's name becomes the index of its binder. The universe is printed locally nameless (`{"bound": i}` or `{"handle": h}` at each handle position, no variable on a quantifier), and `values` holds one entry per slot, boundary by boundary in the order of `boundaries` and `universe`: six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`, `coll(B, A)` and `obs(B, A)`. An error of `evalPi` prints `{"error": {"kind", "message", "cuts"?}}`, listing every Scoped Cut instance that needs an ambiguous meet; a program of more than `maxRules` rules is not evaluated and prints `{"skipped": …}`. Malformed input is reported on standard error with exit code 1.
+The algebra comes as tables: 𝔅(Σ), `⊥_B` and the declared boundaries, the refinement pairs, the overlap of every pair of 𝔅(Σ) (`overlap` with its meet, `disjoint`, `unknown` or `ambiguous`), the handles of every declared boundary, the native relations, and the witnessed covers; `pieval` refuses a table with a pair or a boundary missing. Items take the JSON form of the TypeScript kernel (`src/syntax.ts`), and a bound variable's name becomes the index of its binder. The universe is printed locally nameless (`{"bound": i}` or `{"handle": h}` at each handle position, no variable on a quantifier), and `values` holds one entry per slot, boundary by boundary in the order of `boundaries` and `universe`: six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`, `coll(B, A)` and `obs(B, A)`. `laws` gives each check of `BoundaryAlgebra.lawsB` (`ULFormal/Pi/Cover.lean`) on the algebra: `reflOn`, `transOn`, `meetBelow`, `disjointBelow`, `cellsBelow`, `meetIn`, `valid` and `meetStable`, the laws of items 4 and 5 that the theorems take as hypotheses, each check proved to imply its law. An error of `evalPi` prints `{"error": {"kind", "message", "cuts"?}}`, listing every Scoped Cut instance that needs an ambiguous meet; a program of more than `maxRules` rules is not evaluated and prints `{"skipped": …}`. Malformed input is reported on standard error with exit code 1.
 
 [`test/formal/lean-pi.ts`](../test/formal/lean-pi.ts) gives every seeded state of `SUITES` and `UNDETERMINED_SUITE` to `pieval`, with the boundaries read from the kernel's boundary system, and requires
 
 - U(Σ, Q) of Lean and of the oracle to be the same set of α-classes, and the `rec`, `live`, `coll` and `obs` values of every row of the oracle to equal those of the Lean slot of its α-class, and
-- the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean values to equal the kernel's, for every slot.
+- the local status, the authority of each polarity, obstruction and the revision obligations read from the Lean values to equal the kernel's, for every slot, and
+- every one of the eight checks of `laws` to hold, so the theorems' hypotheses on the boundaries and covers hold of the state.
 
 Items are matched by α-class, under a key that sorts each atom's roles itself, so the comparison holds both while no state holds two members of one α-class and once the oracle and the kernel identify α-equivalent items and the differential states include such members.
 
@@ -219,7 +259,7 @@ Items are matched by α-class, under a key that sorts each atom's roles itself, 
 - at the reporting of `OverlapUnknown`: Lean must find no Scoped Cut that needs an ambiguous meet;
 - at judging a cover or at a base change: Lean has no covers to read, and the state is skipped.
 
-A program of more than `UL_PI_MAX_RULES` rules (default 200,000) is skipped as well. The script prints every skip with its reason and fails when no state is compared, no atom is undefined, fewer than half of the compared states of `UNDETERMINED_SUITE` have an undefined atom, or no ambiguous Scoped Cut is matched. With `SUITES`, 290 of the 320 states agree (927,000 rules in all), 1 reports the same ambiguous Scoped Cut, 6 stop only at the reporting of `OverlapUnknown`, and 23 are skipped at a base change. Of the 100 states of `UNDETERMINED_SUITE`, 85 agree (290,000 rules), 74 of them with an undefined atom, 3 report the same ambiguous Scoped Cut, 4 stop only at the reporting of `OverlapUnknown`, and 8 are skipped at a base change. None exceeds the rule limit. The run takes about two and a half minutes. From the repository root, after `lake build`:
+A program of more than `UL_PI_MAX_RULES` rules (default 200,000) is skipped as well. The script prints every skip with its reason and fails when no state is compared, no atom is undefined, fewer than half of the compared states of `UNDETERMINED_SUITE` have an undefined atom, or no ambiguous Scoped Cut is matched. With `SUITES`, 290 of the 320 states agree and meet the eight laws (927,000 rules in all), 1 reports the same ambiguous Scoped Cut, 6 stop only at the reporting of `OverlapUnknown`, and 23 are skipped at a base change. Of the 100 states of `UNDETERMINED_SUITE`, 85 agree and meet the eight laws (290,000 rules), 74 of them with an undefined atom, 3 report the same ambiguous Scoped Cut, 4 stop only at the reporting of `OverlapUnknown`, and 8 are skipped at a base change. None exceeds the rule limit. The run takes about two and a half minutes. From the repository root, after `lake build`:
 
 ```bash
 node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
