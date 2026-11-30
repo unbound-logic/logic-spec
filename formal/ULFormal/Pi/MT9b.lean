@@ -710,12 +710,29 @@ theorem piOn_rule_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
   · obtain ⟨b, _, a, _, b', _, _, rfl⟩ := mem_obsRules.mp hr
     trivial
 
+/-- **Every derivable atom is sound**, in every reduct of a program whose rules are rules of
+`Π(Σ)`. -/
+theorem derivable_sound_of_sub (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
+    (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
+    {P : Program (PiAtom N)} (hP : ∀ r ∈ P, r ∈ piOn σ U)
+    {K : List (PiAtom N)} {x : PiAtom N} (h : Derivable P K x) :
+    AtomSound σ.alg cells v₀ x :=
+  Derivable.least (fun _ hr _ hpos => piOn_rule_sound htrans hmeet hcov hval hagree (hP _ hr) hpos) h
+
 /-- **Every derivable atom is sound**, in every reduct of `Π(Σ)`. -/
 theorem piOn_derivable_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
     {K : List (PiAtom N)} {x : PiAtom N} (h : Derivable (piOn σ U) K x) :
     AtomSound σ.alg cells v₀ x :=
-  Derivable.least (fun _ hr _ hpos => piOn_rule_sound htrans hmeet hcov hval hagree hr hpos) h
+  derivable_sound_of_sub htrans hmeet hcov hval hagree (fun _ h => h) h
+
+/-- MT-9b (a) for a program whose rules are rules of `Π(Σ)`. -/
+theorem mt9b_soundness_of_sub (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
+    (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
+    {P : Program (PiAtom N)} (hP : ∀ r ∈ P, r ∈ piOn σ U)
+    {M : Interp (PiAtom N)} (hM : IsWFM P M) {x : PiAtom N} (h : ¬ M.fls x) :
+    AtomSound σ.alg cells v₀ x :=
+  derivable_sound_of_sub htrans hmeet hcov hval hagree hP (hM.derivable_of_not_fls h)
 
 /-- **MT-9b (a), Soundness.** An atom that is not false in the well-founded model of `Π(Σ)` is
 sound; in particular, if `rec(B, p, A)` is true or undefined, every cell `c ⊑ B` has
@@ -724,7 +741,18 @@ theorem piOn_mt9b_soundness (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
     {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ U) M) {x : PiAtom N} (h : ¬ M.fls x) :
     AtomSound σ.alg cells v₀ x :=
-  piOn_derivable_sound htrans hmeet hcov hval hagree (hM.derivable_of_not_fls h)
+  mt9b_soundness_of_sub htrans hmeet hcov hval hagree (fun _ h => h) hM h
+
+/-- MT-9b (b) for a program whose rules are rules of `Π(Σ)`. -/
+theorem mt9b_no_gluts_of_sub (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
+    (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
+    {P : Program (PiAtom N)} (hP : ∀ r ∈ P, r ∈ piOn σ U)
+    {M : Interp (PiAtom N)} (hM : IsWFM P M) (b : N) (a : Item N) :
+    M.fls (.coll b a) :=
+  mt1_underivable_false hM fun hd => by
+    obtain ⟨hb, hno⟩ := derivable_sound_of_sub htrans hmeet hcov hval hagree hP hd
+    obtain ⟨c, hc, hcb⟩ := hcov.below b hb
+    exact hno c hc hcb
 
 /-- **MT-9b (b), No-Gluts.** Every `coll` atom is false in the well-founded model of `Π(Σ)`: a
 derivation of `coll(B, A)` would make it sound, but Coverage puts a cell below `B`. -/
@@ -732,26 +760,30 @@ theorem piOn_mt9b_no_gluts (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     (hcov : Coverage σ.alg cells) (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
     {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ U) M) (b : N) (a : Item N) :
     M.fls (.coll b a) :=
-  mt1_underivable_false hM fun hd => by
-    obtain ⟨hb, hno⟩ := piOn_derivable_sound htrans hmeet hcov hval hagree hd
-    obtain ⟨c, hc, hcb⟩ := hcov.below b hb
-    exact hno c hc hcb
+  mt9b_no_gluts_of_sub htrans hmeet hcov hval hagree (fun _ h => h) hM b a
+
+/-- MT-1 (3) for a program whose rules are rules of `Π(Σ)`. -/
+theorem mt1_collision_free_of_sub {P : Program (PiAtom N)} (hP : ∀ r ∈ P, r ∈ piOn σ U)
+    {M : Interp (PiAtom N)} (hM : IsWFM P M) (hcoll : ∀ b a, M.fls (.coll b a)) :
+    M.TwoValued ∧ (∀ b a, M.fls (.obs b a)) ∧ (∀ x, M.tru x ↔ x ∈ leastModel P) ∧
+      (∀ x, M.fls x ↔ x ∉ leastModel P) := by
+  have hobs : ∀ b a, M.fls (.obs b a) := fun b a =>
+    mt1_unsupported_false hM fun _ hr hh => by
+      obtain ⟨b', _, _, hpos, _⟩ := piOn_obs (hP _ hr) hh
+      exact Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, hcoll b' a⟩
+  have hneg : ∀ r ∈ P, ∀ x ∈ r.neg, M.fls x := fun _ hr _ hx => by
+    obtain ⟨b, a, rfl⟩ := piOn_neg_obs (hP _ hr) hx
+    exact hobs b a
+  obtain ⟨h2, ht, hf⟩ := mt1_negated_atoms_false hM hneg
+  exact ⟨h2, hobs, ht, hf⟩
 
 /-- MT-1 (3) for `Π(Σ)` over any universe: with every `coll` atom false, the model is two-valued,
 every `obs` atom is false, and its true atoms are those of the least model. -/
 theorem piOn_mt1_collision_free {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ U) M)
     (hcoll : ∀ b a, M.fls (.coll b a)) :
     M.TwoValued ∧ (∀ b a, M.fls (.obs b a)) ∧ (∀ x, M.tru x ↔ x ∈ leastModel (piOn σ U)) ∧
-      (∀ x, M.fls x ↔ x ∉ leastModel (piOn σ U)) := by
-  have hobs : ∀ b a, M.fls (.obs b a) := fun b a =>
-    mt1_unsupported_false hM fun _ hr hh => by
-      obtain ⟨b', _, _, hpos, _⟩ := piOn_obs hr hh
-      exact Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, hcoll b' a⟩
-  have hneg : ∀ r ∈ piOn σ U, ∀ x ∈ r.neg, M.fls x := fun _ hr _ hx => by
-    obtain ⟨b, a, rfl⟩ := piOn_neg_obs hr hx
-    exact hobs b a
-  obtain ⟨h2, ht, hf⟩ := mt1_negated_atoms_false hM hneg
-  exact ⟨h2, hobs, ht, hf⟩
+      (∀ x, M.fls x ↔ x ∉ leastModel (piOn σ U)) :=
+  mt1_collision_free_of_sub (fun _ h => h) hM hcoll
 
 /-- **MT-9b, (a) and (b), for `Π(Σ)`.** Under hypotheses 1–4 and the laws `TransOn` and `MeetBelow`
 of item 4: a `rec` atom that is true or undefined is sound on every cell below its boundary; no
@@ -761,9 +793,10 @@ theorem pi_mt9b {Q : List (Item N)} (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
     {M : Interp (PiAtom N)} (hM : IsWFM (pi σ Q) M) :
     (∀ b p a, ¬ M.fls (.record b p a) → RecSound σ.alg cells v₀ b p a) ∧
       (∀ b a, M.fls (.coll b a)) ∧ M.TwoValued := by
-  have hcoll := piOn_mt9b_no_gluts htrans hmeet hcov hval hagree hM
-  exact ⟨fun _ _ _ h => piOn_mt9b_soundness htrans hmeet hcov hval hagree hM h, hcoll,
-    (piOn_mt1_collision_free hM hcoll).1⟩
+  have hP : ∀ r ∈ pi σ Q, r ∈ piOn σ (univ σ Q) := fun _ h => pi_sub h
+  have hcoll := mt9b_no_gluts_of_sub htrans hmeet hcov hval hagree hP hM
+  exact ⟨fun _ _ _ h => mt9b_soundness_of_sub htrans hmeet hcov hval hagree hP hM h, hcoll,
+    (mt1_collision_free_of_sub hP hM hcoll).1⟩
 
 /-! ## (c): the cell facts -/
 

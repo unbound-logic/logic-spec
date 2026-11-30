@@ -70,17 +70,17 @@ theorem recRule_nil_mem {σ : State N} {U : List (Item N)} {i : Inst N} (hi : i 
     exact List.mem_singleton_self _
   exact mem_piOn.mpr (Or.inl ⟨i, hi, mem_instRules.mpr ⟨hb, ha, [], hc, Or.inl rfl⟩⟩)
 
-/-- **`live` implies `rec`, for derivations.** A derivation of `live(B, p, A)` in a reduct of
-`Π(Σ)` gives one of `rec(B, p, A)` in the same reduct: the `rec` twin of each `live` rule
-(`piOn_live_twin`) has the same premises, each as `rec` or `live`. -/
-theorem piOn_record_of_live {σ : State N} {U : List (Item N)} {K : List (PiAtom N)} :
-    ∀ {x : PiAtom N}, Derivable (piOn σ U) K x →
-      ∀ {b : N} {p : Pol} {a : Item N}, x = .live b p a → Derivable (piOn σ U) K (.record b p a) := by
+/-- **`live` implies `rec`, for derivations**, in `piOn₂`: the `rec` twin of each `live` rule
+(`piOn₂_live_twin`) has the same premises, each as `rec` or `live`. -/
+theorem piOn₂_record_of_live {σ : State N} {U₀ U : List (Item N)} {K : List (PiAtom N)} :
+    ∀ {x : PiAtom N}, Derivable (piOn₂ σ U₀ U) K x →
+      ∀ {b : N} {p : Pol} {a : Item N}, x = .live b p a →
+        Derivable (piOn₂ σ U₀ U) K (.record b p a) := by
   intro x h
   induction h with
   | rule r hr _ hpos ih =>
     intro b p a hx
-    obtain ⟨ps, _, hps, _, hrec⟩ := piOn_live_twin hr hx
+    obtain ⟨ps, _, hps, _, hrec⟩ := piOn₂_live_twin hr hx
     refine Derivable.rule _ hrec (fun _ h => nomatch h) ?_
     intro y hy
     obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
@@ -92,11 +92,20 @@ theorem piOn_record_of_live {σ : State N} {U : List (Item N)} {K : List (PiAtom
     | false => exact ih _ hmem rfl
     | true => exact hpos _ hmem
 
+/-- **`live` implies `rec`, for derivations.** A derivation of `live(B, p, A)` in a reduct of
+`Π(Σ)` gives one of `rec(B, p, A)` in the same reduct: the `rec` twin of each `live` rule
+(`piOn_live_twin`) has the same premises, each as `rec` or `live`. -/
+theorem piOn_record_of_live {σ : State N} {U : List (Item N)} {K : List (PiAtom N)}
+    {x : PiAtom N} (h : Derivable (piOn σ U) K x) {b : N} {p : Pol} {a : Item N}
+    (hx : x = .live b p a) : Derivable (piOn σ U) K (.record b p a) := by
+  rw [← piOn₂_self] at h ⊢
+  exact piOn₂_record_of_live h hx
+
 /-- **`live` implies `rec`, in the model.** A true `live(B, p, A)` has a true `rec(B, p, A)`. -/
 theorem pi_record_of_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) {b : N} {p : Pol} {a : Item N} (h : M.tru (.live b p a)) :
     M.tru (.record b p a) :=
-  hM.tru_iff_derivable.mpr (piOn_record_of_live (hM.tru_iff_derivable.mp h) rfl)
+  hM.tru_iff_derivable.mpr (piOn₂_record_of_live (hM.tru_iff_derivable.mp h) rfl)
 
 /-- **A `Live` record has no opposite record.** If `live(B, p, A)` is true, `rec(B, p̄, A)` is not:
 both records would make `coll(B, A)` and, `⊑` being reflexive on `𝔅(Σ)`, `obs(B, A)` true, while
@@ -106,12 +115,13 @@ theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
     {p : Pol} {a : Item N} (h : M.tru (.live b p a)) : ¬ M.tru (.record b p.opp a) := by
   intro hopp
   obtain ⟨r, hr, hh, _, hneg⟩ := hM.rule_of_tru h
-  have hobsF : M.fls (.obs b a) := hneg _ (by rw [piOn_live hr hh]; exact List.mem_singleton_self _)
-  obtain ⟨hb, ha⟩ := piOn_atoms hr r.head (List.mem_cons_self ..)
+  have hobsF : M.fls (.obs b a) :=
+    hneg _ (by rw [piOn_live (pi_sub hr) hh]; exact List.mem_singleton_self _)
+  obtain ⟨hb, ha⟩ := piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)
   rw [hh] at hb ha
   have hrec := pi_record_of_live hM h
   have hcoll : M.tru (.coll b a) := by
-    refine hM.tru_of_rule (piOn_coll_mem hb ha) ?_ (fun _ h => nomatch h)
+    refine hM.tru_of_rule (piOn₂_coll_mem hb ha) ?_ (fun _ h => nomatch h)
     intro y hy
     cases p with
     | pos =>
@@ -123,7 +133,7 @@ theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
       · exact hopp
       · rw [List.mem_singleton.mp hy]; exact hrec
   have hobs : M.tru (.obs b a) := by
-    refine hM.tru_of_rule (piOn_obs_mem hb hb (hrefl b hb) ha) ?_ (fun _ h => nomatch h)
+    refine hM.tru_of_rule (piOn₂_obs_mem hb hb (hrefl b hb) ha) ?_ (fun _ h => nomatch h)
     intro y hy
     rw [List.mem_singleton.mp hy]
     exact hcoll
@@ -140,7 +150,7 @@ theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
     ¬ M.tru (.live b .pos .bot) := by
   intro h
   obtain ⟨r, hr, hh, _, _⟩ := hM.rule_of_tru h
-  obtain ⟨hb, ha⟩ := piOn_atoms hr r.head (List.mem_cons_self ..)
+  obtain ⟨hb, ha⟩ := piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)
   rw [hh] at hb ha
   have hi : (⟨b, .neg, .bot, []⟩ : Inst N) ∈ instances σ (univ σ Q) := by
     unfold instances
@@ -148,7 +158,8 @@ theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
       (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
     exact List.mem_append_left _ (List.mem_map_of_mem hb)
   have hneg : M.tru (.record b .neg .bot) :=
-    hM.tru_of_rule (recRule_nil_mem hi hb ha rfl) (fun _ h => nomatch h) (fun _ h => nomatch h)
+    hM.tru_of_rule (piOn₂_mem (recRule_nil_mem hi hb ha rfl) fun _ _ h => nomatch h)
+      (fun _ h => nomatch h) (fun _ h => nomatch h)
   exact pi_live_no_opposite hrefl hM h hneg
 
 /-! ## Part 1 -/
@@ -196,19 +207,27 @@ theorem recordRules_atoms {σ : State N} {U : List (Item N)} {r : Rule (PiAtom N
     · exact piOn_pos_isRecLive hr0 hh x hx
     · exact absurd hx List.not_mem_nil
 
-/-- A derivation of a `rec` or `live` atom from the facts of `Π(Σ)` is a derivation by
-`recordRules`. -/
-theorem piOn_derivable_recordRules {σ : State N} {U : List (Item N)} :
-    ∀ {x : PiAtom N}, Derivable (piOn σ U) [] x → x.isRecLive = true →
-      Derivable (recordRules (piOn σ U)) [] x := by
+omit [DecidableEq N] [Ord N] in
+/-- A derivation of a `rec` or `live` atom from the facts of a program whose rules for `rec` and
+`live` atoms have only `rec` and `live` premises is a derivation by `recordRules`. -/
+theorem derivable_recordRules {P : Program (PiAtom N)}
+    (hP : ∀ r ∈ P, r.head.isRecLive = true → ∀ y ∈ r.pos, y.isRecLive = true) :
+    ∀ {x : PiAtom N}, Derivable P [] x → x.isRecLive = true → Derivable (recordRules P) [] x := by
   intro x h
   induction h with
   | rule r hr _ _ ih =>
     intro hh
-    have hmem : { r with neg := [] } ∈ recordRules (piOn σ U) :=
+    have hmem : { r with neg := [] } ∈ recordRules P :=
       List.mem_map.mpr ⟨r, List.mem_filter.mpr ⟨hr, hh⟩, rfl⟩
     exact Derivable.rule { r with neg := [] } hmem (fun _ h => absurd h List.not_mem_nil)
-      fun y hy => ih y hy (piOn_pos_isRecLive hr hh y hy)
+      fun y hy => ih y hy (hP r hr hh y hy)
+
+/-- A derivation of a `rec` or `live` atom from the facts of `Π(Σ)` is a derivation by
+`recordRules`. -/
+theorem piOn_derivable_recordRules {σ : State N} {U : List (Item N)} {x : PiAtom N}
+    (h : Derivable (piOn σ U) [] x) (hx : x.isRecLive = true) :
+    Derivable (recordRules (piOn σ U)) [] x :=
+  derivable_recordRules (fun _ hr => piOn_pos_isRecLive hr) h hx
 
 /-- **MT-3 (1) for `Π(Σ)`, non-explosion.** A collision supplies no premise to any record: every
 `rec` or `live` atom that is true or undefined in the well-founded model has a derivation from the
@@ -217,6 +236,6 @@ facts of `Π(Σ)` by `recordRules (pi σ Q)`, in which no `coll` or `obs` atom o
 theorem pi_mt3_non_explosion {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) {x : PiAtom N} (hx : x.isRecLive = true) (h : ¬ M.fls x) :
     Derivable (recordRules (pi σ Q)) [] x :=
-  piOn_derivable_recordRules (hM.derivable_of_not_fls h) hx
+  derivable_recordRules (fun _ hr => piOn_pos_isRecLive (pi_sub hr)) (hM.derivable_of_not_fls h) hx
 
 end ULFormal.Pi

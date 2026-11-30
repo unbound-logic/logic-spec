@@ -230,7 +230,7 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma survivePi []) = true by decide))
   have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hcov two_mem (by decide)
-    (surviveExtra_items (by decide)) (by decide) (by decide) hM₀
+    (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := survivePi)
     (fun r hr => (List.mem_filter.mp hr).1)
     (fun r hr => by
@@ -277,7 +277,7 @@ theorem nonvacuous_selective_survival_reordered {M₀ M₁ : Interp (PiAtom Nat)
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma reorderPi []) = true by decide))
   have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hcov two_mem (by decide)
-    (surviveExtra_items (by decide)) (by decide) (by decide) hM₀
+    (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := reorderPi)
     (fun r hr => (List.mem_filter.mp hr).1)
     (fun r hr => by

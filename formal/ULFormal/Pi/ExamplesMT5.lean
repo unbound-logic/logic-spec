@@ -14,8 +14,12 @@ Small inquiry states, evaluated by `decide` as in `ULFormal.Pi.Examples`, each o
   `+P` nor `+C` is recorded there; the base change of the cover to `3` is `{4, 2}`, which witnesses
   `+(P ∨ C)` on `3`, where neither is recorded either (`nonvacuous_base_change`).
 * `glued`, over `coveredPair` of `ULFormal.Pi.ExamplesMT9b`: `+P` on cell `1`, `+C` on cell `2`,
-  and `+(P → E)` and `+(C → E)` on `⊤_B`. `∨E` makes `E` `Live` on `⊤_B` and on both cells
-  (`nonvacuous_or_elim`), and Cover-Gluing over the cells fires (`nonvacuous_gluing`).
+  and `+(P → E)` and `+(C → E)` on `⊤_B`, with `P ∨ C` among the items of past transitions (a
+  retracted observation, A23), so that `P ∨ C` lies in `U(Σ, ∅)` with `E`. `∨E` makes `E` `Live` on
+  `⊤_B` and on both cells (`nonvacuous_or_elim`), and Cover-Gluing over the cells fires
+  (`nonvacuous_gluing`). Without that item, `P ∨ C` is only queried, the `∨E` instance on `⊤_B`
+  is not in the stratified program, and `E` is still `Live` there through Scoped Cut on the cells
+  and Cover-Gluing (`queried_or_elim_values`), which `pi_mt5_or_elim` does not prove.
 * `invalidGlued`: the same records over `invalidCover`, where `3 ⊑ ⊤_B` is disjoint from both cells
   of `{1, 2} ▷ ⊤_B`, so the cover is invalid, with `-E` on `3`. Every premise of MT-5 (2) holds but
   Validity, and `E` is `Live` on both cells but obstructed on `⊤_B`: MT-5 (2) needs Validity
@@ -96,6 +100,8 @@ theorem split_values :
 the cover `{1, 2} ▷ ⊤_B`, while neither `+P` nor `+C` is recorded on `⊤_B` or on `3`. The base
 change of the cover to `3` is `{4, 2}`, a ⊆-minimal witnessed cover of `3` whose instance of `∨` by
 cover fires, and `+(P ∨ C)` is `Live` on `3`. -/
+theorem split_closed_nil : universeClosed split [] = true := by decide
+
 theorem nonvacuous_base_change {M : Interp (PiAtom Nat)} (hM : IsWFM (pi split [orPC]) M) :
     coverFive.baseChange [1, 2] 3 = [4, 2] ∧ [4, 2] ∈ coverFive.minimalCovers 3 ∧
       M.fls (.record 0 .pos P) ∧ M.fls (.record 0 .pos C) ∧ M.fls (.record 3 .pos P) ∧
@@ -114,7 +120,7 @@ theorem nonvacuous_base_change {M : Interp (PiAtom Nat)} (hM : IsWFM (pi split [
     · rw [List.mem_singleton.mp hc]
       exact Or.inr (ht _ (by decide))
   obtain ⟨_, hbc, hcs, hlive⟩ := pi_mt5_base_change (σ := split) htrans hmeet hin hdisj hstable
-    hvalid hM (b := 0) (b' := 3) (cells := [1, 2]) (memB_iff.mp (by decide)) hcells (ht _ (by decide))
+    hvalid split_closed_nil hM (b := 0) (b' := 3) (cells := [1, 2]) (memB_iff.mp (by decide)) hcells (ht _ (by decide))
     (memB_iff.mp (by decide)) (by decide) (by decide)
   exact ⟨by decide, memB_iff.mp (by decide), hf _ (by decide), hf _ (by decide), hf _ (by decide),
     hf _ (by decide), hbc, hcs, hlive⟩
@@ -136,11 +142,27 @@ theorem coveredPair_mt5_laws :
 def gluedObs : List (Observation Nat) :=
   [⟨1, .pos, P⟩, ⟨2, .pos, C⟩, ⟨0, .pos, .imp P E⟩, ⟨0, .pos, .imp C E⟩]
 
-def glued : State Nat := mkState coveredPair gluedObs [] []
+/-- The records of `gluedObs`, with `P ∨ C` among the items of past transitions. -/
+def glued : State Nat := { mkState coveredPair gluedObs [] [] with history := [orPC] }
 
 theorem glued_checked : (evalPi glued [orPC]).isOk = true := by decide
 
 theorem glued_closed : universeClosed glued [orPC] = true := by decide
+
+theorem glued_closed_nil : universeClosed glued [] = true := by decide
+
+/-- `P ∨ C`, `P → E` and `C → E` lie in `U(Σ, ∅)`. -/
+theorem glued_lower : Item.or P C ∈ univ glued [] ∧ Item.imp P E ∈ univ glued [] ∧
+    Item.imp C E ∈ univ glued [] :=
+  ⟨memB_iff.mp (by decide), memB_iff.mp (by decide), memB_iff.mp (by decide)⟩
+
+/-- **The query alone.** With `P ∨ C` only queried, `E` is still `Live` on both cells and on
+`⊤_B`: by Scoped Cut on each cell, where `1 ⊓ 1 = 1` and `2 ⊓ 2 = 2`, and by Cover-Gluing over the
+cells, though the `∨E` instance on `⊤_B` is not in the stratified program. -/
+theorem queried_or_elim_values :
+    ([.live 1 .pos E, .live 2 .pos E, .live 0 .pos E, .live 0 .pos orPC] : List (PiAtom Nat)).all
+      (fun a => wfsValue (pi (mkState coveredPair gluedObs [] []) [orPC]) a == .tt) = true := by
+  decide
 
 theorem glued_values :
     (([.live 1 .pos P, .live 2 .pos C, .live 0 .pos orPC, .live 0 .pos (.imp P E),
@@ -168,11 +190,11 @@ theorem nonvacuous_or_elim {M : Interp (PiAtom Nat)} (hM : IsWFM (pi glued [orPC
   obtain ⟨htrans, hmeet, hin, hbelow, hvalid⟩ := coveredPair_mt5_laws
   obtain ⟨ht, hf⟩ := values_of_check hM glued_values
   obtain ⟨hcells, hlive⟩ := pi_mt5_or_elim (σ := glued) htrans hmeet hin hbelow hvalid
-    glued_closed hM (b := 0) (cells := [1, 2]) (e := E) (memB_iff.mp (by decide)) (glued_cells hM) (ht _ (by decide))
-    (ht _ (by decide)) (ht _ (by decide))
+    glued_closed_nil glued_closed hM (b := 0) (cells := [1, 2]) (e := E) (memB_iff.mp (by decide))
+    (glued_cells hM) (ht _ (by decide)) (ht _ (by decide)) (ht _ (by decide)) fun _ => glued_lower
   exact ⟨hf _ (by decide), hf _ (by decide), hcells, hlive⟩
 
-/-- **Non-vacuity of `piOn_mt5_gluing`.** On `glued`, the Cover-Gluing instance for `E` over the
+/-- **Non-vacuity of `piOn₂_mt5_gluing`.** On `glued`, the Cover-Gluing instance for `E` over the
 cover `{1, 2} ▷ ⊤_B` fires. -/
 theorem nonvacuous_gluing {M : Interp (PiAtom Nat)} (hM : IsWFM (pi glued [orPC]) M) :
     ∃ ps, (⟨0, .pos, E, [1, 2].map fun c => [[L c .pos E]]⟩ : Inst Nat).recRule ps ∈
@@ -181,9 +203,11 @@ theorem nonvacuous_gluing {M : Interp (PiAtom Nat)} (hM : IsWFM (pi glued [orPC]
         M.tru z := by
   obtain ⟨htrans, hmeet, hin, hbelow, hvalid⟩ := coveredPair_mt5_laws
   obtain ⟨ht, _⟩ := values_of_check hM glued_values
-  exact piOn_mt5_gluing (σ := glued) htrans hmeet hin hbelow hvalid hM (b := 0) (cells := [1, 2])
+  exact piOn₂_mt5_gluing (σ := glued) htrans hmeet hin hbelow hvalid hM
+    (lowClosed_univ glued_closed_nil) (b := 0) (cells := [1, 2])
     (memB_iff.mp (by decide)) (by decide) (glued_cells hM) (ht _ (by decide)) (ht _ (by decide))
-    (ht _ (by decide)) (mem_univ_of_imp glued_closed (by decide : Item.imp P E ∈ univ glued [orPC]))
+    (ht _ (by decide))
+    (mem_univ_of_imp glued_closed (x := P) (memB_iff.mp (by decide))) fun _ => glued_lower
 
 /-! ## Validity is needed -/
 

@@ -27,11 +27,18 @@ program has no atom besides the four kinds above. An instance whose conclusion l
 the clean-room oracle's reading of item 14 (`test/oracle/pi-sigma.ts`, `evaluatePi`), with the
 choices of `test/oracle/AMBIGUITIES.md` cited where they apply.
 
+Queries are evaluated above `Σ` (item 14, Atoms; A44): an instance whose conclusion lies in
+`U(Σ, ∅)` takes every premise from `U(Σ, ∅)`, and one with a premise outside it does not exist.
+`piOn₂ σ U₀ U` is `Π(Σ)` over `U` with the lower stratum `U₀` (`instRules₂`), and
+`pi σ Q = piOn₂ σ (univ σ []) (univ σ Q)`; with `Q = []` the strata coincide and `pi σ []` is
+`piOn σ (univ σ [])` (`piOn₂_self`). `ULFormal.Pi.Query` proves the conservativity this gives.
+
 `pi` is total and leaves out the Scoped Cut instances over pairs whose meet is ambiguous, as item 14
 (Role) does when it asks whether such an instance can fire. `evalPi` is the checked entry point: it
-rejects a state that is not a valid `Σ` (A16), a universe that did not close within its fuel, and a
-Scoped Cut instance over an ambiguous pair whose `Live` premises are both true in `Γ(∅)`, the least
-model of the program read with every `obs` atom false (A31, A40); otherwise it returns `pi σ Q`.
+rejects a state that is not a valid `Σ` (A16), a universe `U(Σ, ∅)` or `U(Σ, Q)` that did not close
+within its fuel, and a Scoped Cut instance over an ambiguous pair whose `Live` premises are both
+true in `Γ(∅)`, the least model of the program read with every `obs` atom false (A31, A40), unless
+the instance is one the stratification removes (`ambiguousCuts`); otherwise it returns `pi σ Q`.
 -/
 
 namespace ULFormal.Pi
@@ -305,8 +312,21 @@ def piOn (σ : State N) (U : List (Item N)) : Program (PiAtom N) :=
   (instances σ U).flatMap (instRules σ.alg.bounds U) ++ collRules σ.alg.bounds U ++
     obsRules σ.alg U
 
-/-- `Π(Σ)` for the queried items `Q`. -/
-def pi (σ : State N) (Q : List (Item N)) : Program (PiAtom N) := piOn σ (univ σ Q)
+/-- The rules of an instance when queries are evaluated above `Σ` (item 14, Atoms): an instance whose
+conclusion lies in the lower stratum `U₀` takes every premise from `U₀`, so its rules are those over
+the items of `U` that `U₀` holds; any other instance keeps its rules over `U`. -/
+def instRules₂ (Bs : List N) (U₀ U : List (Item N)) (i : Inst N) : Program (PiAtom N) :=
+  bif memB i.a U₀ then instRules Bs (U.filter fun a => memB a U₀) i else instRules Bs U i
+
+/-- `Π(Σ)` over the universe `U` with the lower stratum `U₀`: the rules of `piOn σ U` less those
+whose head lies over `U₀` and one of whose premises does not (`mem_piOn₂_iff`). -/
+def piOn₂ (σ : State N) (U₀ U : List (Item N)) : Program (PiAtom N) :=
+  (instances σ U).flatMap (instRules₂ σ.alg.bounds U₀ U) ++ collRules σ.alg.bounds U ++
+    obsRules σ.alg U
+
+/-- `Π(Σ)` for the queried items `Q`, evaluated above `Σ`: the lower stratum is `U(Σ, ∅)`. With
+`Q = []` the two strata coincide and `pi σ []` is `piOn σ (univ σ [])` (`piOn₂_self`). -/
+def pi (σ : State N) (Q : List (Item N)) : Program (PiAtom N) := piOn₂ σ (univ σ []) (univ σ Q)
 
 /-! ## Ambiguous meets and the checked entry point -/
 
@@ -319,15 +339,19 @@ structure AmbiguousCut (N : Type) where
   imp : Item N
   deriving Repr
 
-/-- The Scoped Cut instances that `pi` leaves out because their meet is ambiguous. -/
-def ambiguousCuts (A : BoundaryAlgebra N) (U : List (Item N)) : List (AmbiguousCut N) :=
+/-- The Scoped Cut instances that `pi` leaves out because their meet is ambiguous. A cut whose
+consequent lies in the lower stratum `U₀` while its antecedent or its conditional does not is no
+instance at all (item 14, Atoms), so it needs no meet and is not listed. -/
+def ambiguousCuts (A : BoundaryAlgebra N) (U₀ U : List (Item N)) : List (AmbiguousCut N) :=
   U.flatMap fun a =>
     match a with
-    | .imp x _ =>
-      A.bounds.flatMap fun b1 => A.bounds.filterMap fun b2 =>
-        match A.meet b1 b2 with
-        | .ambiguous => some ⟨b1, b2, x, a⟩
-        | _ => none
+    | .imp x c =>
+      bif !memB c U₀ || (memB x U₀ && memB a U₀) then
+        A.bounds.flatMap fun b1 => A.bounds.filterMap fun b2 =>
+          match A.meet b1 b2 with
+          | .ambiguous => some ⟨b1, b2, x, a⟩
+          | _ => none
+      else []
     | _ => []
 
 /-- Why `evalPi` gives no program. -/
@@ -381,14 +405,14 @@ def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := d
     unless a.lcAt 0 do throw (.notLocallyClosed a)
 
 /-- The Scoped Cut instances over ambiguous pairs whose `Live` premises are both in `G`. -/
-def firingCuts (A : BoundaryAlgebra N) (U : List (Item N)) (G : List (PiAtom N)) :
+def firingCuts (A : BoundaryAlgebra N) (U₀ U : List (Item N)) (G : List (PiAtom N)) :
     List (AmbiguousCut N) :=
-  (ambiguousCuts A U).filter fun cut =>
+  (ambiguousCuts A U₀ U).filter fun cut =>
     memB (PiAtom.live cut.b1 .pos cut.ant) G && memB (PiAtom.live cut.b2 .pos cut.imp) G
 
-/-- The checks of `evalPi` on `σ`, `Q`, the universe `U = univ σ Q` and the program
-`P = piOn σ U`. -/
-def checkPi (σ : State N) (Q : List (Item N)) (U : List (Item N)) (P : Program (PiAtom N)) :
+/-- The checks of `evalPi` on `σ`, `Q`, the lower stratum `U₀ = univ σ []`, the universe
+`U = univ σ Q` and the program `P = piOn₂ σ U₀ U`. -/
+def checkPi (σ : State N) (Q : List (Item N)) (U₀ U : List (Item N)) (P : Program (PiAtom N)) :
     Except (PiError N) Unit := do
   checkState σ Q
   let A := σ.alg
@@ -397,25 +421,27 @@ def checkPi (σ : State N) (Q : List (Item N)) (U : List (Item N)) (P : Program 
       match A.meet b1 b2 with
       | .overlap m => unless memB m A.bounds do throw (.meetOutside b1 b2 m)
       | _ => pure ()
+  unless subB (growU A A.allHandles U₀) U₀ do throw .notConverged
   unless subB (growU A A.allHandles U) U do throw .notConverged
   for a in U do
     for d in a.needsBoundary.toList do
       unless A.declared d do throw (.itemBoundary d)
-  let cuts := firingCuts A U (gamma P [])
+  let cuts := firingCuts A U₀ U (gamma P [])
   unless cuts.isEmpty do throw (.ambiguousMeet cuts)
 
 /-- The checked `Π(Σ)`: an error for an invalid state, for a known overlap of two boundaries of
-`𝔅(Σ)` at a meet outside it, for a universe that did not close within its fuel, or for the Scoped
-Cut instances over ambiguous pairs whose `Live` premises are both true in `Γ(∅)` (item 14, Role;
-A31, A40); otherwise `pi σ Q` (`evalPi_ok`).
+`𝔅(Σ)` at a meet outside it, for a universe `U(Σ, Q)` or a lower stratum `U(Σ, ∅)` that did not
+close within its fuel, or for the Scoped Cut instances over ambiguous pairs whose `Live` premises
+are both true in `Γ(∅)` (item 14, Role; A31, A40); otherwise `pi σ Q` (`evalPi_ok`).
 
 Item 14 names three other places that need a meet: the reporting of `OverlapUnknown`, the
 judgment of a registered cover, and a base change. None is part of `Π(Σ)`: the covers stand behind
 `BoundaryAlgebra.covers`, whose provider judges them, and the reporting reads the model. -/
 def evalPi (σ : State N) (Q : List (Item N)) : Except (PiError N) (Program (PiAtom N)) :=
+  let U₀ := univ σ []
   let U := univ σ Q
-  let P := piOn σ U
-  (checkPi σ Q U P).map fun _ => P
+  let P := piOn₂ σ U₀ U
+  (checkPi σ Q U₀ U P).map fun _ => P
 
 /-- A program `evalPi` returns is `pi σ Q`, so what holds of `pi σ Q` holds of the program the
 `pieval` executable evaluates. -/
@@ -423,7 +449,7 @@ theorem evalPi_ok {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)}
     (h : evalPi σ Q = .ok P) : P = pi σ Q := by
   unfold evalPi at h
   dsimp only at h
-  cases hc : checkPi σ Q (univ σ Q) (piOn σ (univ σ Q)) with
+  cases hc : checkPi σ Q (univ σ []) (univ σ Q) (piOn₂ σ (univ σ []) (univ σ Q)) with
   | error e => rw [hc] at h; cases h
   | ok u => rw [hc] at h; cases h; rfl
 

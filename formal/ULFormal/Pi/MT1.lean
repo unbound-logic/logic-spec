@@ -91,7 +91,7 @@ theorem pi_obs_false {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) (hcoll : ∀ b a, M.fls (.coll b a)) (b : N) (a : Item N) :
     M.fls (.obs b a) :=
   mt1_unsupported_false hM fun _ hr hh => by
-    obtain ⟨b', _, _, hpos, _⟩ := piOn_obs hr hh
+    obtain ⟨b', _, _, hpos, _⟩ := piOn_obs (pi_sub hr) hh
     exact Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, hcoll b' a⟩
 
 /-- **MT-1 (3) for `Π(Σ)`, collision-free states.** If no `coll` atom is true or undefined in the
@@ -102,7 +102,7 @@ theorem pi_mt1_collision_free {σ : State N} {Q : List (Item N)} {M : Interp (Pi
     M.TwoValued ∧ (∀ b a, M.fls (.obs b a)) ∧ (∀ x, M.tru x ↔ x ∈ leastModel (pi σ Q)) ∧
       (∀ x, M.fls x ↔ x ∉ leastModel (pi σ Q)) := by
   have hneg : ∀ r ∈ pi σ Q, ∀ x ∈ r.neg, M.fls x := fun _ hr _ hx => by
-    obtain ⟨b, a, rfl⟩ := piOn_neg_obs hr hx
+    obtain ⟨b, a, rfl⟩ := piOn_neg_obs (pi_sub hr) hx
     exact pi_obs_false hM hcoll b a
   obtain ⟨h2, ht, hf⟩ := mt1_negated_atoms_false hM hneg
   exact ⟨h2, pi_obs_false hM hcoll, ht, hf⟩

@@ -76,6 +76,12 @@ open ULFormal.Pi in
   piOn_obs_mem piOn_obs_not_pos piOn_coll_pos piOn_atoms piOn_live_twin
 
 open ULFormal.Pi in
+-- Queries evaluated above Σ: the stratified program piOn₂ and its rules.
+#check_axioms choices_filter_mono choices_filter_all instRules₂_sub instRules₂_mem instRules₂_self
+  piOn₂_self pi_nil mem_piOn₂ mem_piOn₂_iff piOn₂_sub piOn₂_mem piOn₂_lower pi_sub piOn₂_coll_mem
+  piOn₂_obs_mem piOn₂_live_twin
+
+open ULFormal.Pi in
 -- MT-1 read for Π(Σ), and evalPi returning pi σ Q.
 #check_axioms pi_mt1_wfm_exists_unique pi_mt1_alternating_fixpoint pi_mt1_iteration_bound
   pi_mt1_cycle_false pi_mt1_underivable_false piOn_neg_obs pi_obs_false pi_mt1_collision_free
@@ -95,7 +101,8 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 open ULFormal.Pi in
 -- MT-3 read for Π(Σ): non-explosion and non-witnessing of ⊥.
 #check_axioms pi_mt3_non_explosion recordRules_atoms pi_mt3_bot_not_live pi_live_no_opposite
-  pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls
+  pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls piOn₂_record_of_live
+  derivable_recordRules
 
 open ULFormal ULFormal.Pi in
 -- U(Σ, Q), Π(Σ) and the well-founded model depend only on members.
@@ -103,6 +110,7 @@ open ULFormal ULFormal.Pi in
   instRules_congr heredityInsts_congr orElimInsts_congr shapeInsts_congr equivInsts_congr
   gluingInsts_congr instances_congr piOn_congr mem_addNew_iff mem_dedupB mem_roots mem_growU
   loop_within sub_loop roots_sub_univ univ_sub_of_closed univ_closed univ_sub_univ univ_sameMem
+  univ_nil_sub
 
 open ULFormal.Pi in
 -- MT-4 (1) and (2) read for Π(Σ): boundary flow and disjoint boundaries.
@@ -114,6 +122,8 @@ open ULFormal.Pi in
 #check_axioms Flow.below instances_addObs mem_piOn_addObs piOn_sub_addObs piOn_addObs_local
   piOn_tru_of_collision_free piOn_addObs_coll_false piOn_mt4_selective_survival
   pi_mt4_selective_survival mem_tracked_addObs univ_addObs_sameMem pi_mt4_selective_survival_closed
+  mem_piOn₂_addObs piOn₂_sub_addObs piOn₂_addObs_local tru_of_collision_free
+  piOn₂_addObs_coll_false piOn₂_mt4_selective_survival piOn₂_congr
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
@@ -131,7 +141,8 @@ open ULFormal.Pi in
 -- MT-9b read for Π(Σ): sound rules, soundness, no gluts, and the cell facts.
 #check_axioms atomicCells_atomic choices_sub quantInsts_sound shapeInsts_sound equivInsts_sound
   instances_sound piOn_rule_sound piOn_derivable_sound piOn_mt9b_soundness piOn_mt9b_no_gluts
-  piOn_mt1_collision_free pi_mt9b agrees_cellFacts piOn_mt9b_closure
+  piOn_mt1_collision_free pi_mt9b agrees_cellFacts piOn_mt9b_closure derivable_sound_of_sub
+  mt9b_soundness_of_sub mt9b_no_gluts_of_sub mt1_collision_free_of_sub
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-9b non-vacuity witnesses, and a base that agrees on the cells alone and collides.
@@ -149,14 +160,23 @@ open ULFormal.Pi in
 
 open ULFormal.Pi in
 -- MT-5 read for Π(Σ): base change of a cover-witnessed disjunction, and ∨E gluing.
-#check_axioms IsWFM.fls_rule IsWFM.not_fls_of_rule IsWFM.fls_em piOn_live_down
-  piOn_record_not_fls_down piOn_neg_false_of_live_imp piOn_orCover_fires piOn_mt5_base_change
-  piOn_mt5_obs_false piOn_mt5_or_elim piOn_mt5_gluing mem_univ_of_imp pi_mt5_base_change
-  pi_mt5_or_elim
+#check_axioms IsWFM.fls_rule IsWFM.not_fls_of_rule IsWFM.fls_em instRules_mem₂ lowClosed_self
+  lowClosed_univ piOn₂_live_down piOn₂_record_not_fls_down piOn₂_neg_false_of_live_imp
+  piOn₂_orCover_fires piOn_orCover_fires piOn₂_mt5_base_change piOn_mt5_base_change
+  piOn₂_mt5_obs_false piOn_mt5_obs_false piOn₂_mt5_or_elim piOn_mt5_or_elim piOn₂_mt5_gluing
+  piOn_mt5_gluing mem_univ_of_imp pi_mt5_base_change pi_mt5_or_elim
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-5 non-vacuity witnesses, and an invalid cover under which the record of ∨E is obstructed.
-#check_axioms coverFive_laws nonvacuous_base_change coveredPair_mt5_laws nonvacuous_or_elim
-  nonvacuous_gluing invalidCover_laws invalidCover_obstructs
+#check_axioms coverFive_laws split_closed_nil nonvacuous_base_change coveredPair_mt5_laws
+  glued_closed_nil glued_lower queried_or_elim_values nonvacuous_or_elim nonvacuous_gluing
+  invalidCover_laws invalidCover_obstructs
+
+open ULFormal ULFormal.Pi in
+-- Query conservativity: splitting the well-founded semantics, and the rules over U(Σ, ∅).
+#check_axioms derivable_split gamma_split chain_split chain_sub_afpTrue afpTrue_sub_chain
+  afpTrue_split wfs_split isWFM_split wfsValue_split mem_orElimInsts mem_of_single
+  shapeInsts_key equivInsts_key shapeInsts_lower equivInsts_lower instances_lower piOn_lower
+  instances_mono piOn_mono pi_lower_iff pi_split pi_query_conservative pi_query_conservative_model
 
 #check_all_axioms
