@@ -132,7 +132,7 @@ export class BoundarySystem {
     if (this.#defined.has(id)) {
       throw new Error(`Boundary "${id}" is already defined.`);
     }
-    // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B has no native relation to inherit, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
+    // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B declares no native relation, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
     const parentList = config.parents ?? [TOP_BOUNDARY];
     for (const p of parentList) {
       this.#assertDefined(p);
@@ -177,12 +177,9 @@ export class BoundarySystem {
     }
     const constraining = [...up].filter((x) => x !== TOP_BOUNDARY);
 
+    // Only the relations this boundary declares: hasNativeRelation reads the inherited ones over
+    // the up-set, so they follow ⊑ however it is established (audit-native-relation-inheritance).
     const rels = new Set<string>(config.nativeRelations ?? []);
-    for (const p of parentList) {
-      for (const r of this.#nativeRelations.get(p)!) {
-        rels.add(r);
-      }
-    }
 
     const handleMap = new Map<string, HandleSpec>();
     if (config.handles !== undefined) {
@@ -814,10 +811,15 @@ export class BoundarySystem {
     });
   }
 
-  /** Return true iff `relation` is native to `boundary`. */
+  /**
+   * Return true iff `relation` is native to `boundary`: declared by `boundary` or by a boundary it
+   * refines, declared or inferred by a registered meet (core.md §2 item 6). The answer follows the
+   * current ⊑ whatever the order of registration and only grows with the up-sets; ⊤_B and ⊥_B,
+   * whose up-sets hold only themselves and ⊤_B, have none (audit-native-relation-inheritance).
+   */
   hasNativeRelation(boundary: string, relation: string): boolean {
     this.#assertDefined(boundary);
-    return this.#nativeRelations.get(boundary)!.has(relation);
+    return [...this.#up(boundary)].some((x) => this.#nativeRelations.get(x)!.has(relation));
   }
 
   #assertDefined(boundary: string): void {
