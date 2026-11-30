@@ -311,6 +311,47 @@ function test_boundary_edits_become_declare_stages(): void {
   assert.equal(e.constraintKind(other), undefined);
 }
 
+function test_engine_reads_apply_a_pending_declare(): void {
+  // audit-boundary-sync-reads (R26): every public read of the engine applies a pending Declare first,
+  // so its answer never flips with whether another call has synced.
+  const a = { id: "a", criterion: "I(a)", kind: "structural" as const };
+  const P = atom("P", [{ role: "arg", handle: "a" }]);
+  const Q = atom("Q", [{ role: "arg", handle: "a" }]);
+  const b = new BoundarySystem();
+  b.defineBoundary("X", { handles: [a] });
+  const e = new InquiryEngine(b);
+  e.observePositive("X", P, "w");
+  const s = e.stage;
+  b.defineBoundary("New", { parents: ["X"] }); // a Declare pending, outside a transition
+  assert.equal(e.isReflectionWellScopedAtStage(s + 1, "New", P), true);
+  assert.equal(e.stage, s + 1);
+  assert.match(e.transitionLog.at(-1) ?? "", /Declare/);
+
+  // Under monotoneOnly an edit that revokes a constraint makes every read throw, as constraintKind
+  // does, until the boundary system restores the constraint.
+  const m = new BoundarySystem();
+  m.defineBoundary("X", { handles: [a] });
+  m.defineBoundary("C", { parents: ["X"] });
+  const me = new InquiryEngine(m, { monotoneOnly: true });
+  me.addIncompatibility("X", P, Q, "inc1");
+  me.addStructuralCollapse("X", Q, "col1");
+  const cover = me.witnessCover("X", ["C"], "cov1");
+  m.withdrawCover(cover);
+  const refused = /Declare is forbidden when monotoneOnly is enabled/;
+  assert.throws(() => me.incompatibilitiesInForce(), refused);
+  assert.throws(() => me.collapsesInForce(), refused);
+  assert.throws(() => me.mentionedHandles(), refused);
+  assert.throws(() => me.handleOutsideEveryDomain(P, []), refused);
+  assert.throws(() => me.isReflectionWellScopedAtStage(0, "X", P), refused);
+  assert.throws(() => me.constraintKind("inc1"), refused);
+  m.registerCover("X", ["C"], cover);
+  assert.deepEqual(me.incompatibilitiesInForce().map((x) => x.id), ["inc1"]);
+  assert.deepEqual(me.collapsesInForce().map((x) => x.id), ["col1"]);
+  assert.equal(me.mentionedHandles().has("a"), true);
+  assert.equal(me.handleOutsideEveryDomain(P, []), undefined);
+  assert.equal(me.isReflectionWellScopedAtStage(0, "X", P), true);
+}
+
 function test_monotone_declare_refuses_revocation(): void {
   // audit-declare-monotone-revocation (R14): under monotoneOnly a Declare may only add to Σ. Boundary
   // edits that withdraw or disable a constraint of C_B are refused until the boundary system
@@ -1963,5 +2004,6 @@ test("M1 refuses mistargeted and empty refinements", test_m1_refuses_mistargeted
 test("unverified cover keeps No-Gluts query-conservative", test_unverified_cover_keeps_no_gluts_query_conservative);
 test("observations are many-sorted", test_observations_are_many_sorted);
 test("boundary edits become Declare stages", test_boundary_edits_become_declare_stages);
+test("engine reads apply a pending Declare", test_engine_reads_apply_a_pending_declare);
 test("monotone Declare refuses revocation", test_monotone_declare_refuses_revocation);
 test("top domain ranges over every declared handle", test_top_domain_ranges_over_every_declared_handle);
