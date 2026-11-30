@@ -1369,11 +1369,15 @@ export class InquiryEngine {
 
   /**
    * M1(i), indirect reference (core.md §2 item 7): the relation of `criterion` from which
-   * `+targetRelation` is reachable along the inferences item 14 fires, over literals (a relation
-   * with a polarity): from the antecedent to the consequent of a conditional Live on `boundary` or
-   * a boundary above it, and from one side of an incompatibility registered there to the exclusion
-   * of the other. Shared consequences and shared exclusions do not link relations. Undefined when
-   * no relation of the criterion reaches it.
+   * `+targetRelation` is reachable along the inferences item 14 fires, over literals (a relation,
+   * or the congruence of a boundary, with a polarity, each written as collectRelations writes it,
+   * so a relation named `≈_D` is no congruence): from the antecedent to the consequent of a
+   * conditional Live on `boundary` or a boundary above it, and from one side of an incompatibility
+   * registered there to the exclusion of the other. Shared consequences and shared exclusions do
+   * not link relations. An item's literals are its signed literals under classical polarity: the
+   * antecedent of a conditional and the domain constraint of a `∀` flip it, the domain constraint
+   * of an `∃` keeps it. This over-approximates what `+δ` yields under item 14, so the guard may
+   * refuse more than it must. Undefined when no relation of the criterion reaches it.
    */
   #indirectLink(
     criterion: Item,
@@ -1384,7 +1388,10 @@ export class InquiryEngine {
     const literals = (item: Item, positive: boolean, out: Set<string>): Set<string> => {
       switch (item.kind) {
         case "atom":
-          out.add(`${positive ? "+" : "-"}${item.relation}`);
+          out.add(`${positive ? "+" : "-"}${nameKey(item.relation)}`);
+          break;
+        case "equiv":
+          out.add(`${positive ? "+" : "-"}≈_${nameKey(item.boundary)}`);
           break;
         case "flip":
           literals(item.inner, !positive, out);
@@ -1400,6 +1407,9 @@ export class InquiryEngine {
           break;
         case "forall":
         case "exists":
+          if (item.domainConstraint !== undefined) {
+            literals(item.domainConstraint, item.kind === "exists" ? positive : !positive, out);
+          }
           literals(item.body, positive, out);
           break;
         // Stryker disable next-line ConditionalExpression: this is the last case of the switch, so dropping its break changes nothing.
@@ -1437,7 +1447,7 @@ export class InquiryEngine {
         connect(lits(imp.antecedent), lits(imp.consequent));
       }
     }
-    const goal = `+${targetRelation}`;
+    const goal = `+${nameKey(targetRelation)}`;
     for (const startLit of lits(criterion)) {
       // Stryker disable next-line ArrayDeclaration: a start literal missing from seen is at most queued once more, and the search reaches the same literals.
       const seen = new Set<string>([startLit]);
