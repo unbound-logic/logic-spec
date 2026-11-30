@@ -67,7 +67,7 @@ Rules for `decided` entries:
 
 ## 7. Open Design Problems
 
-No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28. `audit-composite-key-collision`, `audit-top-boundary-meet` and `audit-reflection-level-domain` were found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced against the kernel at commit `04020bb`, and ratified the same day (`decided`). All three closed as `done` on 2026-11-29. `audit-item-key-injectivity` was found while closing them and `audit-closure-pass-bound` in the same triage, both at commit `2022a7c`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-alpha-equivalent-items` was found on 2026-11-29 during phase 2 of [`formal-lean-sealing`](design-review.md#formal-lean-sealing) and `audit-item-key-role-order` while fixing it, both reproduced at commit `59fd51e`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-mt4-selective-survival` was found on 2026-11-30 while proving MT-4 in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). `audit-mt9b-statement` was found on 2026-11-30 while stating MT-9b for a proof in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). Both closed as `done` on 2026-11-30. `audit-reflection-first-values` was found on 2026-11-30 while writing the argument for the reflection values of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values), reproduced against the kernel at commit `2419af8`, and ratified the same day (`decided`); it closed as `done` the same day.
+No Phase 1 (Layers 1–8) question remains open. The entries below were found on 2026-11-25 by a Claude Code audit of `spec/` against the reference kernel at commit `785b74e`, using read-only probes. Implementation entries state a reproduction, with an executable snippet for each under [Audit Reproductions](design-review.md#audit-reproductions); claim and governance entries cite the passages concerned. The maintainer ratified a resolution for each on 2026-11-25 (`decided`); each closes as `done` once the specification and kernel changes land. `audit-metatheorem-overclaim` closed as `done` on 2026-11-26. `audit-universal-existential-import` was found later, during the maintainer's review of the MT-9 proof at commit `7fd4c6d`, and was ratified on 2026-11-26 (`decided`). The entries from `audit-unverified-cover-authority` on were raised by an external review of commit `dfa0fb9` on 2026-11-27 and reproduced against the kernel at commit `2713cba` with read-only probes (`audit-terminology-drift` also records drift found while checking it). The maintainer ratified a resolution for each on 2026-11-28 (`decided`). `audit-declare-monotone-revocation` and `audit-top-domain-quantifiers` were found on 2026-11-28 while closing `audit-evidence-label-integrity`, reproduced against the kernel at commit `ea8198d`, and ratified the same day (`decided`). Both closed as `done` on 2026-11-28. `audit-composite-key-collision`, `audit-top-boundary-meet` and `audit-reflection-level-domain` were found on 2026-11-29 during the survivor triage of [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), reproduced against the kernel at commit `04020bb`, and ratified the same day (`decided`). All three closed as `done` on 2026-11-29. `audit-item-key-injectivity` was found while closing them and `audit-closure-pass-bound` in the same triage, both at commit `2022a7c`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-alpha-equivalent-items` was found on 2026-11-29 during phase 2 of [`formal-lean-sealing`](design-review.md#formal-lean-sealing) and `audit-item-key-role-order` while fixing it, both reproduced at commit `59fd51e`, and both were ratified the same day (`decided`). Both closed as `done` on 2026-11-29. `audit-mt4-selective-survival` was found on 2026-11-30 while proving MT-4 in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). `audit-mt9b-statement` was found on 2026-11-30 while stating MT-9b for a proof in Lean, against the specification at commit `415f614`, and was ratified the same day (`decided`). Both closed as `done` on 2026-11-30. `audit-reflection-first-values` was found on 2026-11-30 while writing the argument for the reflection values of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values), reproduced against the kernel at commit `2419af8`, and ratified the same day (`decided`); it closed as `done` the same day. The entries from `audit-eigenvariable-reflection` on were raised by an external review of v0.5.0 (commit `695091d`) on 2026-11-30, reproduced against the kernel at that commit with read-only probes (`audit-cover-id-reuse` was found while checking it), and ratified by the maintainer the same day (`decided`).
 
 | Key | Problem | Resolution | Status |
 | :--- | :--- | :--- | :--- |
@@ -105,10 +105,18 @@ No Phase 1 (Layers 1–8) question remains open. The entries below were found on
 | `audit-mt4-selective-survival` | **MT-4 (3), Selective Survival, is false as stated.** It said that when `Σ₁` adds `Observe⁻(B₂, A, w)` to `Σ₀`, with `B₁ ⊓ B₂ = ⊥_B`, every ground `(B₁, ±Y [π])` `Live` in `Σ₀` whose provenance DAG `π` has no node `(B_sup, X)` with `B₂ ⊑ B_sup` stays `Live` in `Σ₁`. Reading it against item 14 to prove it in Lean found two states that refute it; `decide` checks both on the Lean translation, and `evalPi` accepts both. (a) *A node with a sub-boundary that overlaps `B₂`.* The boundaries are `⊤_B`, `B_mid`, `B₁ ⊑ B_mid`, `B₂` and `B_mid ⊓ B₂`, with `B₁ ⊓ B₂ = ⊥_B`. `Σ₀` observes `+P` on `B_mid`, so `live(B₁, +, P)` holds by heredity, through nodes on `B_mid` and `B₁`, neither above `B₂`. `Σ₁` adds `-P` on `B₂`; heredity carries it onto `B_mid ⊓ B₂`, where it collides with the inherited `+P`, the collision obstructs `B_mid`, and `live(B₁, +, P)` becomes false. This is the upstream quarantine of item 10 working as designed, so the hypothesis was wrong, not the program: a collision obstructs every boundary above its own, so a node is at risk when it has a sub-boundary at or below `B₂`, not only when it lies above `B₂`. (b) *A collision already in `Σ₀`.* The boundaries `⊤_B`, `B₁` and `B₂`, with `B₁` and `B₂` disjoint, and `Dom(⊤_B)` a single closed handle. `Σ₀` has `+(P ∨ C)`, `+(P → E)`, `+(C → E)` and `-E` on `⊤_B`, and `-∀(x : ⊤_B ⊓ [E]) R(x)` on `B₁`. `∨E` grounds `+E` on `⊤_B`, which collides with `-E`, so `-E` is not `Live`, and `-∀…` on `B₁` is `Live` from its Base node alone. `Σ₁` adds `-(P ∨ C)` on `B₂`: the collision on `(B₂, P ∨ C)` obstructs `(⊤_B, P ∨ C)`, `∨E` no longer fires, `-E` becomes `Live`, `∀` generic grounds `+∀…` on `⊤_B`, heredity carries it onto `B₁`, and `-∀…` on `B₁` is no longer `Live`. Removing a record can free another, so `Σ₁` can gain `Live` records. The test bound to MT-4 (`test_quarantine_upstream_obstruction_and_selective_survival` in `test/calculus-and-quarantine.test.ts`) missed both: its `Σ₀` is collision-free (it asserts `snap0.isCollisionFree()`), which rules out (b), and no node of its DAG has a sub-boundary that overlaps `B₂`, which rules out (a). | **Decided (Norman, 2026-11-30).** Restate (3) with the premises its proof needs, and prove it in Lean to `Proved`. The premises: no `(B, X)` is in `Collision` in `Σ₀`; `A` already belongs to `U(Σ₀, Q)`; no witnessed cover of a boundary not at or below `B₂` has a cell at or below `B₂`; and no node of `π` lies on a boundary with a non-empty sub-boundary at or below `B₂`. The node condition says "non-empty" because `⊥_B` lies below every boundary and would otherwise leave no node allowed. The Lean theorem covers observations of either polarity added on boundaries at or below `B₂`, which includes the "derived exclusions native to `B₂`" of the first statement, and needs no disjointness of `B₁` and `B₂`. *Permits*: the survival of every ground whose DAG keeps clear of the boundaries at or below `B₂`, from a collision-free `Σ₀`. *Excludes*: a survival claim for nodes with a sub-boundary at or below `B₂`, or from a `Σ₀` that already has a `Collision`. *Rejected*: withdrawing (3) from MT-4 into a later claim (the restated claim is provable now, and the counterexamples show what each premise is for); keeping the first statement as `Tested` (it is false, and a bound test that passes on states it never reaches is no evidence for it). **Reopen if:** a model of witnessed covers lets the cover condition be dropped (the MT-5 phase of [`formal-lean-sealing`](design-review.md#formal-lean-sealing)), or a state that meets the restated premises loses a clear ground. | done: MT-4 (3) in [`metatheory.md` §3](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability), `Proved` by `pi_mt4_selective_survival` of `formal/ULFormal/Pi/MT4.lean`; the two states are `upstream_counterexample`, `ancestor_counterexample₀` and `ancestor_counterexample₁` of `formal/ULFormal/Pi/ExamplesMT34.lean` (commit "feat: prove MT-3 and MT-4 for Π(Σ) in Lean", commit "test: exhibit states for the MT-3 and MT-4 readings in Lean", commit "spec: raise MT-3 and MT-4 to Proved by their Lean theorems") |
 | `audit-mt9b-statement` | **MT-9b's open statement cannot be proved as written.** Stating MT-9b for a proof against the rule table of `core.md` §5 item 14 found five gaps. (1) (C3) fixes `B*` "with finest congruence `≈_{B*}`", which reads either as identity of handles or as the congruence that its grounded equivalences generate. MT-9 uses only substitutivity and holds under either reading, but MT-9b must fix one, as the maintainer's review of MT-9 noted. Identity of handles would import a unique-names assumption (AGENTS.md §2 item 1) and refuse every state that grounds `+(a ≈_{B*} b)` for distinct handles, which the kernel's `UL-Classical` check (`src/specializations.ts`) accepts; no test pins either reading. (2) "The base agrees with these valuations on every boundary" says nothing for a boundary with no atomic cell below it, nor of witnessed covers whose cells the atomic cells do not refine. (3) Each `v₀^c` values only the items "over `Dom(c)`", but downward heredity carries a ground `+R(h)` from a boundary above `c` down to `c` even when `h ∉ Dom(c)`, so agreement must speak of such items on `c`. (4) Every quantifier domain is assumed closed and non-empty, which `Σ` need not be and the rules do not need. (5) "Closing `Σ` under the rules of §3 together with (C6) and (C7)" is not a program of item 14, so it has no well-founded model whose `Collision` the result could speak of. | **Decided (Norman, 2026-11-30).** (1) (C3) takes the congruence of `B*` to be the one its grounded equivalences generate: the least congruence on `Dom(B*)` that relates `t` and `u` whenever `B* ⊩⁺ t ≈_{B*} u`, which is identity of handles when no equivalence between distinct handles is grounded. WE-4 restates (C3) and follows. (2) MT-9b adds Coverage and requires agreement on every boundary: every boundary has an atomic cell below it, and each atomic cell below the target of a witnessed cover refines one of the cover's cells. Every `Σ` meets Coverage, because `𝔅(Σ)` is finite and a witnessed cover is valid (item 5); it is stated because the proof takes the cells and covers as given. (3) Each `v₀^c` is total: it values every closed atom and congruence item, whatever handles it names, independently of the order of an atom's roles. Its congruence part is symmetric and transitive for every boundary `D`, and also reflexive on `Dom(D)` and substitutive when `c ⊑ D`, as the rules of item 14 use it. (4) Closed, non-empty domains are not a hypothesis of MT-9b, whose valuations range over `Dom(D)` as `Σ` holds it; they stay in (C3) for MT-9. (5) Conclusion (c) states the closure: (a) Soundness and (b) No-Gluts still hold when the records `(c, v^c(A), A)`, for every cell `c` and every item `A` of `U(Σ, Q)`, are added to `Π(Σ)` as facts; these contain every record that (C5)–(C7) require on the cells. MT-9b becomes `Tested` with a property test bound to it. A Lean proof against the rule table follows, and MT-9b becomes `Proved` once the maintainer has reviewed it. *Permits*: grounded identifications of distinct handles on an atomic cell under `UL-Classical`; empty or unclosed quantifier domains under MT-9b's hypotheses. *Excludes*: a unique-names reading of (C3); a statement of MT-9b about a closure that has no well-founded model. *Rejected*: identity of handles for (C3) (it imports a unique-names assumption, refuses states the kernel accepts, and would need a kernel change); closed, non-empty domains as a hypothesis of MT-9b (it only weakens the result, since the quantifier rules are sound for any `Dom(D)`); adding `→`-introduction instances to `Π(Σ)` for (C6) (it changes item 14 in order to state a metatheorem about it). **Reopen if:** a proof of MT-9b against item 14 fails on a rule that these hypotheses do not cover, or the `UL-Classical` check comes to require identity of handles. | done: (C3) in [`core.md` §4](../spec/core.md#4-boundary-specialization-theorems) item 13 and its restatement in [`worked-examples.md`](../spec/worked-examples.md) WE-4; MT-9b in [`metatheory.md` §5](../spec/metatheory.md#5-four-tier-specialization--finite-domain-classical-valuation), `Tested` by `test/mt9b-valuations.test.ts` (commit "test: check MT-9b on bases that agree with cell valuations", commit "spec: state MT-9b and read the congruence of (C3) as generated") |
 | `audit-reflection-first-values` | **A transition can give a reflection item its first value, which MT-4 (3) and MT-6 (1)–(2) did not allow for.** Every transition starts a new stage ([core.md](../spec/core.md) §2 item 7), and a stage-indexed reflection `Refl_k@Σ_t(J)` takes a value only once `t` lies below the current stage (§1 item 3). A reflection of `U(Σ, Q)` that reads the current stage of `Σ` therefore has no value in `Σ` and takes its first value in the state after any transition, as a fact of the Structural row of item 14, although the transition added no observation or constraint for it; the kernel places that fact on every boundary of `𝔅(Σ)`. Writing the argument for the reflection values of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values) found two states, both reproduced against the kernel at commit `2419af8` and kept in `test/reflection-transitions.test.ts`. (a) *MT-4 (3).* `B₁` and `B₂` are declared disjoint. `Σ₀` observes `+R` on `B₁`, where `R` reflects `+P` on `B₁` at the current stage of `Σ₀`, at which `P` is not observed. `R` has no value in `Σ₀`, which has no `Collision`, and `+R` on `B₁` is `Live` from its Base node alone. `Σ₁` adds `Observe⁻(B₂, A, w)` for an item `A` of `Q`. In `Σ₁`, `R` takes `-`, which collides with `+R` on `B₁` and leaves it `Quarantined`, although every premise of (3) as restated by [`audit-mt4-selective-survival`](design-review.md#audit-mt4-selective-survival) holds; this meets that entry's reopening condition. (b) *MT-6.* On a single boundary `B`, `(B, R)` is `Grounded` solely through the base leaf `wr`, with `R` as in (a): `Retract(wr)` leaves `(B, R)` `Excluded`, not `Open`, against (1). With `+R [gp]` and `-R [gn]` in `Collision`, `Retract(gn)` leaves `(B, R)` in `Collision`, since `R` takes `-`, against (2). The tests bound to MT-4 and MT-6 missed both because their states hold no reflection that reads the current stage. | **Decided (Norman, 2026-11-30).** MT-4 (3) and MT-6 (1)–(2) take one more premise: no stage-indexed reflection item `Refl_k@Σ_t(J)` of `U(Σ, Q)` reads the current stage of the state before the transition (`Σ₀` in MT-4). Under it, the two states give every reflection the same value: a reflection on an earlier stage reads a frozen stage, and one on a later stage has no value in either. A reflection value gives its slot the rules of a base observation (`audit-lean-theorem-values`), so MT-4 (3) stays `Proved` by `pi_mt4_selective_survival`, read for the states that hold those observations in place of the values. MT-6 stays `Tested`: the premise removes this cause, and its proof is to check that nothing else breaks (1) and (2). The case is resolved here rather than by reopening `audit-mt4-selective-survival`, since MT-6 shares its cause. `test/reflection-transitions.test.ts` binds both states to the claims, each beside the same state with the reflection reading another stage, where the result holds. The proofs of MT-7 and MT-8b, which also speak of transitions, are to check the same case. *Permits*: MT-4 (3) and MT-6 (1)–(2) across every transition that gives no reflection its first value, including states with stage-indexed reflections on other stages. *Excludes*: a survival or cancellation claim across a transition that values a reflection for the first time. *Rejected*: excluding stage-indexed reflection items from `U(Σ, Q)` altogether (stronger than needed: a reflection on another stage keeps its value across the transition); a premise on the provenance of the ground alone (a new value can reach a ground whose provenance names no reflection, through a rule such as Scoped Cut, whose conclusion drops the reflection); changing item 3 so that a transition does not value a reflection on the stage it leaves (cross-stage reflection exists to read the stage before). **Reopen if:** a transition that gives no reflection its first value still breaks MT-4 (3) or MT-6 (1)–(2), or a model of reflection values in Lean (the second route of `audit-lean-theorem-values`) shows that the premise does not make the two states give the same values. | done: MT-4 (3) in [`metatheory.md` §3](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability) and MT-6 (1)–(2) in [`metatheory.md` §4](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization), bound to `test/reflection-transitions.test.ts` (commit "test: show that a first reflection value breaks MT-4 (3) and MT-6", commit "spec: restate MT-4 (3) and MT-6 for first reflection values") |
+| `audit-eigenvariable-reflection` | **The proof checker lets a schematic sub-proof read a stage-indexed reflection value of its eigenvariable, and so derives false theorems from no premise.** `refl-intro` in `src/deduction.ts` checks the boundaries of a reflection against `Σ_t` (`isReflectionWellScopedAtStage`) and reads the value of its target there, but looks neither at the handles of the target nor at the eigenvariables in scope. An eigenvariable `α` lies in no domain and has no record at `Σ_t`, so `Refl_0@Σ1(B ⊩+ P(α))` takes `-`, the value of an absent record ([core.md](../spec/core.md) §1 item 3), and `∀I` generalises that value over every handle of `Dom(B)`, including those whose record at `Σ1` is `Live`. Reproduction: `B` admits `a` and has `P` native, on an engine with `monotoneOnly`; stage 1 observes `+P(a)` and stage 2 observes `+Q`. Inside `∀I` on `α`, `refl-intro` on `Refl_0@Σ1(B ⊩+ P(α))` and `flip-intro` give `B ⊩+ ∀(x : B) ~Refl_0@Σ1(B ⊩+ P(x))`; `∀E` at `a` and `flip-elim` give `B ⊩- Refl_0@Σ1(B ⊩+ P(a))`, with no base observation, ground or cover required, in `UL-Core`, `UL-Minimal` and `UL-Intuitionistic` alike. Admitted, the theorem collides with the structural value `+` of that reflection (§5 item 14, Structural row). The collision is permanent: the theorem names nothing that `Retract` or `Withdraw` can disable, and the reflection reads a frozen stage; every later `UL-Minimal` derivation on that engine is refused `mode-precondition`. It is no explosion: no arbitrary item follows. The same holds for a status reflection (`Refl_0@Σ1(B : P(α) == Open)`), for a nested reflection, and inside `∃E` on the witness variable `γ` (variants A–D of the verification; one `∃E` variant collides only once a later `CloseDomain(B)` closes the domain). `live-ground` reaches the same value without `refl-intro`: `verifyDerivation` adds every cited item to the universe of the current snapshot, which gives every stage-indexed reflection in it a structural value, so citing `B ⊩+ ~Refl_0@Σ1(B ⊩+ P(α))`, or a compound that holds such a reflection, inside `∀I` or `∃E` gives the same collision (L1–L5). Read literally, the specification licenses every step: neither §1 item 3 nor the `∀I` and `∃E` clauses of §3 item 12 restrict a reflection whose target names the eigenvariable, so the rule set as specified is unsound, and the kernel implements it faithfully. MT-8a's guarantee fails in substance: a theorem that the checker accepts and admits under `UL-Minimal` breaks the `No-Gluts` that MT-8a assumes, although the statement, being conditional, is not literally false, and no test bound to it combines `∀I` or `∃E` with reflection. MT-2 is not violated (no Curry derivation arises, and the items are well stratified), though the "fixed atomic predicate" of its sketch holds only for a closed `J`; MT-8b is not violated, since the theorem's record is `Quarantined` by its own collision. Two side issues: `exists-elim` checks only its conclusion for escape, so a ground naming `γ` reaches the required grounds (L5); and `recordTheorem` applies no many-sorted check, so a theorem brings into the handles `Σ` tracks a handle outside every domain (case E, `refl-intro` on a free `zzz`, sound in value) or an eigenvariable named by a required ground (case F), against the *Excludes* of [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy). Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, finding F-1); the `live-ground` route and the side issues were found while reproducing it. Executable reproduction: R22 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** `refl-intro` and `live-ground` refuse an item in which an eigenvariable or witness variable in scope occurs inside a reflection sub-item, the target of a reflection and a nested reflection included; one check serves both rules. §1 item 3 states the restriction: such a reflection has no value valid for every handle the variable stands for. §3 item 12 states it for the sub-proofs of `∀I` and `∃E`, and adds to `∃E` that `γ` escapes neither into `E` nor into the grounds the derivation requires. No eigenvariable, witness variable or handle outside every domain enters `Σ` through a recorded theorem: admission refuses a theorem whose item or required grounds name one. MT-8a gains bound tests, which CORE-3 and CORE-12 also bind: refusals of `refl-intro` and `live-ground` under `∀I` and `∃E`, in the polarity, status and nested forms; accepted controls (`refl-intro` on a concrete handle inside a `∀I` body, and case F); and variants A and B refused end to end in `UL-Minimal`, with the engine collision-free. `Π(Σ)` does not change: a cited item whose reflections name no variable in scope stays parametric, since every rule of item 14 that inspects a handle needs it in a domain, and the reflection value is the one rule that concludes from absence. *Permits*: reflections on concrete handles inside a schematic sub-proof, and on a handle declared after the reflected stage (G1); cited items with no reflection on a variable in scope, such as case F (`∀(x : B) ~(P(x) ∧ R)` from `-R`), which the checker still accepts. *Excludes*: variants A–D and L1–L5 (R22); a witness variable in the required grounds; free handles and eigenvariables entering `Σ` (cases E and F). *Rejected*: the external review's fix, `refl-intro` alone refusing a target that names a variable in scope (A), which L1–L5 defeat; B and C, which refuse in `refl-intro` alone a handle absent from the domains of `Σ_t` or outside every current domain, and fall to L1–L5 as well; B2, the engine giving no value to a reflection whose target names a handle outside every domain of `Σ_t`, which changes `Π(Σ)` (G1 and case E become `Open`) and rests on domain monotonicity; A3, `live-ground` refusing any item that names a variable in scope, which refuses the parametric case F in the checker as well, where it has no other route, whereas this resolution refuses only its admission and leaves open a way to state its dependency without the eigenvariable. Losses: generic reflection facts over a variable (G2, `∀(x : B) Refl_0@Σ1(B : (P(x) ∧ ⊥) == Excluded)`), still provable for each concrete handle; and the admission of a theorem such as case F, whose required ground names its eigenvariable. **Reopen if:** a schematic sub-proof reads another value that is not closed under substituting a handle of the domain for its variable, a ratified derivation needs a generic reflection fact, or one needs a theorem such as case F admitted. | decided |
+| `audit-equiv-subst-eigenvariable` | **`equiv-subst` refuses to rewrite to an eigenvariable in scope, so the schematic substitutivity of `≈_B` is not derivable.** `equiv-subst` in `src/deduction.ts` accepts a new handle only if some non-empty declared boundary admits it. An eigenvariable or witness variable is fresh against every registered domain handle, so it never passes, while `equiv-refl`, `forall-elim` and `exists-intro` accept a scoped eigenvariable (`isAdmissibleTerm`). Reproduction: `D` admits `a` and has `P` native, with `+P(a)` observed. `∀(x : D ⊓ [x ≈_D a]) P(x)` from `P(a)`, rewriting `a ↦ α` under the constraint hypothesis `α ≈_D a`, is refused `type-mismatch`, `α` being "the handle of no declared boundary"; so are `∀(x : D) ((a ≈_D x) → P(x))` and the `∃E` analogue that rewrites to `γ`, and nothing else in the checker derives them, while the opposite direction, `α ↦ a`, is accepted. [core.md](../spec/core.md) §2 item 6 makes `≈_B` substitutive for every native relation, and §3 item 12 lets `∀E` instantiate "across any active scoped eigenvariable", so the checker refuses what the specification allows. The loss is of completeness only, not of soundness: an eigenvariable stands for every handle of its domain, each a handle of `𝔅(Σ)` whose rewrite the evaluation program follows, and it cannot escape, since `forall-intro` matches its body against the template exactly and `exists-elim` checks the conclusion. MT-8a covers `{∧, ∨, →, ∀, ∃, ⊥}`, not `≈`, and is not falsified. The restriction comes from [`audit-deduction-freshness-and-congruence`](design-review.md#audit-deduction-freshness-and-congruence) (`done`), whose rule "to a handle of a domain in `𝔅(Σ)`" was written for free constants (R8, and oracle readings A5 and A6) and did not consider eigenvariables. Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, finding F-2). Executable reproduction: R23 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** `equiv-subst` also rewrites to an eigenvariable or witness variable in scope, which stands for a handle of its domain; every other new handle is still a handle of a declared boundary. This amends the resolution of `audit-deduction-freshness-and-congruence`, whose rule becomes "to a handle of a domain in `𝔅(Σ)`, or to an eigenvariable in scope". That entry stays `done` and its row is not edited; its reopening condition, a derivation that needs a multi-position rewrite, is not what this case raises. §3 item 12 states the clause next to the `∀E` sentence, and the reason of the `@assert-count` binding of `test_eigenvariable_freshness_and_one_position_congruence` under §2 item 6 ("…to a handle of a declared boundary") follows it. That test gains the rewrite to `α` under the constraint hypothesis (accepted, admitted and `Live`), a rewrite to an undeclared constant, and a rewrite to `α` with no `α` in scope (both refused). *Permits*: the schematic substitutivity of `≈_B`, such as `∀(x : D ⊓ [x ≈_D a]) P(x)` from `P(a)`, and its `∃E` analogue. *Excludes*: rewrites to undeclared constants and to variables out of scope. *Rejected*: sorting the new handle by the domain of the `≈` premise (`isAdmissibleTerm`), which would also change rewrites to concrete handles and depart from item 14's "a handle of a boundary in `𝔅(Σ)`". Not ruled here: `equiv-subst` rewrites atoms only, so `≈` transitivity under hypotheses is not derivable in the checker, a separate completeness gap. **Reopen if:** a rewrite to a variable in scope yields a conclusion that some instance of the variable does not support. | decided |
+| `audit-m1-guard-bypasses` | **The M1 guards of `refineBoundary` count the template variable as a handle, read a handle's kind on one boundary, and miss `≈` literals and quantifier constraints.** (1) *Template variable (F-3.1).* M1(ii) in `src/engine.ts` collects the handles of the criterion before it determines the template variable, so a contingent handle whose identifier equals that variable blocks δ: with a contingent `x` in `Dom(Swan)`, δ = `~Habitat(x, Australia)` is refused `M1-contingent-excision`, although no occurrence of `x` in δ denotes the handle; `criterionVariable: "y"` works around it. Over-blocking only. (2) *Kinds read on one boundary (F-3.2), the major part.* M1(ii) and M1(iii) read a handle's kind on `fromBoundary` alone, and let δ name handles outside its domain. A declared domain never changes ([core.md](../spec/core.md) §2 item 6), so `Dom(Swan)` never gains the handle `tag_7` of a sibling `Registry`; but heredity is not many-sorted: an observation of `+(swan_402 ≈_⊤ tag_7)` on `⊤_B` gives `Swan` a `Live` record of it, which is the `Live -δ(swan_402)` that M1(iv) asks for. With `-(swan_101 ≈_⊤ tag_7)` observed for M1(iii), δ = `~(x ≈_⊤ tag_7)` is admitted whether `Registry` declares `tag_7` contingent or structural, while the direct δ = `~(x ≈_⊤ swan_402)` is refused. That is the bare tag excision `x ≉ specimen_402` that M1(ii) exists to block, and with a contingent `tag_7`, δ names "a handle its boundary declares contingent", against MT-7 (3). A sub-boundary may also redeclare a contingent handle as structural, since `defineBoundary` checks only domain membership: `Swan2 ⊑ Swan` declares `swan_402` structural, and `RefineBoundary(Swan2 → Swan2_Rest)` with δ = `~(x ≈_Swan2 swan_402)` is admitted with no other evidence, M1(ii) and M1(iii) both skipped and M1(iv) met by the structural `t ≈_B t`. The specification says neither whether a handle's kind is relative to a boundary nor which boundary "its boundary" means in MT-7 (3). (3) *M1(i) (F-3.3).* (a) The literal collection has no case for `≈`, so neither δ nor the antecedent of a link yields a `≈` literal: δ = `(x ≈_D c)` beside a `Live` `(u ≈_D c) → P(u)` is admitted, though `+P(u)` is `Live` from `+(u ≈_D c)`, and so is δ = `Q(x)` through `Q(u) → (u ≈_D c)` and `(u ≈_D c) → P(u)`, against MT-7 (2); the atom analogues are refused `M1-circular`. The external review held that `≈_B` could be a target relation; in the kernel it cannot: a `≈_D` target is refused `M1-target-absent`, since `nameKey` quotes the relation's name and the occurrence check never matches; the specification is silent on it. (b) A quantifier's `domainConstraint` is skipped: δ = `∃(y : Swan ⊓ [Marked(x)]) ~⊥` and δ = `~∀(y : Swan ⊓ [Marked(x)]) ⊥` are admitted beside a `Live` `Marked(swan_101) → White(swan_101)`, while `Marked(x)` and `∃(y : Swan) (Marked(x) ∧ ~⊥)`, of the same meaning, are refused; the checker's `∃E` derives `Swan ⊩+ White(swan_101)` from `+δ(swan_101)`, so δ entails `+A`, against MT-7 (2). (c) The antecedent of every `→` contributes with flipped polarity, so δ = `(Marked(x) → ⊥) → ⊥` is refused beside a `Live` `Marked(swan_101) → White(swan_101)`, although under item 14 `+δ` yields only `-(Marked(x) → ⊥)`, from which no rule reaches `+Marked(x)`: over-blocking, on a gap, since M1(i) speaks of "the literals of δ" and nowhere defines them. Affects CORE-7 (M1) and MT-7 (2) and (3). Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, findings F-3.1 to F-3.3); the relabelling of a kind was found while reproducing them. Executable reproduction: R24 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** (1) M1(ii) skips the template variable: `refineBoundary` determines it first and drops it from the handles of δ. No occurrence of the variable denotes a handle, so no contingent constant passes; no specification change is needed, and a test admits δ beside a contingent handle named `x`. (2) Every handle that δ names, besides its variable and the variables its own quantifiers bind, lies in `Dom(fromBoundary)` and is not contingent there, the many-sorted reading that [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy) gave `Observe±`. Contingent status is inherited by sub-boundaries: a handle contingent on `D` is contingent on every `D' ⊑ D`. The kernel checks this where it checks domain monotonicity, in `defineBoundary` and for the refinements that a registered meet infers, so a sub-boundary that redeclares a contingent handle as structural is refused, which closes the relabelling for M1(ii) and M1(iii) at once. A handle outside `Dom(fromBoundary)` is refused with a reason of its own, not called contingent. §2 item 6 states the inheritance, M1(ii) in §2 item 7 the handles δ may name, and MT-7 (3) that "its boundary" is the refined boundary, with the kinds it inherits. (3) M1(i) collects `≈` literals as `±≈_D`, and writes atom literals and the target through `nameKey`, as `collectRelations` does, so an atom named `≈_D` cannot meet a `≈` literal; a quantifier contributes its `domainConstraint` with classical polarity, a `∀` with flipped and an `∃` with kept polarity, the treatment the kernel gives the antecedent of a `→`. §2 item 7 states the conservative reading that (c) leaves open: the start set of M1(i) is δ's signed literals under classical polarity, a deliberate over-approximation of what `+δ` yields under item 14, so the guard may refuse more than it must, as it refuses `(Marked(x) → ⊥) → ⊥`. Part (3) meets the reopening condition of [`audit-m1-indirect-overblocking`](design-review.md#audit-m1-indirect-overblocking), "a criterion that aliases the target passes", and is resolved here rather than by reopening it. Tests bound to CORE-7 and MT-7 cover each part, `test_m1_indirect_reference_through_registered_links` gains (a) and (b), and `test_domain_monotonicity_rejects_sub_boundary_handles` (CORE-6) gains the inherited kinds. *Permits*: criteria that use structural constants of `B`'s own operations; a template variable of any name; criteria from which no collected path reaches the target. *Excludes*: excision by an alias outside `Dom(fromBoundary)`, by a relabelled kind, or through `≈` literals and quantifier constraints (R24). *Rejected*: the external review's fixes for (2): reading the kind on `⊤_B`, whose registry keeps the kind of the first declaring boundary, so a handle that an earlier boundary declares structural would pass the direct excision (read from the code, not run); and reading it on every boundary that marks the handle contingent, alone, which closes the contingent alias and the relabelling but admits the structural alias. Evaluating M1(i) by the exact eliminations of item 14 is not adopted: more code and more mutants for a guard that may err towards refusing. **Reopen if:** a ratified refinement is refused only by the conservative reading of (c), or a criterion entails `+A` by a path M1(i) does not collect. | decided |
+| `audit-native-relation-inheritance` | **Native relations follow declared parents only, not the refinements that a registered meet infers.** `defineBoundary` in `src/boundary.ts` copies the native relations of the declared parents when a boundary is defined, while handles follow its whole up-set, the inferred meets included: by the default at definition, and by refusing a meet whose inferred refinement breaks domain monotonicity. `hasNativeRelation` reads the stored set. Reproduction: `A` and `B` admit `t, u, v`; `D` refines both, admits `t, u` and declares `R` native; `M` is declared under `A` and `B`, and `defineMeet(A, B, D)` makes `M ⊑ D` by inference. Whether the meet is registered before or after `M`, `M` admits `t, u` and `hasNativeRelation(M, R)` is false, so with `t ≈_M u` and `R(t)` observed on `M`, `R(u)` stays `Open` on `M` and the checker refuses `equiv-subst` as `non-native-relation`; with `M` declared under `D`, `R(u)` is `Grounded` and the rewrite is accepted. When the meet comes first, one `defineBoundary` call cuts `M`'s handles down to `D`'s through the inferred meet and ignores `D`'s native relations: nativeness is no function of `⊑`. An equivalence indexed by `D` already rewrites on `M`, since the side condition `B ⊑ D` of the Congruence row of [core.md](../spec/core.md) §5 item 14 counts inferred refinement, so only an equivalence indexed by the lower boundary is affected. The specification never states that native relations are inherited: CORE-6 states the inheritance of handles, the inferred meet included, with no counterpart for native relations, though its Multi-Granularity Isolation and the "counts wherever refinement does" of CORE-4 suggest it, and only two mutant-killing tests with no `@assert-count` binding pin inheritance from declared parents. No ratified claim is falsified; the kernel is inconsistent on a gap. The oracle reads `hasNativeRelation` from the same boundary system and the Lean export tabulates the same call, so the differential suite and the `formal` check share the input and cannot catch it. Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, finding F-6). Executable reproduction: R25 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** CORE-6 gains, beside Domain Monotonicity, the sentence that a boundary's native relations include those of every boundary it refines, declared or inferred by a registered meet (item 4), so a sub-regime keeps the relations of the coarser one and may add finer ones (Multi-Granularity Isolation); `@assert-count` binds it to the new tests. The kernel stores the relations each boundary declares, and `hasNativeRelation(b, r)` reads over the boundaries above `b`: it holds when some boundary of the up-set of `b` declares `r`, and the copy over declared parents goes. The answer then follows the current `⊑` in either order of registration and grows with the up-sets, never shrinking, so a `Declare` of a meet widens Congruence and revokes nothing; an archived stage keeps its earlier answer through its clone, and `⊤_B` and `⊥_B` keep no native relation. The oracle and the Lean export read `hasNativeRelation` from the boundary system and so follow without change; the Lean proofs take `native` as an arbitrary predicate and are unaffected. Only direct tests discriminate: at the boundary level (the meet before and after `M`, a control declared under `D`, and nothing from a boundary outside the up-set), in the engine (a `Live` `R(u)` on `M`, absent at the stage before the meet), and in the checker (`equiv-subst` with `t ≈_M u` accepted). *Permits*: native relations that follow refinement however it was established. *Excludes*: two registries with the same `⊑` and the same declarations that disagree on nativeness (R25). *Rejected*: computing native relations from the up-set at definition (fixes only the meet-first order, so the result depends on the order of registration); freezing them and refusing a meet whose inferred refinement leaves a sub-boundary without a relation native above it (refuses legitimate meets over metadata); native relations strictly per boundary, with no inheritance (contradicts the Multi-Granularity reading and the pinned tests). **Reopen if:** a ratified example needs a sub-boundary that lacks a relation native to a boundary above it. | decided |
+| `audit-boundary-sync-reads` | **Four public reads of the engine skip the pending `Declare`, and one of them answers by the stale stage.** `#syncBoundaries` in `src/engine.ts` turns boundary edits made outside a transition into a `Declare` stage ([core.md](../spec/core.md) §2 item 7) before most public calls, but `incompatibilitiesInForce`, `collapsesInForce`, `mentionedHandles` and `isReflectionWellScopedAtStage` do not call it. The external review's premise holds for the first two; its implied consequence, stale constraint lists, does not. Only `addIncompatibility`, `addStructuralCollapse` and `withdraw` write those lists, each after a sync, and no boundary edit changes them: the verification found them identical before every kind of boundary edit, after it and after the sync. The one difference is which calls surface an error: under `monotoneOnly`, after an edit that revokes a cover, both return their lists while `constraintKind`, `stage` and `evaluate` throw. A nit. `mentionedHandles` reads the current boundaries and is never stale. The related defect: `isReflectionWellScopedAtStage` compares against the unsynced stage, so after `defineBoundary("New")` outside a transition it answers `false` for stage `s + 1` and `New`, and `true` once a call such as `stage` has synced. Its internal callers sync first, and a caller learns stage numbers only from syncing calls, so the impact is low and no claim is falsified. Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, finding F-7); the reflection-scope read was found while checking it. Executable reproduction: R26 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** Every public read of the boundary system through the engine applies a pending `Declare` first, or is listed beside `#syncBoundaries` with the reason it needs none. `isReflectionWellScopedAtStage` syncs first, tested by the sequence of R26. `incompatibilitiesInForce` and `collapsesInForce` either sync, with a test that pins their throw under a revoking `monotoneOnly` edit, the only behaviour that tells the call apart, or are listed: no boundary edit changes the constraints they return. `mentionedHandles` is listed, or syncs: it reads the current boundaries. *Permits*: reads that answer as of the stage a syncing call would record. *Excludes*: an answer that flips with whether an unrelated call has synced (R26). *Rejected*: leaving the non-syncing reads undocumented (the next read added has no rule to follow). **Reopen if:** a read that skips the sync returns a result that a syncing call contradicts. | decided |
+| `audit-cover-id-reuse` | **A cover registered on the boundary system under the identifier of a constraint in force is never recorded, so `Withdraw` cannot name it.** The reuse check of `#syncBoundaries` in `src/engine.ts` skips every identifier that a constraint already holds in force, so a cover registered directly under the identifier of an incompatibility, a collapse or a closure in force is neither recorded nor refused. Reproduction: incompatibility `c7` is in force on `X`, which has the disjoint sub-boundaries `C1` and `C2`, each with `+P(a)` observed; `registerCover(X, [C1, C2], "c7")` is called on the boundary system. After the sync, `constraintKind("c7")` is still `incompatibility`, and the cover glues `+P(a)` on `X`. `withdraw("c7")` removes the incompatibility; a second `withdraw("c7")` returns `false`, and the cover stays registered and keeps gluing. After any later boundary edit, every `evaluate()` throws that the cover reuses a constraint identifier, until the cover is withdrawn on the boundary system. This breaks the `Declare` transition of CORE-7, by which "a cover registered this way is a constraint that `Withdraw` can name", and what [`audit-boundary-mutation-staging`](design-review.md#audit-boundary-mutation-staging) permits, every cover withdrawable; the reuse error meant to fire at once fires only after an unrelated edit. [`audit-identifier-reuse`](design-review.md#audit-identifier-reuse) made base observation and theorem identifiers unique for the life of an inquiry, as constraint identifiers are; this is a path on which a constraint identifier is not. Found on 2026-11-30 while checking F-7 of the external review of v0.5.0, reproduced at commit `695091d`. Executable reproduction: R27 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-11-30).** A cover registered on the boundary system under an identifier that this inquiry has used, for a constraint in force or withdrawn, is refused: the next syncing call throws the reuse error at once, as it already does for a withdrawn identifier, and the earlier constraint keeps its kind. Only an identifier already recorded as a cover passes the check. This is the rule of `audit-identifier-reuse` (identifiers unique for the life of an inquiry, reuse refused) carried to directly registered covers. A test bound to CORE-7, beside `test_boundary_edits_become_declare_stages`, registers a cover under the identifier of an incompatibility, of a collapse and of a closure in force, and checks the throw and the kind kept. *Permits*: covers registered directly under fresh identifiers, each a constraint that `Withdraw` can name. *Excludes*: a cover in force that no constraint identifier names (R27). *Rejected*: recording the cover beside the earlier constraint under one identifier (one identifier would name two constraints, and `Withdraw` would have to choose between them). **Reopen if:** a ratified workflow needs to register a cover directly under an identifier the inquiry has used. | decided |
+| `audit-lean-seams` | **Two seams between the Lean proofs and their claims: MT-4 (3) is proved over `U(Σ, Q)` read as a list, and the α-variant states never reach the Lean comparison.** (a) Lean's `dedupB` (`formal/ULFormal/Finite.lean`) keeps the last occurrence of a repeated element, and `State.addObs` (`formal/ULFormal/Pi/MT4.lean`) appends the added observations, so in the roots of `univ` (`formal/ULFormal/Pi/Universe.lean`) an item that an added observation repeats moves later, and an observation of an item already observed reorders `univ`. `pi_mt4_selective_survival` takes the premise "`A` already belongs to `U(Σ₀, Q)`" of MT-4 (3) as `univ (σ.addObs extra) Q = univ σ Q`, an equality of lists, which such a state fails although its universe has the same members. The `Proof:` line of MT-4 discloses this reading, adding that Lean does not prove that `U(Σ, Q)` as a set determines the rules of `Π(Σ)`; the theorem holds, but its premise is narrower than the claim's. (b) `ALPHA_SUITE` (id 4, `test/differential-states.ts`), the states whose items spell bound variables differently ([`audit-alpha-equivalent-items`](design-review.md#audit-alpha-equivalent-items)), was kept out of `SUITES` "so that the Lean work chooses when", and no comparison under `test/formal/` runs it; only `test/differential.test.ts` does. The α-class matching of `test/formal/lean-pi.ts` therefore never meets two members of one class. Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, findings F-4 (2) and F-5). The review's F-4 (1), that no Lean theorem covers the Theorem row, is the open theorem part of [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values), already tracked there, and needs no new work; its F-4 (3) is answered below. | **Decided (Norman, 2026-11-30).** (a) Prove in Lean that the members of `univ` depend only on the members of the roots, that the rules of `pi` depend only on the members of `U`, and that `IsWFM` is invariant between programs with the same members, so that `pi_mt4_selective_survival` reads the premise of (3) as membership; then drop the list-equality caveat from the `Proof:` line of MT-4. Until then MT-4 stays `Proved` with the caveat it states. (b) Wire `ALPHA_SUITE` into the formal differential: the comparisons under `test/formal/` run it after `SUITES` and report it on its own, as they do `UNDETERMINED_SUITE`, so their figures for `SUITES` stay comparable with earlier runs. *Permits*: MT-4 (3) for every pair of states whose universes have the same members; a comparison that exercises the α-class matching it relies on. *Excludes*: a `Proof:` line whose theorem assumes more than its claim states; a suite kept out of the comparison it was built for. *Rejected*: the review's F-4 (3), moving the proof of MT-9 into Lean, which is not needed: [`milestone-v1-evidence`](design-review.md#milestone-v1-evidence) accepts for `v1.0` a written proof that the maintainer reviewed, which MT-9 has. **Reopen if:** the member-set lemmas fail for a reason the list order does not explain, or an α-variant state shows a Lean value that differs from the oracle's or the kernel's. | decided |
+| `audit-stale-descriptions` | **Three texts describe the repository as it no longer is.** (1) The header of `formal/ULFormal/MT1.lean` says that reading MT-1 for `Π(Σ)` needs the translation of item 14 into a `Program`, "which is not part of this library yet"; `ULFormal.Pi.Program` translates it, and `formal/ULFormal/Pi/MT1.lean` proves MT-1 for it. (2) Rows G-4 and G-5 of [`metatheory.md`](../spec/metatheory.md) §6 still say that MT-8 and MT-7 were promoted to `Consensus`, the label that [`audit-evidence-label-integrity`](design-review.md#audit-evidence-label-integrity) retired for the claim status ladder. (3) The header comment of `test/formal/lean-pi.ts` says "Today no state holds two members of one α-class", which wiring `ALPHA_SUITE` (`audit-lean-seams`) makes false. No claim and no label depends on them. Raised by an external review of v0.5.0 (commit `695091d`, 2026-11-30, finding F-8). | **Decided (Norman, 2026-11-30).** Each text is corrected in the pull request that touches its area, not separately: (1) and (3) with the Lean work of `audit-lean-seams`; G-4, whose row names schematic `∀I` and MT-8, with `audit-eigenvariable-reflection`; G-5, whose row names M1(iii) and MT-7, with `audit-m1-guard-bypasses`. The entry is `done` when all three are corrected. *Permits*: descriptions that state what the repository holds. *Excludes*: a header or audit row that names a retired label or a missing module. *Rejected*: a pull request of its own (each text sits in a file that one of those pull requests changes anyway). **Reopen if:** one of those pull requests merges without its correction. | decided |
 
 ### Audit Reproductions
 
-Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15, `04020bb` for R16–R18, `2022a7c` for R19, `59fd51e` for R20–R21). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
+Each snippet reproduces the kernel behavior cited by an implementation entry above, at the commit that entry names (`785b74e` for R1–R3, `7fd4c6d` for R4, `2713cba` for R5–R13, `ea8198d` for R14–R15, `04020bb` for R16–R18, `2022a7c` for R19, `59fd51e` for R20–R21, `695091d` for R22–R27). Each is self-contained: save it as a `.ts` file in the repository root and run `node <file>.ts` with the Node version `npm test` uses (Node 22+ with type stripping). Every assertion records the current, defective behavior, so a snippet that starts failing means the behavior has changed.
 
 #### R1: M1 accepts a criterion that the excised counterexample satisfies
 
@@ -895,6 +903,343 @@ e.observeNegative("B", two, "o2");
 const snap = e.evaluate();
 assert.equal(snap.localStatus("B", one), "Grounded");
 assert.equal(snap.localStatus("B", two), "Excluded");
+```
+
+#### R22: A reflection on an eigenvariable yields a false theorem from no premise, through `refl-intro` or `live-ground`, and recorded theorems bring foreign handles into `Σ`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { admitVerifiedDerivation, verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { and, atom, exists, flip, forall, refl } from "./src/syntax.ts";
+
+const P = (h: string) => atom("P", [{ role: "r", handle: h }]);
+const R = (h: string) => refl(0, "B", "+", P(h), 1); // Refl_0@Σ1(B ⊩+ P(h))
+const setup = () => {
+  const b = new BoundarySystem();
+  b.defineBoundary("B", { nativeRelations: ["P"], handles: [{ id: "a", criterion: "c", kind: "structural" }] });
+  const e = new InquiryEngine(b, { monotoneOnly: true });
+  e.observePositive("B", P("a"), "w1"); // stage 1: +P(a) is Live at Σ1
+  e.observePositive("B", atom("Q"), "w2"); // stage 2: Σ1 is frozen
+  return e;
+};
+const universal = (body: object) => ({
+  kind: "forall-intro", boundary: "B", variable: "x", domain: "B", eigenvar: "alpha", templateBody: flip(R("x")), body,
+});
+const instanceAtA = (body: object) => ({ kind: "flip-elim", inner: { kind: "forall-elim", term: "a", universal: universal(body) } });
+
+// (a) refl-intro values P(alpha), absent at Σ1, as "-", and ∀I generalises that value to a, whose
+// record at Σ1 is Live: a false theorem from no premise, in UL-Minimal.
+{
+  const e = setup();
+  const proof = instanceAtA({ kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: R("alpha") } });
+  const res = verifyDerivation(e, proof, "UL-Minimal");
+  assert.ok(res.ok && res.polarity === "-"); // B ⊩- Refl_0@Σ1(B ⊩+ P(a))
+  assert.deepEqual([res.requiredBaseIds, res.requiredGrounds], [[], []]);
+  assert.equal(admitVerifiedDerivation(e, proof, "t1", "UL-Minimal").ok, true);
+  assert.equal(e.evaluate([R("a")]).localStatus("B", R("a")), "Collision"); // with the structural "+"
+  const honest = verifyDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: R("a") }, "UL-Minimal");
+  assert.equal(honest.ok ? "" : honest.violation, "mode-precondition"); // UL-Minimal is closed for good
+}
+// (b) live-ground reaches the same value without refl-intro: the current snapshot values every
+// reflection in its universe, and every live-ground item joins that universe (L1).
+{
+  const e = setup();
+  const proof = instanceAtA({ kind: "live-ground", boundary: "B", polarity: "+", item: flip(R("alpha")) });
+  assert.equal(admitVerifiedDerivation(e, proof, "t1", "UL-Minimal").ok, true);
+  assert.equal(e.evaluate([R("a")]).localStatus("B", R("a")), "Collision");
+}
+// (c) ∃E on a closed domain: the witness variable w escapes into the required grounds (L5).
+{
+  const e = setup();
+  e.closeDomain("B", "closeB");
+  const tmpl = and(P("x"), flip(R("x")));
+  const proof = {
+    kind: "exists-elim", witnessVar: "w", assumptionId: "h",
+    existential: {
+      kind: "exists-intro", witnessTerm: "a", variable: "x", domain: "B", templateBody: P("x"),
+      witnessProof: { kind: "live-ground", boundary: "B", polarity: "+", item: P("a") },
+    },
+    body: {
+      kind: "exists-intro", witnessTerm: "w", variable: "x", domain: "B", templateBody: tmpl,
+      witnessProof: {
+        kind: "and-intro",
+        left: { kind: "assume", assumptionId: "h", boundary: "B" },
+        right: { kind: "live-ground", boundary: "B", polarity: "+", item: flip(R("w")) },
+      },
+    },
+  };
+  const res = admitVerifiedDerivation(e, proof, "t1", "UL-Minimal");
+  assert.ok(res.ok && res.requiredGrounds.some((g) => JSON.stringify(g.item).includes('"w"')));
+  assert.equal(e.evaluate([exists("x", "B", tmpl)]).localStatus("B", exists("x", "B", tmpl)), "Collision");
+}
+// (d) Recorded theorems bring a handle outside every domain (E) and an eigenvariable (F) into Σ.
+{
+  const e = setup();
+  assert.equal(admitVerifiedDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: R("zzz") }, "t1").ok, true);
+  assert.equal(e.mentionedHandles().has("zzz"), true);
+  const b = new BoundarySystem();
+  b.defineBoundary("B", { nativeRelations: ["P", "R"], handles: [{ id: "a", criterion: "c", kind: "structural" }] });
+  const f = new InquiryEngine(b, { monotoneOnly: true });
+  f.observeNegative("B", atom("R"), "wr");
+  const tmpl = flip(and(P("x"), atom("R")));
+  const proof = {
+    kind: "forall-intro", boundary: "B", variable: "x", domain: "B", eigenvar: "alpha", templateBody: tmpl,
+    body: { kind: "live-ground", boundary: "B", polarity: "+", item: flip(and(P("alpha"), atom("R"))) },
+  };
+  assert.equal(admitVerifiedDerivation(f, proof, "t2", "UL-Minimal").ok, true);
+  assert.equal(f.mentionedHandles().has("alpha"), true);
+  assert.equal(f.evaluate([forall("x", "B", tmpl)]).localStatus("B", forall("x", "B", tmpl)), "Grounded");
+}
+```
+
+#### R23: `equiv-subst` refuses to rewrite to an eigenvariable in scope
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, equiv, implies } from "./src/syntax.ts";
+
+const b = new BoundarySystem();
+b.defineBoundary("D", { nativeRelations: ["P"], handles: [{ id: "a", criterion: "I(a)", kind: "structural" }] });
+const e = new InquiryEngine(b);
+const P = (h: string) => atom("P", [{ role: "arg", handle: h }]);
+e.observePositive("D", P("a"), "pa");
+const universal = (templateBody: object, body: object) => ({
+  kind: "forall-intro", boundary: "D", variable: "x", domain: "D", eigenvar: "α", templateBody,
+  domainConstraint: equiv("D", "x", "a"), constraintAssumpId: "hδ", body,
+});
+const hδ = { kind: "assume", assumptionId: "hδ", boundary: "D" };
+// ∀(x : D ⊓ [x ≈_D a]) P(x) from P(a): rewriting a ↦ α under the hypothesis (α ≈_D a) is refused,
+// although α stands for a handle of D, every instance of which the evaluation program follows.
+const toEigen = verifyDerivation(e, universal(P("x"), {
+  kind: "equiv-subst", direction: "right-to-left", equivProof: hδ,
+  targetProof: { kind: "live-ground", boundary: "D", polarity: "+", item: P("a") },
+}));
+assert.equal(toEigen.ok ? "" : toEigen.reason, 'equiv-subst rewrites to "α", which is the handle of no declared boundary.');
+// The opposite direction, α ↦ a, is accepted.
+const fromEigen = verifyDerivation(e, universal(implies(P("x"), P("a")), {
+  kind: "implies-intro", boundary: "D", assumptionId: "hp", antecedent: P("α"),
+  body: { kind: "equiv-subst", direction: "left-to-right", equivProof: hδ, targetProof: { kind: "assume", assumptionId: "hp", boundary: "D" } },
+}));
+assert.equal(fromEigen.ok, true);
+```
+
+#### R24: M1 counts the template variable, reads a handle's kind on one boundary, and misses `≈` literals and quantifier constraints
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem, TOP_BOUNDARY } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, bottom, equiv, exists, flip, forall, implies, type Item } from "./src/syntax.ts";
+
+const rel = (name: string, ...hs: string[]) => atom(name, hs.map((h, i) => ({ role: i === 0 ? "subject" : `r${i}`, handle: h })));
+const req = (from: string, to: string, target: string, criterionItem: Item, rest = {}) => ({
+  fromBoundary: from, toBoundary: to, originalUniversal: forall("x", from, rel(target, "x")), targetRelation: target, criterionItem, ...rest,
+});
+const verdict = (r: { ok: boolean; violation?: string }) => (r.ok ? "admitted" : r.violation);
+const c = (id: string) => ({ id, criterion: "I", kind: "contingent" as const });
+const s = (id: string) => ({ id, criterion: "I", kind: "structural" as const });
+const swans = (extra: ReturnType<typeof c>[] = []) => {
+  const b = new BoundarySystem();
+  b.defineBoundary("Swan", { nativeRelations: ["White", "Habitat", "Marked"], handles: [c("swan_402"), c("swan_101"), s("AU"), ...extra] });
+  b.defineBoundary("Rest", { parents: ["Swan"], handleFilter: (h) => h.id !== "swan_402" });
+  return b;
+};
+
+// 1. M1(ii) counts the template variable as a handle: a contingent handle named "x" blocks δ.
+{
+  const e = new InquiryEngine(swans([c("x")]));
+  e.observeNegative("Swan", rel("White", "swan_402"), "black");
+  e.observeNegative("Swan", rel("Habitat", "swan_101", "AU"), "h101");
+  e.observePositive("Swan", rel("Habitat", "swan_402", "AU"), "h402");
+  assert.equal(verdict(e.refineBoundary(req("Swan", "Rest", "White", flip(rel("Habitat", "x", "AU"))))), "M1-contingent-excision");
+}
+// 2. M1(ii) reads a handle's kind on fromBoundary only. tag_7 lies outside Dom(Swan), and the
+// heredity of +(swan_402 ≈_⊤ tag_7) from ⊤_B gives M1(iv) its Live -δ(swan_402).
+for (const kind of ["contingent", "structural"] as const) {
+  const b = swans();
+  b.defineBoundary("Registry", { handles: [{ id: "tag_7", criterion: "I", kind }] });
+  const e = new InquiryEngine(b);
+  e.observeNegative("Swan", rel("White", "swan_402"), "black");
+  e.observePositive(TOP_BOUNDARY, equiv(TOP_BOUNDARY, "swan_402", "tag_7"), "alias");
+  e.observeNegative(TOP_BOUNDARY, equiv(TOP_BOUNDARY, "swan_101", "tag_7"), "not_alias");
+  assert.equal(verdict(e.refineBoundary(req("Swan", "Rest", "White", flip(equiv(TOP_BOUNDARY, "x", "swan_402"))))), "M1-contingent-excision");
+  assert.equal(verdict(e.refineBoundary(req("Swan", "Rest", "White", flip(equiv(TOP_BOUNDARY, "x", "tag_7"))))), "admitted");
+}
+// A sub-boundary may redeclare a contingent handle as structural, which skips M1(ii) and M1(iii).
+{
+  const b = swans();
+  b.defineBoundary("Swan2", { parents: ["Swan"], handles: [s("swan_402"), c("swan_101"), s("AU")] });
+  b.defineBoundary("Swan2_Rest", { parents: ["Swan2"], handleFilter: (h) => h.id !== "swan_402" });
+  const e = new InquiryEngine(b);
+  e.observeNegative("Swan", rel("White", "swan_402"), "black");
+  assert.equal(verdict(e.refineBoundary(req("Swan2", "Swan2_Rest", "White", flip(equiv("Swan2", "x", "swan_402"))))), "admitted");
+}
+// 3a. M1(i) does not follow ≈ literals: δ = (x ≈_D c) passes beside a Live (u ≈_D c) → P(u).
+const linked = () => {
+  const b = new BoundarySystem();
+  b.defineBoundary("D", { nativeRelations: ["P", "Q"], handles: [s("c"), c("w"), c("u")] });
+  b.defineBoundary("D_Rest", { parents: ["D"], handleFilter: (h) => h.id !== "w" });
+  const e = new InquiryEngine(b);
+  e.observeNegative("D", rel("P", "w"), "cx");
+  return e;
+};
+{
+  const e = linked();
+  e.observePositive("D", equiv("D", "u", "c"), "e_u");
+  e.observeNegative("D", equiv("D", "w", "c"), "e_w");
+  e.observePositive("D", implies(equiv("D", "u", "c"), rel("P", "u")), "link");
+  assert.equal(e.evaluate([rel("P", "u")]).isLive("D", "+", rel("P", "u")), true); // +δ(u) entails +P(u)
+  assert.equal(verdict(e.refineBoundary(req("D", "D_Rest", "P", equiv("D", "x", "c")))), "admitted");
+}
+// ≈_D cannot be a target relation: the check that the target occurs refuses it.
+{
+  const e = linked();
+  e.observeNegative("D", equiv("D", "w", "c"), "e_w");
+  e.observePositive("D", rel("Q", "u"), "q_u");
+  e.observeNegative("D", rel("Q", "w"), "q_w");
+  const r = e.refineBoundary({ ...req("D", "D_Rest", "P", rel("Q", "x")), originalUniversal: forall("x", "D", equiv("D", "x", "c")), targetRelation: "≈_D" });
+  assert.equal(verdict(r), "M1-target-absent");
+}
+// 3b. M1(i) skips a quantifier's domainConstraint; 3c. it reads -A for the antecedent of every
+// conditional, so (Marked(x) → ⊥) → ⊥, which yields no +Marked under item 14, is refused.
+{
+  const marked = (criterion: Item) => {
+    const e = new InquiryEngine(swans());
+    e.observeNegative("Swan", rel("White", "swan_402"), "black");
+    e.observePositive("Swan", rel("Marked", "swan_101"), "m101");
+    e.observeNegative("Swan", rel("Marked", "swan_402"), "m402");
+    e.observePositive("Swan", implies(rel("Marked", "swan_101"), rel("White", "swan_101")), "link");
+    e.closeDomain("Swan");
+    return verdict(e.refineBoundary(req("Swan", "Rest", "White", criterion)));
+  };
+  assert.equal(marked(rel("Marked", "x")), "M1-circular");
+  assert.equal(marked(exists("y", "Swan", flip(bottom()), rel("Marked", "x"))), "admitted");
+  const e = new InquiryEngine(swans());
+  e.observeNegative("Swan", rel("White", "swan_402"), "black");
+  e.addStructuralCollapse("Swan", implies(rel("Marked", "swan_101"), bottom()));
+  e.addStructuralCollapse("Swan", rel("Marked", "swan_402"));
+  e.observePositive("Swan", implies(rel("Marked", "swan_101"), rel("White", "swan_101")), "link");
+  const dd = implies(implies(rel("Marked", "x"), bottom()), bottom());
+  assert.equal(verdict(e.refineBoundary(req("Swan", "Rest", "White", dd))), "M1-circular");
+}
+```
+
+#### R25: Native relations ignore a refinement that a meet infers
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, equiv } from "./src/syntax.ts";
+
+const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+const R = (x: string) => atom("R", [{ role: "arg", handle: x }]);
+// D refines A and B, admits t and u, and declares R native; M lies below D, by a meet or declared.
+const build = (parents: string[], meetFirst: boolean) => {
+  const b = new BoundarySystem();
+  b.defineBoundary("A", { handles: [h("t"), h("u"), h("v")] });
+  b.defineBoundary("B", { handles: [h("t"), h("u"), h("v")] });
+  b.defineBoundary("D", { parents: ["A", "B"], nativeRelations: ["R"], handles: [h("t"), h("u")] });
+  if (meetFirst) {
+    b.defineMeet("A", "B", "D");
+    b.defineBoundary("M", { parents });
+  } else {
+    b.defineBoundary("M", { parents, handles: [h("t"), h("u")] });
+    b.defineMeet("A", "B", "D");
+  }
+  return b;
+};
+for (const [parents, meetFirst, native] of [[["A", "B"], false, false], [["A", "B"], true, false], [["D"], true, true]] as const) {
+  const b = build([...parents], meetFirst);
+  assert.equal(b.refines("M", "D"), true); // inferred from the meet, or declared
+  assert.deepEqual(b.handlesOf("M").map((x) => x.id), ["t", "u"]); // handles follow D either way
+  assert.equal(b.hasNativeRelation("M", "R"), native); // native relations follow declared parents only
+  const e = new InquiryEngine(b);
+  e.observePositive("M", equiv("M", "t", "u"), "eq");
+  e.observePositive("M", R("t"), "rt");
+  assert.equal(e.evaluate([R("u")]).localStatus("M", R("u")), native ? "Grounded" : "Open"); // Congruence
+  const res = verifyDerivation(e, {
+    kind: "equiv-subst", direction: "left-to-right", position: 0,
+    equivProof: { kind: "live-ground", boundary: "M", polarity: "+", item: equiv("M", "t", "u") },
+    targetProof: { kind: "live-ground", boundary: "M", polarity: "+", item: R("t") },
+  });
+  assert.equal(res.ok ? "accepted" : res.violation, native ? "accepted" : "non-native-relation");
+}
+```
+
+#### R26: `isReflectionWellScopedAtStage` answers by the unsynced stage, and the in-force lists skip the sync
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom } from "./src/syntax.ts";
+
+const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+const P = atom("P", [{ role: "arg", handle: "a" }]);
+const Q = atom("Q", [{ role: "arg", handle: "a" }]);
+// isReflectionWellScopedAtStage reads the unsynced stage: its answer flips after a syncing call.
+{
+  const b = new BoundarySystem();
+  b.defineBoundary("X", { handles: [h("a")] });
+  const e = new InquiryEngine(b);
+  e.observePositive("X", P, "w");
+  const s = e.stage;
+  b.defineBoundary("New", { parents: ["X"] }); // a Declare pending, outside a transition
+  assert.equal(e.isReflectionWellScopedAtStage(s + 1, "New", P), false);
+  assert.equal(e.stage, s + 1); // syncs: Σ(s+1):Declare(boundaries)
+  assert.equal(e.isReflectionWellScopedAtStage(s + 1, "New", P), true);
+}
+// incompatibilitiesInForce and collapsesInForce do not sync either. Their lists cannot go stale,
+// since no boundary edit changes them, but a refused Declare surfaces only on syncing calls.
+{
+  const b = new BoundarySystem();
+  b.defineBoundary("X", { handles: [h("a")] });
+  b.defineBoundary("C", { parents: ["X"] });
+  const e = new InquiryEngine(b, { monotoneOnly: true });
+  e.addIncompatibility("X", P, Q, "inc1");
+  e.addStructuralCollapse("X", Q, "col1");
+  b.withdrawCover(e.witnessCover("X", ["C"], "cov1")); // revokes cov1 outside a transition
+  assert.deepEqual(e.incompatibilitiesInForce().map((x) => x.id), ["inc1"]);
+  assert.deepEqual(e.collapsesInForce().map((x) => x.id), ["col1"]);
+  assert.throws(() => e.constraintKind("inc1"), /Declare is forbidden when monotoneOnly is enabled/);
+  assert.throws(() => e.evaluate(), /Declare is forbidden when monotoneOnly is enabled/);
+}
+```
+
+#### R27: A cover registered under the identifier of a constraint in force cannot be withdrawn
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom } from "./src/syntax.ts";
+
+const b = new BoundarySystem();
+b.defineBoundary("X", { handles: [{ id: "a", criterion: "I(a)", kind: "structural" }] });
+b.defineBoundary("C1", { parents: ["X"] });
+b.defineBoundary("C2", { parents: ["X"] });
+b.declareDisjoint("C1", "C2");
+const e = new InquiryEngine(b);
+const P = atom("P", [{ role: "arg", handle: "a" }]);
+e.addIncompatibility("X", atom("Q", [{ role: "arg", handle: "a" }]), atom("Z"), "c7");
+e.observePositive("C1", P, "w1");
+e.observePositive("C2", P, "w2");
+b.registerCover("X", ["C1", "C2"], "c7"); // directly on the boundary system, under the identifier c7
+assert.equal(e.constraintKind("c7"), "incompatibility"); // the sync records no cover, and no error
+assert.equal(e.evaluate([P]).isLive("X", "+", P), true); // the cover glues
+assert.equal(e.withdraw("c7"), true); // Withdraw names the incompatibility ...
+assert.equal(e.withdraw("c7"), false); // ... and cannot name the cover, which still glues
+assert.deepEqual(b.registeredCovers().map((c) => c.id), ["c7"]);
+assert.equal(e.evaluate([P]).isLive("X", "+", P), true);
+b.defineBoundary("Later", { parents: ["C1"] }); // any later boundary edit
+assert.throws(() => e.evaluate(), /reuses a constraint identifier of this inquiry/);
 ```
 
 ## 8. Verification Process
