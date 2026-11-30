@@ -192,6 +192,12 @@ def survive₀ : State Nat :=
 /-- `Σ₁` adds `-P` on boundary `2`. -/
 def surviveExtra : List (Observation Nat) := [⟨2, .neg, P⟩]
 
+/-- The item of `-P` belongs to a universe that holds `P`. -/
+theorem surviveExtra_items {σ : State Nat} (h : memB P (univ σ []) = true) :
+    ∀ o ∈ surviveExtra, o.item.canon ∈ univ σ [] := fun o ho => by
+  rw [List.mem_singleton.mp ho]
+  exact memB_iff.mp h
+
 theorem survive_checked :
     (evalPi survive₀ []).isOk = true ∧ (evalPi (survive₀.addObs surviveExtra) []).isOk = true := by
   decide
@@ -206,9 +212,9 @@ theorem survive_values :
 lies at or below `2`. -/
 def survivePi : Program (PiAtom Nat) := (pi survive₀ []).filter fun r => r.head.bnd == 1
 
-/-- **Non-vacuity of `pi_mt4_selective_survival`.** `Σ₀` is collision-free, `Σ₁` adds `-P` on `2`,
-which collides there and obstructs `⊤_B`, and `live(1, +, C)`, derived by Scoped Cut on `1` from
-rules whose heads lie on `1`, is true for `Σ₀` and stays true for `Σ₁`. -/
+/-- **Non-vacuity of `pi_mt4_selective_survival_closed`.** `Σ₀` is collision-free, `Σ₁` adds
+`-P` on `2`, which collides there and obstructs `⊤_B`, and `live(1, +, C)`, derived by Scoped Cut on
+`1` from rules whose heads lie on `1`, is true for `Σ₀` and stays true for `Σ₁`. -/
 theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
     (hM₀ : IsWFM (pi survive₀ []) M₀) (hM₁ : IsWFM (pi (survive₀.addObs surviveExtra) []) M₁) :
     M₁.tru (.coll 2 P) ∧ M₁.tru (.obs 0 P) ∧ M₀.tru (.live 1 .pos C) ∧
@@ -223,8 +229,9 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
   have hx : Derivable survivePi [] (.live 1 .pos C) :=
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma survivePi []) = true by decide))
-  have h := pi_mt4_selective_survival (σ := survive₀) htrans hmeet hcov two_mem (by decide)
-    (by decide) hM₀ (coll_false_of_check hM₀ (by decide)) hM₁ (π := survivePi)
+  have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hcov two_mem (by decide)
+    (surviveExtra_items (by decide)) (by decide) (by decide) hM₀
+    (coll_false_of_check hM₀ (by decide)) hM₁ (π := survivePi)
     (fun r hr => (List.mem_filter.mp hr).1)
     (fun r hr => by
       have h1 : r.head.bnd = 1 := Nat.eq_of_beq_eq_true (List.mem_filter.mp hr).2
