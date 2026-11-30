@@ -352,6 +352,59 @@ function test_engine_reads_apply_a_pending_declare(): void {
   assert.equal(me.isReflectionWellScopedAtStage(0, "X", P), true);
 }
 
+function test_a_directly_registered_cover_takes_an_unused_identifier(): void {
+  // audit-cover-id-reuse (R27): a cover registered on the boundary system under an identifier this
+  // inquiry has used, for a constraint in force or withdrawn, is refused at the next syncing call,
+  // and the earlier constraint keeps its kind.
+  const reused = /The cover "c7" registered on the boundary system reuses a constraint identifier of this inquiry/;
+  const P = atom("P", [{ role: "arg", handle: "a" }]);
+  const Q = atom("Q", [{ role: "arg", handle: "a" }]);
+  const setup = () => {
+    const b = new BoundarySystem();
+    b.defineBoundary("X", { handles: [{ id: "a", criterion: "I(a)", kind: "structural" }] });
+    b.defineBoundary("C1", { parents: ["X"] });
+    b.defineBoundary("C2", { parents: ["X"] });
+    b.declareDisjoint("C1", "C2");
+    const e = new InquiryEngine(b);
+    e.observePositive("C1", P, "w1");
+    e.observePositive("C2", P, "w2");
+    return { b, e };
+  };
+  const earlier = [
+    ["incompatibility", (e: InquiryEngine) => e.addIncompatibility("X", Q, atom("Z"), "c7")],
+    ["collapse", (e: InquiryEngine) => e.addStructuralCollapse("X", Q, "c7")],
+    ["closure", (e: InquiryEngine) => e.closeDomain("X", "c7")],
+  ] as const;
+  for (const [kind, add] of earlier) {
+    const { b, e } = setup();
+    add(e);
+    b.registerCover("X", ["C1", "C2"], "c7");
+    assert.throws(() => e.constraintKind("c7"), reused);
+    assert.throws(() => e.evaluate([P]), reused);
+    assert.throws(() => e.withdraw("c7"), reused);
+    // Withdrawn on the boundary system, the cover leaves the earlier constraint as it was, and no
+    // cover glues +P(a) on X.
+    b.withdrawCover("c7");
+    assert.equal(e.constraintKind("c7"), kind);
+    assert.equal(e.evaluate([P]).isLive("X", "+", P), false);
+    assert.equal(e.withdraw("c7"), true);
+    assert.equal(e.constraintKind("c7"), undefined);
+  }
+  // A withdrawn identifier is refused as before; a fresh one is recorded as a cover, and only a
+  // cover's own identifier passes the check at later syncs.
+  const { b, e } = setup();
+  e.addIncompatibility("X", Q, atom("Z"), "c7");
+  e.withdraw("c7");
+  b.registerCover("X", ["C1", "C2"], "c7");
+  assert.throws(() => e.stage, reused);
+  b.withdrawCover("c7");
+  b.registerCover("X", ["C1", "C2"], "c9");
+  assert.equal(e.constraintKind("c9"), "cover");
+  b.defineBoundary("Later", { parents: ["C1"] });
+  assert.equal(e.constraintKind("c9"), "cover");
+  assert.equal(e.evaluate([P]).isLive("X", "+", P), true);
+}
+
 function test_monotone_declare_refuses_revocation(): void {
   // audit-declare-monotone-revocation (R14): under monotoneOnly a Declare may only add to Σ. Boundary
   // edits that withdraw or disable a constraint of C_B are refused until the boundary system
@@ -2005,5 +2058,6 @@ test("unverified cover keeps No-Gluts query-conservative", test_unverified_cover
 test("observations are many-sorted", test_observations_are_many_sorted);
 test("boundary edits become Declare stages", test_boundary_edits_become_declare_stages);
 test("engine reads apply a pending Declare", test_engine_reads_apply_a_pending_declare);
+test("a directly registered cover takes an unused identifier", test_a_directly_registered_cover_takes_an_unused_identifier);
 test("monotone Declare refuses revocation", test_monotone_declare_refuses_revocation);
 test("top domain ranges over every declared handle", test_top_domain_ranges_over_every_declared_handle);
