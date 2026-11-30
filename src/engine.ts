@@ -744,8 +744,11 @@ export class InquiryEngine {
   mentionedHandles(): ReadonlySet<string> {
     this.#syncBoundaries();
     const out = new Set<string>();
+    // Stryker disable next-line BlockStatement: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
     for (const item of this.#trackedItems.values()) {
+      // Stryker disable next-line BlockStatement: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
       for (const h of collectHandles(item)) {
+        // Stryker disable next-line CallExpression: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
         out.add(h);
       }
     }
@@ -1055,6 +1058,30 @@ export class InquiryEngine {
       );
     }
 
+    // The universal and the criterion name, besides the variables their own quantifiers bind and the
+    // criterion's template variable, only handles of Dom(⊤_B): a request that names another handle is
+    // refused before M2 evaluates the universal and before anything is tracked, so it leaves Σ as it
+    // was (core.md §2 item 7, audit-refinement-universal-foreign-handles). A handle of another
+    // boundary's domain passes here; M1(ii) below holds the criterion to Dom(B).
+    const bindVar =
+      req.criterionVariable ??
+      (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
+    const criterionHandles = collectHandles(req.criterionItem);
+    criterionHandles.delete(bindVar);
+    const domains = new Set(this.boundaries.handlesOf(TOP_BOUNDARY).map((h) => h.id));
+    const named = [
+      ["universal", collectHandles(req.originalUniversal)],
+      ["criterion", criterionHandles],
+    ] as const;
+    for (const [part, handles] of named) {
+      const foreign = [...handles].find((h) => !domains.has(h));
+      if (foreign !== undefined) {
+        throw new Error(
+          `The ${part} of RefineBoundary names "${foreign}", a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+        );
+      }
+    }
+
     // The request must name a relation of the universal, and the refinement must excise a handle:
     // RefineBoundary narrows the regime past a counterexample (core.md §2 item 7).
     // collectRelations writes each relation as nameKey does (audit-item-key-injectivity).
@@ -1109,11 +1136,6 @@ export class InquiryEngine {
     // M1(ii) Non-Contingent Structural Definability: every handle δ names, besides its template
     // variable and the variables its own quantifiers bind, lies in Dom(B) and is not contingent
     // there (core.md §2 item 7). No occurrence of the template variable denotes a handle.
-    const bindVar =
-      req.criterionVariable ??
-      (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
-    const criterionHandles = collectHandles(req.criterionItem);
-    criterionHandles.delete(bindVar);
     for (const h of criterionHandles) {
       const spec = this.boundaries.getHandle(req.fromBoundary, h);
       if (spec === undefined) {
