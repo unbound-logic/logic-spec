@@ -9,6 +9,7 @@ import {
   equiv,
   exists,
   flip,
+  forall,
   implies,
   itemKey,
   or,
@@ -123,6 +124,29 @@ function test_rules_never_reach_outside_the_program(): void {
   assert.equal(snap.localStatus("B", equiv("Nowhere", "d1", "d1")), "Open");
 }
 
+function test_an_instance_concluding_outside_the_universe_does_not_exist(): void {
+  // The query names zz, which no domain admits: its ∀E instance (h ≈_B zz) lies in U(Σ, Q), but the
+  // ≈ symmetry conclusion (zz ≈_B h) does not, since congruence rewrites reach only handles of 𝔅(Σ).
+  // P is Undetermined, so -P and +P are both possible: ∀ generic over the closed domain makes the ∀
+  // possible through -P, and ∀E then makes +(h ≈_B zz) possible through +P. The instance that would
+  // conclude (zz ≈_B h) does not exist (core.md §5 item 14); one with no slot would write the first
+  // atom of the program, rec(⊤_B, +, ⊥), and make ⊥ collide.
+  const b = new BoundarySystem();
+  b.defineBoundary("B", handles("h"));
+  const e = new InquiryEngine(b);
+  e.observePositive("B", P, "wp");
+  e.observePositive("B", Q, "wq");
+  e.addIncompatibility("B", P, Q);
+  e.closeDomain("B");
+  const snap = e.evaluate([forall("x", "B", equiv("B", "x", "zz"), P)]);
+  assert.equal(snap.authorityOf("B", "+", P), "Undetermined");
+  assert.equal(snap.localStatus("B", equiv("B", "h", "zz")), "Open");
+  for (const boundary of [TOP_BOUNDARY, "B"]) {
+    assert.equal(snap.localStatus(boundary, bottom()), "Excluded", boundary);
+    assert.equal(snap.authorityOf(boundary, "-", bottom()), "Live", boundary);
+  }
+}
+
 function test_an_empty_inquiry_records_only_the_exclusion_of_bottom(): void {
   const snap = new InquiryEngine(new BoundarySystem()).evaluate();
   assert.equal(snap.localStatus(TOP_BOUNDARY, bottom()), "Excluded");
@@ -235,6 +259,7 @@ test("status reflection reads an undetermined collision", test_status_reflection
 test("universe order does not follow handle declaration order", test_universe_order_does_not_follow_handle_declaration_order);
 test("ambiguous Scoped Cut names the meet error", test_ambiguous_scoped_cut_names_the_meet_error);
 test("rules never reach outside the program", test_rules_never_reach_outside_the_program);
+test("an instance concluding outside the universe does not exist", test_an_instance_concluding_outside_the_universe_does_not_exist);
 test("an empty inquiry records only the exclusion of ⊥", test_an_empty_inquiry_records_only_the_exclusion_of_bottom);
 test("obstruction reaches only super-boundaries", test_obstruction_reaches_only_super_boundaries);
 test("a long alternating chain reaches its fixpoint", test_a_long_alternating_chain_reaches_its_fixpoint);
