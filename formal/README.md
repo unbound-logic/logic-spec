@@ -208,7 +208,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT9b.lean` use `coveredPair`
 
 No law makes `meet` symmetric: the base change reads `meet Bᵢ B'` and Validity `meet B' Bᵢ`, as the oracle does.
 
-`ULFormal/Pi/MT5.lean` reads MT-5 for `piOn σ U`, for every state `σ` and list of items `U`, and for `pi σ Q` over U(Σ, Q). "`B ⊩⁺ (A ∨ C)` grounded by `{Bᵢ} ▷ B`" reads: `live(B, +, A ∨ C)` is true, `{Bᵢ}` is a cover of `B` that `Π(Σ)` reads, and every cell has a true `live(Bᵢ, +, A)` or `live(Bᵢ, +, C)`.
+`ULFormal/Pi/MT5.lean` reads MT-5 for `piOn σ U`, for every state `σ` and list of items `U`, and for `pi σ Q` over U(Σ, Q). "`B ⊩⁺ (A ∨ C)` grounded by `{Bᵢ} ▷ B`" reads: `live(B, +, A ∨ C)` is true, `{Bᵢ}` is a cover of `B` that `Π(Σ)` reads, and every cell has a true `live(Bᵢ, +, A)` or `live(Bᵢ, +, C)`. "Non-empty `B'`" in MT-5 (1) reads `B' ∈ 𝔅(Σ)`, since 𝔅(Σ) holds only non-empty boundaries (A1).
 
 - **MT-5 (1)** — `piOn_mt5_base_change`, and `pi_mt5_base_change`, under `TransOn`, `MeetBelow`, `MeetIn`, `DisjointBelow`, `MeetStable` and `Valid`. For every `B' ⊑ B` of 𝔅(Σ) whose overlap with every cell is known, the base change
   - is not empty;
