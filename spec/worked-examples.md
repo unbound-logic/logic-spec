@@ -108,7 +108,7 @@ This document exercises [spec/core.md](core.md) end to end on four benchmark sce
 ## 4. `UL-Classical` Step-by-Step Boundary Recovery
 
 4. `Tested` **WE-4: Derived Classical Theorems Under Closure Conditions** ([`core.md`](core.md) §4 item 13):
-   - Assume `UL-Classical`: frozen `Σ`, atomic closed boundary `B* ≠ ⊥_B` (or witnessed finite atomic cover `{B*_1, ..., B*_k} ▷ B`), finest congruence `≈_{B*}`, `No-Gluts`, `No-Gaps`, and level `n = 0`.
+   - Assume `UL-Classical`: frozen `Σ`, atomic closed boundary `B* ≠ ⊥_B` (or witnessed finite atomic cover `{B*_1, ..., B*_k} ▷ B`), the congruence `≈_{B*}` its grounded equivalences generate ((C3)), `No-Gluts`, `No-Gaps`, and level `n = 0`.
    - **Derivation 4A — Non-Atomic Excluded Middle (`B ⊩⁺ (A ∨ ~A)`)**:
      1. For each atomic cell `B*_i` in `{B*_i} ▷ B`, `No-Gaps` yields either `B*_i ⊩⁺ A` or `B*_i ⊩⁻ A`.
      2. Whenever `B*_i ⊩⁻ A`, §3 item 12 (`~`) yields `B*_i ⊩⁺ (~A)`.
