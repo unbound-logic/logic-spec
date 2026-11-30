@@ -1,8 +1,9 @@
 /**
  * Three-way check of the evaluation of Π(Σ) (spec/core.md §5 item 14) with the Lean evaluator.
  *
- * For every seeded state of the differential suites (test/differential-states.ts: SUITES and
- * UNDETERMINED_SUITE, whose negation cycles make most models three-valued), the oracle's
+ * For every seeded state of the differential suites (test/differential-states.ts: SUITES,
+ * UNDETERMINED_SUITE, whose negation cycles make most models three-valued, and ALPHA_SUITE, whose
+ * states spell items with different bound variables), the oracle's
  * ground program (PiModel.groundProgram, test/oracle/pi-sigma.ts) goes to the Lean `wfs`
  * executable (formal/Main.lean), which computes its model with `ULFormal.wfs`, the function
  * formal/ULFormal/MT1.lean proves to be the program's well-founded model. Then
@@ -26,7 +27,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import type { Authority, LocalStatus } from "../../src/engine.ts";
 import { itemKey } from "../../src/syntax.ts";
-import { randomState, Rng, SUITES, suiteSeeds, UNDETERMINED_SUITE, type RandomState } from "../differential-states.ts";
+import {
+  ALPHA_SUITE,
+  randomState,
+  Rng,
+  SUITES,
+  suiteSeeds,
+  UNDETERMINED_SUITE,
+  type RandomState,
+} from "../differential-states.ts";
 import { evaluatePi, type PiGroundProgram, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
 
 type LeanModel = { readonly true: string[]; readonly false: string[]; readonly undefined: string[] };
@@ -190,11 +199,13 @@ function main(): void {
     values: { true: 0, false: 0, undefined: 0 },
     threeValued: 0,
   });
+  // SUITES, the undetermined suite and the alpha-variant suite are tallied apart.
   const tally = fresh();
   const cycles = fresh();
+  const alpha = fresh();
   let replay = false;
-  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE]) {
-    const part = suite === UNDETERMINED_SUITE ? cycles : tally;
+  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
+    const part = suite === UNDETERMINED_SUITE ? cycles : suite === ALPHA_SUITE ? alpha : tally;
     const seeds = suiteSeeds(suite.id, suite.count);
     replay ||= seeds.replay;
     for (const seed of seeds.seeds) {
@@ -210,6 +221,7 @@ function main(): void {
       `at least half of the undetermined suite's states have an undefined atom (${cycles.threeValued} of ${cycles.states})`,
     );
     assert.ok(tally.ambiguous + cycles.ambiguous > 0, "some state needs an ambiguous meet");
+    assert.ok(alpha.states > 0, "some state of the alpha-variant suite is compared");
   }
   const line = (t: Tally): string =>
     `${t.states} states agree (${t.ambiguous} skipped: ambiguous meet); ` +
@@ -217,6 +229,7 @@ function main(): void {
     `${t.values.undefined} undefined), ${t.slots} slots; ${t.threeValued} states have an undefined atom`;
   console.log(`lean-wfs: SUITES: ${line(tally)}`);
   console.log(`lean-wfs: ${UNDETERMINED_SUITE.name}: ${line(cycles)}`);
+  console.log(`lean-wfs: ${ALPHA_SUITE.name}: ${line(alpha)}`);
 }
 
 main();

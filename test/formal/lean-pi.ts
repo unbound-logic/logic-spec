@@ -2,8 +2,9 @@
  * Three-way comparison of Π(Σ) (spec/core.md §5 item 14): the Lean translation and evaluation
  * against the clean-room oracle and the kernel.
  *
- * For every seeded state of the differential suites (test/differential-states.ts: SUITES and
- * UNDETERMINED_SUITE, whose negation cycles make most models three-valued), the state Σ and its
+ * For every seeded state of the differential suites (test/differential-states.ts: SUITES,
+ * UNDETERMINED_SUITE, whose negation cycles make most models three-valued, and ALPHA_SUITE, whose
+ * states spell items with different bound variables), the state Σ and its
  * queries go to the Lean `pieval` executable (formal/PiMain.lean) as JSON. `pieval` builds the
  * program with its own translation (`ULFormal.Pi.evalPi`, formal/ULFormal/Pi/Program.lean) and
  * computes its well-founded model with `ULFormal.wfs`. Then
@@ -22,9 +23,10 @@
  * Items are matched by α-class. Lean's items are locally nameless, so items that differ only in
  * the names of their bound variables are one Lean item (`audit-alpha-equivalent-items`); each
  * oracle row is matched to the Lean item of its α-class, under a key that sorts every atom's roles
- * itself and so does not depend on how either side orders them. Today no state holds two members
- * of one α-class; once the oracle and the kernel identify α-equivalent items, a class has one row,
- * named by one of its members, and the matching is the same.
+ * itself and so does not depend on how either side orders them. The oracle and the kernel identify
+ * α-equivalent items (A43), so a class has one row, named by one of its members. The states of
+ * ALPHA_SUITE name two members of one α-class, and the script fails unless some compared state
+ * does.
  *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the
  * kernel's boundary system: 𝔅(Σ) (A1), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
@@ -60,7 +62,15 @@ import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
 import type { Authority, LocalStatus } from "../../src/engine.ts";
 import { itemKey, type Item } from "../../src/syntax.ts";
-import { randomState, Rng, SUITES, suiteSeeds, UNDETERMINED_SUITE, type RandomState } from "../differential-states.ts";
+import {
+  ALPHA_SUITE,
+  randomState,
+  Rng,
+  SUITES,
+  suiteSeeds,
+  UNDETERMINED_SUITE,
+  type RandomState,
+} from "../differential-states.ts";
 import { evaluatePi, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
@@ -318,7 +328,34 @@ type Tally = {
   skipped: Map<string, number>;
   /** Compared states with some undefined atom. */
   threeValued: number;
+  /** Compared states that spell one item two ways (audit-alpha-equivalent-items). */
+  alphaVariants: number;
 };
+
+/** Whether the state names two items, or sub-items, that differ only in their bound variables. */
+function spellsTwoWays(state: RandomState): boolean {
+  const out: Item[] = [];
+  const visit = (item: Item): void => {
+    out.push(item);
+    if (item.kind === "flip") {
+      visit(item.inner);
+    } else if (item.kind === "and" || item.kind === "or") {
+      visit(item.left);
+      visit(item.right);
+    } else if (item.kind === "implies") {
+      visit(item.antecedent);
+      visit(item.consequent);
+    }
+  };
+  [
+    ...state.observations.map((o) => o.item),
+    ...state.incompatibilities.flatMap((c) => [c.left, c.right]),
+    ...state.collapses.map((c) => c.item),
+    ...state.historyItems,
+    ...state.queries,
+  ].forEach(visit);
+  return new Set(out.map(alphaKey)).size < new Set(out.map(itemKey)).size;
+}
 
 function skip(tally: Tally, reason: string): void {
   tally.skipped.set(reason, (tally.skipped.get(reason) ?? 0) + 1);
@@ -454,6 +491,9 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
     }
     assert.ok("ok" in lean, `${ctx} Lean evaluates the state as the oracle does (Lean: ${"error" in lean ? lean.error.message : "?"})`);
     compareModel(model, kernel.value as ReturnType<RandomState["engine"]["evaluate"]>, lean.ok, ctx, tally);
+    if (spellsTwoWays(state)) {
+      tally.alphaVariants += 1;
+    }
     return;
   }
 
@@ -512,22 +552,25 @@ function main(): void {
     overlapUnknown: 0,
     skipped: new Map(),
     threeValued: 0,
+    alphaVariants: 0,
   });
+  // SUITES, the undetermined suite and the alpha-variant suite are tallied apart, so the figures
+  // of each stay comparable from run to run.
   const tally = fresh();
   const cycles = fresh();
+  const alpha = fresh();
+  const counts = new Map<Tally, number>([
+    [tally, 0],
+    [cycles, 0],
+    [alpha, 0],
+  ]);
   let replay = false;
-  let states = 0;
-  let cycleStates = 0;
-  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE]) {
-    const part = suite === UNDETERMINED_SUITE ? cycles : tally;
+  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
+    const part = suite === UNDETERMINED_SUITE ? cycles : suite === ALPHA_SUITE ? alpha : tally;
     const seeds = suiteSeeds(suite.id, suite.count);
     replay ||= seeds.replay;
     for (const seed of seeds.seeds) {
-      if (part === cycles) {
-        cycleStates += 1;
-      } else {
-        states += 1;
-      }
+      counts.set(part, (counts.get(part) ?? 0) + 1);
       checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, part);
     }
   }
@@ -541,6 +584,7 @@ function main(): void {
       `at least half of the undetermined suite's compared states have an undefined atom (${cycles.threeValued} of ${cycles.compared})`,
     );
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
+    assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
   }
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
@@ -549,11 +593,13 @@ function main(): void {
       `${t.values.t} true, ${t.values.f} false, ${t.values.u} undefined; ${t.threeValued} states with an undefined atom); ` +
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
+      `${t.alphaVariants} compared states spell one item two ways; ` +
       `skipped: ${skipped.length === 0 ? "none" : skipped.join(", ")}`
     );
   };
-  console.log(`lean-pi: SUITES: ${line(tally, states)}`);
-  console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, cycleStates)}`);
+  console.log(`lean-pi: SUITES: ${line(tally, counts.get(tally) ?? 0)}`);
+  console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, counts.get(cycles) ?? 0)}`);
+  console.log(`lean-pi: ${ALPHA_SUITE.name}: ${line(alpha, counts.get(alpha) ?? 0)}`);
 }
 
 main();
