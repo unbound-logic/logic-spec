@@ -609,8 +609,8 @@ export const SUITES: { readonly general: Suite; readonly conflicts: Suite; reado
 
 /**
  * States whose items spell bound variables differently (audit-alpha-equivalent-items). Kept out
- * of SUITES, which the Lean comparison (test/formal/) also runs, so that the Lean work chooses
- * when its comparison takes such states.
+ * of SUITES so that their figures stay comparable; the Lean comparison (test/formal/) runs this
+ * suite after SUITES and reports and checks it on its own.
  */
 export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, profile: ALPHA_VARIANTS };
 
