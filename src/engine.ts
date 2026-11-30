@@ -94,6 +94,7 @@ export type M1Result =
       readonly violation:
         | "M1-circular"
         | "M1-contingent-excision"
+        | "M1-foreign-handle"
         | "M1-unwitnessed-proxy"
         | "M1-unbound-criterion"
         | "M1-target-absent"
@@ -1071,11 +1072,24 @@ export class InquiryEngine {
       };
     }
 
-    // M1(ii) Non-Contingent Structural Definability: δ cannot excise contingent handle tags.
+    // M1(ii) Non-Contingent Structural Definability: every handle δ names, besides its template
+    // variable and the variables its own quantifiers bind, lies in Dom(B) and is not contingent
+    // there (core.md §2 item 7). No occurrence of the template variable denotes a handle.
+    const bindVar =
+      req.criterionVariable ??
+      (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
     const criterionHandles = collectHandles(req.criterionItem);
+    criterionHandles.delete(bindVar);
     for (const h of criterionHandles) {
       const spec = this.boundaries.getHandle(req.fromBoundary, h);
-      if (spec !== undefined && spec.kind === "contingent") {
+      if (spec === undefined) {
+        return {
+          ok: false,
+          violation: "M1-foreign-handle",
+          reason: `M1(ii) violation: splitting criterion names handle "${h}", which is not in Dom("${req.fromBoundary}").`,
+        };
+      }
+      if (spec.kind === "contingent") {
         return {
           ok: false,
           violation: "M1-contingent-excision",
@@ -1101,14 +1115,11 @@ export class InquiryEngine {
           reason: `M1(iii) violation: target boundary "${req.toBoundary}" has no surviving handles (vacuous excision).`,
         };
       }
-      const critVar =
-        req.criterionVariable ??
-        (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
       // Stryker disable next-line ArrayDeclaration: a seeded non-item only joins the query set of the evaluation, where no rule takes it as a premise or concludes it, so no status read below changes.
       const probeItems: Item[] = [];
       for (const h of survivingHandles) {
-        probeItems.push(substituteHandle(req.criterionItem, critVar, h.id));
+        probeItems.push(substituteHandle(req.criterionItem, bindVar, h.id));
         if (req.originalUniversal.kind === "forall") {
           probeItems.push(
             substituteHandle(req.originalUniversal.body, req.originalUniversal.variable, h.id),
@@ -1117,7 +1128,7 @@ export class InquiryEngine {
       }
       const critSnap = this.evaluate([req.originalUniversal, ...probeItems]);
       const hasInconsistentSurvivor = survivingHandles.some((h) => {
-        const critInstance = substituteHandle(req.criterionItem, critVar, h.id);
+        const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
         // Stryker disable next-line StringLiteral: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
         return critSnap.isLive(req.fromBoundary, "-", critInstance);
       });
@@ -1140,7 +1151,7 @@ export class InquiryEngine {
             return false;
           }
         }
-        const critInstance = substituteHandle(req.criterionItem, critVar, h.id);
+        const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
         return critSnap.isLive(req.fromBoundary, "+", critInstance);
       });
       if (!hasIndependentLiveWitness) {
@@ -1154,9 +1165,6 @@ export class InquiryEngine {
 
     // M1, domain binding: Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}, and every excised handle carries
     // Live -δ(h) on B. A handle whose δ is Open stays in B'.
-    const bindVar =
-      req.criterionVariable ??
-      (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
     const instanceOf = (h: string): Item => substituteHandle(req.criterionItem, bindVar, h);
     const bindSnap = this.evaluate([
       req.originalUniversal,
