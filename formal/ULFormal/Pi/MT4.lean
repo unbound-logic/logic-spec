@@ -35,8 +35,9 @@ it by evaluation:
   `B₁` from `B₂` in several steps, through a common ancestor or a witnessed cover. Each is proved for
   every stratified program `piOn₂ σ U₀ U` (`piOn₂_mt4_zero_leakage`,
   `piOn₂_mt4_local_non_obstruction`, `piOn₂_mt4_no_premise_on_disjoint`) and read for `pi σ Q` as a
-  corollary under its own name, so the written proof covers a reflection value through
-  `piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)` (`audit-reflection-reduction-strata`).
+  corollary under its own name. Reflection values are data of `σ` (`State.reflections`), so these
+  cover them directly; the stratified form also covers the earlier reading of a reflection value
+  through `piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)` (`audit-reflection-reduction-strata`).
 * **Part 3** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified
   program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
@@ -403,12 +404,13 @@ theorem RecordedTheorem.inForce_addObs_new {t : RecordedTheorem N}
   · exact h
 
 /-- The instances of `Σ` with `extra` added: those of `Σ`, the Base instances of `extra`, and the
-recorded theorems in force once `extra` is added. -/
+recorded theorems in force once `extra` is added; the reflection values are those of `Σ`. -/
 theorem instances_addObs :
     instances (σ.addObs extra) U =
       (baseInsts σ ++ extra.map fun o => ⟨o.b, o.p, o.item.canon, []⟩) ++ structuralInsts σ ++
         heredityInsts σ.alg U ++ U.flatMap (shapeInsts σ U) ++ incompInsts σ ++
-        U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts (σ.addObs extra) := by
+        U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts (σ.addObs extra) ++
+        reflInsts σ := by
   simp only [instances, baseInsts, State.addObs, List.map_append]
   rfl
 
@@ -416,7 +418,8 @@ theorem instances_addObs :
 theorem mem_instances_iff {i : Inst N} :
     i ∈ instances σ U ↔ (((((((i ∈ baseInsts σ ∨ i ∈ structuralInsts σ) ∨
         i ∈ heredityInsts σ.alg U) ∨ i ∈ U.flatMap (shapeInsts σ U)) ∨ i ∈ incompInsts σ) ∨
-        i ∈ U.flatMap (equivInsts σ.alg U)) ∨ i ∈ gluingInsts σ.alg U) ∨ i ∈ thmInsts σ) := by
+        i ∈ U.flatMap (equivInsts σ.alg U)) ∨ i ∈ gluingInsts σ.alg U) ∨ i ∈ thmInsts σ) ∨
+        i ∈ reflInsts σ := by
   unfold instances
   simp only [List.mem_append]
 
@@ -430,7 +433,7 @@ theorem mem_piOn_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn (σ.addObs extra) 
   rcases h with ⟨i, hi, hr⟩ | h | h
   · rw [instances_addObs] at hi
     simp only [List.mem_append] at hi
-    rcases hi with (((((((hb | he) | hs) | hh) | hsh) | hinc) | heq) | hg) | hth
+    rcases hi with ((((((((hb | he) | hs) | hh) | hsh) | hinc) | heq) | hg) | hth) | hrf
     · exact Or.inl (mem_piOn.mpr (Or.inl ⟨i, mem_instances_iff.mpr (by simp only [hb, true_or]), hr⟩))
     · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp he
       obtain ⟨_, _, ps, _, hr⟩ := mem_instRules.mp hr
@@ -442,8 +445,9 @@ theorem mem_piOn_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn (σ.addObs extra) 
         obtain ⟨_, _, ps, _, hr⟩ := mem_instRules.mp hr
         rcases hr with rfl | rfl <;> rfl
       · refine Or.inl (mem_piOn.mpr (Or.inl ⟨t.inst, mem_instances_iff.mpr ?_, hr⟩))
-        simp only [(mem_thmInsts (σ := σ)).mpr ⟨t, ht, hf0, rfl⟩, or_true]
+        simp only [(mem_thmInsts (σ := σ)).mpr ⟨t, ht, hf0, rfl⟩, or_true, true_or]
     all_goals refine Or.inl (mem_piOn.mpr (Or.inl ⟨i, mem_instances_iff.mpr ?_, hr⟩))
+    · simp only [hrf, or_true]
     · simp only [hs, true_or, or_true]
     · simp only [hh, true_or, or_true]
     · simp only [hsh, true_or, or_true]
@@ -461,7 +465,7 @@ theorem piOn_sub_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) : r ∈ piOn
     rw [instances_addObs]
     rw [mem_instances_iff] at hi
     simp only [List.mem_append]
-    rcases hi with ((((((hb | hs) | hh) | hsh) | hinc) | heq) | hg) | hth
+    rcases hi with (((((((hb | hs) | hh) | hsh) | hinc) | heq) | hg) | hth) | hrf
     · simp only [hb, true_or]
     · simp only [hs, true_or, or_true]
     · simp only [hh, true_or, or_true]
@@ -471,7 +475,8 @@ theorem piOn_sub_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) : r ∈ piOn
     · simp only [hg, true_or, or_true]
     · obtain ⟨t, ht, hf, rfl⟩ := mem_thmInsts.mp hth
       simp only [(mem_thmInsts (σ := σ.addObs extra)).mpr
-        ⟨t, ht, RecordedTheorem.inForce_addObs hf, rfl⟩, or_true]
+        ⟨t, ht, RecordedTheorem.inForce_addObs hf, rfl⟩, true_or, or_true]
+    · simp only [hrf, or_true]
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr h)
 

@@ -11,15 +11,16 @@ those rules come from: they are the `rec` and `live` rules of the instances of i
 no requirement (`piOn_premise_free`), and those are exactly
 
 * Base: `(B, p, A)` for `Observe±(B, A, w)`;
-* Structural: `(B, -, ⊥)`, `(B, +, A → ⊥)` and `(B, -, A)` for a collapse `B ⊓ [A] = ⊥_B`, and
-  `(D, +, t ≈_D t)` for `t ∈ Dom(D)`;
+* Structural: `(B, -, ⊥)`, `(B, +, A → ⊥)` and `(B, -, A)` for a collapse `B ⊓ [A] = ⊥_B`,
+  `(D, +, t ≈_D t)` for `t ∈ Dom(D)`, and `(B, p, R)` on every boundary for a reflection value;
 * `∀` generic and `∃` exclusion over a closed domain `D ≠ ⊥_B` with `Dom(D)` empty, true or false
   vacuously, grounded by the closure;
+* Theorem: `(B, p, A)` for a recorded theorem in force that names no base observation and requires
+  no ground;
 * `∨` by cover and Cover-Gluing over an empty witnessed cover, which item 5's Non-Vacuity rules out
   for every boundary of `𝔅(Σ)`: `piOn_premise_free_of_nonVacuous` leaves it out.
 
-Recorded theorems are not modelled (A15), so none appears. The third source is the one the added
-words name; `nonvacuous_premise_free` exhibits it.
+The `∀`/`∃` source is the one the added words name; `nonvacuous_premise_free` exhibits it.
 -/
 
 namespace ULFormal.Pi
@@ -96,6 +97,9 @@ inductive FactSource (σ : State N) : Inst N → Prop
   such as one whose derivation discharges every assumption it makes. -/
   | thm {t : RecordedTheorem N} : t ∈ σ.theorems → t.inForce σ = true → t.prems = [] →
       FactSource σ ⟨t.b, t.p, t.item.canon, []⟩
+  /-- Structural: `(B, p, R)` on a boundary `B` of `𝔅(Σ)` for a reflection value `(p, R)`. -/
+  | refl {b : N} {v : Pol × Item N} : b ∈ σ.alg.bounds → v ∈ σ.reflections →
+      FactSource σ ⟨b, v.1, v.2.canon, []⟩
 
 variable {σ : State N} {U : List (Item N)}
 
@@ -325,15 +329,21 @@ theorem thmInsts_fact {i : Inst N} (hi : i ∈ thmInsts σ) (hv : i.Vacuous) : F
   rw [h0]
   exact h
 
+theorem reflInsts_fact {i : Inst N} (hi : i ∈ reflInsts σ) : FactSource σ i := by
+  obtain ⟨b, hb, hi⟩ := List.mem_flatMap.mp hi
+  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hi
+  exact .refl hb hv
+
 /-- **The instances of item 14 with no requirement.** An instance of `Π(Σ)` over `U` some choice of
-whose alternatives has no premise comes from Base, Structural, `∀` generic or `∃` exclusion over a
-closed domain with an empty `Dom`, or a recorded theorem with no premise (`FactSource`), or else
+whose alternatives has no premise comes from Base, Structural (a reflection value included), `∀`
+generic or `∃` exclusion over a closed domain with an empty `Dom`, or a recorded theorem with no
+premise (`FactSource`), or else
 from `∨` by cover or Cover-Gluing over an empty witnessed cover of its boundary. -/
 theorem instances_fact {i : Inst N} (hi : i ∈ instances σ U) (hv : i.Vacuous) :
     FactSource σ i ∨ [] ∈ σ.alg.covers i.b := by
   unfold instances at hi
   simp only [List.mem_append, List.mem_flatMap] at hi
-  rcases hi with ((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi
+  rcases hi with (((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi) | hi
   · exact .inl (baseInsts_fact hi)
   · exact .inl (structuralInsts_fact hi)
   · exact (heredityInsts_not_vacuous hi hv).elim
@@ -342,6 +352,7 @@ theorem instances_fact {i : Inst N} (hi : i ∈ instances σ U) (hv : i.Vacuous)
   · exact .inl (equivInsts_fact hi hv)
   · exact gluingInsts_fact hi hv
   · exact .inl (thmInsts_fact hi hv)
+  · exact .inl (reflInsts_fact hi)
 
 /-- **The premise-free rules of `Π(Σ)`.** A rule of `piOn σ U` with no positive premise is the
 `rec` or the `live` rule, with no premise, of an instance whose conclusion lies in `𝔅(Σ) × U` and

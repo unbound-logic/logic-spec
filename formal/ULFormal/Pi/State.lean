@@ -8,8 +8,8 @@ description holds them (`test/oracle/pi-sigma.ts`, `PiState`): the base observat
 incompatibilities and structural collapses in force, the domains whose closure is in force (taken
 as valid for the current `Dom(D)`, A14, A42), and the items of past transitions no longer in force,
 such as retracted observations and withdrawn constraints (A23, A38); and the recorded theorems of
-item 14's Theorem row as the kernel holds them (`src/engine.ts`, `RecordedTheorem`), which the
-oracle does not model (A15). Reflection values are not modeled (A15).
+item 14's Theorem row as the kernel holds them (`src/engine.ts`, `RecordedTheorem`), and the
+values of its stage-indexed reflections, both of which the oracle does not model (A15).
 -/
 
 namespace ULFormal.Pi
@@ -72,6 +72,12 @@ structure State (N : Type) where
   history : List (Item N)
   /-- The recorded theorems of item 14's Theorem row, in force or not. -/
   theorems : List (RecordedTheorem N) := []
+  /-- The reflection values (item 14, Structural; core.md §1 item 3): a stage-indexed reflection
+  `Refl_k@Σ_t(J)` on an earlier stage, valid at that stage, receives the polarity that `J` has
+  there, and none when its authority there is `Undetermined`. The values are data of `Σ`, as the
+  kernel computes them from its archived stages (`reflectionValues`); they track no item, and a
+  value for an item outside `U(Σ, Q)` gives no rule. -/
+  reflections : List (Pol × Item N) := []
 
 variable {N : Type}
 

@@ -89,8 +89,9 @@ open ULFormal.Pi in
   piOn₂_mt1_cycle_false piOn₂_mt1_underivable_false piOn₂_mt1_obs_false piOn₂_mt1_collision_free
 
 open ULFormal.Pi in
--- The premise-free rules of Π(Σ), the facts MT-1 (2) derives from.
+-- The premise-free rules of Π(Σ), the facts MT-1 (2) derives from, a reflection value among them.
 #check_axioms nil_mem_choices instances_fact piOn_premise_free piOn_premise_free_of_nonVacuous
+  reflInsts_fact
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- Π(Σ) examples and non-vacuity witnesses.
@@ -218,5 +219,6 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 #check_axioms crossState_checked crossing_premise crossing_covers crossState_thmLive
   nonvacuous_supplies retracted_checked nonvacuous_live_only_while_retract withdrawn_checked
   nonvacuous_live_only_while_withdraw reordered_sameMem nonvacuous_order_independent
+  reflState_checked nonvacuous_reflection_value
 
 #check_all_axioms

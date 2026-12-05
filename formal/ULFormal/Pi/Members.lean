@@ -172,8 +172,9 @@ theorem gluingInsts_congr (A : BoundaryAlgebra N) :
 
 theorem instances_congr (σ : State N) : SameMem (instances σ U) (instances σ U') := by
   unfold instances
-  refine (((((((SameMem.refl _).append (heredityInsts_congr h _)).append ?_).append
-    (SameMem.refl _)).append ?_).append (gluingInsts_congr h _)).append (SameMem.refl _))
+  refine ((((((((SameMem.refl _).append (heredityInsts_congr h _)).append ?_).append
+    (SameMem.refl _)).append ?_).append (gluingInsts_congr h _)).append (SameMem.refl _)).append
+    (SameMem.refl _))
   · exact (h.flatMap _).trans (SameMem.flatMap_congr fun a _ => shapeInsts_congr h σ a)
   · exact (h.flatMap _).trans (SameMem.flatMap_congr fun a _ => equivInsts_congr h _ a)
 

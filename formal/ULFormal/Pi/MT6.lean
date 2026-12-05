@@ -33,11 +33,13 @@ import ULFormal.Pi.Cover
   `ULFormal.Pi.ExamplesMT6`.
 
 The results are stated for `piOn₂ σ U₀ U` with any strata `U₀` and `U`, and the forms for
-`pi σ Q = piOn₂ σ U(Σ, ∅) U(Σ, Q)` follow. Reflection values are base facts over the strata of the
-state they belong to: with `Σ*` holding them as base observations, `Π(Σ)` is
-`piOn₂ Σ* U(Σ, ∅) U(Σ, Q)`, not `pi Σ* Q`, whose strata may differ when a reflection item is only
-queried. `piOn₂_mt6_reveal_only_addObs` is Part 1 for those programs, when both states hold the same
-values. A recorded theorem stays in `Σ` through `Retract` and `Withdraw`, and is in force after one only
+`pi σ Q = piOn₂ σ U(Σ, ∅) U(Σ, Q)` follow. Reflection values are data of `Σ`
+(`State.reflections`), and `Retract` and `Withdraw` keep them (`State.Shrinks.reflections`), which
+reads Part 1's premise that both stages give every reflection the same values. Before they were
+modelled, the written proof read them as base facts over the strata of the state they belong to:
+with `Σ*` holding them as base observations, `Π(Σ)` is `piOn₂ Σ* U(Σ, ∅) U(Σ, Q)`, not `pi Σ* Q`,
+whose strata may differ when a reflection item is only queried. `piOn₂_mt6_reveal_only_addObs` is
+Part 1 for those programs, when both states hold the same values. A recorded theorem stays in `Σ` through `Retract` and `Withdraw`, and is in force after one only
 if it was before (`State.Shrinks.inForce`): retracting an observation it names or withdrawing a cover
 it names takes it out of force, so its instance only disappears.
 -/
@@ -89,13 +91,14 @@ def State.withdraw (σ : State N) : Constraint N → State N
 def State.observe (σ : State N) (o : Observation N) : State N := σ.addObs [o]
 
 /-- **`σ'` only deletes from `σ`**: the same boundary algebra but for a sub-family of its witnessed
-covers, a subset of each of the observations, incompatibilities, collapses, closures and recorded
-theorems, and the same tracked items. -/
+covers, a subset of each of the observations, incompatibilities, collapses, closures, recorded
+theorems and reflection values, and the same tracked items. -/
 structure State.Shrinks (σ' σ : State N) : Prop where
   alg : σ'.alg = { σ.alg with covers := σ'.alg.covers, witnessed := σ'.alg.witnessed }
   covers : ∀ b, ∀ cells ∈ σ'.alg.covers b, cells ∈ σ.alg.covers b
   witnessed : ∀ b cells, σ'.alg.witnessed b cells = true → σ.alg.witnessed b cells = true
   theorems : ∀ t ∈ σ'.theorems, t ∈ σ.theorems
+  reflections : ∀ v ∈ σ'.reflections, v ∈ σ.reflections
   observations : ∀ o ∈ σ'.observations, o ∈ σ.observations
   incompatibilities : ∀ c ∈ σ'.incompatibilities, c ∈ σ.incompatibilities
   collapses : ∀ c ∈ σ'.collapses, c ∈ σ.collapses
@@ -170,6 +173,7 @@ theorem retract_shrinks (σ : State N) (i : Nat) : (σ.retract i).Shrinks σ whe
   covers := fun _ _ h => h
   witnessed := fun _ _ h => h
   theorems := fun _ h => h
+  reflections := fun _ h => h
   observations := fun _ h => List.mem_of_mem_eraseIdx h
   incompatibilities := fun _ h => h
   collapses := fun _ h => h
@@ -201,6 +205,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       covers := fun _ _ h => h
       witnessed := fun _ _ h => h
       theorems := fun _ h => h
+      reflections := fun _ h => h
       observations := fun _ h => h
       incompatibilities := fun _ h => List.mem_of_mem_eraseIdx h
       collapses := fun _ h => h
@@ -229,6 +234,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       covers := fun _ _ h => h
       witnessed := fun _ _ h => h
       theorems := fun _ h => h
+      reflections := fun _ h => h
       observations := fun _ h => h
       incompatibilities := fun _ h => h
       collapses := fun _ h => List.mem_of_mem_eraseIdx h
@@ -257,6 +263,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       covers := fun _ _ h => h
       witnessed := fun _ _ h => h
       theorems := fun _ h => h
+      reflections := fun _ h => h
       observations := fun _ h => h
       incompatibilities := fun _ h => h
       collapses := fun _ h => h
@@ -267,6 +274,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       covers := fun _ _ h => (List.mem_filter.mp h).1
       witnessed := fun _ _ h => (Bool.and_eq_true _ _).mp h |>.1
       theorems := fun _ h => h
+      reflections := fun _ h => h
       observations := fun _ h => h
       incompatibilities := fun _ h => h
       collapses := fun _ h => h
@@ -281,6 +289,7 @@ theorem State.Shrinks.addObs {σ' σ : State N} (h : σ'.Shrinks σ) (extra : Li
   covers := h.covers
   witnessed := h.witnessed
   theorems := h.theorems
+  reflections := h.reflections
   observations := fun o ho => by
     rcases List.mem_append.mp ho with ho | ho
     · exact List.mem_append_left _ (h.observations o ho)
@@ -646,7 +655,7 @@ theorem State.Shrinks.gluing_dominated (h : σ'.Shrinks σ) {U : List (Item N)} 
 theorem mem_instances {σ : State N} {U : List (Item N)} {i : Inst N} :
     i ∈ instances σ U ↔ i ∈ baseInsts σ ∨ i ∈ structuralInsts σ ∨ i ∈ heredityInsts σ.alg U ∨
       (∃ a ∈ U, i ∈ shapeInsts σ U a) ∨ i ∈ incompInsts σ ∨ (∃ a ∈ U, i ∈ equivInsts σ.alg U a) ∨
-      i ∈ gluingInsts σ.alg U ∨ i ∈ thmInsts σ := by
+      i ∈ gluingInsts σ.alg U ∨ i ∈ thmInsts σ ∨ i ∈ reflInsts σ := by
   simp only [instances, List.mem_append, List.mem_flatMap, or_assoc]
 
 /-- An instance of `σ'` is dominated in `σ`: an instance of `σ` lies below it, or its own `Live`
@@ -668,7 +677,7 @@ theorem State.Shrinks.inForce (h : σ'.Shrinks σ) {t : RecordedTheorem N} (hf :
 it.** -/
 theorem State.Shrinks.instances_dominated (h : σ'.Shrinks σ) {U : List (Item N)} {i : Inst N}
     (hi : i ∈ instances σ' U) : Dominated σ U i := by
-  rcases mem_instances.mp hi with hi | hi | hi | ⟨a, ha, hi⟩ | hi | ⟨a, ha, hi⟩ | hi | hi
+  rcases mem_instances.mp hi with hi | hi | hi | ⟨a, ha, hi⟩ | hi | ⟨a, ha, hi⟩ | hi | hi | hi
   · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hi
     exact Or.inl ⟨_, mem_instances.mpr (Or.inl (List.mem_map.mpr ⟨o, h.observations o ho, rfl⟩)),
       Inst.Below.refl _⟩
@@ -698,7 +707,15 @@ theorem State.Shrinks.instances_dominated (h : σ'.Shrinks σ) {U : List (Item N
     · exact Or.inr hs
   · obtain ⟨t, ht, hf, rfl⟩ := mem_thmInsts.mp hi
     exact Or.inl ⟨t.inst, mem_instances.mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-      (Or.inr (mem_thmInsts.mpr ⟨t, h.theorems t ht, h.inForce hf, rfl⟩)))))))), Inst.Below.refl _⟩
+      (Or.inr (Or.inl (mem_thmInsts.mpr ⟨t, h.theorems t ht, h.inForce hf, rfl⟩))))))))),
+      Inst.Below.refl _⟩
+  · refine Or.inl ⟨i, mem_instances.mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (Or.inr ?_)))))))), Inst.Below.refl i⟩
+    unfold reflInsts at hi ⊢
+    rw [h.bounds] at hi
+    obtain ⟨b, hb, hi⟩ := List.mem_flatMap.mp hi
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hi
+    exact List.mem_flatMap.mpr ⟨b, hb, List.mem_map.mpr ⟨v, h.reflections v hv, rfl⟩⟩
 
 omit [Ord N] in
 /-- The rules of an instance below another conclude the same from fewer premises. -/

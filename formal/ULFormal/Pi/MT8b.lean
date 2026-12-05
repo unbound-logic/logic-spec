@@ -101,7 +101,7 @@ theorem thm_liveRule_mem {σ : State N} {U₀ U : List (Item N)} {t : RecordedTh
     (hlow : t.item.canon ∈ U₀ → ∀ pr ∈ t.prems, pr.a ∈ U₀) :
     t.inst.liveRule t.prems ∈ piOn₂ σ U₀ U := by
   refine piOn₂_mem (mem_piOn.mpr (Or.inl ⟨t.inst, mem_instances_iff.mpr
-    (Or.inr (mem_thmInsts.mpr ⟨t, ht, hf, rfl⟩)), mem_instRules.mpr ⟨hb, ha, t.prems, ?_,
+    (Or.inl (Or.inr (mem_thmInsts.mpr ⟨t, ht, hf, rfl⟩))), mem_instRules.mpr ⟨hb, ha, t.prems, ?_,
       Or.inr rfl⟩⟩)) fun hh y hy => ?_
   · exact mem_choices_each hprem
   · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
@@ -141,9 +141,9 @@ theorem instances_withObs {σ : State N} {O : List (Observation N)} {H : List (I
     rfl
   unfold instances
   rw [hth]
-  exact ((((((((hO.map _).append (SameMem.refl _)).append (SameMem.refl _)).append
+  exact (((((((((hO.map _).append (SameMem.refl _)).append (SameMem.refl _)).append
     (SameMem.refl _)).append (SameMem.refl _)).append (SameMem.refl _)).append
-    (SameMem.refl _)).append (SameMem.refl _))
+    (SameMem.refl _)).append (SameMem.refl _)).append (SameMem.refl _))
 
 theorem piOn₂_withObs {σ : State N} {O : List (Observation N)} {H : List (Item N)}
     (hO : SameMem O σ.observations) (U₀ U : List (Item N)) :
@@ -160,6 +160,7 @@ theorem withObs_shrinks {σ : State N} {O : List (Observation N)} {H : List (Ite
   covers := fun _ _ h => h
   witnessed := fun _ _ h => h
   theorems := fun _ h => h
+  reflections := fun _ h => h
   observations := fun o h => (hO o).mp h
   incompatibilities := fun _ h => h
   collapses := fun _ h => h

@@ -260,10 +260,13 @@ theorem instances_flowsIn {σ : State N} {U : List (Item N)} {i : Inst N}
     (hi : i ∈ instances σ U) : Inst.FlowsIn σ.alg i ∨ i ∈ thmInsts σ := by
   unfold instances at hi
   simp only [List.mem_append, List.mem_flatMap] at hi
-  rcases hi with ((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi
+  rcases hi with (((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi) | hi
   rotate_left 7
   · exact .inr hi
   all_goals refine .inl ?_
+  · obtain ⟨b, _, hi⟩ := List.mem_flatMap.mp hi
+    obtain ⟨v, _, rfl⟩ := List.mem_map.mp hi
+    exact flowsIn_nil
   · obtain ⟨o, _, rfl⟩ := List.mem_map.mp hi
     exact flowsIn_nil
   · rcases List.mem_append.mp hi with hi | hi

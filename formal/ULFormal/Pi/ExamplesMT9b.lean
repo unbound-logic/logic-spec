@@ -105,6 +105,7 @@ theorem agreeing_agrees : Agrees agreeing [1, 2] splitVal where
   incomp := fun _ h => absurd h List.not_mem_nil
   coll := fun _ h => absurd h List.not_mem_nil
   thm := fun _ h => absurd h List.not_mem_nil
+  refl := fun _ h => absurd h List.not_mem_nil
 
 theorem agreeing_values :
     [.record 0 .pos lemC, .live 0 .pos lemC, .live 1 .pos (.flip C), .record 0 .pos C,
