@@ -80,6 +80,8 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/ExamplesMT5.lean` | States that meet the premises of the MT-5 readings (`nonvacuous_*`), and an invalid cover under which the record of `∨E` is obstructed. |
 | `ULFormal/Pi/MT6.lean` | `Retract`, `Withdraw` and `Observe⁺`, what `Retract` and `Withdraw` keep, and MT-6 (1) and (2) read for `Π(Σ)` (below). |
 | `ULFormal/Pi/ExamplesMT6.lean` | The counterexample of MT-6 (3), and states that meet the premises of the MT-6 (1) and (2) readings (`nonvacuous_*`). |
+| `ULFormal/Pi/MT8b.lean` | When the record a recorded theorem supplies is `Live`, and MT-8b read for `Π(Σ)` (below). |
+| `ULFormal/Pi/ExamplesThm.lean` | A state with a recorded theorem glued over a witnessed cover and weakened onto one of its cells: its rule crosses disjoint boundaries, and the states that meet the premises of the MT-8b readings (`nonvacuous_*`). |
 | `ULFormal/Pi/Query.lean` | Splitting the well-founded semantics, the rules of `Π(Σ)` over a lower stratum, and query conservativity (below). |
 | `PiMain.lean` | The `pieval` executable (below). |
 
@@ -274,6 +276,22 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT6.lean`:
 - `nonvacuous_cover_withdraw` (`coverState`: `+P` on the cells `1`, `2` and `3` of `⊤_B`, with the covers `{1, 2}` and `{1, 2, 3}`): withdrawing `{1, 2}` makes `{1, 2, 3}` minimal, and the program after holds a Cover-Gluing rule for `rec(⊤_B, +, P)` that takes `live(3, +, P)`, which no rule before does; the record is still derivable in `Π⁺` before.
 - `nonvacuous_retract_open` (`groundedOnce`: `+P` alone): after `Retract`, `P` stays tracked, no record of `(⊤_B, P)` is derivable in `Π⁺`, and `(⊤_B, P)` is `Open`.
 - `nonvacuous_reinstatement` and `nonvacuous_true_through_safe_slots` (`reinstated`: `quarantined` after `Retract` of `-P`): no opposite record is derivable in `Π⁺`, `(⊤_B, P)` is `Grounded` and `+P` `Live`, and `live(⊤_B, +, C)`, derived through slots with no derivable conflict, is true.
+
+## MT-8b for `Π(Σ)`
+
+`ULFormal/Pi/MT8b.lean` reads MT-8b (`spec/metatheory.md` result 9) for the Theorem row of item 14. The record a recorded theorem `t` supplies is `Live` in a model `M` of a program `P` (`ThmLive σ P M t`) when `t` is in force for `Σ`, the Theorem rule of its instance is in `P`, the `live` atoms of all its premises are true in `M` and `obs` on its boundary and item is false: the kernel's `isEntryLive` for a theorem entry.
+
+- **Live only while its named premises hold** — `pi_mt8b_live_only_while`: if the record `t` supplies is `Live` in a model of `Π(Σ)`, every base observation `t` names is in the observations of `Σ` (by id as well as fact), every cover it names is witnessed, and the `live` atom of every ground it requires is true. So `Retract` of a named observation, or `Withdraw` of a named cover, takes the record out of `Live`, even when the same fact is observed again under another id.
+- **It supplies a `Live` record** — `pi_mt8b_supplies`: if `ThmLive` holds in the well-founded model of `Π(Σ)`, the `live` atom of the theorem's boundary, polarity and item is true. `pi_thm_liveRule_mem` gives the Theorem rule's membership in `Π(Σ)` from the theorem being in force and its premises in the universe.
+- **Order independence** — `pi_mt8b_order_independent`: `ThmLive` holds in the well-founded model of `Π(Σ)` exactly when it holds in that of `Π(Σ')`, where `Σ'` (`State.withObs`) holds the same observations and the same history in another order. The two programs have the same rules up to their order (`pi_withObs`: the same instances, and the same universe since `Σ'` shrinks `Σ`, `State.Shrinks`), so the two models are one (`isWFM_congr`, `IsWFM.unique`).
+
+The theorems of `ULFormal/Pi/ExamplesThm.lean`, on `crossState`: `⊤_B` covered by the disjoint cells `1` and `2` with the cover judged witnessed, `+P` observed on each cell, and the recorded theorem `crossThm` that glues the two over the cover and weakens the result onto `1`:
+
+- `crossing_premise` and `crossing_covers`: the rule of `crossThm` has its head on `1` and a premise on the disjoint `2`, and the theorem names a witnessed cover crossing `2`, the exception of `pi_mt4_no_premise_on_disjoint`; `crossState_checked` shows the state is valid, the theorem chained.
+- `nonvacuous_supplies`: the record `crossThm` supplies is `Live` (`crossState_thmLive`).
+- `nonvacuous_live_only_while_retract` (`retracted`: `Retract` of the observation on `2` and the same fact observed again with a new id): `+P` on `2` is `Live` again and `+P` on `1` stays `Live` by its own Base rule, but the record `crossThm` supplies is not `Live`.
+- `nonvacuous_live_only_while_withdraw` (`withdrawn`: `Withdraw` of the cover): the record `crossThm` supplies is not `Live`.
+- `nonvacuous_order_independent` (`reordered`: the observations in the other order): the record is `Live` there too.
 
 ## Query conservativity
 

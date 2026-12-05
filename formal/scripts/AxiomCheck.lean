@@ -118,7 +118,9 @@ open ULFormal.Pi in
 #check_axioms piOn_pos_flow instances_flowsIn Flow.related pi_premise_meets
   pi_mt4_no_premise_on_disjoint pi_mt4_zero_leakage pi_mt4_local_non_obstruction
   piOn₂_premise_meets piOn₂_mt4_no_premise_on_disjoint piOn₂_mt4_zero_leakage
-  piOn₂_mt4_local_non_obstruction
+  piOn₂_mt4_local_non_obstruction heredity_mem_pi Climb.start_below RecordedTheorem.below
+  climbStep_sound climbFrom_sound RecordedTheorem.climb_of_chained RecordedTheorem.chained_of_check
+  checkState_chained evalPi_chained
 
 open ULFormal.Pi in
 -- MT-4 (3) read for Π(Σ): locality and selective survival.
@@ -126,7 +128,8 @@ open ULFormal.Pi in
   piOn_tru_of_collision_free piOn_addObs_coll_false piOn_mt4_selective_survival
   pi_mt4_selective_survival mem_tracked_addObs univ_addObs_sameMem pi_mt4_selective_survival_closed
   mem_piOn₂_addObs piOn₂_sub_addObs piOn₂_addObs_local tru_of_collision_free
-  piOn₂_addObs_coll_false piOn₂_mt4_selective_survival piOn₂_congr
+  piOn₂_addObs_coll_false piOn₂_mt4_selective_survival piOn₂_congr RecordedTheorem.inForce_addObs
+  RecordedTheorem.inForce_addObs_new mem_instances_iff
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
@@ -202,5 +205,18 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   reinstated_values nonvacuous_retract_reveal_only unconflicted_checked
   nonvacuous_withdraw_reveal_only coverState_checked coverDropped_checked nonvacuous_cover_withdraw
   nonvacuous_retract_open nonvacuous_reinstatement nonvacuous_true_through_safe_slots
+
+open ULFormal.Pi in
+-- MT-8b read for Π(Σ): the record a recorded theorem supplies, its dependencies and the order of
+-- observations.
+#check_axioms mt8b_live_only_while pi_mt8b_live_only_while mt8b_supplies pi_mt8b_supplies
+  thm_liveRule_mem pi_thm_liveRule_mem inForce_withObs instances_withObs piOn₂_withObs withObs_shrinks
+  pi_withObs pi_mt8b_order_independent State.Shrinks.inForce State.freshId_ne
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- Recorded theorem examples: a theorem whose rule crosses disjoint boundaries, and MT-8b witnesses.
+#check_axioms crossState_checked crossing_premise crossing_covers crossState_thmLive
+  nonvacuous_supplies retracted_checked nonvacuous_live_only_while_retract withdrawn_checked
+  nonvacuous_live_only_while_withdraw reordered_sameMem nonvacuous_order_independent
 
 #check_all_axioms
