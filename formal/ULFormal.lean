@@ -36,6 +36,8 @@ import ULFormal.Pi.ExamplesMT7Honest
 import ULFormal.Pi.Query
 import ULFormal.Pi.Defs
 import ULFormal.Pi.DefSem
+import ULFormal.Pi.MT2
+import ULFormal.Pi.ExamplesMT2
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
