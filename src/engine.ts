@@ -2410,6 +2410,7 @@ function evaluatePi(input: PiInput): PiReport {
     const d = item.boundary;
     const dIndex = bIndex.get(d);
     // Structural: (B, +, t ≈_B t) for t ∈ Dom(B), on its own boundary.
+    // mutation-equivalent next-line ConditionalExpression `dIndex !== undefined` -> `true`: every entry point refuses an undeclared boundary and an evaluation admits ⊥_B alone besides 𝔅(Σ) (item 14), so dIndex is undefined only for ⊥_B, whose Dom is empty: isAdmissibleHandle(⊥_B, t) is false.
     if (item.left === item.right && dIndex !== undefined && bounds.isAdmissibleHandle(d, item.left)) {
       emit(dIndex, "+", a, [], {
         // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
@@ -2435,6 +2436,7 @@ function evaluatePi(input: PiInput): PiReport {
       }
     }
     // Congruence: one occurrence of t in a relational atom native to D, on every B ⊑ D.
+    // mutation-equivalent next-line ConditionalExpression `dIndex === undefined` -> `false`: dIndex is undefined only for ⊥_B (item 14, as above); then subs below is empty, idx only looks up, and the loop emits no instance.
     if (item.left === item.right || dIndex === undefined) {
       continue;
     }
