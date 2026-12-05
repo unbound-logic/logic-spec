@@ -4,8 +4,9 @@ import ULFormal.Pi.Program
 # The shape of `Π(Σ)`
 
 The facts about the rules of `Π(Σ)` that the metatheory reads off item 14's program, proved for
-`piOn σ U` with any list `U` of items; `pi σ Q` is `piOn σ (univ σ Q)` by definition, so each
-applies to it. None depends on which instances the table of item 14 yields, only on how
+`piOn σ U` with any list `U` of items. `pi σ Q` is `piOn₂ σ (univ σ []) (univ σ Q)`, whose rules are
+rules of `piOn σ (univ σ Q)` (`piOn₂_sub`, `pi_sub`), so each applies to it and to every stratified
+program `piOn₂ σ U₀ U`. None depends on which instances the table of item 14 yields, only on how
 `instRules`, `collRules` and `obsRules` turn instances into rules:
 
 * negation occurs only through `obs`, in the `live` rule of an instance, as `not obs(B, A)` for the
