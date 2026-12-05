@@ -662,6 +662,92 @@ theorem mt2_hierarchy (hA : Admissible ext S) (F : Frame N) {d : Def N} (hd : d 
   rw [model_iff, model_iff, rank_upTo hA hy]
   exact exists_congr fun r => and_congr_right fun _ => lfpL_upTo hA F (build_upTo hA F r) hy
 
+/-! ### Each level's definitions are admissible -/
+
+omit [DecidableEq N] in
+/-- An item's level depends only on the levels of the names it reads. -/
+theorem itemLevel_congr {lv lv' : N → Nat} :
+    ∀ {a : Item N}, (∀ y ∈ refNames a, lv y = lv' y) → itemLevel lv a = itemLevel lv' a
+  | .atom _ _, _ => rfl
+  | .bot, _ => rfl
+  | .equiv _ _ _, _ => rfl
+  | .ref m, h => h m (List.mem_singleton.mpr rfl)
+  | .flip a, h => itemLevel_congr (a := a) h
+  | .and a c, h | .or a c, h | .imp a c, h => by
+      simp only [itemLevel]
+      rw [itemLevel_congr (a := a) fun y hy => h y (List.mem_append_left _ hy),
+        itemLevel_congr (a := c) fun y hy => h y (List.mem_append_right _ hy)]
+  | .quant _ _ b, h => itemLevel_congr (a := b) h
+  | .quantC _ _ b δ, h => by
+      simp only [itemLevel]
+      rw [itemLevel_congr (a := b) fun y hy => h y (List.mem_append_right _ hy),
+        itemLevel_congr (a := δ) fun y hy => h y (List.mem_append_left _ hy)]
+  | .refl _ _ _ _ t, h => by
+      simp only [itemLevel]
+      rw [itemLevel_congr (a := t) h]
+
+omit [DecidableEq N] in
+/-- The names the target of one of an item's reflections reads are names the item reads. -/
+theorem refNames_of_refls {r : Nat × Item N} :
+    ∀ {a : Item N}, r ∈ refls a → ∀ y ∈ refNames r.2, y ∈ refNames a
+  | .atom _ _, h, _, _ => nomatch h
+  | .bot, h, _, _ => nomatch h
+  | .equiv _ _ _, h, _, _ => nomatch h
+  | .ref _, h, _, _ => nomatch h
+  | .flip a, h, y, hy => refNames_of_refls (a := a) h y hy
+  | .and a c, h, y, hy | .or a c, h, y, hy | .imp a c, h, y, hy => by
+      rcases List.mem_append.mp h with h | h
+      · exact List.mem_append_left _ (refNames_of_refls h y hy)
+      · exact List.mem_append_right _ (refNames_of_refls h y hy)
+  | .quant _ _ b, h, y, hy => refNames_of_refls (a := b) h y hy
+  | .quantC _ _ b δ, h, y, hy => by
+      rcases List.mem_append.mp h with h | h
+      · exact List.mem_append_left _ (refNames_of_refls h y hy)
+      · exact List.mem_append_right _ (refNames_of_refls h y hy)
+  | .refl _ _ _ _ t, h, y, hy => by
+      rcases List.mem_cons.mp h with he | h
+      · rw [he] at hy; exact hy
+      · exact refNames_of_refls (a := t) h y hy
+
+/-- A name the system does not define has its external level. -/
+theorem levelOf_of_not_mem {S : List (Def N)} {y : N} (h : y ∉ names S) :
+    levelOf ext S y = extLevel ext y := by
+  unfold levelOf
+  rw [List.find?_eq_none.mpr fun d hd hp => h (mem_names.mpr ⟨d, hd, of_decide_eq_true hp⟩)]
+
+/-- A definition of level at most `n` reads every name at the level the whole system gives it. -/
+theorem levelOf_upTo (hA : Admissible ext S) {d : Def N} (hd : d ∈ upTo S n) {y : N}
+    (hy : y ∈ refNames d.body) : levelOf ext (upTo S n) y = levelOf ext S y := by
+  rcases Decidable.em (y ∈ names S) with hS | hS
+  · obtain ⟨g, hg⟩ := (mem_refNames (f := Flags.root)).mp hy
+    have hu := upTo_closed hA (mem_names.mpr ⟨d, hd, rfl⟩) ⟨d, (mem_upTo.mp hd).1, rfl, hS, g, hg⟩
+    obtain ⟨dy, hdy, hl, rfl⟩ := mem_names_upTo.mp hu
+    rw [levelOf_def (nodup_upTo hA) (mem_upTo.mpr ⟨hdy, hl⟩), levelOf_def hA.nodup hdy]
+  · rw [levelOf_of_not_mem hS, levelOf_of_not_mem fun h => hS (names_upTo_sub h)]
+
+/-- The definitions of level at most `n` of an admissible system form an admissible system. -/
+theorem admissible_upTo (hA : Admissible ext S) : Admissible ext (upTo S n) where
+  nodup := nodup_upTo hA
+  stratified := fun d hd r hr => by
+    have e : itemLevel (levelOf ext (upTo S n)) r.2 = itemLevel (levelOf ext S) r.2 :=
+      itemLevel_congr fun y hy => levelOf_upTo hA hd (refNames_of_refls hr y hy)
+    rw [e]
+    exact hA.stratified d (mem_upTo.mp hd).1 r hr
+  cover := fun d hd => by
+    have e : itemLevel (levelOf ext (upTo S n)) d.body = itemLevel (levelOf ext S) d.body :=
+      itemLevel_congr fun y hy => levelOf_upTo hA hd hy
+    rw [e]
+    exact hA.cover d (mem_upTo.mp hd).1
+  positive := fun x y ⟨d, hd, hx, hy, g, hg, hv⟩ hr =>
+    hA.positive x y ⟨d, (mem_upTo.mp hd).1, hx, names_upTo_sub hy, g, hg, hv⟩
+      ((depReach_upTo hA hy).mp hr)
+
+/-- **MT-2, each level's model.** `M_n := model F (upTo S n)` is a model of the definitions of
+level at most `n`: it satisfies their equations at every point of the frame. -/
+theorem mt2_level_model (hA : Admissible ext S) (F : Frame N) :
+    Model F (upTo S n) (model F (upTo S n)) :=
+  mt2_interpretation (admissible_upTo hA) F
+
 end Hierarchy
 
 /-- **MT-2, Curry blocked.** A calculus sound for the semantics (whatever it derives holds in every
