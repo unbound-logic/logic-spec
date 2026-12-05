@@ -438,6 +438,10 @@ inductive PiError (N : Type) where
   (`RecordedTheorem.chained`): no derivation the checker admits gives it, so the state is not a
   valid `Σ` (A16). -/
   | unchainedTheorem (b : N)
+  /-- A cover the provider lists among the ⊆-minimal witnessed covers of a boundary of `𝔅(Σ)`
+  (`BoundaryAlgebra.covers`) that item 5's judgment (`BoundaryAlgebra.witnessed`) does not take as
+  witnessed: the two describe no one valid `Σ` (A16). -/
+  | unwitnessedCover (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)
   /-- An item of `Σ` or `Q` names, at any depth, a boundary not declared in `Σ` (item 14,
@@ -489,9 +493,11 @@ def RecordedTheorem.check (A : BoundaryAlgebra N) (t : RecordedTheorem N) : Opti
 that names a boundary not declared in `Σ` (item 14, Universe; A16). A recorded theorem is checked as
 the kernel's `recordTheorem` checks it, and its premises are reached as the proof checker reaches
 them (`RecordedTheorem.check`); its item and the items of its grounds are tracked, and checked with the
-other tracked items. -/
+other tracked items. Every cover the provider lists is judged witnessed (`unwitnessedCover`). -/
 def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := do
   if let some e := σ.theorems.findSome? (RecordedTheorem.check σ.alg) then throw e
+  if let some b := σ.alg.bounds.find? (fun b => !(σ.alg.covers b).all (σ.alg.witnessed b)) then
+    throw (.unwitnessedCover b)
   let A := σ.alg
   for o in σ.observations do
     unless memB o.b A.bounds do throw (.observationBoundary o.b)

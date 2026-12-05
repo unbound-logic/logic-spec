@@ -236,17 +236,16 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
     M₁.tru (.coll 2 P) ∧ M₁.tru (.obs 0 P) ∧ M₀.tru (.live 1 .pos C) ∧
       M₁.tru (.live 1 .pos C) := by
   obtain ⟨_, htrans, hmeet, _, _⟩ := disjointPair_laws
-  have hcov : survive₀.alg.CoversBelow 2 := by
-    unfold BoundaryAlgebra.CoversBelow
-    decide
+  have hwit : survive₀.alg.WitnessedBelow 2 := fun _ _ _ h => nomatch h
+  have hcw : survive₀.alg.CoversWitnessed := fun _ _ _ h => nomatch h
   have hclear : survive₀.alg.Clear 2 1 := by
     unfold BoundaryAlgebra.Clear
     decide
   have hx : Derivable survivePi [] (.live 1 .pos C) :=
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma survivePi []) = true by decide))
-  have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hcov two_mem
-    (noThm_chained rfl) (noThm_coversBelow rfl 2) (by decide)
+  have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hwit hcw two_mem
+    (noThm_chained rfl) (by decide)
     (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := survivePi)
     (fun r hr => (List.mem_filter.mp hr).1)
@@ -284,17 +283,16 @@ theorem nonvacuous_selective_survival_reordered {M₀ M₁ : Interp (PiAtom Nat)
     M₁.tru (.coll 2 P) ∧ M₁.tru (.obs 0 P) ∧ M₀.tru (.live 1 .pos C) ∧
       M₁.tru (.live 1 .pos C) := by
   obtain ⟨_, htrans, hmeet, _, _⟩ := disjointPair_laws
-  have hcov : reorder₀.alg.CoversBelow 2 := by
-    unfold BoundaryAlgebra.CoversBelow
-    decide
+  have hwit : reorder₀.alg.WitnessedBelow 2 := fun _ _ _ h => nomatch h
+  have hcw : reorder₀.alg.CoversWitnessed := fun _ _ _ h => nomatch h
   have hclear : reorder₀.alg.Clear 2 1 := by
     unfold BoundaryAlgebra.Clear
     decide
   have hx : Derivable reorderPi [] (.live 1 .pos C) :=
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma reorderPi []) = true by decide))
-  have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hcov two_mem
-    (noThm_chained rfl) (noThm_coversBelow rfl 2) (by decide)
+  have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hwit hcw two_mem
+    (noThm_chained rfl) (by decide)
     (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := reorderPi)
     (fun r hr => (List.mem_filter.mp hr).1)

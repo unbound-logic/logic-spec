@@ -70,6 +70,7 @@ def coverFive : BoundaryAlgebra Nat where
   handles := fun _ => []
   native := fun _ _ => false
   covers := fun b => if b = 0 then [[1, 2]] else if b = 3 then [[4, 2]] else []
+  witnessed := judgedBy fun b => if b = 0 then [[1, 2]] else if b = 3 then [[4, 2]] else []
 
 /-- `coverFive` meets the laws of items 4 and 5 that MT-5 (1) takes as hypotheses. -/
 theorem coverFive_laws :
@@ -227,6 +228,7 @@ def invalidCover : BoundaryAlgebra Nat where
   handles := fun _ => []
   native := fun _ _ => false
   covers := fun b => if b = 0 then [[1, 2]] else []
+  witnessed := judgedBy fun b => if b = 0 then [[1, 2]] else []
 
 /-- `invalidCover` meets every law that MT-5 (2) takes as a hypothesis but Validity. -/
 theorem invalidCover_laws :

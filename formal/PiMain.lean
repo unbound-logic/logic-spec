@@ -19,7 +19,7 @@ Input:
                  "handles": [{"boundary", "handles": […]}…],
                  "native": [{"boundary", "relations": […]}…],
                  "covers": [{"boundary", "cells": [[B…]…]}…],
-                 "witnessed"?: [{"boundary", "cells": [B…]}…]},  the named covers judged witnessed
+                 "witnessed"?: [{"boundary", "cells": [B…]}…]},  the covers judged witnessed
      "observations": [{"boundary", "polarity", "item", "id"?}…],     id: the baseId's number
      "incompatibilities": [{"boundary", "left", "right"}…], "collapses": [{"boundary", "item"}…],
      "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?,
@@ -29,8 +29,9 @@ Input:
      "reflections"?: [{"polarity", "item"}…]}
 
 An observation without `id` takes its position. `witnessed` answers item 5's judgment of a cover
-(`BoundaryAlgebra.witnessed`) for the covers the theorems name, in any order of cells; a cover it
-does not list is not witnessed. `reflections` gives the value of each stage-indexed reflection
+(`BoundaryAlgebra.witnessed`), in any order of cells, for every cover in `covers` and every cover a
+theorem names; a cover it does not list is not witnessed, and `evalPi` refuses a state with a cover
+in `covers` it does not list (`unwitnessedCover`). `reflections` gives the value of each stage-indexed reflection
 item (`State.reflections`), as the kernel computes it from its archived stages.
 
 Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
@@ -275,6 +276,7 @@ def errorJson : PiError String → Json
   | .theoremCoverBoundary b => err "theoremCoverBoundary" s!"a recorded theorem names a cover with {b}, outside 𝔅(Σ)"
   | .unchainedTheorem b =>
     err "unchainedTheorem" s!"a recorded theorem on {b} has a premise its boundary moves do not reach"
+  | .unwitnessedCover b => err "unwitnessedCover" s!"a cover listed for {b} is not judged witnessed"
   | .closedDomain d => err "closedDomain" s!"closure of {d}, not declared"
   | .itemBoundary d => err "itemBoundary" s!"an item names {d}, not declared"
   | .notLocallyClosed a => err "notLocallyClosed" s!"an item is not closed: {(writeItem a).compress}"

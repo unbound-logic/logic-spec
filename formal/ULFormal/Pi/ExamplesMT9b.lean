@@ -39,6 +39,7 @@ def coveredPair : BoundaryAlgebra Nat where
   handles := fun _ => []
   native := fun _ _ => false
   covers := fun b => if b = 0 then [[1, 2]] else []
+  witnessed := judgedBy fun b => if b = 0 then [[1, 2]] else []
 
 /-- The atomic cells of `coveredPair` are `1` and `2`. -/
 theorem coveredPair_cells : atomicCells coveredPair = [1, 2] := by decide

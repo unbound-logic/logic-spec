@@ -47,7 +47,9 @@
  * witnessed covers (PiModel.witnessedCovers): judging covers, and the meets that judgment and base
  * changes need, stay behind the interface (formal-lean-sealing). Where the oracle stops at an
  * ambiguous meet before it reports its covers, the kernel's witnessed covers stand in; on every
- * other state the script checks that the two agree.
+ * other state the script checks that the two agree. Each cover goes with item 5's judgment that it is
+ * witnessed, as the kernel gives it (`isWitnessedCover`); `evalPi` refuses a cover not judged witnessed
+ * (`unwitnessedCover`), the condition the Lean MT-4 (3) takes as `CoversWitnessed`.
  *
  * A state that needs an ambiguous meet is an error in the kernel and the oracle (A31). By where the
  * oracle meets it:
@@ -74,8 +76,9 @@
  * `crossingTheoremStates`, the twin of formal/ULFormal/Pi/ExamplesThm.lean, whose theorem on `K1`
  * has a premise on the disjoint `K2`. A derivation may use refl-intro, so Σ can hold stage-indexed
  * reflections, and the kernel gives each the value its judgment has at that stage. Each state goes
- * to `pieval` with its theorems, the base observations each names with their identifiers, the covers
- * each names that are witnessed, and the reflection values, read off the kernel's model (its
+ * to `pieval` with its theorems, the base observations each names with their identifiers, the
+ * minimal covers and the covers the theorems name that the kernel judges witnessed, and the
+ * reflection values, read off the kernel's model (its
  * premise-free `refl-eval` entries, on every boundary). Then
  *
  * - every theorem the kernel recorded is chained, in Lean (`RecordedTheorem.chained`, and `evalPi`
@@ -296,6 +299,15 @@ function meetOf(bs: BoundarySystem, b1: string, b2: string): Record<string, stri
   }
 }
 
+/**
+ * Item 5's judgment of each cover `pieval` reads, from the kernel (`BoundarySystem.isWitnessedCover`):
+ * `evalPi` refuses a cover in `covers` that `witnessed` does not list (`unwitnessedCover`), so a cover the
+ * kernel does not judge witnessed fails the comparison.
+ */
+function judgedCovers(bs: BoundarySystem, covers: Covers): { boundary: string; cells: string[] }[] {
+  return [...covers].flatMap(([b, cs]) => cs.filter((cells) => bs.isWitnessedCover(b, cells)).map((cells) => ({ boundary: b, cells: [...cells] })));
+}
+
 function sigmaJson(state: RandomState, covers: Covers): string {
   const bs = state.boundaries;
   const bounds = [...bs.nonEmptyBoundaries()];
@@ -314,6 +326,7 @@ function sigmaJson(state: RandomState, covers: Covers): string {
       handles: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).map((h) => h.id) })),
       native: declared.map((d) => ({ boundary: d, relations: [...relations].filter((r) => bs.hasNativeRelation(d, r)) })),
       covers: bounds.map((b) => ({ boundary: b, cells: covers.get(b) ?? [] })),
+      witnessed: judgedCovers(bs, covers),
     },
     observations: state.observations.map((o) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item })),
     incompatibilities: state.incompatibilities.map((c) => ({ boundary: c.boundary, left: c.left, right: c.right })),
@@ -694,6 +707,9 @@ function theoremSigmaJson(
   const observation = (o: ObservationRecord) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id });
   const current = state.observed.filter((o) => state.current.has(o.baseId)).map(observation);
   const named = new Map<string, { boundary: string; cells: string[] }>();
+  for (const c of judgedCovers(bs, covers)) {
+    named.set(JSON.stringify([c.boundary, ...c.cells]), c);
+  }
   for (const c of state.theorems.flatMap((t) => t.requiredCovers)) {
     if (bs.isWitnessedCover(c.boundary, c.cells)) {
       named.set(JSON.stringify([c.boundary, ...c.cells]), { boundary: c.boundary, cells: [...c.cells] });
