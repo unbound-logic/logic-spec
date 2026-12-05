@@ -115,13 +115,14 @@ function test_rules_never_reach_outside_the_program(): void {
   e.recordTheorem("B", "+", Q, "t-off", [], [{ boundary: BOT_BOUNDARY, polarity: "+", item: P }]);
   e.recordTheorem("B", "+", R, "t-gone", ["wp"]);
   e.retract("wp");
-  // Congruence items on an undeclared boundary are inert.
-  const snap = e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("Nowhere", "d1", "d2"), equiv("B", "d1", "zz")]);
+  // A congruence on an undeclared boundary is refused, not read as inert (core.md §5 item 14,
+  // Universe; audit-query-undeclared-boundary-divergence).
+  assert.throws(() => e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("B", "d1", "zz")]), /names the boundary "Nowhere"/);
+  const snap = e.evaluate([equiv("B", "d1", "zz")]);
   assert.equal(snap.hasRecord(TOP_BOUNDARY, "+", bottom()), true);
   assert.equal(snap.localStatus("B", Q), "Open");
   assert.equal(snap.localStatus("B", R), "Open");
   assert.equal(snap.localStatus("B", equiv("B", "d1", "zz")), "Open");
-  assert.equal(snap.localStatus("B", equiv("Nowhere", "d1", "d1")), "Open");
 }
 
 function test_an_instance_concluding_outside_the_universe_does_not_exist(): void {

@@ -264,47 +264,50 @@ function test_a_stage_is_stratified_by_the_items_it_tracks(): void {
 }
 
 /**
- * A member of U(Σ, Q) that quantifies over a boundary outside 𝔅(Σ) other than ⊥_B has no domain to
- * take its instances from, so an evaluation whose queries bring one in is refused, at the stage
- * evaluated. No transition puts such an item into Σ (core.md §2 item 7), so only a query can. A
- * congruence or a reflection on such a boundary, or a quantifier within a reflection's judgment, is
- * a member with no record (core.md §5 item 14, Universe).
+ * A member of U(Σ, Q) that names a boundary outside 𝔅(Σ) other than ⊥_B at any depth has no domain
+ * to take instances from and no boundary to carry a record, so an evaluation whose queries bring one
+ * in is refused, at the stage evaluated. No transition puts such an item into Σ (core.md §2 item 7),
+ * so only a query can (core.md §5 item 14, Universe).
  */
-function test_a_query_that_quantifies_over_an_undeclared_boundary_is_refused(): void {
+function test_a_query_that_names_an_undeclared_boundary_is_refused(): void {
+  // audit-query-undeclared-boundary-divergence (R39): an evaluation refuses a query member that
+  // names a boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, as the transitions refuse
+  // items: the domain of a quantifier, the boundary of a congruence and the boundary of a
+  // reflection, at any depth, the items of a reflection's judgment included.
   const b = new BoundarySystem();
   b.defineBoundary("X", { handles: [h("b")] });
   const e = new InquiryEngine(b);
   e.observePositive("X", P("b"), "wp");
   const k = e.stage;
-  const quantifying = (name: string): readonly Item[] => [
+  const naming = (name: string): readonly Item[] => [
     forall("x", name, P("x")),
     exists("x", name, P("x")),
     and(P("b"), flip(exists("x", name, P("x")))),
     forall("x", "X", P("x"), forall("y", name, P("y"))),
-  ];
-  const naming = (name: string): readonly Item[] => [
     equiv(name, "b", "b"),
     refl(1, name, "+", P("b"), 0),
     refl(1, "X", "+", forall("x", name, P("x")), 0),
     and(P("b"), flip(forall("x", "X", P("x"), equiv(name, "x", "x")))),
   ];
-  for (const item of quantifying("Nowhere")) {
-    assert.throws(() => e.evaluate([P("b"), item]), /Unknown boundary "Nowhere"/, itemKey(item));
-  }
+  const refused = (name: string, stage: number): RegExp =>
+    new RegExp(`^Error: The query names the boundary "${name}" in .*, which 𝔅\\(Σ\\) does not declare at stage ${stage} `);
   for (const item of naming("Nowhere")) {
-    const snap = e.evaluate([item]);
-    assert.equal(snap.localStatus("X", item), "Open", itemKey(item));
-    assert.equal(snap.localStatus("X", P("b")), "Grounded", itemKey(item));
+    assert.throws(() => e.evaluate([P("b"), item]), refused("Nowhere", k), itemKey(item));
+    assert.throws(() => e.evaluateAtStage(k, [item, P("b")]), refused("Nowhere", k), itemKey(item));
+    // The refusal leaves Σ as it was.
+    assert.equal(e.stage, k);
+    assert.equal(e.evaluate([P("b")]).localStatus("X", P("b")), "Grounded");
   }
-  // Dom(⊥_B) is empty, so a quantifier over ⊥_B has no instance.
-  for (const item of [...quantifying(BOT_BOUNDARY), ...naming(BOT_BOUNDARY)]) {
+  // ⊥_B keeps its reading: Dom(⊥_B) is empty, so a quantifier over it has no instance, and a
+  // congruence or a reflection on it has no record.
+  for (const item of naming(BOT_BOUNDARY)) {
     assert.equal(e.evaluate([item]).localStatus("X", item), "Open", itemKey(item));
   }
   assert.equal(e.evaluate([exists("x", TOP_BOUNDARY, P("x"))]).localStatus("X", exists("x", TOP_BOUNDARY, P("x"))), "Grounded");
-  // A boundary declared after stage k has no domain there.
+  // A boundary declared after stage k is undeclared there, and declared at the stage of its Declare.
   b.defineBoundary("Later", { handles: [h("b")] });
-  for (const item of quantifying("Later")) {
-    assert.throws(() => e.evaluateAtStage(k, [item]), /Unknown boundary "Later"/, itemKey(item));
+  for (const item of naming("Later")) {
+    assert.throws(() => e.evaluateAtStage(k, [item]), refused("Later", k), itemKey(item));
     assert.equal(e.evaluate([item]).localStatus("X", P("b")), "Grounded", itemKey(item));
   }
 }
@@ -314,4 +317,4 @@ test("each kind of feedback from a query is left out", test_each_kind_of_feedbac
 test("queried items still read Σ", test_queried_items_still_read_sigma);
 test("an ambiguous cut that would feed back needs no meet", test_an_ambiguous_cut_that_would_feed_back_needs_no_meet);
 test("a stage is stratified by the items it tracks", test_a_stage_is_stratified_by_the_items_it_tracks);
-test("a query that quantifies over an undeclared boundary is refused", test_a_query_that_quantifies_over_an_undeclared_boundary_is_refused);
+test("a query that names an undeclared boundary is refused", test_a_query_that_names_an_undeclared_boundary_is_refused);

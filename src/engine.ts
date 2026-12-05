@@ -748,8 +748,15 @@ export class InquiryEngine {
     return this.#undeclaredBoundary(items);
   }
 
-  #undeclaredBoundary(items: readonly Item[]): { readonly boundary: string; readonly item: Item } | undefined {
-    const declared = new Set(this.boundaries.nonEmptyBoundaries());
+  /**
+   * The walk behind every refusal of an undeclared boundary: the first boundary that one of `items`
+   * names outside `declared`, which is 𝔅(Σ) for the transitions and the proof checker; an
+   * evaluation passes 𝔅(Σ) of the stage it reads, with ⊥_B (core.md §5 item 14).
+   */
+  #undeclaredBoundary(
+    items: readonly Item[],
+    declared: ReadonlySet<string> = new Set(this.boundaries.nonEmptyBoundaries()),
+  ): { readonly boundary: string; readonly item: Item } | undefined {
     for (const entry of items) {
       const boundary = [...collectBoundaryRefs(entry)].find((b) => !declared.has(b));
       if (boundary !== undefined) {
@@ -1350,6 +1357,16 @@ export class InquiryEngine {
   #evaluateRecord(record: StageRecord, extraItems: readonly Item[] = []): EvaluationSnapshot {
     const bounds = record.boundarySnapshot;
     const boundaries = bounds.nonEmptyBoundaries();
+    // An evaluation is an entry point like the transitions: it refuses a query member that names a
+    // boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, at any depth (core.md §5 item 14,
+    // audit-query-undeclared-boundary-divergence). The items of Σ passed the same walk when their
+    // transitions admitted them, and boundaries are never undefined, so only Q needs it.
+    const undeclared = this.#undeclaredBoundary(extraItems, new Set([...boundaries, BOT_BOUNDARY]));
+    if (undeclared !== undefined) {
+      throw new Error(
+        `The query names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare at stage ${record.stage} (core.md §5 item 14).`,
+      );
+    }
     const universe = buildUniverse(bounds, boundaries, [
       ...trackedItemsOf(record),
       ...extraItems,
