@@ -222,4 +222,27 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   nonvacuous_live_only_while_withdraw reordered_sameMem nonvacuous_order_independent
   reflState_checked nonvacuous_reflection_value
 
+open ULFormal.Pi in
+-- MT-7 read for the transitions model: RefineBoundary, the M1 + M2 check and downstream states.
+#check_axioms BoundaryAlgebra.Grows.refl BoundaryAlgebra.Grows.trans State.tracked_sub Step.grows
+  Step.tracked_sub Step.keeps_observation Step.refinements_sub Reach.grows Reach.tracked_sub
+  Reach.refinements_sub State.refine_tracks State.refine_records Refusal.verdict_ne_admitted
+  m1m2_of_verdict
+
+open ULFormal.Pi in
+-- MT-7 (1), Non-Erasure, and the statuses it reads.
+#check_axioms pi_refuted_iff mem_instances_of_base canon_mem_univ pi_counterexample_refutes
+  pi_mt7_non_erasure refinementObligations_iff
+
+open ULFormal.Pi in
+-- MT-7 (2)–(5): the conditions the M1 + M2 check admits on.
+#check_axioms withValues_eq_none preRefusal_none linkEdge_mem linkStep_sub linkReach_mem
+  m1iRefusal_none m1iiRefusal_none m1iiiRefusal_none m1ivRefusal_none m1m2_sound
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-7 examples: the proxy refused and admitted (Corollary (a)), an honest proxy (Corollary (b)),
+-- a downstream state for (1), and a bare extensional excision.
+#check_axioms lake_refused lake_admitted honest_law_admitted honest_proxy_admitted honest_patterns
+  afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
+
 #check_all_axioms
