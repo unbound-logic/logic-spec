@@ -24,6 +24,7 @@ import ULFormal.Pi.ExamplesMT9b
 import ULFormal.Pi.Cover
 import ULFormal.Pi.MT5
 import ULFormal.Pi.ExamplesMT5
+import ULFormal.Pi.MT6
 import ULFormal.Pi.Query
 
 /-!
