@@ -26,8 +26,8 @@ Each theorem is proved for every stratified program `piOn₂ σ U₀ U`, whateve
 (`piOn₂_live_no_opposite`, `piOn₂_mt3_bot_not_live`, `piOn₂_mt3_non_explosion`), and read for
 `pi σ Q` as a corollary under its own name; `recordRules_atoms` holds of `recordRules P` for every
 program `P` whose rules are rules of some `piOn σ U`. The written proof covers a reflection value
-through `piOn₂ Σ' (univ σ []) (univ σ Q)`, whose strata are those of `Σ`, not of `Σ'`
-(`audit-reflection-reduction-strata`).
+through `piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)`, whose strata are those of `σ`, not of
+`σ.addObs extra` (`audit-reflection-reduction-strata`).
 -/
 
 namespace ULFormal.Pi
