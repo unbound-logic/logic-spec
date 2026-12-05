@@ -213,10 +213,86 @@ function test_mutual_recursion_curry_firewall_and_positive_systems(): void {
   assert.equal(acyclicNeg.ok, true);
 }
 
+/**
+ * R44 of docs/design-review.md (audit-mt2-statement, G1): a Liar through a reflection meets the
+ * reflection clause of MT-2 (1) and meets (2), and only the level clause of (1), CORE-3's "level-
+ * stratified across every referenced definition", refuses it.
+ */
+function test_level_cover_refuses_a_liar_through_a_reflection(): void {
+  const liar = { name: "X", level: 1, body: refl(0, "B", "-", ref("Y")) };
+  // The one reflection reads Y at level 0 inside X at level 1 (0 ≤ 0 < 1), and neither edge is
+  // contravariant; Y's declared level 0 is below the level 1 of its body X.
+  const g1 = checkRecursiveDefinitionSystem([liar, { name: "Y", level: 0, body: ref("X") }]);
+  assert.equal(g1.ok, false);
+  if (!g1.ok) {
+    assert.equal(g1.violation, "stratification-violation");
+    assert.match(g1.reason, /"Y" declared level 0 is below required body level 1/);
+  }
+  // Raising Y to level 1 or 2 breaks the reflection clause instead.
+  for (const level of [1, 2]) {
+    const raised = checkRecursiveDefinitionSystem([liar, { name: "Y", level, body: ref("X") }]);
+    assert.equal(raised.ok, false);
+    if (!raised.ok) {
+      assert.equal(raised.violation, "stratification-violation");
+      assert.ok(raised.reason.includes(`via Refl_0 (target level ${level})`), raised.reason);
+    }
+  }
+  // The level clause also refuses a system with no cycle.
+  const acyclic = checkRecursiveDefinitionSystem([
+    { name: "X", level: 0, body: ref("Y") },
+    { name: "Y", level: 1, body: refl(0, "B", "+", atom("A")) },
+  ]);
+  assert.equal(acyclic.ok, false);
+  if (!acyclic.ok) {
+    assert.match(acyclic.reason, /"X" declared level 0 is below required body level 1/);
+  }
+}
+
+/**
+ * R45 of docs/design-review.md (audit-mt2-statement, Q3): the kernel flags every polarity flip on a
+ * cycle, not only one that feeds a conditional or a negative position, and the domain constraint of
+ * an existential as well as of a universal.
+ */
+function test_strict_positivity_flags_every_flip_and_both_domain_constraints(): void {
+  const z = atom("MoonIsCheese");
+  const a = atom("A");
+  const refused = (defs: Parameters<typeof checkRecursiveDefinitionSystem>[0], violation: string): void => {
+    const r = checkRecursiveDefinitionSystem(defs);
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.equal(r.violation, violation);
+  };
+  refused([{ name: "K", level: 0, body: flip(ref("K")) }], "polarity-flip");
+  refused([{ name: "K", level: 0, body: flip(flip(ref("K"))) }], "polarity-flip");
+  refused([{ name: "K", level: 0, body: or(a, flip(ref("K"))) }], "polarity-flip");
+  refused(
+    [
+      { name: "X", level: 0, body: flip(ref("Y")) },
+      { name: "Y", level: 0, body: ref("X") },
+    ],
+    "polarity-flip",
+  );
+  refused([{ name: "K", level: 0, body: forall("y", "B", z, ref("K")) }], "boundary-promotion");
+  refused([{ name: "K", level: 0, body: exists("y", "B", z, ref("K")) }], "boundary-promotion");
+  // A quantifier body is no domain constraint, and a contravariant edge on no cycle is admitted.
+  assert.equal(checkRecursiveDefinitionSystem([{ name: "K", level: 0, body: exists("y", "B", ref("K")) }]).ok, true);
+  assert.equal(
+    checkRecursiveDefinitionSystem([
+      { name: "X", level: 0, body: implies(ref("Y"), z) },
+      { name: "Y", level: 0, body: a },
+    ]).ok,
+    true,
+  );
+}
+
 test("role-indexed atomic items and reserved forms", test_role_indexed_atomic_items_and_reserved_forms);
 test("compound items and structural impossibility shorthand", test_compound_items_and_structural_impossibility_shorthand);
 test("Curry firewall blocks all four vectors and allows cross-stage reflection", test_curry_firewall_blocks_all_four_vectors_and_allows_cross_stage);
 test(
   "mutual recursion Curry firewall and positive definition systems",
   test_mutual_recursion_curry_firewall_and_positive_systems,
+);
+test("the level cover refuses a Liar through a reflection", test_level_cover_refuses_a_liar_through_a_reflection);
+test(
+  "strict positivity flags every flip and both domain constraints",
+  test_strict_positivity_flags_every_flip_and_both_domain_constraints,
 );
