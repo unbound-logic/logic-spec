@@ -21,6 +21,8 @@
  * ground it requires observed. Every rule kind of `ProofNode` but
  * ex-falso-bottom has a template. Ex-falso-bottom lies outside UL-Core: `exFalsoRefused` builds a
  * derivation that uses it, which the checker verifies under UL-Intuitionistic and does not admit.
+ * `everyKindTheoremStates` admits one fixed derivation for each rule kind of UL-Core, each in a state
+ * of its own, so that every kind is used whatever the number of random states.
  */
 
 import { BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
@@ -633,6 +635,118 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
     observe(g.boundary, g.polarity === "+" ? "-" : "+", g.item);
   }
   return state;
+}
+
+/** What a planted derivation may use: a base observation of `+item` on `boundary`, cited by name; a fresh identifier; the engine's current stage. */
+type Plant = {
+  readonly base: (boundary: string, item: Item) => ProofNode;
+  readonly fresh: (prefix: string) => string;
+  readonly stage: () => number;
+};
+
+/** ∀(x : H) (R(x) → R(x)) on B, through an eigenvariable and a discharged assumption. */
+const plantedIdentity = ({ fresh }: Plant): ProofNode => {
+  const e = fresh("e");
+  const a = fresh("a");
+  return {
+    kind: "forall-intro",
+    boundary: "B",
+    variable: "x",
+    domain: "H",
+    eigenvar: e,
+    templateBody: implies(r("x"), r("x")),
+    body: { kind: "implies-intro", boundary: "B", assumptionId: a, antecedent: r(e), body: { kind: "assume", assumptionId: a, boundary: "B" } },
+  };
+};
+
+/** ∃(x : H) R(x) on H, from +R(h1) on H. */
+const plantedExists = ({ base }: Plant): ProofNode => ({ kind: "exists-intro", witnessTerm: "h1", variable: "x", domain: "H", templateBody: r("x"), witnessProof: base("H", r("h1")) });
+
+/**
+ * One derivation for each rule kind of UL-Core, using that kind. Together they take every boundary
+ * move of the checker: the same boundary, a boundary weakened to, the meet LM of L and M
+ * (implies-elim, and-intro), and the cells of the cover of K (cover-glue, or-cover-intro).
+ */
+const PLANTED: Record<Exclude<ProofNode["kind"], "ex-falso-bottom">, (plant: Plant) => ProofNode> = {
+  "live-ground": ({ base }) => base("B", P),
+  assume: ({ fresh }) => {
+    const a = fresh("a");
+    return { kind: "implies-intro", boundary: "B", assumptionId: a, antecedent: C, body: { kind: "assume", assumptionId: a, boundary: "B" } };
+  },
+  "weaken-boundary": ({ base }) => ({ kind: "weaken-boundary", proof: base("B", P), toBoundary: "H" }),
+  "implies-intro": ({ base, fresh }) => ({ kind: "implies-intro", boundary: "B", assumptionId: fresh("a"), antecedent: C, body: base("B", P) }),
+  "implies-elim": ({ base, fresh }) => ({
+    kind: "implies-elim",
+    premise: base("L", P),
+    conditional: { kind: "implies-intro", boundary: "M", assumptionId: fresh("a"), antecedent: P, body: base("M", Q) },
+  }),
+  "and-intro": ({ base }) => ({ kind: "and-intro", left: base("L", P), right: base("M", Q) }),
+  "and-elim": ({ base }) => ({ kind: "and-elim", pair: { kind: "and-intro", left: base("B", P), right: base("B", Q) }, side: "left" }),
+  "or-intro": ({ base }) => ({ kind: "or-intro", witness: base("B", P), side: "left", other: C }),
+  "or-cover-intro": ({ base }) => ({
+    kind: "or-cover-intro",
+    boundary: "K",
+    left: P,
+    right: C,
+    cellProofs: [
+      { cell: "K1", proof: base("K1", P) },
+      { cell: "K2", proof: base("K2", C) },
+    ],
+  }),
+  "or-elim": ({ base, fresh }) => {
+    const q = base("B", Q);
+    return { kind: "or-elim", disjunction: { kind: "or-intro", witness: base("B", P), side: "left", other: C }, leftAssumpId: fresh("a"), leftBranch: q, rightAssumpId: fresh("a"), rightBranch: q };
+  },
+  "cover-glue": ({ base }) => ({
+    kind: "cover-glue",
+    boundary: "K",
+    item: P,
+    cellProofs: [
+      { cell: "K1", proof: base("K1", P) },
+      { cell: "K2", proof: base("K2", P) },
+    ],
+  }),
+  "forall-intro": plantedIdentity,
+  "forall-elim": (plant) => ({ kind: "forall-elim", universal: plantedIdentity(plant), term: "h1" }),
+  "exists-intro": plantedExists,
+  "exists-elim": (plant) => ({
+    kind: "exists-elim",
+    existential: plantedExists(plant),
+    witnessVar: plant.fresh("v"),
+    assumptionId: plant.fresh("a"),
+    body: { kind: "weaken-boundary", proof: plant.base("B", P), toBoundary: "H" },
+  }),
+  "flip-intro": ({ base }) => ({ kind: "flip-intro", inner: base("B", P) }),
+  "flip-elim": ({ base }) => ({ kind: "flip-elim", inner: { kind: "flip-intro", inner: base("B", P) } }),
+  "equiv-refl": () => ({ kind: "equiv-refl", boundary: "B", term: "h1" }),
+  "equiv-subst": ({ base }) => ({ kind: "equiv-subst", equivProof: { kind: "equiv-refl", boundary: "H", term: "h1" }, targetProof: base("H", r("h1")), direction: "left-to-right" }),
+  "refl-intro": ({ base, stage }) => {
+    base("B", P);
+    return { kind: "refl-intro", boundary: "B", reflItem: refl(0, "B", "+", P, stage() - 1) };
+  },
+};
+
+/**
+ * For each rule kind of UL-Core, a state of the theorem world holding one admitted derivation that
+ * uses it (`PLANTED`), over the base observations it cites. Each kind has a state of its own, so
+ * that each evaluation stays small. Throws if the checker refuses one, naming its kind.
+ */
+export function everyKindTheoremStates(): { readonly kind: string; readonly state: TheoremState }[] {
+  return Object.entries(PLANTED).map(([kind, plant]) => {
+    const state = emptyTheoremState();
+    const base = (boundary: string, item: Item): ProofNode => {
+      const baseId = observeIn(state, boundary, "+", item);
+      if (baseId === undefined) {
+        throw new Error(`the theorem world refuses +${alphaKey(item)} on ${boundary}`);
+      }
+      return { kind: "live-ground", boundary, polarity: "+", item, baseId };
+    };
+    const proof = plant({ base, fresh: (prefix) => freshIn(state, prefix), stage: () => state.engine.stage });
+    if (admitIn(state, proof) === undefined) {
+      throw new Error(`the checker refuses the planted derivation for ${kind}`);
+    }
+    return { kind, state };
+  });
 }
 
 /**
