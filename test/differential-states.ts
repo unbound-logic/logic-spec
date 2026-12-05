@@ -33,6 +33,7 @@ import {
   forall,
   implies,
   or,
+  refl,
   substituteHandle,
   type Item,
   type Polarity,
@@ -641,6 +642,52 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     ambiguous: topology === "ambiguous-diamond",
     queryCycle,
   };
+}
+
+/**
+ * Queries that name `name`, a boundary outside 𝔅(Σ), one for each kind of reference that item 14
+ * refuses (audit-query-undeclared-boundary-divergence): the subscript of `≈`, the domain of a
+ * universal and of an existential, a domain constraint, the boundary of a reflection, and a
+ * boundary inside a reflection's judgment. Each is set inside zero to two compounds drawn from the
+ * items the state observes, `~` and quantifiers over declared boundaries, so the name sits at a
+ * random depth.
+ */
+export function undeclaredBoundaryQueries(rng: Rng, state: RandomState, name = "Undeclared"): Item[] {
+  const declared = [...state.boundaries.nonEmptyBoundaries()];
+  assert.ok(!declared.includes(name), `the boundary ${name} is not declared`);
+  const handles = state.boundaries.handlesOf(TOP_BOUNDARY).map((h) => h.id);
+  const p = (term: string): Item => atom("P", [{ role: "arg", handle: term }]);
+  const items = state.observations.map((o) => o.item);
+  const other = (): Item => (items.length > 0 ? rng.pick(items) : atom(rng.pick(NULLARY)));
+  const wrap = (item: Item, depth: number): Item => {
+    if (depth === 0) {
+      return item;
+    }
+    const inner = wrap(item, depth - 1);
+    switch (rng.int(0, 5)) {
+      case 0:
+        return flip(inner);
+      case 1:
+        return and(other(), inner);
+      case 2:
+        return or(inner, other());
+      case 3:
+        return implies(other(), inner);
+      case 4:
+        return implies(inner, other());
+      default:
+        return rng.bool() ? exists("z", rng.pick(declared), inner) : forall("z", rng.pick(declared), inner);
+    }
+  };
+  const planted: Item[] = [
+    handles.length > 0 ? equiv(name, rng.pick(handles), rng.pick(handles)) : exists("x", TOP_BOUNDARY, equiv(name, "x", "x")),
+    forall("x", name, p("x")),
+    exists("x", name, p("x")),
+    forall("x", rng.pick(declared), p("x"), equiv(name, "x", "x")),
+    refl(1, name, rng.pick(["+", "-"] as const), other(), 0),
+    refl(1, rng.pick(declared), "+", exists("x", name, p("x")), 0),
+  ];
+  return planted.map((item) => wrap(item, rng.int(0, 2)));
 }
 
 /** A suite of seeded states: its seeds derive from `id`, `count` of them unless scaled. */

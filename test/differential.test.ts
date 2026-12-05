@@ -18,7 +18,9 @@
  * Where a meet the program needs is ambiguous, both must report an error (core.md §5 item 14,
  * Role); where no rule needs it, both must evaluate. Whatever handles the items name, the kernel must
  * also be query-conservative (item 14), which the states of the undetermined suite that plant R32's
- * shape put to the test (audit-query-conservativity-cycles).
+ * shape put to the test (audit-query-conservativity-cycles). On the first states of each suite, a
+ * query that names a boundary outside 𝔅(Σ), by each kind of reference, must be refused by both
+ * (item 14, Universe; audit-query-undeclared-boundary-divergence).
  * Recorded theorems and reflection values are not generated, since the oracle omits those two
  * rows (AMBIGUITIES.md A15).
  *
@@ -43,6 +45,7 @@ import {
   Rng,
   SUITES,
   suiteSeeds,
+  undeclaredBoundaryQueries,
   UNDETERMINED_SUITE,
   type Profile,
   type RandomState,
@@ -424,6 +427,48 @@ function test_differential_query_conservativity_seeds(): void {
   assert.equal(coverage.queryConservative, 10, "every replayed state is checked for query conservativity");
 }
 
+/**
+ * audit-query-undeclared-boundary-divergence (R39): on the first ten states of each suite, a query
+ * that names a boundary outside 𝔅(Σ) at a random depth, by each kind of reference item 14 refuses,
+ * is refused by the kernel and by the oracle alike, beside the state's own queries or alone, and
+ * the kernel's refusal leaves Σ as it was.
+ */
+function test_differential_undeclared_boundary_queries(): void {
+  let refused = 0;
+  let planted = 0;
+  for (const suite of [...Object.values(SUITES), ALPHA_SUITE, UNDETERMINED_SUITE]) {
+    for (const seed of suiteSeeds(suite.id, 10).seeds) {
+      const ctx = `[suite=${suite.name} seed=${seed}]`;
+      const state = randomState(new Rng(seed), suite.profile);
+      const stage = state.engine.stage;
+      for (const item of undeclaredBoundaryQueries(new Rng(seed ^ 0x5bd1e995), state)) {
+        planted += 1;
+        for (const queries of [[...state.queries, item], [item]]) {
+          const label = `${ctx} ${itemKey(item)}`;
+          assert.throws(() => state.engine.evaluate(queries), /names the boundary "Undeclared"/, `${label}: kernel`);
+          assert.throws(
+            () =>
+              evaluatePi({
+                boundaries: state.boundaries,
+                observations: state.observations,
+                incompatibilities: state.incompatibilities,
+                collapses: state.collapses,
+                closedDomains: state.closedDomains,
+                queries,
+                historyItems: state.historyItems,
+              }),
+            /names the boundary "Undeclared"/,
+            `${label}: oracle`,
+          );
+          assert.equal(state.engine.stage, stage, `${label}: Σ is unchanged`);
+          refused += 1;
+        }
+      }
+    }
+  }
+  assert.equal(refused, 2 * planted, "every planted query is refused by both, with and without the state's queries");
+}
+
 test("differential: general random states", test_differential_general_states);
 test("differential: conflict-heavy random states", test_differential_conflict_heavy_states);
 test(
@@ -433,3 +478,4 @@ test(
 test("differential: items spelled with different bound variables", test_differential_alpha_variant_states);
 test("differential: states with negation cycles", test_differential_undetermined_states);
 test("differential: the states that broke query conservativity", test_differential_query_conservativity_seeds);
+test("differential: queries that name an undeclared boundary", test_differential_undeclared_boundary_queries);
