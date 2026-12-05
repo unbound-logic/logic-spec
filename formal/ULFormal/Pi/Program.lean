@@ -364,8 +364,8 @@ inductive PiError (N : Type) where
   | collapseBoundary (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)
-  /-- An item of `U(Σ, Q)` quantifies over, or relates by `≈` on, a boundary not declared in
-  `Σ`. -/
+  /-- An item of `Σ` or `Q` names, at any depth, a boundary not declared in `Σ` (item 14,
+  Universe; A16). -/
   | itemBoundary (d : N)
   /-- An item of `Σ` or `Q` with a variable not bound by an enclosing quantifier. -/
   | notLocallyClosed (a : Item N)
@@ -381,15 +381,26 @@ inductive PiError (N : Type) where
   | ambiguousMeet (cuts : List (AmbiguousCut N))
   deriving Repr
 
-/-- The boundary an item of `U(Σ, Q)` needs declared: the domain of a quantifier, the subscript of
-`≈`. -/
-def Item.needsBoundary : Item N → Option N
-  | .quant _ d _ => some d
-  | .quantC _ d _ _ => some d
-  | .equiv d _ _ => some d
-  | _ => none
+/-- The boundaries an item names at any depth: the subscript of `≈`, the domain of a quantifier,
+the boundary of a reflection, and those that its sub-items name, the body and the constraint of a
+quantifier and the target of a reflection included. Every member of `univ σ Q` names only
+boundaries that an item of `Σ` or `Q` names, since instances and congruence rewrites put handles,
+not boundaries, in place of terms. -/
+def Item.boundaries : Item N → List N
+  | .atom _ _ => []
+  | .bot => []
+  | .equiv d _ _ => [d]
+  | .flip a => a.boundaries
+  | .and a c => a.boundaries ++ c.boundaries
+  | .or a c => a.boundaries ++ c.boundaries
+  | .imp a c => a.boundaries ++ c.boundaries
+  | .quant _ d body => d :: body.boundaries
+  | .quantC _ d body δ => d :: (body.boundaries ++ δ.boundaries)
+  | .refl _ _ b _ t => b :: t.boundaries
+  | .ref _ => []
 
-/-- Rejects a state that is not a valid `Σ` (A16) or has an item that is not closed. -/
+/-- Rejects a state that is not a valid `Σ` (A16), has an item that is not closed, or has an item
+that names a boundary not declared in `Σ` (item 14, Universe; A16). -/
 def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := do
   let A := σ.alg
   for o in σ.observations do
@@ -403,6 +414,9 @@ def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := d
     unless A.declared d do throw (.closedDomain d)
   for a in σ.tracked ++ Q do
     unless a.lcAt 0 do throw (.notLocallyClosed a)
+  for a in σ.tracked ++ Q do
+    for d in a.boundaries do
+      unless A.declared d do throw (.itemBoundary d)
 
 /-- The Scoped Cut instances over ambiguous pairs whose `Live` premises are both in `G`. -/
 def firingCuts (A : BoundaryAlgebra N) (U₀ U : List (Item N)) (G : List (PiAtom N)) :
@@ -423,13 +437,11 @@ def checkPi (σ : State N) (Q : List (Item N)) (U₀ U : List (Item N)) (P : Pro
       | _ => pure ()
   unless subB (growU A A.allHandles U₀) U₀ do throw .notConverged
   unless subB (growU A A.allHandles U) U do throw .notConverged
-  for a in U do
-    for d in a.needsBoundary.toList do
-      unless A.declared d do throw (.itemBoundary d)
   let cuts := firingCuts A U₀ U (gamma P [])
   unless cuts.isEmpty do throw (.ambiguousMeet cuts)
 
-/-- The checked `Π(Σ)`: an error for an invalid state, for a known overlap of two boundaries of
+/-- The checked `Π(Σ)`: an error for an invalid state or an item of `Σ` or `Q` that names a
+boundary not declared in `Σ`, for a known overlap of two boundaries of
 `𝔅(Σ)` at a meet outside it, for a universe `U(Σ, Q)` or a lower stratum `U(Σ, ∅)` that did not
 close within its fuel, or for the Scoped Cut instances over ambiguous pairs whose `Live` premises
 are both true in `Γ(∅)` (item 14, Role; A31, A40); otherwise `pi σ Q` (`evalPi_ok`).
