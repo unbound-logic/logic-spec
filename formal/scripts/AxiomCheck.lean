@@ -85,7 +85,8 @@ open ULFormal.Pi in
 -- MT-1 read for Π(Σ), and evalPi returning pi σ Q.
 #check_axioms pi_mt1_wfm_exists_unique pi_mt1_alternating_fixpoint pi_mt1_iteration_bound
   pi_mt1_cycle_false pi_mt1_underivable_false piOn_neg_obs pi_obs_false pi_mt1_collision_free
-  evalPi_ok
+  evalPi_ok piOn₂_mt1_wfm_exists_unique piOn₂_mt1_alternating_fixpoint piOn₂_mt1_iteration_bound
+  piOn₂_mt1_cycle_false piOn₂_mt1_underivable_false piOn₂_mt1_obs_false piOn₂_mt1_collision_free
 
 open ULFormal.Pi in
 -- The premise-free rules of Π(Σ), the facts MT-1 (2) derives from.
@@ -102,7 +103,7 @@ open ULFormal.Pi in
 -- MT-3 read for Π(Σ): non-explosion and non-witnessing of ⊥.
 #check_axioms pi_mt3_non_explosion recordRules_atoms pi_mt3_bot_not_live pi_live_no_opposite
   pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls piOn₂_record_of_live
-  derivable_recordRules
+  derivable_recordRules piOn₂_live_no_opposite piOn₂_mt3_bot_not_live piOn₂_mt3_non_explosion
 
 open ULFormal ULFormal.Pi in
 -- U(Σ, Q), Π(Σ) and the well-founded model depend only on members.
@@ -116,6 +117,8 @@ open ULFormal.Pi in
 -- MT-4 (1) and (2) read for Π(Σ): boundary flow and disjoint boundaries.
 #check_axioms piOn_pos_flow instances_flowsIn Flow.related pi_premise_meets
   pi_mt4_no_premise_on_disjoint pi_mt4_zero_leakage pi_mt4_local_non_obstruction
+  piOn₂_premise_meets piOn₂_mt4_no_premise_on_disjoint piOn₂_mt4_zero_leakage
+  piOn₂_mt4_local_non_obstruction
 
 open ULFormal.Pi in
 -- MT-4 (3) read for Π(Σ): locality and selective survival.
