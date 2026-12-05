@@ -403,6 +403,22 @@ function test_a_directly_registered_cover_takes_an_unused_identifier(): void {
   b.defineBoundary("Later", { parents: ["C1"] });
   assert.equal(e.constraintKind("c9"), "cover");
   assert.equal(e.evaluate([P]).isLive("X", "+", P), true);
+  // A refused Declare claims no identifier: a fresh cover registered before one that reuses an
+  // identifier is not recorded, so once both are withdrawn its identifier is free for a constraint.
+  {
+    const { b, e } = setup();
+    e.addIncompatibility("X", Q, atom("Z"), "c7");
+    const stage = e.stage;
+    b.registerCover("X", ["C1", "C2"], "fresh");
+    b.registerCover("X", ["C1", "C2"], "c7");
+    assert.throws(() => e.evaluate([P]), reused);
+    b.withdrawCover("c7");
+    b.withdrawCover("fresh");
+    assert.equal(e.constraintKind("fresh"), undefined);
+    assert.equal(e.addIncompatibility("X", Q, atom("W"), "fresh"), "fresh");
+    assert.equal(e.constraintKind("fresh"), "incompatibility");
+    assert.equal(e.stage, stage + 2);
+  }
 }
 
 function test_monotone_declare_refuses_revocation(): void {
