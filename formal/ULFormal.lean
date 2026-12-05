@@ -28,6 +28,7 @@ import ULFormal.Pi.MT6
 import ULFormal.Pi.ExamplesMT6
 import ULFormal.Pi.MT8b
 import ULFormal.Pi.ExamplesThm
+import ULFormal.Pi.Refine
 import ULFormal.Pi.Query
 
 /-!
