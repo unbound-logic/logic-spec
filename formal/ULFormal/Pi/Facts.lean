@@ -92,6 +92,10 @@ inductive FactSource (σ : State N) : Inst N → Prop
   /-- `∃` exclusion over a closed domain `D ≠ ⊥_B` with `Dom(D)` empty. -/
   | vacuousEx {b d : N} {a : Item N} : a.quantOver = some (.ex, d) → d ∈ σ.closed →
       d ≠ σ.alg.bot → σ.alg.handles d = [] → FactSource σ ⟨b, .neg, a, []⟩
+  /-- Theorem: a recorded theorem in force that names no base observation and requires no ground,
+  such as one whose derivation discharges every assumption it makes. -/
+  | thm {t : RecordedTheorem N} : t ∈ σ.theorems → t.inForce σ = true → t.prems = [] →
+      FactSource σ ⟨t.b, t.p, t.item.canon, []⟩
 
 variable {σ : State N} {U : List (Item N)}
 
@@ -159,12 +163,10 @@ theorem mem_cond {α : Type} {x : α} {c : Bool} {l₁ l₂ : List α} :
 local macro "each_absurd" : tactic =>
   `(tactic| exact absurd (vacuous_each (by assumption)) (List.cons_ne_nil _ _))
 
-omit [DecidableEq N] in
 theorem baseInsts_fact {i : Inst N} (hi : i ∈ baseInsts σ) : FactSource σ i := by
   obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hi
   exact .base ho
 
-omit [DecidableEq N] in
 theorem structuralInsts_fact {i : Inst N} (hi : i ∈ structuralInsts σ) : FactSource σ i := by
   rcases List.mem_append.mp hi with hi | hi
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hi
@@ -315,15 +317,23 @@ theorem shapeInsts_fact {a : Item N} {i : Inst N} (hi : i ∈ shapeInsts σ U a)
     exact .inl (quant_fact rfl List.map_eq_nil_iff.mp hi hv)
   | _ => simp [shapeInsts] at hi
 
+theorem thmInsts_fact {i : Inst N} (hi : i ∈ thmInsts σ) (hv : i.Vacuous) : FactSource σ i := by
+  obtain ⟨t, ht, hf, rfl⟩ := mem_thmInsts.mp hi
+  have h0 : t.prems = [] := vacuous_each hv
+  have h := FactSource.thm ht hf h0
+  unfold RecordedTheorem.inst
+  rw [h0]
+  exact h
+
 /-- **The instances of item 14 with no requirement.** An instance of `Π(Σ)` over `U` some choice of
-whose alternatives has no premise comes from Base, Structural, or `∀` generic or `∃` exclusion over
-a closed domain with an empty `Dom` (`FactSource`), or else from `∨` by cover or Cover-Gluing
-over an empty witnessed cover of its boundary. -/
+whose alternatives has no premise comes from Base, Structural, `∀` generic or `∃` exclusion over a
+closed domain with an empty `Dom`, or a recorded theorem with no premise (`FactSource`), or else
+from `∨` by cover or Cover-Gluing over an empty witnessed cover of its boundary. -/
 theorem instances_fact {i : Inst N} (hi : i ∈ instances σ U) (hv : i.Vacuous) :
     FactSource σ i ∨ [] ∈ σ.alg.covers i.b := by
   unfold instances at hi
   simp only [List.mem_append, List.mem_flatMap] at hi
-  rcases hi with (((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi
+  rcases hi with ((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi
   · exact .inl (baseInsts_fact hi)
   · exact .inl (structuralInsts_fact hi)
   · exact (heredityInsts_not_vacuous hi hv).elim
@@ -331,6 +341,7 @@ theorem instances_fact {i : Inst N} (hi : i ∈ instances σ U) (hv : i.Vacuous)
   · exact (incompInsts_not_vacuous hi hv).elim
   · exact .inl (equivInsts_fact hi hv)
   · exact gluingInsts_fact hi hv
+  · exact .inl (thmInsts_fact hi hv)
 
 /-- **The premise-free rules of `Π(Σ)`.** A rule of `piOn σ U` with no positive premise is the
 `rec` or the `live` rule, with no premise, of an instance whose conclusion lies in `𝔅(Σ) × U` and

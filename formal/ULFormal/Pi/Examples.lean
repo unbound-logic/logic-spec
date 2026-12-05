@@ -88,7 +88,7 @@ def mkState (alg : BoundaryAlgebra Nat) (obs : List (Observation Nat))
 /-! ## A symmetric conflict -/
 
 /-- `+P` and `+C` on `⊤_B` with `P ⊥ C`. -/
-def symmetric : State Nat := mkState topOnly [⟨0, .pos, P⟩, ⟨0, .pos, C⟩] [⟨0, P, C⟩] []
+def symmetric : State Nat := mkState topOnly [⟨0, .pos, P, 0⟩, ⟨0, .pos, C, 0⟩] [⟨0, P, C⟩] []
 
 theorem symmetric_checked : (evalPi symmetric []).isOk = true := by decide
 
@@ -108,7 +108,7 @@ theorem symmetric_undetermined {M : Interp (PiAtom Nat)} (hM : IsWFM (pi symmetr
 /-! ## Downward heredity obstructs upward -/
 
 /-- `+P` on `⊤_B` and `-P` on boundary `1 ⊑ ⊤_B`. -/
-def inherited : State Nat := mkState threeBounds [⟨0, .pos, P⟩, ⟨1, .neg, P⟩] [] []
+def inherited : State Nat := mkState threeBounds [⟨0, .pos, P, 0⟩, ⟨1, .neg, P, 0⟩] [] []
 
 theorem inherited_checked : (evalPi inherited []).isOk = true := by decide
 
@@ -128,7 +128,7 @@ theorem inherited_quarantined {M : Interp (PiAtom Nat)} (hM : IsWFM (pi inherite
 
 /-- `+R(r: 5)` and `+R(r: 6)` on `⊤_B`, `CloseDomain(⊤_B)`, and the query `∀(x : ⊤_B) R(r: x)`. -/
 def closedAll : State Nat :=
-  mkState threeBounds [⟨0, .pos, .atom 3 [(4, .fvar 5)]⟩, ⟨0, .pos, .atom 3 [(4, .fvar 6)]⟩] [] [0]
+  mkState threeBounds [⟨0, .pos, .atom 3 [(4, .fvar 5)], 0⟩, ⟨0, .pos, .atom 3 [(4, .fvar 6)], 1⟩] [] [0]
 
 theorem closedAll_checked : (evalPi closedAll [allR]).isOk = true := by decide
 
@@ -139,14 +139,14 @@ theorem closedAll_values :
 /-! ## Two names for one bound variable -/
 
 /-- `+∀(x : ⊤_B) R(r: x)` and `-∀(y : ⊤_B) R(r: y)` on `⊤_B`. -/
-def alphaVariants : State Nat := mkState topOnly [⟨0, .pos, allR⟩, ⟨0, .neg, allR'⟩] [] []
+def alphaVariants : State Nat := mkState topOnly [⟨0, .pos, allR, 0⟩, ⟨0, .neg, allR', 0⟩] [] []
 
 theorem alphaVariants_collide : wfsValue (pi alphaVariants []) (.coll 0 allR) = .tt := by decide
 
 /-! ## Ambiguous meets -/
 
 /-- `+P` on boundary `1` and `+(P → C)` on boundary `2`, whose meet is ambiguous. -/
-def ambiguousCut : State Nat := mkState threeBounds [⟨1, .pos, P⟩, ⟨2, .pos, .imp P C⟩] [] []
+def ambiguousCut : State Nat := mkState threeBounds [⟨1, .pos, P, 0⟩, ⟨2, .pos, .imp P C, 0⟩] [] []
 
 /-- Whether `evalPi` reports a Scoped Cut over an ambiguous pair, from `b1` to `b2`. -/
 def ambiguousAt (b1 b2 : Nat) : Except (PiError Nat) (Program (PiAtom Nat)) → Bool
@@ -157,7 +157,7 @@ theorem ambiguousCut_error : ambiguousAt 1 2 (evalPi ambiguousCut []) = true := 
 
 /-- The same pair with `P → C` only queried: the instance can never fire, so the meet is not
 needed. -/
-def ambiguousUnused : State Nat := mkState threeBounds [⟨1, .pos, P⟩] [] []
+def ambiguousUnused : State Nat := mkState threeBounds [⟨1, .pos, P, 0⟩] [] []
 
 theorem ambiguousUnused_checked : (evalPi ambiguousUnused [.imp P C]).isOk = true := by decide
 
@@ -205,7 +205,7 @@ theorem nonvacuous_coll :
 /-! ## Non-vacuity of the MT-1 readings -/
 
 /-- `+(P → C)` and `+(C → P)` on `⊤_B`, and nothing else. -/
-def cycle : State Nat := mkState topOnly [⟨0, .pos, .imp P C⟩, ⟨0, .pos, .imp C P⟩] [] []
+def cycle : State Nat := mkState topOnly [⟨0, .pos, .imp P C, 0⟩, ⟨0, .pos, .imp C P, 0⟩] [] []
 
 theorem cycle_checked : (evalPi cycle []).isOk = true := by decide
 

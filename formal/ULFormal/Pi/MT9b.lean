@@ -17,8 +17,9 @@ four things of `Σ`:
 3. **Congruence** (`CellValuations`): the pairs related by `≈_D` under `v₀ c` form a symmetric,
    transitive relation; when `c ⊑ D` it is reflexive on `Dom(D)`, and substitutive in every
    relation native to `D` when `c` lies below a boundary `B ⊑ D` of `𝔅(Σ)`.
-4. **Agreement on every boundary** (`Agrees`): every base observation, incompatibility and
-   structural collapse in force on a boundary `B` agrees with `v^c` on every cell `c ⊑ B`.
+4. **Agreement on every boundary** (`Agrees`): every base observation, incompatibility,
+   structural collapse and recorded theorem in force on a boundary `B` agrees with `v^c` on every
+   cell `c ⊑ B`.
 
 Under the laws `TransOn` and `MeetBelow` of item 4, it concludes, for the well-founded model of
 `Π(Σ)` over any universe:
@@ -118,9 +119,9 @@ structure CellValuations (A : BoundaryAlgebra N) (cells : List N) (v₀ : N → 
     ∀ rel, A.native d rel = true → ∀ t u roles rs, v₀ c (.equiv d t u) = true →
       rs ∈ oneReplacements t u roles → v₀ c (.atom rel rs) = v₀ c (.atom rel roles)
 
-/-- Hypothesis 4 of MT-9b, **Agreement on every boundary**: every base observation, incompatibility
-and structural collapse in force on a boundary `B` agrees with `v^c` on every cell `c ⊑ B`. An
-incompatibility lies on a boundary of `𝔅(Σ)`, as `checkState` requires. -/
+/-- Hypothesis 4 of MT-9b, **Agreement on every boundary**: every base observation, incompatibility,
+structural collapse and recorded theorem in force on a boundary `B` agrees with `v^c` on every cell
+`c ⊑ B`. An incompatibility lies on a boundary of `𝔅(Σ)`, as `checkState` requires. -/
 structure Agrees (σ : State N) (cells : List N) (v₀ : N → Item N → Bool) : Prop where
   obs : ∀ o ∈ σ.observations, ∀ c ∈ cells, σ.alg.refines c o.b = true →
     cellVal σ.alg v₀ c o.item = o.p.toBool
@@ -128,6 +129,8 @@ structure Agrees (σ : State N) (cells : List N) (v₀ : N → Item N → Bool) 
     σ.alg.refines c i.b = true → cellVal σ.alg v₀ c i.left = false ∨ cellVal σ.alg v₀ c i.right = false
   coll : ∀ k ∈ σ.collapses, ∀ c ∈ cells, σ.alg.refines c k.b = true →
     cellVal σ.alg v₀ c k.item = false
+  thm : ∀ t ∈ σ.theorems, t.inForce σ = true → ∀ c ∈ cells, σ.alg.refines c t.b = true →
+    cellVal σ.alg v₀ c t.item = t.p.toBool
 
 /-! ## Values of the items the rules build -/
 
@@ -595,7 +598,7 @@ theorem instances_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {i : Inst N} (hi : i ∈ instances σ U) : Inst.Sound σ.alg cells v₀ i := by
   unfold instances at hi
   simp only [List.mem_append, List.mem_flatMap] at hi
-  rcases hi with (((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi
+  rcases hi with ((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi
   -- Base.
   · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hi
     refine sound_nil fun _ c hc hcb => ?_
@@ -670,6 +673,12 @@ theorem instances_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
       obtain ⟨alt, halt, hall⟩ := hreq _ (List.mem_map_of_mem hc')
       rw [List.mem_singleton.mp halt] at hall
       exact hall _ (List.mem_singleton_self _) c hc hcc'
+  -- Theorem: a recorded theorem in force agrees on every cell below its boundary.
+  · obtain ⟨t, ht, hf, rfl⟩ := mem_thmInsts.mp hi
+    intro _ _ c hc hcb
+    show cellVal σ.alg v₀ c t.item.canon = t.p.toBool
+    rw [cellVal_canon (hval.perm c hc)]
+    exact hagree.thm t ht hf c hc hcb
 
 end Families
 
@@ -801,29 +810,63 @@ theorem pi_mt9b {Q : List (Item N)} (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
 /-! ## (c): the cell facts -/
 
 /-- The facts of MT-9b (c): the record `(c, v^c(A), A)` for every cell `c` and every item `A` of
-`U`, as base observations. -/
+`U`, as base observations with the id `k`. -/
 def cellFacts (A : BoundaryAlgebra N) (cells : List N) (v₀ : N → Item N → Bool)
-    (U : List (Item N)) : List (Observation N) :=
-  cells.flatMap fun c => U.map fun a => ⟨c, Pol.ofBool (cellVal A v₀ c a), a⟩
+    (U : List (Item N)) (k : Nat) : List (Observation N) :=
+  cells.flatMap fun c => U.map fun a => ⟨c, Pol.ofBool (cellVal A v₀ c a), a, k⟩
+
+/-- An id that no base observation a recorded theorem of `σ` names carries, as the kernel gives each
+new observation an id of its own: the cell facts carry it, so they bring no theorem into force. -/
+def State.freshId (σ : State N) : Nat :=
+  ((σ.theorems.flatMap (·.bases)).map (·.id + 1)).foldr max 0
 
 omit [DecidableEq N] [Ord N] in
+theorem le_foldr_max : ∀ {l : List Nat} {x : Nat}, x ∈ l → x ≤ l.foldr max 0
+  | _ :: _, _, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_trans (le_foldr_max h) (Nat.le_max_right _ _)
+
+omit [DecidableEq N] [Ord N] in
+theorem State.freshId_ne (σ : State N) : ∀ t ∈ σ.theorems, ∀ o ∈ t.bases, o.id ≠ σ.freshId := by
+  intro t ht o ho he
+  have h : o.id + 1 ≤ σ.freshId :=
+    le_foldr_max (List.mem_map.mpr ⟨o, List.mem_flatMap.mpr ⟨t, ht, ho⟩, rfl⟩)
+  rw [he] at h
+  exact Nat.lt_irrefl _ h
+
+omit [Ord N] in
 /-- When no cell refines another, the cell facts agree with the valuations, so `Σ` with them
-added still meets hypothesis 4. -/
-theorem agrees_cellFacts
+added still meets hypothesis 4, when no recorded theorem names their id. -/
+theorem agrees_cellFacts {k : Nat}
     (hatom : ∀ c ∈ cells, ∀ c' ∈ cells, σ.alg.refines c' c = true → c' = c)
-    (hagree : Agrees σ cells v₀) : Agrees (σ.addObs (cellFacts σ.alg cells v₀ U)) cells v₀ := by
-  refine ⟨?_, hagree.incomp, hagree.coll⟩
-  intro o ho c' hc' hc'o
-  rcases List.mem_append.mp ho with ho | ho
-  · exact hagree.obs o ho c' hc' hc'o
-  · obtain ⟨c, hc, ho⟩ := List.mem_flatMap.mp ho
-    obtain ⟨a, _, rfl⟩ := List.mem_map.mp ho
-    have he : c' = c := hatom c hc c' hc' hc'o
-    subst he
-    exact (Pol.toBool_ofBool _).symm
+    (hk : ∀ t ∈ σ.theorems, ∀ o ∈ t.bases, o.id ≠ k)
+    (hagree : Agrees σ cells v₀) : Agrees (σ.addObs (cellFacts σ.alg cells v₀ U k)) cells v₀ := by
+  refine ⟨?_, hagree.incomp, hagree.coll, ?_⟩
+  · intro o ho c' hc' hc'o
+    rcases List.mem_append.mp ho with ho | ho
+    · exact hagree.obs o ho c' hc' hc'o
+    · obtain ⟨c, hc, ho⟩ := List.mem_flatMap.mp ho
+      obtain ⟨a, _, rfl⟩ := List.mem_map.mp ho
+      have he : c' = c := hatom c hc c' hc' hc'o
+      subst he
+      exact (Pol.toBool_ofBool _).symm
+  · -- A theorem in force with the facts added was in force before: no theorem names a fact.
+    intro t ht hf c hc hcb
+    refine hagree.thm t ht ?_ c hc hcb
+    unfold RecordedTheorem.inForce at hf ⊢
+    rw [Bool.and_eq_true] at hf ⊢
+    refine ⟨List.all_eq_true.mpr fun o ho => ?_, hf.2⟩
+    have hmem : o ∈ σ.observations ++ cellFacts σ.alg cells v₀ U k :=
+      memB_iff.mp (List.all_eq_true.mp hf.1 o ho)
+    rcases List.mem_append.mp hmem with h | h
+    · exact memB_iff.mpr h
+    · obtain ⟨c', _, h⟩ := List.mem_flatMap.mp h
+      obtain ⟨a, _, rfl⟩ := List.mem_map.mp h
+      exact absurd rfl (hk t ht _ ho)
 
 /-- **MT-9b (c), Closure.** Add the record `(c, v^c(A), A)` as a fact for every cell `c` and
-every item `A` of `U`. When no cell refines another and `⊑` is reflexive, (a) and (b) still hold,
+every item `A` of `U`, each a new observation with an id no recorded theorem names. When no cell refines another and `⊑` is reflexive, (a) and (b) still hold,
 and the facts decide every item of `U` on every cell: the record of `v^c(A)` is true and the
 opposite record is false, for every `A ∈ U` whose canonical form lies in `U`, as every item of
 `univ σ Q` does. -/
@@ -831,13 +874,13 @@ theorem piOn_mt9b_closure (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) (hcov : Coverage σ.alg cells)
     (hatom : ∀ c ∈ cells, ∀ c' ∈ cells, σ.alg.refines c' c = true → c' = c)
     (hval : CellValuations σ.alg cells v₀) (hagree : Agrees σ cells v₀)
-    {M : Interp (PiAtom N)} (hM : IsWFM (piOn (σ.addObs (cellFacts σ.alg cells v₀ U)) U) M) :
+    {M : Interp (PiAtom N)} (hM : IsWFM (piOn (σ.addObs (cellFacts σ.alg cells v₀ U σ.freshId)) U) M) :
     (∀ b p a, ¬ M.fls (.record b p a) → RecSound σ.alg cells v₀ b p a) ∧
       (∀ b a, M.fls (.coll b a)) ∧ M.TwoValued ∧
       (∀ c ∈ cells, ∀ a ∈ U, a.canon ∈ U →
         M.tru (.record c (Pol.ofBool (cellVal σ.alg v₀ c a)) a.canon) ∧
           M.fls (.record c (Pol.ofBool (cellVal σ.alg v₀ c a)).opp a.canon)) := by
-  have hagree' := agrees_cellFacts (U := U) hatom hagree
+  have hagree' := agrees_cellFacts (U := U) hatom σ.freshId_ne hagree
   have hsound : ∀ b p a, ¬ M.fls (.record b p a) → RecSound σ.alg cells v₀ b p a :=
     fun _ _ _ h => piOn_mt9b_soundness (σ := σ.addObs _) htrans hmeet hcov hval hagree' hM h
   have hcoll := piOn_mt9b_no_gluts (σ := σ.addObs _) htrans hmeet hcov hval hagree' hM
@@ -846,11 +889,11 @@ theorem piOn_mt9b_closure (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
   have hcB := hcov.mem c hc
   constructor
   · have hi : (⟨c, Pol.ofBool (cellVal σ.alg v₀ c a), a.canon, []⟩ : Inst N) ∈
-        instances (σ.addObs (cellFacts σ.alg cells v₀ U)) U := by
+        instances (σ.addObs (cellFacts σ.alg cells v₀ U σ.freshId)) U := by
       unfold instances
       simp only [List.mem_append]
-      refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_)))))
-      exact List.mem_map.mpr ⟨⟨c, Pol.ofBool (cellVal σ.alg v₀ c a), a⟩,
+      refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_))))))
+      exact List.mem_map.mpr ⟨⟨c, Pol.ofBool (cellVal σ.alg v₀ c a), a, σ.freshId⟩,
         List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩), rfl⟩
     exact hM.tru_of_rule (recRule_nil_mem hi hcB hca rfl) (fun _ h => absurd h List.not_mem_nil)
       (fun _ h => absurd h List.not_mem_nil)

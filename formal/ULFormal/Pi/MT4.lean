@@ -18,26 +18,37 @@ it by evaluation:
 * `CellsBelow`: the cells of a witnessed cover of a boundary of `𝔅(Σ)` refine it (item 5,
   Refinement).
 
-* **Parts 1 and 2** — `pi_mt4_no_premise_on_disjoint`: if `B₁` and `B₂` are disjoint, no rule of
-  `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a premise on `B₂`. Its readings are
-  `pi_mt4_zero_leakage`, no record or authority on a sub-boundary of `B₁` is concluded from a
-  premise on `B₂`, so the exclusion `B₂ ⊩⁻ A` is not inherited onto it; and
-  `pi_mt4_local_non_obstruction`, `obs(B₁, A)` has no rule with the premise `coll(B₂, A)`, so a
-  collision on `(B₂, A)` does not obstruct `(B₁, A)`. Both are one-step statements about the rules
-  of `Π(Σ)` and hold in every state; they do not exclude a record reaching `B₁` from `B₂` in several
-  steps, through a common ancestor or a witnessed cover. Each is proved for every stratified program
-  `piOn₂ σ U₀ U` (`piOn₂_mt4_no_premise_on_disjoint`, `piOn₂_mt4_zero_leakage`,
-  `piOn₂_mt4_local_non_obstruction`) and read for `pi σ Q` as a corollary under its own name, so the
-  written proof covers a reflection value through
+* **Part 1** — `pi_mt4_zero_leakage`: if `B₁` and `B₂` are disjoint, no rule of an inheritance
+  instance (downward heredity) whose head lies on a sub-boundary `B' ⊑ B₁` has a premise on `B₂`, so
+  the exclusion `B₂ ⊩⁻ A` is not inherited onto `B'` (the maintainer's ruling of 2026-12-05). It
+  needs no law beyond `ReflOn` and `DisjointBelow`, and holds in every state.
+* **Part 2** — `pi_mt4_local_non_obstruction`: `obs(B₁, A)` has no rule with the premise
+  `coll(B₂, A)`, so a collision on `(B₂, A)` does not obstruct `(B₁, A)`.
+* **No premise on a disjoint boundary** — `pi_mt4_no_premise_on_disjoint`, the support of Part 3:
+  no rule of `Π(Σ)` at all whose head lies on a sub-boundary of `B₁` has a premise on `B₂`, unless a
+  recorded theorem in force names a witnessed cover crossing `B₂` (`State.ThmCoversBelow`), the
+  recorded theorems being chained (`State.ThmChained`). A theorem glued over a witnessed cover
+  `{B₁, B₂} ▷ Z` and weakened onto `B₁` has a premise on `B₂`: that is a derivation, not inheritance,
+  and Part 3 covers it.
+
+  These are one-step statements about the rules of `Π(Σ)`; they do not exclude a record reaching
+  `B₁` from `B₂` in several steps, through a common ancestor or a witnessed cover. Each is proved for
+  every stratified program `piOn₂ σ U₀ U` (`piOn₂_mt4_zero_leakage`,
+  `piOn₂_mt4_local_non_obstruction`, `piOn₂_mt4_no_premise_on_disjoint`) and read for `pi σ Q` as a
+  corollary under its own name, so the written proof covers a reflection value through
   `piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)` (`audit-reflection-reduction-strata`).
 * **Part 3** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified
   program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
   `B₂`, `Σ₀` has no `Collision`, the universe has the same items, and no witnessed cover of a
-  boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`). Then whatever rules of
+  boundary not at or below `B₂` has a cell at or below `B₂`: neither one `Π(Σ)` glues over
+  (`CoversBelow`) nor one a recorded theorem in force for `Σ₁` names (`State.ThmCoversBelow`). The
+  recorded theorems are chained (`State.ThmChained`), a condition of a valid `Σ` that the proof
+  checker guarantees and `checkState` checks (`checkState_chained`). Then whatever rules of
   `Π(Σ₀)` whose heads lie on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`)
   derive is true for `Σ₀` and stays true for `Σ₁`. The proof is `piOn₂_addObs_local`: an atom other
-  than `obs` that `Σ₁` newly derives lies at or below `B₂`, so `Σ₁` has no `Collision` elsewhere
+  than `obs` that `Σ₁` newly derives lies at or below `B₂`, a theorem that `Σ₁` brings into force
+  included, since it names an added observation and its boundary climbs to it, so `Σ₁` has no `Collision` elsewhere
   (`piOn₂_addObs_coll_false`), and no node of the derivation is obstructed.
   `pi_mt4_selective_survival_closed` meets the universe conditions when the items of the new
   observations already belong to `U(Σ₀, ∅)` and the universes are closed, as `evalPi` checks: the
@@ -109,38 +120,76 @@ theorem Flow.related {A : BoundaryAlgebra N} {bh bp : N} (hf : Flow A bh bp) (hb
       exact Or.inr (Or.inr hbp)
     · exact Or.inl (hcells _ hbh _ hc _ hbp)
 
+omit [DecidableEq N] in
+/-- A climb whose end lies at or below `b₂` starts at or below `b₂`, when no cover it passes through
+has a cell at or below `b₂` without its boundary being so. -/
+theorem Climb.start_below {A : BoundaryAlgebra N} {covs : List (N × List N)} {c e b₂ : N}
+    (hcl : Climb A covs c e) (hc : c ∈ A.bounds) (hb₂ : b₂ ∈ A.bounds) (htrans : A.TransOn)
+    (hcov : ∀ cv ∈ covs, ∀ x ∈ cv.2, A.refines x b₂ = true → A.refines cv.1 b₂ = true)
+    (h : A.refines e b₂ = true) : A.refines c b₂ = true := by
+  revert h
+  induction hcl with
+  | refl => exact id
+  | up hcd he hde ih => exact fun h => ih (htrans _ (hcd.mem hc) _ he _ hb₂ hde h)
+  | cell _ hmem hcell _ ih => exact fun h => ih (hcov _ hmem _ hcell h)
+
+/-- No recorded theorem in force names a witnessed cover that crosses `b₂`: a cover of a boundary
+not at or below `b₂` with a cell at or below `b₂`. -/
+def State.ThmCoversBelow [Ord N] (σ : State N) (b₂ : N) : Prop :=
+  ∀ t ∈ σ.theorems, t.inForce σ = true → ∀ cv ∈ t.covers, ∀ c ∈ cv.2,
+    σ.alg.refines c b₂ = true → σ.alg.refines cv.1 b₂ = true
+
+/-- A recorded theorem in force one of whose premises lies at or below `b₂` lies there itself, when
+it is chained and names no witnessed cover crossing `b₂`. -/
+theorem RecordedTheorem.below [Ord N] {σ : State N} {t : RecordedTheorem N} {b₂ : N}
+    (ht : t ∈ σ.theorems) (hf : t.inForce σ = true) (hchain : σ.ThmChained)
+    (hcross : σ.ThmCoversBelow b₂) (htrans : σ.alg.TransOn) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (htb : t.b ∈ σ.alg.bounds) {pr : Prem N} (hpr : pr ∈ t.prems)
+    (h : σ.alg.refines pr.b b₂ = true) : σ.alg.refines t.b b₂ = true :=
+  (hchain t ht pr hpr).start_below htb hb₂ htrans (hcross t ht hf) h
+
 section Disjoint
 
 variable [Ord N] {σ : State N} {Q U₀ U : List (Item N)}
 
-/-- Under the laws of items 4 and 5, a premise of a rule of a stratified program whose head lies on
-a boundary `bh ⊑ B₁` lies on a boundary of `𝔅(Σ)` that shares a sub-boundary with `B₁`: the
-boundary itself, when it refines `B₁`, or `bh`, which refines it. -/
+/-- Under the laws of items 4 and 5, a premise of a rule of a stratified program lies on a boundary
+of `𝔅(Σ)` that refines the boundary `bh` of the rule's head, that `bh` refines, or on `bh` itself,
+unless the rule is one of a recorded theorem in force, whose premises are the theorem's. -/
 theorem piOn₂_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
     (hmeet : σ.alg.MeetBelow) (hcells : σ.alg.CellsBelow)
     {y : PiAtom N} (hy : y ∈ r.pos) :
     σ.alg.refines y.bnd r.head.bnd = true ∨ σ.alg.refines r.head.bnd y.bnd = true ∨
-      y.bnd = r.head.bnd := by
+      y.bnd = r.head.bnd ∨
+      ∃ t ∈ σ.theorems, t.inForce σ = true ∧ r.head.bnd = t.b ∧ ∃ pr ∈ t.prems, y.bnd = pr.b := by
   have hhb := (piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)).1
-  rcases piOn_pos_flow (piOn₂_sub hr) hy with hf | ⟨b, a, hh, _, hyb⟩
-  · exact hf.related hhb hmeet hcells
+  rcases piOn_pos_flow (piOn₂_sub hr) hy with hf | ⟨b, a, hh, _, hyb⟩ | ht
+  · rcases hf.related hhb hmeet hcells with h | h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr (Or.inl h))
   · rw [hh]
     exact Or.inl hyb
+  · exact Or.inr (Or.inr (Or.inr ht))
 
 /-- `piOn₂_premise_meets` for `Π(Σ)`. -/
 theorem pi_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     (hmeet : σ.alg.MeetBelow) (hcells : σ.alg.CellsBelow)
     {y : PiAtom N} (hy : y ∈ r.pos) :
     σ.alg.refines y.bnd r.head.bnd = true ∨ σ.alg.refines r.head.bnd y.bnd = true ∨
-      y.bnd = r.head.bnd :=
+      y.bnd = r.head.bnd ∨
+      ∃ t ∈ σ.theorems, t.inForce σ = true ∧ r.head.bnd = t.b ∧ ∃ pr ∈ t.prems, y.bnd = pr.b :=
   piOn₂_premise_meets hr hmeet hcells hy
 
-/-- **MT-4 (1) and (2), one step**, for every stratified program: if `B₁` and `B₂` are disjoint
-boundaries of `𝔅(Σ)`, no rule whose head lies on a sub-boundary of `B₁` has a positive or negative
-premise on `B₂`. -/
+/-- **No premise on a disjoint boundary**, for every stratified program: if `B₁` and `B₂` are
+disjoint boundaries of `𝔅(Σ)`, no rule whose head lies on a sub-boundary of `B₁` has a positive or
+negative premise on `B₂`, unless a recorded theorem in force names a witnessed cover crossing `B₂`
+(`State.ThmCoversBelow`), its theorems being chained. Such a theorem, glued over the cover and
+weakened onto one cell, has a premise on another cell: a derivation, not inheritance, which MT-4 (3)
+covers. This is the support of MT-4 (3); MT-4 (1) is `piOn₂_mt4_zero_leakage`. -/
 theorem piOn₂_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
-    {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) {b₁ b₂ : N} (hcross : σ.ThmCoversBelow b₂) (hb₁ : b₁ ∈ σ.alg.bounds)
+    (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
     (hh : σ.alg.refines r.head.bnd b₁ = true) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ := by
   have hhb := (piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)).1
@@ -150,7 +199,7 @@ theorem piOn₂_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.
   intro y hy hyb
   rcases List.mem_append.mp hy with hy | hy
   · have hyB := (piOn_atoms (piOn₂_sub hr) y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
-    rcases piOn₂_premise_meets hr hmeet hcells hy with h | h | h
+    rcases piOn₂_premise_meets hr hmeet hcells hy with h | h | h | ⟨t, ht, hf, hhd, pr, hpr, hyp⟩
     · -- `B₂ ⊑ bh ⊑ B₁`.
       rw [hyb] at h hyB
       exact hnot b₂ hb₂ (htrans _ hb₂ _ hhb _ hb₁ h hh) (hrefl _ hb₂)
@@ -160,6 +209,11 @@ theorem piOn₂_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.
     · rw [hyb] at h
       rw [← h] at hh
       exact hnot b₂ hb₂ hh (hrefl _ hb₂)
+    · -- The theorem's premise lies on `B₂`, so its head lies at or below `B₂` and below `B₁`.
+      rw [hhd] at hh hhb
+      rw [hyp] at hyb
+      have hp : σ.alg.refines pr.b b₂ = true := by rw [hyb]; exact hrefl _ hb₂
+      exact hnot _ hhb hh (RecordedTheorem.below ht hf hchain hcross htrans hb₂ hhb hpr hp)
   · rcases piOn_neg (piOn₂_sub hr) with hn | ⟨b, p, a, hrh, hn⟩
     · rw [hn] at hy
       exact absurd hy List.not_mem_nil
@@ -168,66 +222,104 @@ theorem piOn₂_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.
       rw [hrh] at hh hhb
       exact hnot b₂ hb₂ (hyb ▸ hh) (hrefl _ hb₂)
 
-/-- **MT-4 (1) and (2) for `Π(Σ)`, one step.** If `B₁` and `B₂` are disjoint boundaries of `𝔅(Σ)`,
-no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on
-`B₂`. -/
+/-- **No premise on a disjoint boundary for `Π(Σ)`.** If `B₁` and `B₂` are disjoint boundaries of
+`𝔅(Σ)`, no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative
+premise on `B₂`, unless a recorded theorem in force names a witnessed cover crossing `B₂`. -/
 theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
-    {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) {b₁ b₂ : N} (hcross : σ.ThmCoversBelow b₂) (hb₁ : b₁ ∈ σ.alg.bounds)
+    (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     (hh : σ.alg.refines r.head.bnd b₁ = true) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ :=
-  piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hh
+  piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hchain hcross hb₁ hb₂ h12 hr hh
 
-/-- **MT-4 (1), zero negative leakage**, for every stratified program: no rule for a record or
-authority on a sub-boundary `B' ⊑ B₁` has a premise on a boundary `B₂` disjoint from `B₁`. -/
-theorem piOn₂_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+omit [Ord N] in
+/-- **MT-4 (1), zero negative leakage**, for every stratified program: if `B₁` and `B₂` are
+disjoint boundaries of `𝔅(Σ)`, no rule of an inheritance instance (downward heredity) whose head
+lies on a sub-boundary `B' ⊑ B₁` has a positive or negative premise on `B₂`. -/
+theorem piOn₂_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (hdisj : σ.alg.DisjointBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {b' : N} (hb' : σ.alg.refines b' b₁ = true) {p : Pol}
-    {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
-    (hh : r.head = .record b' p a ∨ r.head = .live b' p a) (q : Pol) (x : Item N) :
-    PiAtom.record b₂ q x ∉ r.pos ∧ PiAtom.live b₂ q x ∉ r.pos := by
-  have hbh : σ.alg.refines r.head.bnd b₁ = true := by
-    rcases hh with hh | hh <;> rw [hh] <;> exact hb'
-  have h := piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh
-  exact ⟨fun hx => h _ (List.mem_append_left _ hx) rfl,
-    fun hx => h _ (List.mem_append_left _ hx) rfl⟩
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {i : Inst N} (hi : i ∈ heredityInsts σ.alg U)
+    (hb' : σ.alg.refines i.b b₁ = true) {r : Rule (PiAtom N)}
+    (hr : r ∈ instRules₂ σ.alg.bounds U₀ U i) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ := by
+  have hnot : ∀ c ∈ σ.alg.bounds, σ.alg.refines c b₁ = true → σ.alg.refines c b₂ = true → False :=
+    hdisj _ hb₁ _ hb₂ h12
+  obtain ⟨b, _, hi⟩ := List.mem_flatMap.mp hi
+  obtain ⟨b', hsub, hi⟩ := List.mem_flatMap.mp hi
+  have ⟨hb'B, hbb'⟩ := List.mem_filter.mp hsub
+  simp only [Bool.cond_eq_ite] at hi
+  split at hi
+  · cases hi
+  obtain ⟨a, _, hi⟩ := List.mem_flatMap.mp hi
+  obtain ⟨p, _, rfl⟩ := List.mem_map.mp hi
+  have hb'' : σ.alg.refines b' b₁ = true := hb'
+  obtain ⟨_, _, ps, hps, hr⟩ := mem_instRules.mp (instRules₂_sub hr)
+  -- The one premise of an inheritance instance is the record `(b, p, a)` it inherits.
+  have hps' : ∀ pr ∈ ps, pr.b = b := fun pr hpr => by
+    obtain ⟨alts, halts, alt, halt, hx⟩ := mem_choices hps pr hpr
+    obtain ⟨alts0, halts0, rfl⟩ := List.mem_map.mp halts
+    obtain ⟨pr0, hpr0, rfl⟩ := List.mem_map.mp halts0
+    rw [List.mem_singleton.mp (List.mem_filter.mp halt).1] at hx
+    rw [List.mem_singleton.mp hx, List.mem_singleton.mp hpr0]
+    rfl
+  intro y hy hyb
+  rcases List.mem_append.mp hy with hy | hy
+  · have hyb' : y.bnd = b := by
+      rcases hr with rfl | rfl
+      · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
+        rw [Prem.recAtom_bnd]
+        exact hps' pr hpr
+      · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hy
+        exact hps' pr hpr
+    rw [hyb'] at hyb
+    subst hyb
+    exact hnot b' hb'B hb'' hbb'
+  · rcases hr with rfl | rfl
+    · exact absurd hy List.not_mem_nil
+    · rw [List.mem_singleton.mp hy] at hyb
+      have hyb' : b' = b₂ := hyb
+      subst hyb'
+      exact hnot b' hb'B hb'' (hrefl _ hb'B)
 
-/-- **MT-4 (1) for `Π(Σ)`, zero negative leakage.** No rule for a record or authority on a
-sub-boundary `B' ⊑ B₁` has a premise on a boundary `B₂` disjoint from `B₁`: in particular the
-exclusion `B₂ ⊩⁻ A` is not inherited onto `B'`. -/
-theorem pi_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+/-- **MT-4 (1) for `Π(Σ)`, zero negative leakage.** If `B₁` and `B₂` are disjoint boundaries of
+`𝔅(Σ)`, no rule of an inheritance instance of `Π(Σ)` whose head lies on a sub-boundary `B' ⊑ B₁` has
+a positive or negative premise on `B₂`: the exclusion `B₂ ⊩⁻ A` is not inherited onto `B'`. -/
+theorem pi_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (hdisj : σ.alg.DisjointBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {b' : N} (hb' : σ.alg.refines b' b₁ = true) {p : Pol}
-    {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
-    (hh : r.head = .record b' p a ∨ r.head = .live b' p a) (q : Pol) (x : Item N) :
-    PiAtom.record b₂ q x ∉ r.pos ∧ PiAtom.live b₂ q x ∉ r.pos :=
-  piOn₂_mt4_zero_leakage hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hb' hr hh q x
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {i : Inst N} (hi : i ∈ heredityInsts σ.alg (univ σ Q))
+    (hb' : σ.alg.refines i.b b₁ = true) {r : Rule (PiAtom N)}
+    (hr : r ∈ instRules₂ σ.alg.bounds (univ σ []) (univ σ Q) i) :
+    ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ :=
+  piOn₂_mt4_zero_leakage hrefl hdisj hb₁ hb₂ h12 hi hb' hr
+
+/-- The rules of an inheritance instance of `Π(Σ)` are rules of `Π(Σ)`. -/
+theorem heredity_mem_pi {i : Inst N} (hi : i ∈ heredityInsts σ.alg (univ σ Q))
+    {r : Rule (PiAtom N)}
+    (hr : r ∈ instRules₂ σ.alg.bounds (univ σ []) (univ σ Q) i) : r ∈ pi σ Q := by
+  refine mem_piOn₂.mpr (Or.inl ⟨i, ?_, hr⟩)
+  unfold instances
+  simp only [List.mem_append, hi, true_or, or_true]
 
 /-- **MT-4 (2), local non-obstruction**, for every stratified program: `obs(B₁, A)` has no rule
 with the premise `coll(B₂, A)` for a boundary `B₂` disjoint from `B₁`. -/
-theorem piOn₂_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+theorem piOn₂_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (hdisj : σ.alg.DisjointBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {a : Item N} {r : Rule (PiAtom N)}
     (hr : r ∈ piOn₂ σ U₀ U) (hh : r.head = .obs b₁ a) : PiAtom.coll b₂ a ∉ r.pos := by
-  have hbh : σ.alg.refines r.head.bnd b₁ = true := by
-    rw [hh]
-    exact hrefl _ hb₁
-  exact fun hx =>
-    piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh _
-      (List.mem_append_left _ hx) rfl
+  obtain ⟨b', _, hbb', hpos, _⟩ := piOn_obs (piOn₂_sub hr) hh
+  rw [hpos, List.mem_singleton]
+  intro he
+  cases he
+  exact hdisj _ hb₁ _ hb₂ h12 _ hb₂ hbb' (hrefl _ hb₂)
 
 /-- **MT-4 (2) for `Π(Σ)`, local non-obstruction.** `obs(B₁, A)` has no rule with the premise
 `coll(B₂, A)` for a boundary `B₂` disjoint from `B₁`: a collision on `(B₂, A)` does not obstruct
 `(B₁, A)`. -/
-theorem pi_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+theorem pi_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (hdisj : σ.alg.DisjointBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     (hh : r.head = .obs b₁ a) : PiAtom.coll b₂ a ∉ r.pos :=
-  piOn₂_mt4_local_non_obstruction hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hh
+  piOn₂_mt4_local_non_obstruction hrefl hdisj hb₁ hb₂ h12 hr hh
 
 end Disjoint
 
@@ -271,39 +363,93 @@ section Survival
 
 variable [Ord N] {σ : State N} {U : List (Item N)} {extra : List (Observation N)}
 
-/-- The instances of `Σ` with `extra` added: those of `Σ` and the Base instances of `extra`. -/
+/-- A list one of whose members fails `p` has a member that fails `p`. -/
+theorem exists_false_of_all_eq_false {α : Type} {p : α → Bool} :
+    ∀ {l : List α}, l.all p = false → ∃ x ∈ l, p x = false
+  | [], h => by cases h
+  | x :: l, h => by
+    cases hx : p x
+    · exact ⟨x, List.mem_cons_self .., hx⟩
+    · rw [List.all_cons, hx, Bool.true_and] at h
+      obtain ⟨y, hy, hy'⟩ := exists_false_of_all_eq_false h
+      exact ⟨y, List.mem_cons_of_mem _ hy, hy'⟩
+
+omit [Ord N] in
+/-- A recorded theorem in force stays in force when observations are added. -/
+theorem RecordedTheorem.inForce_addObs {t : RecordedTheorem N} (h : t.inForce σ = true) :
+    t.inForce (σ.addObs extra) = true := by
+  unfold RecordedTheorem.inForce at h ⊢
+  rw [Bool.and_eq_true] at h ⊢
+  refine ⟨List.all_eq_true.mpr fun o ho => ?_, h.2⟩
+  have hmem : o ∈ σ.observations ++ extra :=
+    List.mem_append_left _ (memB_iff.mp (List.all_eq_true.mp h.1 o ho))
+  exact memB_iff.mpr hmem
+
+omit [Ord N] in
+/-- A recorded theorem that the added observations bring into force names one of them. -/
+theorem RecordedTheorem.inForce_addObs_new {t : RecordedTheorem N}
+    (h1 : t.inForce (σ.addObs extra) = true) (h0 : t.inForce σ = false) :
+    ∃ o ∈ t.bases, o ∈ extra := by
+  unfold RecordedTheorem.inForce at h1 h0
+  rw [Bool.and_eq_true] at h1
+  have hw : (t.covers.all fun c => σ.alg.witnessed c.1 c.2) = true := h1.2
+  rw [hw, Bool.and_true] at h0
+  obtain ⟨o, ho, hn⟩ := exists_false_of_all_eq_false h0
+  refine ⟨o, ho, ?_⟩
+  have hmem : o ∈ σ.observations ++ extra := memB_iff.mp (List.all_eq_true.mp h1.1 o ho)
+  rcases List.mem_append.mp hmem with h | h
+  · rw [memB_iff.mpr h] at hn
+    cases hn
+  · exact h
+
+/-- The instances of `Σ` with `extra` added: those of `Σ`, the Base instances of `extra`, and the
+recorded theorems in force once `extra` is added. -/
 theorem instances_addObs :
     instances (σ.addObs extra) U =
       (baseInsts σ ++ extra.map fun o => ⟨o.b, o.p, o.item.canon, []⟩) ++ structuralInsts σ ++
         heredityInsts σ.alg U ++ U.flatMap (shapeInsts σ U) ++ incompInsts σ ++
-        U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U := by
+        U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts (σ.addObs extra) := by
   simp only [instances, baseInsts, State.addObs, List.map_append]
   rfl
 
-/-- The rules `extra` adds are Base rules on the boundaries of its observations. -/
+/-- The membership of `instances σ U`, spelled out. -/
+theorem mem_instances_iff {i : Inst N} :
+    i ∈ instances σ U ↔ (((((((i ∈ baseInsts σ ∨ i ∈ structuralInsts σ) ∨
+        i ∈ heredityInsts σ.alg U) ∨ i ∈ U.flatMap (shapeInsts σ U)) ∨ i ∈ incompInsts σ) ∨
+        i ∈ U.flatMap (equivInsts σ.alg U)) ∨ i ∈ gluingInsts σ.alg U) ∨ i ∈ thmInsts σ) := by
+  unfold instances
+  simp only [List.mem_append]
+
+/-- The rules `extra` adds are Base rules on the boundaries of its observations and the rules of the
+recorded theorems it brings into force, which name one of its observations. -/
 theorem mem_piOn_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn (σ.addObs extra) U) :
-    r ∈ piOn σ U ∨ ∃ o ∈ extra, r.head.bnd = o.b := by
+    r ∈ piOn σ U ∨ (∃ o ∈ extra, r.head.bnd = o.b) ∨
+      ∃ t ∈ σ.theorems, t.inForce (σ.addObs extra) = true ∧ r.head.bnd = t.b ∧
+        ∃ o ∈ t.bases, o ∈ extra := by
   rw [mem_piOn] at h
   rcases h with ⟨i, hi, hr⟩ | h | h
   · rw [instances_addObs] at hi
     simp only [List.mem_append] at hi
-    have hmem : i ∈ instances σ U ↔ ((((((i ∈ baseInsts σ ∨ i ∈ structuralInsts σ) ∨
-        i ∈ heredityInsts σ.alg U) ∨ i ∈ U.flatMap (shapeInsts σ U)) ∨ i ∈ incompInsts σ) ∨
-        i ∈ U.flatMap (equivInsts σ.alg U)) ∨ i ∈ gluingInsts σ.alg U) := by
-      unfold instances
-      simp only [List.mem_append]
-    rcases hi with ((((((hb | he) | hs) | hh) | hsh) | hinc) | heq) | hg
-    · exact Or.inl (mem_piOn.mpr (Or.inl ⟨i, hmem.mpr (by simp only [hb, true_or]), hr⟩))
+    rcases hi with (((((((hb | he) | hs) | hh) | hsh) | hinc) | heq) | hg) | hth
+    · exact Or.inl (mem_piOn.mpr (Or.inl ⟨i, mem_instances_iff.mpr (by simp only [hb, true_or]), hr⟩))
     · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp he
       obtain ⟨_, _, ps, _, hr⟩ := mem_instRules.mp hr
-      exact Or.inr ⟨o, ho, by rcases hr with rfl | rfl <;> rfl⟩
-    all_goals refine Or.inl (mem_piOn.mpr (Or.inl ⟨i, hmem.mpr ?_, hr⟩))
+      exact Or.inr (Or.inl ⟨o, ho, by rcases hr with rfl | rfl <;> rfl⟩)
+    rotate_left 6
+    · obtain ⟨t, ht, hf1, rfl⟩ := mem_thmInsts.mp hth
+      cases hf0 : t.inForce σ
+      · refine Or.inr (Or.inr ⟨t, ht, hf1, ?_, RecordedTheorem.inForce_addObs_new hf1 hf0⟩)
+        obtain ⟨_, _, ps, _, hr⟩ := mem_instRules.mp hr
+        rcases hr with rfl | rfl <;> rfl
+      · refine Or.inl (mem_piOn.mpr (Or.inl ⟨t.inst, mem_instances_iff.mpr ?_, hr⟩))
+        simp only [(mem_thmInsts (σ := σ)).mpr ⟨t, ht, hf0, rfl⟩, or_true]
+    all_goals refine Or.inl (mem_piOn.mpr (Or.inl ⟨i, mem_instances_iff.mpr ?_, hr⟩))
     · simp only [hs, true_or, or_true]
     · simp only [hh, true_or, or_true]
     · simp only [hsh, true_or, or_true]
     · simp only [hinc, true_or, or_true]
     · simp only [heq, true_or, or_true]
-    · simp only [hg, or_true]
+    · simp only [hg, true_or, or_true]
   · exact Or.inl (mem_piOn.mpr (Or.inr (Or.inl h)))
   · exact Or.inl (mem_piOn.mpr (Or.inr (Or.inr h)))
 
@@ -313,22 +459,28 @@ theorem piOn_sub_addObs {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) : r ∈ piOn
   rcases h with ⟨i, hi, hr⟩ | h | h
   · refine Or.inl ⟨i, ?_, hr⟩
     rw [instances_addObs]
-    unfold instances at hi
-    simp only [List.mem_append] at hi ⊢
-    rcases hi with (((((hb | hs) | hh) | hsh) | hinc) | heq) | hg
+    rw [mem_instances_iff] at hi
+    simp only [List.mem_append]
+    rcases hi with ((((((hb | hs) | hh) | hsh) | hinc) | heq) | hg) | hth
     · simp only [hb, true_or]
     · simp only [hs, true_or, or_true]
     · simp only [hh, true_or, or_true]
     · simp only [hsh, true_or, or_true]
     · simp only [hinc, true_or, or_true]
     · simp only [heq, true_or, or_true]
-    · simp only [hg, or_true]
+    · simp only [hg, true_or, or_true]
+    · obtain ⟨t, ht, hf, rfl⟩ := mem_thmInsts.mp hth
+      simp only [(mem_thmInsts (σ := σ.addObs extra)).mpr
+        ⟨t, ht, RecordedTheorem.inForce_addObs hf, rfl⟩, or_true]
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr h)
 
 /-- `mem_piOn_addObs` for `piOn₂`: the lower stratum `U₀` is the same for both states. -/
 theorem mem_piOn₂_addObs {U₀ : List (Item N)} {r : Rule (PiAtom N)}
-    (h : r ∈ piOn₂ (σ.addObs extra) U₀ U) : r ∈ piOn₂ σ U₀ U ∨ ∃ o ∈ extra, r.head.bnd = o.b := by
+    (h : r ∈ piOn₂ (σ.addObs extra) U₀ U) :
+    r ∈ piOn₂ σ U₀ U ∨ (∃ o ∈ extra, r.head.bnd = o.b) ∨
+      ∃ t ∈ σ.theorems, t.inForce (σ.addObs extra) = true ∧ r.head.bnd = t.b ∧
+        ∃ o ∈ t.bases, o ∈ extra := by
   obtain ⟨h, hlow⟩ := mem_piOn₂_iff.mp h
   rcases mem_piOn_addObs h with h | h
   · exact Or.inl (piOn₂_mem h hlow)
@@ -342,13 +494,14 @@ theorem piOn₂_sub_addObs {U₀ : List (Item N)} {r : Rule (PiAtom N)} (h : r �
 /-- **Locality**, for `piOn₂`. -/
 theorem piOn₂_addObs_local {U₀ : List (Item N)} (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true) {y : PiAtom N}
     (hy : Derivable (piOn₂ (σ.addObs extra) U₀ U) [] y) :
     (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn₂ σ U₀ U) [] y := by
   refine Derivable.least (S := fun y =>
     (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn₂ σ U₀ U) [] y) ?_ hy
   intro r hr _ ih hno hnb
-  rcases mem_piOn₂_addObs hr with hr0 | ⟨o, ho, he⟩
+  rcases mem_piOn₂_addObs hr with hr0 | ⟨o, ho, he⟩ | ⟨t, ht, hf, hhd, o, ho, hoe⟩
   · refine .rule r hr0 (fun _ _ h => nomatch h) fun y hy => ?_
     have hr1 := piOn₂_sub hr0
     have hbh := (piOn_atoms hr1 r.head (List.mem_cons_self ..)).1
@@ -356,24 +509,40 @@ theorem piOn₂_addObs_local {U₀ : List (Item N)} (htrans : σ.alg.TransOn) (h
     refine ih y hy (fun b a he => piOn_obs_not_pos hr1 (he ▸ hy)) ?_
     cases hyb : σ.alg.refines y.bnd b₂
     · rfl
-    · rcases piOn_pos_flow hr1 hy with hf | ⟨b, a, hh, _, _⟩
+    · rcases piOn_pos_flow hr1 hy with hf | ⟨b, a, hh, _, _⟩ | ⟨t, ht, hf, hhd, pr, hpr, hyp⟩
       · rw [hf.below hbh hbp hb₂ htrans hmeet hcov hyb] at hnb
         cases hnb
       · exact absurd hh (hno b a)
+      · -- A theorem of `Σ₀` stays in force for `Σ₁`, and its premise at or below `B₂` puts its
+        -- head there.
+        rw [hhd] at hnb hbh
+        rw [hyp] at hyb
+        have h := RecordedTheorem.below (σ := σ.addObs extra) ht
+          (RecordedTheorem.inForce_addObs hf) hchain hcross htrans hb₂ hbh hpr hyb
+        cases hnb.symm.trans h
   · rw [he, hextra o ho] at hnb
     cases hnb
+  · -- A theorem that `Σ₁` brings into force names an added observation, at or below `B₂`.
+    have hbh := (piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)).1
+    rw [hhd] at hnb hbh
+    have hpr : R o.b o.p o.item.canon ∈ t.prems :=
+      List.mem_append_left _ (List.mem_map.mpr ⟨o, ho, rfl⟩)
+    have h := RecordedTheorem.below (σ := σ.addObs extra) ht hf hchain hcross htrans hb₂ hbh hpr
+      (hextra o hoe)
+    cases hnb.symm.trans h
 
 /-- **Locality.** Under the laws used, an atom other than `obs` that is derivable in `Π(Σ₁)`, read
 with every `not obs(…)` satisfied, on a boundary not at or below `B₂` is derivable so in `Π(Σ₀)`,
 when `Σ₁` adds to `Σ₀` only observations at or below `B₂`. -/
 theorem piOn_addObs_local (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true) {y : PiAtom N}
     (hy : Derivable (piOn (σ.addObs extra) U) [] y) :
     (∀ b a, y ≠ .obs b a) → σ.alg.refines y.bnd b₂ = false → Derivable (piOn σ U) [] y := by
   rw [← piOn₂_self (σ.addObs extra) U] at hy
   rw [← piOn₂_self σ U]
-  exact piOn₂_addObs_local htrans hmeet hcov hb₂ hextra hy
+  exact piOn₂_addObs_local htrans hmeet hcov hb₂ hchain hcross hextra hy
 
 /-- With no `coll` atom true or undefined, every rule of a program whose rules are rules of
 `Π(Σ)` survives the reduct by the atoms of its model that are not false, so its derivations with
@@ -401,13 +570,14 @@ theorem piOn_tru_of_collision_free {M : Interp (PiAtom N)} (hM : IsWFM (piOn σ 
 /-- `piOn_addObs_coll_false` for `piOn₂`. -/
 theorem piOn₂_addObs_coll_false {U₀ : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn₂ σ U₀ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn₂ (σ.addObs extra) U₀ U) M₁) {b : N} (hb : σ.alg.refines b b₂ = false)
     (a : Item N) : M₁.fls (.coll b a) := by
   have hfls : ¬ M₁.fls (.coll b a) → False := fun hn => by
     have hd := hM₁.derivable_of_not_fls hn
-    have hd0 := piOn₂_addObs_local htrans hmeet hcov hb₂ hextra hd (fun _ _ h => nomatch h) hb
+    have hd0 := piOn₂_addObs_local htrans hmeet hcov hb₂ hchain hcross hextra hd (fun _ _ h => nomatch h) hb
     exact hM₀.consistent _ (tru_of_collision_free (fun _ h => piOn₂_sub h) hM₀ hcf hd0) (hcf b a)
   rw [hM₁.eq_wfsInterp] at hfls ⊢
   exact fun hx => hfls fun hn => hn hx
@@ -416,18 +586,20 @@ theorem piOn₂_addObs_coll_false {U₀ : List (Item N)} (htrans : σ.alg.TransO
 `B₂`. -/
 theorem piOn_addObs_coll_false (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn σ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn (σ.addObs extra) U) M₁) {b : N} (hb : σ.alg.refines b b₂ = false)
     (a : Item N) : M₁.fls (.coll b a) := by
   rw [← piOn₂_self σ U] at hM₀
   rw [← piOn₂_self (σ.addObs extra) U] at hM₁
-  exact piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ hb a
+  exact piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁ hb a
 
 /-- **MT-4 (3) for `piOn₂`.** The statement of `piOn_mt4_selective_survival` below, for the
 stratified program, when both states share the lower stratum `U₀` as well as the universe `U`. -/
 theorem piOn₂_mt4_selective_survival {U₀ : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn₂ σ U₀ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn₂ (σ.addObs extra) U₀ U) M₁) {π : Program (PiAtom N)}
@@ -447,7 +619,7 @@ theorem piOn₂_mt4_selective_survival {U₀ : List (Item N)} (htrans : σ.alg.T
     refine mt1_unsupported_false hM₁ fun r' hr' hh' => ?_
     obtain ⟨b', hb', hbb', hpos, _⟩ := piOn_obs (piOn₂_sub hr') hh'
     refine Or.inl ⟨.coll b' a, by rw [hpos]; exact List.mem_singleton_self _, ?_⟩
-    refine piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ ?_ a
+    refine piOn₂_addObs_coll_false htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁ ?_ a
     cases hb'₂ : σ.alg.refines b' b₂
     · rfl
     · exact absurd (hcl b' hb' hbb' hb'₂) id
@@ -471,6 +643,7 @@ derives, read with every `not obs(…)` satisfied, is true for `Σ₀` and stays
 record whose provenance DAG is such a `π` stays `Live`. -/
 theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn σ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn (σ.addObs extra) U) M₁) {π : Program (PiAtom N)}
@@ -478,7 +651,7 @@ theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
   rw [← piOn₂_self σ U] at hM₀ hπ
   rw [← piOn₂_self (σ.addObs extra) U] at hM₁
-  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁ hπ hclear hx
+  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁ hπ hclear hx
 
 /-- Lower strata and universes with the same items give `piOn₂` the same rules. -/
 theorem piOn₂_congr {U₀ U₀' U' : List (Item N)} (h₀ : SameMem U₀ U₀') (h : SameMem U U') :
@@ -497,6 +670,7 @@ rules of `piOn₂ Σ₁ U(Σ₀, ∅) U(Σ₀, Q)` (`piOn₂_congr`) and so its 
 rule instances exist, and both states must share it. -/
 theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     (hU₀ : SameMem (univ (σ.addObs extra) []) (univ σ []))
     (hU : SameMem (univ (σ.addObs extra) Q) (univ σ Q))
@@ -505,7 +679,7 @@ theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
   have hM₁' := (isWFM_congr (piOn₂_congr (σ := σ.addObs extra) hU₀ hU)).mp hM₁
-  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hextra hM₀ hcf hM₁' hπ hclear hx
+  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁' hπ hclear hx
 
 omit [DecidableEq N] [Ord N] in
 theorem mem_tracked_addObs {x : Item N} :
@@ -543,6 +717,7 @@ queried moves it into the lower stratum and changes which rule instances exist. 
 this proof, not a known counterexample. With `Q = []` the two premises are one. -/
 theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ []) (hn₀ : universeClosed σ [] = true)
     (hn₁ : universeClosed (σ.addObs extra) [] = true) (hc₀ : universeClosed σ Q = true)
@@ -551,7 +726,7 @@ theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.Tr
     (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x :=
-  pi_mt4_selective_survival htrans hmeet hcov hb₂ hextra (univ_addObs_sameMem hn₀ hn₁ hitems)
+  pi_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra (univ_addObs_sameMem hn₀ hn₁ hitems)
     (univ_addObs_sameMem hc₀ hc₁ fun o ho => univ_nil_sub hc₀ _ (hitems o ho)) hM₀ hcf hM₁ hπ
     hclear hx
 
