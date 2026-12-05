@@ -96,6 +96,31 @@
  * some random state retracts a named
  * base and observes its fact again, and some withdraws a named cover.
  *
+ * The refinement suite compares the `M1 + M2` check of formal/ULFormal/Pi/Refine.lean
+ * (`m1m2Refusal`) with the kernel's `refineBoundary`, against the kernel alone, on the cases of
+ * test/random-refinements.ts: the named requests of the specification and of the audit rows on M1
+ * (the attempts of spec/worked-examples.md §2, Corollary (a) and (b) of MT-7, R24, R28 in both
+ * declaration orders, and R-A to R-D of the MT-7 design), and random cases, each a sequence of
+ * observations, retractions, incompatibilities and two to four requests. Before each request, Σ goes
+ * to `pieval` in refinement mode with the refinements admitted so far, the kinds of handles
+ * (`BoundaryAlgebra.contingent`) and the request. Then
+ *
+ * - Lean's verdict is the kernel's; a criterion that names both a handle outside Dom(B) and a
+ *   contingent one may read either, since the kernel reports the first it collects, and Lean's
+ *   default-deny `linkNotClosed` must never occur;
+ * - past the checks before M2, the status of the universal that M2 reads is the kernel's;
+ * - after an admitted request, `State.refine` gives the kernel's U(Σ', ∅) as α-classes and the
+ *   kernel's status of the universal;
+ * - the revision obligations against refinements (`refinementObligations`) are the kernel's before
+ *   each request, after each admission, and after every other step of a named case or in the last
+ *   state of a random one.
+ *
+ * The script fails unless some request is admitted with its universal in Collision and some is
+ * refused by a path of M1(i) through a conditional alone; and, unless a seed is replayed, some request
+ * gives each reason of the check, some admitted request excises a contingent handle and so passes
+ * M1(iii), some is refused by a path of M1(i) through an incompatibility alone, some criterion names
+ * both kinds of handle, and some obligation is compared.
+ *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
  * UL_FUZZ_SEED act as in test/differential.test.ts. Exits with 1 at the first disagreement.
@@ -104,7 +129,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
-import type { Authority, LocalStatus } from "../../src/engine.ts";
+import type { Authority, LocalStatus, M1RefinementRequest } from "../../src/engine.ts";
 import { itemKey, type Item, type Polarity } from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
@@ -127,10 +152,21 @@ import {
   type TheoremRecord,
   type TheoremState,
 } from "../random-derivations.ts";
+import {
+  bindVariable,
+  criterionInstance,
+  namedRefineCases,
+  randomRefineCase,
+  RefineWorld,
+  type RefineCase,
+  type Verdict,
+} from "../random-refinements.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
 /** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`). */
 const LAWS = 8;
+/** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
+const REFINE_CASES = 30;
 
 // ---------------------------------------------------------------- α-classes
 
@@ -887,6 +923,234 @@ function theoremSuite(exe: string): { readonly tally: TheoremTally; readonly rep
   return { tally, replay };
 }
 
+// ---------------------------------------------------------------- refinements (MT-7)
+
+type LeanObligation = { readonly from: string; readonly to: string; readonly handle: string; readonly instance: unknown };
+type LeanRequest = {
+  readonly verdict: Verdict;
+  readonly reason: string;
+  readonly foreign: boolean;
+  readonly contingent: boolean;
+  readonly statusBefore: LocalStatus | null;
+  readonly after?: { readonly universe: unknown[]; readonly status: LocalStatus | null; readonly obligations: LeanObligation[] };
+};
+type LeanRefine = { readonly refine: { readonly obligations: LeanObligation[]; readonly request?: LeanRequest } };
+
+/** The verdicts given before M2 evaluates the universal. */
+const BEFORE_M2: ReadonlySet<Verdict> = new Set(["notSubBoundary", "outsideDomains", "undeclaredBoundary", "targetAbsent", "emptyExcision"]);
+
+/** The reasons of `m1m2Refusal` that some compared request must give, `admitted` included. */
+const REASONS = [
+  "admitted",
+  "notSubBoundary",
+  "outsideDomains",
+  "undeclaredBoundary",
+  "targetAbsent",
+  "emptyExcision",
+  "notRefuted",
+  "circularDirect",
+  "circularLink",
+  "namesHandle",
+  "vacuousExcision",
+  "survivorExcluded",
+  "noWitness",
+  "unbound",
+];
+
+type RefineTally = {
+  cases: number;
+  requests: number;
+  reasons: Map<string, number>;
+  /** Criteria that name both a handle outside Dom(B) and a contingent one, where either verdict is the kernel's. */
+  bothKinds: number;
+  /** Admitted requests that excise a contingent handle, and so pass M1(iii). */
+  admittedContingent: number;
+  /** Admitted requests whose universal was in Collision. */
+  admittedCollision: number;
+  /** Refusals by a path of M1(i) in a state with no incompatibility, and in one with no conditional. */
+  linkByConditional: number;
+  linkByIncompatibility: number;
+  /** States whose revision obligations against refinements were compared, and the obligations among them. */
+  obligationStates: number;
+  obligations: number;
+  statusKept: number;
+  statusChanged: number;
+};
+
+const requestJson = (r: M1RefinementRequest, variable: string) => ({
+  from: r.fromBoundary,
+  to: r.toBoundary,
+  universal: r.originalUniversal,
+  target: r.targetRelation,
+  criterion: r.criterionItem,
+  variable,
+});
+
+/** Σ of a refinement world for `pieval`, in refinement mode, with the request when given. */
+function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | undefined): string {
+  const bs = world.boundaries;
+  const bounds = [...bs.nonEmptyBoundaries()];
+  const declared = [...bounds, BOT_BOUNDARY];
+  const relations = new Set<string>();
+  for (const item of [...world.tracked, ...(request !== undefined ? [request.originalUniversal, request.criterionItem] : [])]) {
+    relationsOf(item, relations);
+  }
+  const covers = kernelCovers(bs);
+  assert.ok(covers !== undefined, "a refinement world judges its covers with no ambiguous meet");
+  const minimalCovers = new Map([...covers].map(([b, cs]) => [b, minimal(cs).map((c) => JSON.parse(c) as string[])] as const));
+  return JSON.stringify({
+    algebra: {
+      bounds,
+      bot: BOT_BOUNDARY,
+      declared,
+      refines: bounds.flatMap((sub) => declared.filter((sup) => bs.refines(sub, sup)).map((sup) => [sub, sup])),
+      meets: bounds.flatMap((b1) => bounds.map((b2) => meetOf(bs, b1, b2))),
+      handles: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).map((h) => h.id) })),
+      native: declared.map((d) => ({ boundary: d, relations: [...relations].filter((r) => bs.hasNativeRelation(d, r)) })),
+      covers: bounds.map((b) => ({ boundary: b, cells: minimalCovers.get(b) ?? [] })),
+      witnessed: judgedCovers(bs, minimalCovers),
+      contingent: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).filter((h) => h.kind === "contingent").map((h) => h.id) })),
+    },
+    observations: world.inForce().map((o) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id })),
+    incompatibilities: world.incompatibilities,
+    collapses: [],
+    closedDomains: [],
+    history: world.tracked,
+    queries: [],
+    refinements: world.refinements.map((r) => requestJson(r.request, r.variable)),
+    refine: request !== undefined ? { request: requestJson(request, bindVariable(request)) } : {},
+  });
+}
+
+function runRefine(exe: string, world: RefineWorld, request: M1RefinementRequest | undefined, ctx: string): LeanRefine["refine"] {
+  const out = runLean(exe, refineSigmaJson(world, request), ctx) as unknown as LeanRefine;
+  assert.ok(out.refine !== undefined, `${ctx} pieval answers in refinement mode`);
+  return out.refine;
+}
+
+/** The kernel's and Lean's revision obligations against refinements agree, as multisets keyed by α-class. */
+function compareObligations(world: RefineWorld, snap: ReturnType<RefineWorld["engine"]["evaluate"]>, lean: readonly LeanObligation[], ctx: string, tally: RefineTally): void {
+  const classes = new Map<string, string>();
+  for (const r of world.refinements) {
+    for (const h of world.boundaries.handlesOf(r.request.toBoundary)) {
+      const instance = criterionInstance(r.request, h.id);
+      classes.set(itemKey(instance), alphaKey(instance));
+    }
+  }
+  const kernel = snap.refinementObligations().map((o) => JSON.stringify([o.fromBoundary, o.toBoundary, o.handle, classes.get(o.criterionKey) ?? o.criterionKey]));
+  const ours = lean.map((o) => JSON.stringify([o.from, o.to, o.handle, lnKey(o.instance)]));
+  assert.deepEqual(ours.sort(), kernel.sort(), `${ctx} revision obligations against refinements: Lean and the kernel`);
+  tally.obligationStates += 1;
+  tally.obligations += kernel.length;
+}
+
+/**
+ * Run a refinement case step by step, comparing every request with Lean, and the revision
+ * obligations before each request, after each admission, and after every other step
+ * (`everyStep`) or in the last state.
+ */
+function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everyStep: boolean): void {
+  const world = new RefineWorld(c.boundaries());
+  tally.cases += 1;
+  c.steps.forEach((step, i) => {
+    const ctx = `[${c.label}] step ${i}`;
+    if (step.kind !== "request") {
+      world.apply(step);
+      if (world.refinements.length > 0 && everyStep) {
+        compareObligations(world, world.engine.evaluate([]), runRefine(exe, world, undefined, ctx).obligations, ctx, tally);
+      }
+      return;
+    }
+    const r = step.request;
+    const out = runRefine(exe, world, r, ctx);
+    if (world.refinements.length > 0) {
+      compareObligations(world, world.engine.evaluate([]), out.obligations, `${ctx} before the request`, tally);
+    }
+    const lean = out.request;
+    assert.ok(lean !== undefined, `${ctx} Lean checks the request`);
+    const kernelBefore = BEFORE_M2.has(lean.verdict) ? undefined : world.engine.evaluate([r.originalUniversal]).localStatus(r.fromBoundary, r.originalUniversal);
+    const answer = world.apply(step);
+    assert.ok(answer !== undefined, `${ctx} the kernel answers the request`);
+    if (step.expect !== undefined) {
+      assert.equal(answer.verdict, step.expect, `${ctx} the kernel's verdict as the case expects (${answer.message})`);
+    }
+    if (lean.foreign && lean.contingent) {
+      // The kernel reports the first offending handle of δ, in the order it collects them.
+      assert.ok(answer.verdict === "foreignHandle" || answer.verdict === "contingentExcision", `${ctx} a criterion naming both kinds of handle: the kernel says ${answer.verdict} (${answer.message})`);
+      tally.bothKinds += 1;
+    } else {
+      assert.equal(lean.verdict, answer.verdict, `${ctx} the verdict: Lean (${lean.reason}) and the kernel (${answer.message})`);
+    }
+    tally.requests += 1;
+    tally.reasons.set(lean.reason, (tally.reasons.get(lean.reason) ?? 0) + 1);
+    if (kernelBefore !== undefined) {
+      assert.equal(lean.statusBefore, kernelBefore, `${ctx} the status of the universal on ${r.fromBoundary} that M2 reads: Lean and the kernel`);
+    }
+    if (lean.reason === "circularLink") {
+      const conditional = world.tracked.some((item) => item.kind === "implies");
+      if (world.incompatibilities.length === 0) {
+        tally.linkByConditional += 1;
+      } else if (!conditional) {
+        tally.linkByIncompatibility += 1;
+      }
+    }
+    if (answer.verdict !== "admitted") {
+      assert.equal(lean.after, undefined, `${ctx} Lean gives no state after a refused request`);
+      return;
+    }
+    assert.equal(lean.statusBefore, answer.statusBefore ?? null, `${ctx} the status M2 read: Lean and the kernel's M1Result`);
+    const after = lean.after;
+    assert.ok(after !== undefined, `${ctx} Lean gives the state after the admitted request`);
+    const snap = world.engine.evaluate([]);
+    assert.deepEqual([...new Set(after.universe.map(lnKey))].sort(), [...new Set(snap.universe().map(alphaKey))].sort(), `${ctx} U(Σ', ∅) as α-classes: Lean's State.refine and the kernel`);
+    const statusAfter = snap.localStatus(r.fromBoundary, r.originalUniversal);
+    assert.equal(after.status, statusAfter, `${ctx} the status of the universal after RefineBoundary: Lean and the kernel`);
+    compareObligations(world, snap, after.obligations, `${ctx} after RefineBoundary`, tally);
+    if (statusAfter === answer.statusBefore) {
+      tally.statusKept += 1;
+    } else {
+      tally.statusChanged += 1;
+    }
+    if (answer.statusBefore === "Collision") {
+      tally.admittedCollision += 1;
+    }
+    const kept = new Set(world.boundaries.handlesOf(r.toBoundary).map((h) => h.id));
+    if (world.boundaries.handlesOf(r.fromBoundary).some((h) => h.kind === "contingent" && !kept.has(h.id))) {
+      tally.admittedContingent += 1;
+    }
+  });
+  const last = c.steps[c.steps.length - 1];
+  if (!everyStep && world.refinements.length > 0 && last !== undefined) {
+    const ctx = `[${c.label}] the last state`;
+    compareObligations(world, world.engine.evaluate([]), runRefine(exe, world, undefined, ctx).obligations, ctx, tally);
+  }
+}
+
+function refineSuite(exe: string): { readonly tally: RefineTally; readonly replay: boolean } {
+  const tally: RefineTally = {
+    cases: 0,
+    requests: 0,
+    reasons: new Map(),
+    bothKinds: 0,
+    admittedContingent: 0,
+    admittedCollision: 0,
+    linkByConditional: 0,
+    linkByIncompatibility: 0,
+    obligationStates: 0,
+    obligations: 0,
+    statusKept: 0,
+    statusChanged: 0,
+  };
+  for (const c of namedRefineCases()) {
+    checkRefineCase(exe, c, tally, true);
+  }
+  const { seeds, replay } = suiteSeeds(46, REFINE_CASES);
+  for (const seed of seeds) {
+    checkRefineCase(exe, randomRefineCase(new Rng(seed), `refinements seed=${seed}; replay with UL_FUZZ_SEED=${seed}`), tally, false);
+  }
+  return { tally, replay };
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -953,6 +1217,12 @@ function main(): void {
   assert.ok(th.crossing > 0, "some theorem has a premise on a boundary disjoint from its own");
   assert.ok(th.reflections > 0, "some state gives a reflection item a value");
   assert.ok(th.outOfForce > 0 && th.inForceNotLive > 0, `some theorem is out of force, and some in force is not Live (${th.outOfForce} and ${th.inForceNotLive})`);
+  // RefineBoundary requests, against the kernel alone.
+  const refinements = refineSuite(exe);
+  replay ||= refinements.replay;
+  const rf = refinements.tally;
+  assert.ok(rf.admittedCollision > 0, "some admitted request finds its universal in Collision");
+  assert.ok(rf.linkByConditional > 0, "some request is refused by a path of M1(i) through a conditional alone");
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
   // compared.
@@ -966,6 +1236,12 @@ function main(): void {
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
     assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
     assert.ok(cycles.queryCycles > 0, "some compared state of the undetermined suite plants a query cycle through Σ");
+    const missing = REASONS.filter((reason) => !rf.reasons.has(reason));
+    assert.deepEqual(missing, [], "some request gives each reason of the M1 + M2 check");
+    assert.ok(rf.admittedContingent > 0, "some admitted request excises a contingent handle");
+    assert.ok(rf.linkByIncompatibility > 0, "some request is refused by a path of M1(i) through an incompatibility alone");
+    assert.ok(rf.bothKinds > 0, "some criterion names a handle outside Dom(B) and a contingent one");
+    assert.ok(rf.obligations > 0, `some revision obligation against a refinement is compared (${rf.obligations} in ${rf.obligationStates} states)`);
     assert.ok(th.reobserved > 1 && th.withdrawn > 1, `some random state retracts a named base and observes its fact again (${th.reobserved - 1}), and some withdraws a named cover (${th.withdrawn - 1})`);
   }
   const line = (t: Tally, n: number): string => {
@@ -991,6 +1267,14 @@ function main(): void {
       `${th.theorems} theorems chained, ${th.live} Live, ${th.notLive} not (${th.outOfForce} out of force, ${th.inForceNotLive} in force), ${th.crossing} with a premise on a disjoint boundary; ${th.reflections} reflection values; ` +
       `${th.reobserved} states retract a named base and observe its fact again, ${th.withdrawn} withdraw a named cover; ` +
       `skipped: ${thSkipped.length === 0 ? "none" : thSkipped.join(", ")}`,
+  );
+  const reasons = [...rf.reasons].sort(([a], [b]) => (a < b ? -1 : 1)).map(([reason, k]) => `${k} ${reason}`);
+  console.log(
+    `lean-pi: refinements: ${rf.requests} requests of ${rf.cases} cases get the kernel's verdict from the M1 + M2 check (${reasons.join(", ")}), ` +
+      `${rf.bothKinds} naming both kinds of handle; ${rf.admittedContingent} admitted past M1(iii), ${rf.admittedCollision} in Collision; ` +
+      `${rf.linkByConditional} M1(i) paths through conditionals alone, ${rf.linkByIncompatibility} through incompatibilities alone; ` +
+      `after RefineBoundary the status is kept ${rf.statusKept} times, changed ${rf.statusChanged}; ` +
+      `${rf.obligations} revision obligations in ${rf.obligationStates} states agree`,
   );
 }
 
