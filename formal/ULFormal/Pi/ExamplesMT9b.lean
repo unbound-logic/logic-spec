@@ -96,7 +96,7 @@ def lemC : Item Nat := .or C (.flip C)
 
 /-- `+P` on `⊤_B`, `-C` on cell `1` and `+C` on cell `2`. -/
 def agreeing : State Nat :=
-  mkState coveredPair [⟨0, .pos, P⟩, ⟨1, .neg, C⟩, ⟨2, .pos, C⟩] [] []
+  mkState coveredPair [⟨0, .pos, P, 0⟩, ⟨1, .neg, C, 0⟩, ⟨2, .pos, C, 0⟩] [] []
 
 theorem agreeing_checked : (evalPi agreeing [lemC]).isOk = true := by decide
 
@@ -104,6 +104,7 @@ theorem agreeing_agrees : Agrees agreeing [1, 2] splitVal where
   obs := by decide
   incomp := fun _ h => absurd h List.not_mem_nil
   coll := fun _ h => absurd h List.not_mem_nil
+  thm := fun _ h => absurd h List.not_mem_nil
 
 theorem agreeing_values :
     [.record 0 .pos lemC, .live 0 .pos lemC, .live 1 .pos (.flip C), .record 0 .pos C,
@@ -130,7 +131,7 @@ theorem nonvacuous_mt9b {M : Interp (PiAtom Nat)} (hM : IsWFM (pi agreeing [lemC
 def agreeingU : List (Item Nat) := univ agreeing [lemC]
 
 /-- `agreeing` with the cell facts of MT-9b (c). -/
-def agreeingFacts : State Nat := agreeing.addObs (cellFacts coveredPair [1, 2] splitVal agreeingU)
+def agreeingFacts : State Nat := agreeing.addObs (cellFacts coveredPair [1, 2] splitVal agreeingU agreeing.freshId)
 
 theorem C_mem : C ∈ agreeingU := memB_iff.mp (by decide)
 
@@ -161,7 +162,7 @@ def bothTab (_c rel : Nat) : Bool := rel == 2
 
 /-- `+C` on both cells and `-C` on `⊤_B`. -/
 def glueClash : State Nat :=
-  mkState coveredPair [⟨1, .pos, C⟩, ⟨2, .pos, C⟩, ⟨0, .neg, C⟩] [] []
+  mkState coveredPair [⟨1, .pos, C, 0⟩, ⟨2, .pos, C, 0⟩, ⟨0, .neg, C, 0⟩] [] []
 
 theorem glueClash_checked : (evalPi glueClash []).isOk = true := by decide
 
@@ -173,7 +174,7 @@ theorem glueClash_collides {M : Interp (PiAtom Nat)} (hM : IsWFM (pi glueClash [
           cellVal coveredPair (tableVal bothTab) c o.item = o.p.toBool) ∧
       ¬ Agrees glueClash [1, 2] (tableVal bothTab) ∧ M.tru (.coll 1 C) := by
   refine ⟨by decide, fun h => ?_, (hM.of_wfsValue _).1 (by decide)⟩
-  have := h.obs ⟨0, .neg, C⟩ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+  have := h.obs ⟨0, .neg, C, 0⟩ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
     (List.mem_singleton_self _))) 1 (List.mem_cons_self ..) rfl
   cases this
 

@@ -148,18 +148,18 @@ theorem mem_instances_of_heredity {i : Inst N} (h : i ∈ heredityInsts σ.alg U
     i ∈ instances σ U := by
   unfold instances
   repeat rw [List.mem_append]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr h)))))
 
 theorem mem_instances_of_shape {i : Inst N} {a : Item N} (ha : a ∈ U) (h : i ∈ shapeInsts σ U a) :
     i ∈ instances σ U := by
   unfold instances
   repeat rw [List.mem_append]
-  exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨a, ha, h⟩))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨a, ha, h⟩)))))
 
 theorem mem_instances_of_gluing {i : Inst N} (h : i ∈ gluingInsts σ.alg U) : i ∈ instances σ U := by
   unfold instances
   repeat rw [List.mem_append]
-  exact Or.inr h
+  exact Or.inl (Or.inr h)
 
 /-- Downward heredity from `b` to `b' ⊑ b`, `b' ≠ b`. -/
 theorem heredity_mem {b b' : N} {p : Pol} {a : Item N} (hb : b ∈ σ.alg.bounds)

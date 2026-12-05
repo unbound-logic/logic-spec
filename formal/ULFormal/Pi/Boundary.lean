@@ -8,8 +8,12 @@ import ULFormal.Pi.Item
 re-deriving them: `𝔅(Σ)`, which includes `⊤_B` (A1); refinement `⊑`, reflexive (A18) and including
 the inferred refinement below a registered meet (A39); the three-valued overlap of item 4 with the
 meet of a known overlap, or an ambiguous meet (A26, A31); `Dom(D)`, with `Dom(⊤_B)` the union of the
-declared domains (A25, A42); the native relations of a boundary (A7); and the witnessed covers of
-item 5, whose closure and validity (A33–A37) stay behind the interface.
+declared domains (A25, A42); the native relations of a boundary (A7); the witnessed covers of
+item 5, whose closure and validity (A33–A37) stay behind the interface; and item 5's judgment of
+whether a given family of cells is a witnessed cover of a boundary, which a recorded theorem's
+side condition asks of the covers its derivation used (the kernel's `isWitnessedCover`). The
+judgment is not read from `covers`, which hold the provider's ⊆-minimal witnessed covers, since a
+derivation may glue over a witnessed cover that is not minimal.
 
 The interface is plain data: it states no law of item 4. The translation needs none, and the
 results that will need some (MT-3, MT-4 and the like) will state them as hypotheses.
@@ -45,6 +49,8 @@ structure BoundaryAlgebra (N : Type) where
   native : N → N → Bool
   /-- The witnessed covers of a boundary (item 5), each a list of cells. -/
   covers : N → List (List N)
+  /-- `witnessed b cells`: the cells form a witnessed cover of `b` (item 5), in any order. -/
+  witnessed : N → List N → Bool := fun _ _ => false
 
 variable {N : Type} [DecidableEq N]
 

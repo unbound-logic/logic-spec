@@ -77,7 +77,7 @@ def emptyTop : State Nat := mkState topOnly [] [] []
 
 /-- `+P` on `⊤_B`; `Observe⁺` gives it the position `w = 0`, the number of observations of
 `emptyTop`. -/
-def gP : Observation Nat := ⟨0, .pos, P⟩
+def gP : Observation Nat := ⟨0, .pos, P, 0⟩
 
 /-- `+P [gP]` alone on `⊤_B`. -/
 def groundedOnce : State Nat := emptyTop.observe gP
@@ -123,7 +123,7 @@ theorem pi_mt6_vertical_non_commutative :
 
 /-- `+P [gp]`, `-P [gn]` and `+(P → C)` on `⊤_B`; `gn` is at position `1`. -/
 def quarantined : State Nat :=
-  mkState topOnly [⟨0, .pos, P⟩, ⟨0, .neg, P⟩, ⟨0, .pos, .imp P C⟩] [] []
+  mkState topOnly [⟨0, .pos, P, 0⟩, ⟨0, .neg, P, 0⟩, ⟨0, .pos, .imp P C, 0⟩] [] []
 
 /-- `Retract(gn)(quarantined)`. -/
 def reinstated : State Nat := quarantined.retract 1
@@ -186,7 +186,7 @@ def coverTriple : BoundaryAlgebra Nat where
 
 /-- `+P` on each of the cells `1`, `2` and `3`. -/
 def coverState : State Nat :=
-  mkState coverTriple [⟨1, .pos, P⟩, ⟨2, .pos, P⟩, ⟨3, .pos, P⟩] [] []
+  mkState coverTriple [⟨1, .pos, P, 0⟩, ⟨2, .pos, P, 0⟩, ⟨3, .pos, P, 0⟩] [] []
 
 /-- `Withdraw` of the cover `{1, 2} ▷ ⊤_B`. -/
 def dropPair : Constraint Nat := .covers fun _ cells => cells != [1, 2]

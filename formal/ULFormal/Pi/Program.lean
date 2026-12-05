@@ -25,7 +25,8 @@ program has no atom besides the four kinds above. An instance whose conclusion l
 `𝔅(Σ) × U(Σ, Q)` does not exist, and an alternative with a premise outside it never holds (A17);
 `instRules` drops both, so every atom of `pi σ Q` lies in `𝔅(Σ) × U(Σ, Q)`. The instances follow
 the clean-room oracle's reading of item 14 (`test/oracle/pi-sigma.ts`, `evaluatePi`), with the
-choices of `test/oracle/AMBIGUITIES.md` cited where they apply.
+choices of `test/oracle/AMBIGUITIES.md` cited where they apply. The oracle implements no theorem
+value (A15); the Theorem row (`thmInsts`) follows the kernel (`src/engine.ts`, `evaluatePi`).
 
 Queries are evaluated above `Σ` (item 14, Atoms; A44): an instance whose conclusion lies in
 `U(Σ, ∅)` takes every premise from `U(Σ, ∅)`, and one with a premise outside it does not exist.
@@ -302,10 +303,66 @@ def gluingInsts (A : BoundaryAlgebra N) (U : List (Item N)) : List (Inst N) :=
     bif decide (cells = [b]) then []
     else U.flatMap fun a => pols.map fun p => ⟨b, p, a, cells.map fun c => [[L c p a]]⟩
 
+/-- The recorded theorem `t` is in force (item 14, Theorem row): every base observation it names is
+still in `G±`, the very observation, `id` included, and every cover it names is witnessed. -/
+def RecordedTheorem.inForce (σ : State N) (t : RecordedTheorem N) : Bool :=
+  t.bases.all (fun o => memB o σ.observations) && t.covers.all (fun c => σ.alg.witnessed c.1 c.2)
+
+/-- The premises of a recorded theorem's rule: the record of each base observation it names, and
+each ground it requires as a `Live` premise. -/
+def RecordedTheorem.prems (t : RecordedTheorem N) : List (Prem N) :=
+  t.bases.map (fun o => R o.b o.p o.item.canon) ++ t.grounds.map (fun g => L g.b g.p g.item.canon)
+
+/-- The instance of a recorded theorem: its conclusion, from its premises. -/
+def RecordedTheorem.inst (t : RecordedTheorem N) : Inst N := ⟨t.b, t.p, t.item.canon, each t.prems⟩
+
+/-- The boundaries one boundary move of the proof checker reaches from `c`, read from a conclusion
+towards its premises: a boundary of `𝔅(Σ)` that `c` refines (Weaken-Boundary, and the meet that
+Implies-Elim, And-Intro and Equiv-Subst conclude on, which refines the boundaries of their premises),
+or a cell in `𝔅(Σ)` of a cover of `c` that `covs` names (Cover-Glue, Or-Cover-Intro). Every other
+rule of the checker concludes on the boundary of its premises. -/
+def climbStep (A : BoundaryAlgebra N) (covs : List (N × List N)) (c : N) : List N :=
+  A.bounds.filter (fun d => A.refines c d) ++
+    (covs.filter fun cv => decide (cv.1 = c)).flatMap fun cv => cv.2.filter fun d => memB d A.bounds
+
+/-- The boundaries that at most `n` rounds of `climbStep` reach from `S`. -/
+def climbFrom (A : BoundaryAlgebra N) (covs : List (N × List N)) : Nat → List N → List N
+  | 0, S => S
+  | n + 1, S => climbFrom A covs n (S ++ (S.flatMap (climbStep A covs)).filter fun d => !memB d S)
+
+/-- Every premise of `t` lies on a boundary that boundary moves through the covers `t` names reach
+from `t`'s boundary, as for a theorem the proof checker admits: a derivation reaches its conclusion
+from each leaf by such moves read backwards. A shortest such path visits each boundary of `𝔅(Σ)` at
+most once, so `|𝔅(Σ)| + 1` rounds find it. -/
+def RecordedTheorem.chained (A : BoundaryAlgebra N) (t : RecordedTheorem N) : Bool :=
+  let reach := climbFrom A t.covers (A.bounds.length + 1) [t.b]
+  t.prems.all fun pr => memB pr.b reach
+
+/-- Theorem: `(B, p, A)` for a recorded theorem in force, with the records of the base observations
+it names as record premises and the grounds it requires as `Live` premises. Retracting a named
+observation or withdrawing a named cover takes it out of force, even when the same fact is
+recorded otherwise. -/
+def thmInsts (σ : State N) : List (Inst N) :=
+  σ.theorems.filterMap fun t => bif t.inForce σ then some t.inst else none
+
+/-- The instances of the Theorem row are those of the recorded theorems in force. -/
+theorem mem_thmInsts {σ : State N} {i : Inst N} :
+    i ∈ thmInsts σ ↔ ∃ t ∈ σ.theorems, t.inForce σ = true ∧ i = t.inst := by
+  unfold thmInsts
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨t, ht, h⟩
+    cases hf : t.inForce σ <;> simp only [hf, Bool.cond_false, Bool.cond_true] at h
+    · cases h
+    · cases h
+      exact ⟨t, ht, hf, rfl⟩
+  · rintro ⟨t, ht, hf, rfl⟩
+    exact ⟨t, ht, by simp only [hf, Bool.cond_true]⟩
+
 /-- Every rule instance of item 14's table for `σ` over the universe `U`. -/
 def instances (σ : State N) (U : List (Item N)) : List (Inst N) :=
   baseInsts σ ++ structuralInsts σ ++ heredityInsts σ.alg U ++ U.flatMap (shapeInsts σ U) ++
-    incompInsts σ ++ U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U
+    incompInsts σ ++ U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts σ
 
 /-- `Π(Σ)` over the universe `U`. -/
 def piOn (σ : State N) (U : List (Item N)) : Program (PiAtom N) :=
@@ -362,6 +419,19 @@ inductive PiError (N : Type) where
   | positiveBottom (b : N)
   | incompatibilityBoundary (b : N)
   | collapseBoundary (b : N)
+  /-- A recorded theorem on a boundary outside `𝔅(Σ)`, which the kernel's `recordTheorem`
+  refuses. -/
+  | theoremBoundary (b : N)
+  /-- A recorded theorem `+⊥`, which `recordTheorem` refuses (item 12). -/
+  | positiveBottomTheorem (b : N)
+  /-- A recorded theorem names a cover whose boundary or a cell lies outside `𝔅(Σ)`, which
+  `recordTheorem` refuses. -/
+  | theoremCoverBoundary (b : N)
+  /-- A recorded theorem one of whose premises lies on a boundary that no boundary move of the proof
+  checker reaches from the theorem's boundary through the covers it names
+  (`RecordedTheorem.chained`): no derivation the checker admits gives it, so the state is not a
+  valid `Σ` (A16). -/
+  | unchainedTheorem (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)
   /-- An item of `Σ` or `Q` names, at any depth, a boundary not declared in `Σ` (item 14,
@@ -399,9 +469,23 @@ def Item.boundaries : Item N → List N
   | .refl _ _ b _ t => b :: t.boundaries
   | .ref _ => []
 
+/-- Why the recorded theorem `t` is refused, if it is: as the kernel's `recordTheorem` refuses it, a
+boundary outside `𝔅(Σ)`, `+⊥`, or a named cover whose boundary or a cell lies outside `𝔅(Σ)`; and
+a premise that the theorem's boundary does not reach (`RecordedTheorem.chained`). -/
+def RecordedTheorem.check (A : BoundaryAlgebra N) (t : RecordedTheorem N) : Option (PiError N) :=
+  bif !memB t.b A.bounds then some (.theoremBoundary t.b)
+  else bif decide (t.p = .pos) && decide (t.item = .bot) then some (.positiveBottomTheorem t.b)
+  else match (t.covers.flatMap fun c => c.1 :: c.2).find? fun d => !memB d A.bounds with
+    | some d => some (.theoremCoverBoundary d)
+    | none => bif t.chained A then none else some (.unchainedTheorem t.b)
+
 /-- Rejects a state that is not a valid `Σ` (A16), has an item that is not closed, or has an item
-that names a boundary not declared in `Σ` (item 14, Universe; A16). -/
+that names a boundary not declared in `Σ` (item 14, Universe; A16). A recorded theorem is checked as
+the kernel's `recordTheorem` checks it, and its premises are reached as the proof checker reaches
+them (`RecordedTheorem.check`); its item and the items of its grounds are tracked, and checked with the
+other tracked items. -/
 def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := do
+  if let some e := σ.theorems.findSome? (RecordedTheorem.check σ.alg) then throw e
   let A := σ.alg
   for o in σ.observations do
     unless memB o.b A.bounds do throw (.observationBoundary o.b)

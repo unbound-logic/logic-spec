@@ -18,10 +18,18 @@ Input:
                  "meets": [{"left", "right", "kind", "meet"?}…],   every pair of bounds
                  "handles": [{"boundary", "handles": […]}…],
                  "native": [{"boundary", "relations": […]}…],
-                 "covers": [{"boundary", "cells": [[B…]…]}…]},
-     "observations": [{"boundary", "polarity", "item"}…],
+                 "covers": [{"boundary", "cells": [[B…]…]}…],
+                 "witnessed"?: [{"boundary", "cells": [B…]}…]},  the named covers judged witnessed
+     "observations": [{"boundary", "polarity", "item", "id"?}…],     id: the baseId's number
      "incompatibilities": [{"boundary", "left", "right"}…], "collapses": [{"boundary", "item"}…],
-     "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?}
+     "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?,
+     "theorems"?: [{"boundary", "polarity", "item", "bases": [observation…],
+                    "grounds": [{"boundary", "polarity", "item"}…],
+                    "covers": [{"boundary", "cells": [B…]}…]}…]}
+
+An observation without `id` takes its position. `witnessed` answers item 5's judgment of a cover
+(`BoundaryAlgebra.witnessed`) for the covers the theorems name, in any order of cells; a cover it
+does not list is not witnessed.
 
 Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
 name is the variable of an enclosing quantifier (the innermost, if several) is that variable; any
@@ -147,6 +155,9 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
   let handles ← readTable (α := List String) j "handles" "handles"
   let native ← readTable (α := List String) j "native" "relations"
   let covers ← readTable (α := List (List String)) j "covers" "cells"
+  let witnessed : List (String × List String) ← match optField j "witnessed" with
+    | some _ => readTable (α := List String) j "witnessed" "cells"
+    | none => pure []
   for b1 in bounds do
     for b2 in bounds do
       unless meets.any (fun m => m.1 == b1 && m.2.1 == b2) do
@@ -165,13 +176,31 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
     handles := fun d => lookup handles d []
     native := fun d rel => memB rel (lookup native d [])
     covers := fun b => lookup covers b []
+    witnessed := fun b cells => witnessed.any fun w => w.1 == b && subB w.2 cells && subB cells w.2
   }
+
+/-- An observation; without `id`, it takes `dflt`. -/
+def readObservation (dflt : Nat) (o : Json) : Except String (Observation String) := do
+  let id : Nat ← match optField o "id" with
+    | some v => fromJson? v
+    | none => pure dflt
+  return ⟨← o.getObjValAs? String "boundary", ← readPol (← o.getObjValAs? String "polarity"),
+    ← readItem [] (← o.getObjVal? "item"), id⟩
+
+/-- A recorded theorem. -/
+def readTheorem (t : Json) : Except String (RecordedTheorem String) := do
+  let bases ← (← t.getObjValAs? (Array Json) "bases").toList.mapM (readObservation 0)
+  let grounds ← (← t.getObjValAs? (Array Json) "grounds").toList.mapM fun g => do
+    return (⟨← g.getObjValAs? String "boundary", ← readPol (← g.getObjValAs? String "polarity"),
+      ← readItem [] (← g.getObjVal? "item")⟩ : Ground String)
+  let covers ← readTable (α := List String) t "covers" "cells"
+  return ⟨← t.getObjValAs? String "boundary", ← readPol (← t.getObjValAs? String "polarity"),
+    ← readItem [] (← t.getObjVal? "item"), bases, grounds, covers⟩
 
 def readState (j : Json) : Except String (State String × List (Item String)) := do
   let alg ← readAlgebra (← j.getObjVal? "algebra")
-  let observations ← (← j.getObjValAs? (Array Json) "observations").toList.mapM fun o => do
-    return (⟨← o.getObjValAs? String "boundary", ← readPol (← o.getObjValAs? String "polarity"),
-      ← readItem [] (← o.getObjVal? "item")⟩ : Observation String)
+  let observations ← ((← j.getObjValAs? (Array Json) "observations").toList.zipIdx).mapM fun (o, i) =>
+    readObservation i o
   let incompatibilities ← (← j.getObjValAs? (Array Json) "incompatibilities").toList.mapM fun c => do
     return (⟨← c.getObjValAs? String "boundary", ← readItem [] (← c.getObjVal? "left"),
       ← readItem [] (← c.getObjVal? "right")⟩ : Incompatibility String)
@@ -181,7 +210,10 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
   let closed ← j.getObjValAs? (List String) "closedDomains"
   let history ← readItems j "history"
   let queries ← readItems j "queries"
-  return (⟨alg, observations, incompatibilities, collapses, closed, history⟩, queries)
+  let theorems ← match optField j "theorems" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM readTheorem
+    | none => pure []
+  return ({ alg, observations, incompatibilities, collapses, closed, history, theorems }, queries)
 
 /-! ## Writing -/
 
@@ -225,6 +257,11 @@ def errorJson : PiError String → Json
   | .positiveBottom b => err "positiveBottom" s!"+⊥ observed on {b}"
   | .incompatibilityBoundary b => err "incompatibilityBoundary" s!"incompatibility on {b}, outside 𝔅(Σ)"
   | .collapseBoundary b => err "collapseBoundary" s!"collapse on {b}, outside 𝔅(Σ)"
+  | .theoremBoundary b => err "theoremBoundary" s!"recorded theorem on {b}, outside 𝔅(Σ)"
+  | .positiveBottomTheorem b => err "positiveBottomTheorem" s!"recorded theorem +⊥ on {b}"
+  | .theoremCoverBoundary b => err "theoremCoverBoundary" s!"a recorded theorem names a cover with {b}, outside 𝔅(Σ)"
+  | .unchainedTheorem b =>
+    err "unchainedTheorem" s!"a recorded theorem on {b} has a premise its boundary moves do not reach"
   | .closedDomain d => err "closedDomain" s!"closure of {d}, not declared"
   | .itemBoundary d => err "itemBoundary" s!"an item names {d}, not declared"
   | .notLocallyClosed a => err "notLocallyClosed" s!"an item is not closed: {(writeItem a).compress}"

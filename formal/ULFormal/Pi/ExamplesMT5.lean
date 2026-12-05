@@ -86,7 +86,7 @@ theorem coverFive_laws :
 def orPC : Item Nat := .or P C
 
 /-- `+P` on cell `1` and `+C` on cell `2`. -/
-def split : State Nat := mkState coverFive [⟨1, .pos, P⟩, ⟨2, .pos, C⟩] [] []
+def split : State Nat := mkState coverFive [⟨1, .pos, P, 0⟩, ⟨2, .pos, C, 0⟩] [] []
 
 theorem split_checked : (evalPi split [orPC]).isOk = true := by decide
 
@@ -141,7 +141,7 @@ theorem coveredPair_mt5_laws :
 
 /-- `+P` on cell `1`, `+C` on cell `2`, `+(P → E)` and `+(C → E)` on `⊤_B`. -/
 def gluedObs : List (Observation Nat) :=
-  [⟨1, .pos, P⟩, ⟨2, .pos, C⟩, ⟨0, .pos, .imp P E⟩, ⟨0, .pos, .imp C E⟩]
+  [⟨1, .pos, P, 0⟩, ⟨2, .pos, C, 0⟩, ⟨0, .pos, .imp P E, 0⟩, ⟨0, .pos, .imp C E, 0⟩]
 
 /-- The records of `gluedObs`, with `P ∨ C` among the items of past transitions. -/
 def glued : State Nat := { mkState coveredPair gluedObs [] [] with history := [orPC] }
@@ -252,7 +252,7 @@ theorem invalidCover_laws :
 /-- `glued` over `invalidCover`, with `-E` on `3`: the records of `glued`, and `P ∨ C` among the
 items of past transitions. -/
 def invalidGlued : State Nat :=
-  { glued with alg := invalidCover, observations := glued.observations ++ [⟨3, .neg, E⟩] }
+  { glued with alg := invalidCover, observations := glued.observations ++ [⟨3, .neg, E, 0⟩] }
 
 theorem invalidGlued_checked : (evalPi invalidGlued [orPC]).isOk = true := by decide
 

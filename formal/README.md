@@ -60,7 +60,7 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | :--- | :--- |
 | `ULFormal/Pi/Item.lean` | Items of G3, locally nameless: a handle position holds a handle or the de Bruijn index of an enclosing quantifier, which keeps no name for its variable, so two items that differ only in the names of their bound variables are equal (decided by the maintainer on 2026-11-29). `Item.open` instantiates a quantifier body; `Item.canon` lists every atom's roles in a fixed order. Names are values of one type `N`: strings in an executable, numbers in proofs. |
 | `ULFormal/Pi/Boundary.lean` | `BoundaryAlgebra`, the interface through which `Π(Σ)` reads the boundaries: 𝔅(Σ), `⊥_B`, the declared boundaries, refinement, the three-valued overlap with its meet or an ambiguous meet, `Dom`, the native relations and the witnessed covers. It is plain data and states no law of item 4. |
-| `ULFormal/Pi/State.lean` | The parts of Σ that `Π(Σ)` reads: base observations, incompatibilities, collapses, closed domains and the items of past transitions; the tracked items. |
+| `ULFormal/Pi/State.lean` | The parts of Σ that `Π(Σ)` reads: base observations with their ids, incompatibilities, collapses, closed domains, the items of past transitions and the recorded theorems; the tracked items. |
 | `ULFormal/Pi/Universe.lean` | `univ σ Q`, U(Σ, Q) grown by rounds within a bound, and `universeClosed`, which checks that it closed. |
 | `ULFormal/Pi/Program.lean` | The rule instances of item 14's table, `piOn σ U`, the stratified `piOn₂ σ U₀ U` and `pi σ Q`, and the checked entry point `evalPi`. |
 | `ULFormal/Pi/Shape.lean` | The shape of the rules of `Π(Σ)` (below). |
@@ -108,9 +108,10 @@ The shape lemmas hold for every state `σ` and list of items `U`. The rules of `
 - Base: `(B, p, A)` for `Observe±(B, A, w)`;
 - Structural: `(B, -, ⊥)`, `(B, +, A → ⊥)` and `(B, -, A)` for a collapse `B ⊓ [A] = ⊥_B`, and `(D, +, t ≈_D t)` for `t ∈ Dom(D)`;
 - `∀` generic or `∃` exclusion over a closed domain `D ≠ ⊥_B` whose `Dom(D)` is empty, true or false vacuously, grounded by the closure;
-- or `∨` by cover or Cover-Gluing over an empty witnessed cover, which item 5's Non-Vacuity rules out for every boundary of 𝔅(Σ), so that `piOn_premise_free_of_nonVacuous` leaves it out.
+- or `∨` by cover or Cover-Gluing over an empty witnessed cover, which item 5's Non-Vacuity rules out for every boundary of 𝔅(Σ), so that `piOn_premise_free_of_nonVacuous` leaves it out;
+- Theorem: `(B, p, A)` for a recorded theorem in force that names no base observation and requires no ground.
 
-Recorded theorems are not modelled (A15). `nonvacuous_premise_free` exhibits a premise-free rule from a closed empty domain, which is neither a base observation nor a structural axiom. The maintainer decided on 2026-11-29 that MT-1 (2) names this source: a record with no derivation from base observations, recorded theorems or structural axioms, or the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`), is false. Read so, part 2 is `pi_mt1_underivable_false` with `piOn_premise_free_of_nonVacuous`; MT-1 cites these theorems by `Proof:` and is `Proved` (`formal-lean-sealing`, *Claim labels*).
+`nonvacuous_premise_free` exhibits a premise-free rule from a closed empty domain, which is neither a base observation nor a structural axiom. The maintainer decided on 2026-11-29 that MT-1 (2) names this source: a record with no derivation from base observations, recorded theorems or structural axioms, or the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`), is false. Read so, part 2 is `pi_mt1_underivable_false` with `piOn_premise_free_of_nonVacuous`; MT-1 cites these theorems by `Proof:` and is `Proved` (`formal-lean-sealing`, *Claim labels*).
 
 Each theorem is the corollary of one proved for every stratified program `piOn₂ σ U₀ U`, whatever the strata, with no hypothesis on them (`piOn₂_mt1_wfm_exists_unique`, `piOn₂_mt1_alternating_fixpoint`, `piOn₂_mt1_iteration_bound`, `piOn₂_mt1_cycle_false`, `piOn₂_mt1_underivable_false`, `piOn₂_mt1_obs_false`, `piOn₂_mt1_collision_free`). The `Proof:` lines need that form: they cover a reflection value by reading `Π(Σ)` with its values as `piOn₂ (Σ.addObs extra) (univ Σ []) (univ Σ Q)`, where `extra` holds the values as base observations and `Σ.addObs extra` has a lower stratum of its own that can differ ([`audit-reflection-reduction-strata`](../docs/design-review.md#audit-reflection-reduction-strata)). Parts 1 and 2 are the general theorems of phase 1 applied to these programs; part 3 rests on `piOn_neg` and `piOn_obs`. `nonvacuous_pi_cycle_false` and `nonvacuous_pi_underivable_false` meet the premises of part 2 with `+(P → C)` and `+(C → P)` alone, and `nonvacuous_pi_collision_free` the premise of part 3 with a state that closes a domain; in `symmetric_undetermined` the premise fails and the model is not two-valued.
 
@@ -128,24 +129,28 @@ As for MT-1, each is the corollary of one proved for every stratified program wi
 - `bh` itself;
 - a boundary that `bh` refines (downward heredity), or one of the pair whose known meet is `bh` (Scoped Cut);
 - a cell of a minimal witnessed cover of `bh` (`∨` by cover, Cover-Gluing);
-- for an `obs(B, A)` rule, the premise `coll(B', A)` with `B' ⊑ B`.
+- for an `obs(B, A)` rule, the premise `coll(B', A)` with `B' ⊑ B`;
+- for the rule of a recorded theorem in force, one of the theorem's premises: the records of the base observations it names and the grounds it requires, the leaves of its derivation, which may lie on any boundary the derivation passed through.
+
+Where a theorem's premises lie is a condition on the recorded theorems: each is reached from the theorem's boundary by the boundary moves of the proof checker, read from the conclusion, through the covers the theorem names (`Climb`, `State.ThmChained`). A move goes to a boundary the current one refines (Weaken-Boundary, and the meet of Implies-Elim, And-Intro and Equiv-Subst) or to a cell of a named cover of it (Cover-Glue, Or-Cover-Intro). `checkState` refuses a state with a theorem that breaks it (`unchainedTheorem`, `checkState_chained`, `evalPi_chained`), as it refuses a state whose algebra breaks a law: the condition holds of every theorem the proof checker admits, and the comparison checks it of every theorem the kernel records.
 
 `BoundaryAlgebra` states no law of items 4 and 5, so `ULFormal/Pi/MT4.lean` takes the laws it uses as hypotheses over 𝔅(Σ). They are `ReflOn`, `TransOn`, `MeetBelow` (a known meet refines both boundaries), `DisjointBelow` (no boundary refines two disjoint ones) and `CellsBelow` (the cells of a witnessed cover refine the boundary). Under these laws:
 
-- **MT-4 (1) and (2)** — `pi_mt4_no_premise_on_disjoint`: if `B₁` and `B₂` are disjoint, no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on `B₂`. Its readings:
-  - `pi_mt4_zero_leakage`: no rule for a record or authority on a sub-boundary of `B₁` takes a record or authority on `B₂`, so `B₂ ⊩⁻ A` is not inherited onto it.
-  - `pi_mt4_local_non_obstruction`: no rule for `obs(B₁, A)` takes `coll(B₂, A)`, so a collision on `(B₂, A)` does not obstruct `(B₁, A)`.
+- **MT-4 (1)** — `pi_mt4_zero_leakage`: if `B₁` and `B₂` are disjoint, no rule of an inheritance instance (downward heredity) whose head lies on a sub-boundary `B' ⊑ B₁` has a positive or negative premise on `B₂`, so `B₂ ⊩⁻ A` is not inherited onto `B'`. By the maintainer's ruling of 2026-12-05 (1) speaks of inheritance: a recorded theorem glued over a witnessed cover `{B₁, B₂} ▷ Z` and weakened onto `B₁` has a premise on `B₂`, which is a derivation, not inheritance, and (3) covers it.
+- **MT-4 (2)** — `pi_mt4_local_non_obstruction`: no rule for `obs(B₁, A)` takes `coll(B₂, A)`, so a collision on `(B₂, A)` does not obstruct `(B₁, A)`.
+- **No premise on a disjoint boundary**, the support of (3) — `pi_mt4_no_premise_on_disjoint`: no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on `B₂`, unless a recorded theorem in force names a witnessed cover crossing `B₂`, one of a boundary not at or below `B₂` with a cell at or below `B₂` (`State.ThmCoversBelow`); the recorded theorems are chained (`State.ThmChained`).
 
-  These are one-step statements about the rules of `Π(Σ)` and hold in every state; a record can still reach `B₁` from `B₂` in several steps, through a common ancestor or a witnessed cover.
+  These are one-step statements about the rules of `Π(Σ)`; a record can still reach `B₁` from `B₂` in several steps, through a common ancestor or a witnessed cover.
 - **MT-4 (3)** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`. This is selective survival as the maintainer restated it on 2026-11-30.
   - Premises:
     - `Σ₁` adds to `Σ₀` observations, of either polarity, on boundaries at or below `B₂` (`State.addObs`);
     - `Σ₀` has no `Collision`: every `coll` atom is false;
     - the universe has the same items, in whatever order (`SameMem`);
-    - no witnessed cover of a boundary not at or below `B₂` has a cell at or below `B₂` (`CoversBelow`);
+    - no witnessed cover of a boundary not at or below `B₂` has a cell at or below `B₂`: neither one `Π(Σ)` glues over (`CoversBelow`) nor one that a recorded theorem in force for `Σ₁` names (`State.ThmCoversBelow`);
+    - the recorded theorems are chained (`State.ThmChained`), the condition of a valid `Σ` that the proof checker guarantees and `checkState` checks;
     - `TransOn` and `MeetBelow` hold.
   - Conclusion: an atom derived by rules of `Π(Σ₀)` is true for `Σ₀` and stays true for `Σ₁`. Those rules must have their heads, the nodes of the provenance DAG, on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`). The derivation reads every `not obs(…)` as satisfied.
-  - Proof: `piOn₂_addObs_local` shows that an atom other than `obs` that `Σ₁` newly derives lies at or below `B₂`, by `Flow.below`. So `Σ₁` has no `Collision` on a boundary not at or below `B₂` (`piOn₂_addObs_coll_false`). Every `obs` atom of a node is then false, and the derivation stands in the reduct that gives the true atoms of `Σ₁`.
+  - Proof: `piOn₂_addObs_local` shows that an atom other than `obs` that `Σ₁` newly derives lies at or below `B₂`, by `Flow.below`, and for the rule of a recorded theorem by `Climb.start_below`: a premise at or below `B₂` puts the theorem's boundary there, and a theorem that `Σ₁` brings into force names an added observation, which lies at or below `B₂`. So `Σ₁` has no `Collision` on a boundary not at or below `B₂` (`piOn₂_addObs_coll_false`). Every `obs` atom of a node is then false, and the derivation stands in the reduct that gives the true atoms of `Σ₁`.
   - The `pi` form takes as its premises that `univ σ₁ Q` and `univ σ₀ Q` have the same items, and so do `univ σ₁ []` and `univ σ₀ []`, not that they are equal lists. `dedupB` keeps the last occurrence of an item and `State.addObs` appends, so an observation that repeats an item moves it, and `univ` lists the same items in another order. `ULFormal/Pi/Members.lean` shows that the order does not matter:
     - programs with the same rules have the same well-founded models (`isWFM_congr`);
     - universes with the same items give `Π(Σ)` the same rules (`piOn_congr`, and `piOn₂_congr` for both strata);
@@ -176,7 +181,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT34.lean` meet each premise
   - `v₀ c` ignores the order of an atom's roles;
   - its `≈_D` is symmetric and transitive for every `D`, and reflexive on `Dom(D)` when `c ⊑ D` and `D ∈ 𝔅(Σ)`;
   - it is substitutive in every relation native to `D` when `c` lies below some `B ⊑ D` of 𝔅(Σ), which under transitivity of `⊑` is `c ⊑ D`;
-- **Agreement on every boundary** (`Agrees`): every observation, incompatibility and collapse on a boundary `B` agrees with every cell `c ⊑ B`, and an incompatibility lies on a boundary of 𝔅(Σ). Recorded theorems are not modeled (A15).
+- **Agreement on every boundary** (`Agrees`): every observation, incompatibility, collapse and recorded theorem in force on a boundary `B` agrees with every cell `c ⊑ B`, and an incompatibility lies on a boundary of 𝔅(Σ).
 
 The proof follows the plan in MT-9b's status note:
 
@@ -189,7 +194,7 @@ The proof does not assume (C4). The conclusions:
 - **(a) Soundness**: `piOn_mt9b_soundness`. An atom that is not false in the well-founded model is sound.
 - **(b) No-Gluts**: `piOn_mt9b_no_gluts`. Every `coll` atom is false, since Coverage puts a cell below every boundary. So the model is two-valued and every `obs` atom is false (`piOn_mt1_collision_free`, MT-1 (3) over any universe).
 - `pi_mt9b`: (a) for `rec` atoms and (b), for `pi σ Q`.
-- **(c) Closure**: `piOn_mt9b_closure`. The setting adds the record `(c, v^c(A), A)` for every cell `c` and every `A ∈ U` as a base observation (`cellFacts`). It needs no cell refining another, which holds for the atomic cells (`atomicCells`, `atomicCells_atomic`), and `ReflOn`. Then:
+- **(c) Closure**: `piOn_mt9b_closure`. The setting adds the record `(c, v^c(A), A)` for every cell `c` and every `A ∈ U` as a base observation (`cellFacts`), each with an id that no recorded theorem names (`State.freshId`), as the kernel gives each new observation its own, so the facts bring no theorem into force. It needs no cell refining another, which holds for the atomic cells (`atomicCells`, `atomicCells_atomic`), and `ReflOn`. Then:
   - (a) and (b) still hold;
   - the facts decide every item of `U` on every cell: the record of `v^c(A)` is true and the opposite record false, for each `A ∈ U` whose canonical form lies in `U`.
 
@@ -251,7 +256,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT5.lean`:
 - `State.withdraw σ c` removes an incompatibility or a collapse, whose items join the items of past transitions (A38), or a closure; `.covers keep` keeps a sub-family of the witnessed covers, which reads `Withdraw` of a registered cover by the written step that MT-6's `Proof:` states.
 - `State.observe σ o` is `Observe⁺`: it appends `o` (`addObs`).
 
-`State.Shrinks σ' σ` holds when `σ'` keeps the algebra of `σ` up to a sub-family of its covers, sub-lists of its observations and constraints, and the same tracked items. `Retract` and `Withdraw` give it (`retract_shrinks`, `withdraw_shrinks`), and the universes then have the same items, with no hypothesis of closure (`univ_shrinks`). The theorems are proved for `piOn₂ σ U₀ U` with every pair of strata, and for `pi σ Q` as corollaries; `Π⁺` is derivability with every `not obs` literal read as satisfied (`Derivable P [] x`).
+`State.Shrinks σ' σ` holds when `σ'` keeps the algebra of `σ` up to a sub-family of its covers and of the covers it judges witnessed, sub-lists of its observations, constraints and recorded theorems, and the same tracked items. A recorded theorem in force for `σ'` is in force for `σ` (`State.Shrinks.inForce`): retracting an observation it names, or withdrawing a cover it names, takes it out of force. `Retract` and `Withdraw` give it (`retract_shrinks`, `withdraw_shrinks`), and the universes then have the same items, with no hypothesis of closure (`univ_shrinks`). The theorems are proved for `piOn₂ σ U₀ U` with every pair of strata, and for `pi σ Q` as corollaries; `Π⁺` is derivability with every `not obs` literal read as satisfied (`Derivable P [] x`).
 
 - **MT-6 (1)** — `piOn₂_mt6_reveal_only`, and `pi_mt6_retract_reveal_only` and `pi_mt6_withdraw_reveal_only`: if `σ'.Shrinks σ`, every atom that is not false in the well-founded model of `piOn₂ σ' U₀ U` is derivable in `Π⁺` of `piOn₂ σ U₀ U`.
   - The rules after a cover withdrawal are not a subset of those before: `Π(Σ)` reads only the ⊆-minimal covers, and a larger cover can become minimal. Each instance after is dominated by one before, with the same conclusion and no more premises (`State.Shrinks.piOn₂_dominated`), so derivability in `Π⁺` carries back (`piOn₂_derivable_shrinks`).

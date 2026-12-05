@@ -168,7 +168,8 @@ theorem piOn₂_mt3_bot_not_live {σ : State N} {U₀ U : List (Item N)} {M : In
   have hi : (⟨b, .neg, .bot, []⟩ : Inst N) ∈ instances σ U := by
     unfold instances
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
+      (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ ?_))))))
     exact List.mem_append_left _ (List.mem_map_of_mem hb)
   have hneg : M.tru (.record b .neg .bot) :=
     hM.tru_of_rule (piOn₂_mem (recRule_nil_mem hi hb ha rfl) fun _ _ h => nomatch h)

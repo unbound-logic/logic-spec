@@ -31,7 +31,7 @@ set_option maxRecDepth 8192
 /-! ## MT-3 (2): non-witnessing of `⊥` -/
 
 /-- `+P` and `+(P → ⊥)` on `⊤_B`: Modus Ponens reaches `⊥`, so the base is not admissible. -/
-def botBase : State Nat := mkState topOnly [⟨0, .pos, P⟩, ⟨0, .pos, .imp P .bot⟩] [] []
+def botBase : State Nat := mkState topOnly [⟨0, .pos, P, 0⟩, ⟨0, .pos, .imp P .bot, 0⟩] [] []
 
 theorem botBase_checked : (evalPi botBase []).isOk = true := by decide
 
@@ -54,7 +54,7 @@ theorem nonvacuous_bot_not_live {M : Interp (PiAtom Nat)} (hM : IsWFM (pi botBas
 /-! ## MT-3 (1): non-explosion -/
 
 /-- `+P` and `-P` on `⊤_B`, and the query `C`. -/
-def collides : State Nat := mkState topOnly [⟨0, .pos, P⟩, ⟨0, .neg, P⟩] [] []
+def collides : State Nat := mkState topOnly [⟨0, .pos, P, 0⟩, ⟨0, .neg, P, 0⟩] [] []
 
 theorem collides_checked : (evalPi collides [C]).isOk = true := by decide
 
@@ -118,7 +118,7 @@ theorem disjointPair_laws :
     decide
 
 /-- `+P` on boundary `1`, and `+P` and `-P` on boundary `2`. -/
-def disjointKeep : State Nat := mkState disjointPair [⟨1, .pos, P⟩, ⟨2, .pos, P⟩, ⟨2, .neg, P⟩] [] []
+def disjointKeep : State Nat := mkState disjointPair [⟨1, .pos, P, 0⟩, ⟨2, .pos, P, 0⟩, ⟨2, .neg, P, 0⟩] [] []
 
 theorem disjointKeep_checked : (evalPi disjointKeep []).isOk = true := by decide
 
@@ -136,6 +136,17 @@ theorem one_mem : (1 : Nat) ∈ disjointPair.bounds :=
 theorem two_mem : (2 : Nat) ∈ disjointPair.bounds :=
   List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
 
+/-- A state with no recorded theorem meets `State.ThmChained`. -/
+theorem noThm_chained {σ : State Nat} (h : σ.theorems = []) : σ.ThmChained := fun t ht => by
+  rw [h] at ht
+  exact absurd ht List.not_mem_nil
+
+/-- A state with no recorded theorem names no cover crossing any boundary. -/
+theorem noThm_coversBelow {σ : State Nat} (h : σ.theorems = []) (b₂ : Nat) : σ.ThmCoversBelow b₂ :=
+  fun t ht => by
+    rw [h] at ht
+    exact absurd ht List.not_mem_nil
+
 /-- **Non-vacuity of `pi_mt4_no_premise_on_disjoint`.** The laws hold, `1` and `2` are disjoint,
 and `live(1, +, P)` has a rule with a premise; none of its premises lies on `2`. -/
 theorem nonvacuous_no_premise_on_disjoint :
@@ -148,25 +159,31 @@ theorem nonvacuous_no_premise_on_disjoint :
   rw [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hh
   have hh1 : r.head = .live 1 .pos P := of_decide_eq_true hh.1
   refine ⟨r, hr, hh1, hh.2, ?_⟩
-  exact pi_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells one_mem two_mem
-    disjointKeep_disjoint hr (by rw [hh1]; decide)
+  exact pi_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells (noThm_chained rfl)
+    (noThm_coversBelow rfl 2) one_mem two_mem disjointKeep_disjoint hr (by rw [hh1]; decide)
 
-/-- **Non-vacuity of `pi_mt4_zero_leakage`.** `2 ⊩⁻ P` holds and boundary `1` has a rule for
-`rec(1, -, P)`, which takes no record or authority on `2`; the record is false. -/
+/-- **Non-vacuity of `pi_mt4_zero_leakage`.** `2 ⊩⁻ P` holds and boundary `1` has an inheritance
+rule for `rec(1, -, P)`, which takes no premise on `2`; the record is false. -/
 theorem nonvacuous_zero_leakage {M : Interp (PiAtom Nat)} (hM : IsWFM (pi disjointKeep []) M) :
     M.tru (.record 2 .neg P) ∧ M.fls (.record 1 .neg P) ∧
-      ∃ r ∈ pi disjointKeep [], r.head = .record 1 .neg P ∧ r.pos ≠ [] ∧
-        PiAtom.record 2 .neg P ∉ r.pos ∧ PiAtom.live 2 .neg P ∉ r.pos := by
-  obtain ⟨hrefl, htrans, hmeet, hdisj, hcells⟩ := disjointPair_laws
-  obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
-    (show (pi disjointKeep []).any
-        (fun r => decide (r.head = .record 1 .neg P) && !r.pos.isEmpty) = true by decide)
+      ∃ i ∈ heredityInsts disjointKeep.alg (univ disjointKeep []),
+        ∃ r ∈ instRules₂ disjointKeep.alg.bounds (univ disjointKeep []) (univ disjointKeep []) i,
+          r ∈ pi disjointKeep [] ∧ r.head = .record 1 .neg P ∧ r.pos ≠ [] ∧
+            ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ 2 := by
+  obtain ⟨hrefl, _, _, hdisj, _⟩ := disjointPair_laws
+  obtain ⟨i, hi, hh⟩ := List.any_eq_true.mp
+    (show (heredityInsts disjointKeep.alg (univ disjointKeep [])).any (fun i => decide (i.b = 1) &&
+        (instRules₂ disjointKeep.alg.bounds (univ disjointKeep []) (univ disjointKeep []) i).any
+          (fun r => decide (r.head = .record 1 .neg P) && !r.pos.isEmpty)) = true by decide)
+  rw [Bool.and_eq_true] at hh
+  have hib : i.b = 1 := of_decide_eq_true hh.1
+  obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp hh.2
   rw [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hh
   have hh1 : r.head = .record 1 .neg P := of_decide_eq_true hh.1
-  refine ⟨(hM.of_wfsValue _).1 (by decide), (hM.of_wfsValue _).2.1 (by decide), r, hr, hh1, hh.2,
-    ?_⟩
-  exact pi_mt4_zero_leakage hrefl htrans hmeet hdisj hcells (b₁ := 1) one_mem two_mem
-    disjointKeep_disjoint (by decide) hr (Or.inl hh1) .neg P
+  refine ⟨(hM.of_wfsValue _).1 (by decide), (hM.of_wfsValue _).2.1 (by decide), i, hi, r, hr,
+    heredity_mem_pi hi hr, hh1, hh.2, ?_⟩
+  exact pi_mt4_zero_leakage hrefl hdisj (b₁ := 1) one_mem two_mem disjointKeep_disjoint hi
+    (by rw [hib]; decide) hr
 
 /-- **Non-vacuity of `pi_mt4_local_non_obstruction`.** `(2, P)` is in `Collision` and `obs(1, P)`
 has a rule, which does not take `coll(2, P)`; `obs(1, P)` is false and `+P` on `1` stays `Live`. -/
@@ -174,23 +191,22 @@ theorem nonvacuous_local_non_obstruction {M : Interp (PiAtom Nat)}
     (hM : IsWFM (pi disjointKeep []) M) :
     M.tru (.coll 2 P) ∧ M.fls (.obs 1 P) ∧ M.tru (.live 1 .pos P) ∧
       ∃ r ∈ pi disjointKeep [], r.head = .obs 1 P ∧ PiAtom.coll 2 P ∉ r.pos := by
-  obtain ⟨hrefl, htrans, hmeet, hdisj, hcells⟩ := disjointPair_laws
+  obtain ⟨hrefl, _, _, hdisj, _⟩ := disjointPair_laws
   obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
     (show (pi disjointKeep []).any (fun r => decide (r.head = .obs 1 P)) = true by decide)
   have hh1 : r.head = .obs 1 P := of_decide_eq_true hh
   refine ⟨(hM.of_wfsValue _).1 (by decide), (hM.of_wfsValue _).2.1 (by decide),
     (hM.of_wfsValue _).1 (by decide), r, hr, hh1, ?_⟩
-  exact pi_mt4_local_non_obstruction hrefl htrans hmeet hdisj hcells one_mem two_mem
-    disjointKeep_disjoint hr hh1
+  exact pi_mt4_local_non_obstruction hrefl hdisj one_mem two_mem disjointKeep_disjoint hr hh1
 
 /-! ## MT-4 (3): selective survival -/
 
 /-- `+P` and `+(P → C)` on boundary `1`, and `+P` on boundary `2`. -/
 def survive₀ : State Nat :=
-  mkState disjointPair [⟨1, .pos, P⟩, ⟨1, .pos, .imp P C⟩, ⟨2, .pos, P⟩] [] []
+  mkState disjointPair [⟨1, .pos, P, 0⟩, ⟨1, .pos, .imp P C, 0⟩, ⟨2, .pos, P, 0⟩] [] []
 
 /-- `Σ₁` adds `-P` on boundary `2`. -/
-def surviveExtra : List (Observation Nat) := [⟨2, .neg, P⟩]
+def surviveExtra : List (Observation Nat) := [⟨2, .neg, P, 0⟩]
 
 /-- The item of `-P` belongs to a universe that holds `P`. -/
 theorem surviveExtra_items {σ : State Nat} (h : memB P (univ σ []) = true) :
@@ -229,7 +245,8 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
   have hx : Derivable survivePi [] (.live 1 .pos C) :=
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma survivePi []) = true by decide))
-  have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hcov two_mem (by decide)
+  have h := pi_mt4_selective_survival_closed (σ := survive₀) htrans hmeet hcov two_mem
+    (noThm_chained rfl) (noThm_coversBelow rfl 2) (by decide)
     (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := survivePi)
     (fun r hr => (List.mem_filter.mp hr).1)
@@ -245,7 +262,7 @@ theorem nonvacuous_selective_survival {M₀ M₁ : Interp (PiAtom Nat)}
 /-- The observations of `survive₀` in another order: `+P` on boundaries `1` and `2`, then `+(P → C)`
 on `1`. -/
 def reorder₀ : State Nat :=
-  mkState disjointPair [⟨1, .pos, P⟩, ⟨2, .pos, P⟩, ⟨1, .pos, .imp P C⟩] [] []
+  mkState disjointPair [⟨1, .pos, P, 0⟩, ⟨2, .pos, P, 0⟩, ⟨1, .pos, .imp P C, 0⟩] [] []
 
 /-- `-P` on `2` repeats the item `P`. `dedupB` keeps the last occurrence of an item, so the roots go
 from `[P, P → C, ⊥]` to `[P → C, P, ⊥]`, and `univ` lists the same items in another order. -/
@@ -276,7 +293,8 @@ theorem nonvacuous_selective_survival_reordered {M₀ M₁ : Interp (PiAtom Nat)
   have hx : Derivable reorderPi [] (.live 1 .pos C) :=
     mem_gamma.mp (memB_iff.mp
       (show memB (PiAtom.live 1 .pos C) (gamma reorderPi []) = true by decide))
-  have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hcov two_mem (by decide)
+  have h := pi_mt4_selective_survival_closed (σ := reorder₀) htrans hmeet hcov two_mem
+    (noThm_chained rfl) (noThm_coversBelow rfl 2) (by decide)
     (surviveExtra_items (by decide)) (by decide) (by decide) (by decide) (by decide) hM₀
     (coll_false_of_check hM₀ (by decide)) hM₁ (π := reorderPi)
     (fun r hr => (List.mem_filter.mp hr).1)
@@ -313,7 +331,7 @@ def upstreamAlg : BoundaryAlgebra Nat where
   covers := fun _ => []
 
 /-- `Σ₀`: `+P` on `B_mid`. -/
-def upstream₀ : State Nat := mkState upstreamAlg [⟨1, .pos, P⟩] [] []
+def upstream₀ : State Nat := mkState upstreamAlg [⟨1, .pos, P, 0⟩] [] []
 
 /-- **An upstream node that overlaps `B₂`.** `Σ₀` is collision-free and `live(B₁, +, P)` holds by
 heredity from `B_mid`, through nodes on `B_mid` and `B₁`, neither above `B₂`. `Σ₁` adds `-P` on
@@ -324,7 +342,7 @@ theorem upstream_counterexample :
       upstreamAlg.refines 3 2 = false ∧ (evalPi upstream₀ []).isOk = true ∧
       collUnsupported (pi upstream₀ []) = true ∧
       wfsValue (pi upstream₀ []) (.live 2 .pos P) = .tt ∧
-      wfsValue (pi (upstream₀.addObs [⟨3, .neg, P⟩]) []) (.live 2 .pos P) = .ff := by
+      wfsValue (pi (upstream₀.addObs [⟨3, .neg, P, 0⟩]) []) (.live 2 .pos P) = .ff := by
   decide
 
 /-- `⊤_B`, and the disjoint boundaries `1 = B₁` and `2 = B₂`; `Dom(⊤_B) = {5}`. -/
@@ -352,7 +370,7 @@ def allE : Item Nat := .quantC .all 0 (.atom 3 [(4, .bvar 0)]) E
 `B₁`, and `CloseDomain(⊤_B)`. -/
 def ancestor₀ : State Nat :=
   mkState ancestorAlg
-    [⟨0, .pos, .or P C⟩, ⟨0, .pos, .imp P E⟩, ⟨0, .pos, .imp C E⟩, ⟨0, .neg, E⟩, ⟨1, .neg, allE⟩]
+    [⟨0, .pos, .or P C, 0⟩, ⟨0, .pos, .imp P E, 0⟩, ⟨0, .pos, .imp C E, 0⟩, ⟨0, .neg, E, 0⟩, ⟨1, .neg, allE, 0⟩]
     [] [0]
 
 /-- **A record removed on a common ancestor.** In `Σ₀`, `∨E` grounds `+E` on `⊤_B`, which collides
@@ -367,7 +385,7 @@ theorem ancestor_counterexample₀ :
 
 theorem ancestor_counterexample₁ :
     [.live 1 .neg allE, .coll 0 E, .live 0 .neg E, .record 1 .pos allE].map
-      (wfsValue (pi (ancestor₀.addObs [⟨2, .neg, .or P C⟩]) [])) = [.ff, .ff, .tt, .tt] := by
+      (wfsValue (pi (ancestor₀.addObs [⟨2, .neg, .or P C, 0⟩]) [])) = [.ff, .ff, .tt, .tt] := by
   decide
 
 theorem ancestor_checked : (evalPi ancestor₀ []).isOk = true := by decide
