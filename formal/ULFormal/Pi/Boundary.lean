@@ -11,7 +11,9 @@ meet of a known overlap, or an ambiguous meet (A26, A31); `Dom(D)`, with `Dom(�
 declared domains (A25, A42); the native relations of a boundary (A7); the witnessed covers of
 item 5, whose closure and validity (A33–A37) stay behind the interface; and item 5's judgment of
 whether a given family of cells is a witnessed cover of a boundary, which a recorded theorem's
-side condition asks of the covers its derivation used (the kernel's `isWitnessedCover`). The
+side condition asks of the covers its derivation used (the kernel's `isWitnessedCover`); and the
+kind of a handle in a boundary, which only the admission check of `RefineBoundary` reads
+(`ULFormal.Pi.Refine`). The
 judgment is not read from `covers`, which hold the provider's ⊆-minimal witnessed covers, since a
 derivation may glue over a witnessed cover that is not minimal.
 
@@ -51,6 +53,11 @@ structure BoundaryAlgebra (N : Type) where
   covers : N → List (List N)
   /-- `witnessed b cells`: the cells form a witnessed cover of `b` (item 5), in any order. -/
   witnessed : N → List N → Bool := fun _ _ => false
+  /-- `contingent b h`: the handle `h` is contingent in `b` (item 6), with the contingent status
+  `b` inherits from the boundaries it refines; on `⊤_B`, contingent when any declared boundary
+  declares it contingent ([`audit-top-boundary-kind`]). Only `RefineBoundary`'s check reads it
+  (M1(ii), M1(iii)); `Π(Σ)` does not. -/
+  contingent : N → N → Bool := fun _ _ => false
 
 variable {N : Type} [DecidableEq N]
 

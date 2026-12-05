@@ -9,7 +9,9 @@ incompatibilities and structural collapses in force, the domains whose closure i
 as valid for the current `Dom(D)`, A14, A42), and the items of past transitions no longer in force,
 such as retracted observations and withdrawn constraints (A23, A38); and the recorded theorems of
 item 14's Theorem row as the kernel holds them (`src/engine.ts`, `RecordedTheorem`), and the
-values of its stage-indexed reflections, both of which the oracle does not model (A15).
+values of its stage-indexed reflections, both of which the oracle does not model (A15). It also
+keeps the admitted refinements (`RecordedRefinement` in the kernel), which `Π(Σ)` does not read
+and against which later evidence records revision obligations (item 7, M1(iv)).
 -/
 
 namespace ULFormal.Pi
@@ -60,6 +62,20 @@ structure Collapse (N : Type) where
   item : Item N
   deriving Repr
 
+/-- A `RefineBoundary(B → B' = B ⊓ [δ])` request (item 7; the kernel's `M1RefinementRequest`):
+the refined boundary `B` (`src`), the boundary `B'` it narrows to (`dst`), which a `Declare` has
+declared before, the universal `∀(x : B) A(x)`, the target relation, and the criterion `δ` under
+one binder, its variable written `bvar 0`, so that no occurrence of the variable is a handle. An
+admitted refinement stays in `Σ` (`State.refinements`), so that later evidence is checked against
+it; `Π(Σ)` does not read it. -/
+structure Refinement (N : Type) where
+  src : N
+  dst : N
+  universal : Item N
+  target : N
+  criterion : Item N
+  deriving DecidableEq, Repr
+
 /-- An inquiry state `Σ` as `Π(Σ)` reads it. -/
 structure State (N : Type) where
   alg : BoundaryAlgebra N
@@ -68,7 +84,9 @@ structure State (N : Type) where
   collapses : List (Collapse N)
   /-- The domains `D` with `CloseDomain(D)` in `C_B` (A14, A42). -/
   closed : List N
-  /-- The items named by past transitions no longer in force (A23, A38). -/
+  /-- The items that past transitions track besides those in force: the items of retracted
+  observations and withdrawn constraints (A23, A38), and the universal and the criterion instances
+  of an admitted refinement (`State.refine`). -/
   history : List (Item N)
   /-- The recorded theorems of item 14's Theorem row, in force or not. -/
   theorems : List (RecordedTheorem N) := []
@@ -78,6 +96,10 @@ structure State (N : Type) where
   kernel computes them from its archived stages (`reflectionValues`); they track no item, and a
   value for an item outside `U(Σ, Q)` gives no rule. -/
   reflections : List (Pol × Item N) := []
+  /-- The admitted refinements (item 7, M1(iv)), each kept for the life of the inquiry: no
+  transition removes one. `Π(Σ)` does not read them; the revision obligations against them do
+  (`refinementObligations`). -/
+  refinements : List (Refinement N) := []
 
 variable {N : Type}
 
