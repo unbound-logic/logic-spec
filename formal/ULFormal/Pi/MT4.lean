@@ -25,7 +25,11 @@ it by evaluation:
   `pi_mt4_local_non_obstruction`, `obs(B₁, A)` has no rule with the premise `coll(B₂, A)`, so a
   collision on `(B₂, A)` does not obstruct `(B₁, A)`. Both are one-step statements about the rules
   of `Π(Σ)` and hold in every state; they do not exclude a record reaching `B₁` from `B₂` in several
-  steps, through a common ancestor or a witnessed cover.
+  steps, through a common ancestor or a witnessed cover. Each is proved for every stratified program
+  `piOn₂ σ U₀ U` (`piOn₂_mt4_no_premise_on_disjoint`, `piOn₂_mt4_zero_leakage`,
+  `piOn₂_mt4_local_non_obstruction`) and read for `pi σ Q` as a corollary under its own name, so the
+  written proof covers a reflection value through `piOn₂ Σ' (univ σ []) (univ σ Q)`
+  (`audit-reflection-reduction-strata`).
 * **Part 3** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified
   program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
@@ -107,38 +111,46 @@ theorem Flow.related {A : BoundaryAlgebra N} {bh bp : N} (hf : Flow A bh bp) (hb
 
 section Disjoint
 
-variable [Ord N] {σ : State N} {Q : List (Item N)}
+variable [Ord N] {σ : State N} {Q U₀ U : List (Item N)}
 
-/-- Under the laws of items 4 and 5, a premise of a rule of `Π(Σ)` whose head lies on a boundary
-`bh ⊑ B₁` lies on a boundary of `𝔅(Σ)` that shares a sub-boundary with `B₁`: the boundary itself,
-when it refines `B₁`, or `bh`, which refines it. -/
-theorem pi_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
+/-- Under the laws of items 4 and 5, a premise of a rule of a stratified program whose head lies on
+a boundary `bh ⊑ B₁` lies on a boundary of `𝔅(Σ)` that shares a sub-boundary with `B₁`: the
+boundary itself, when it refines `B₁`, or `bh`, which refines it. -/
+theorem piOn₂_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
     (hmeet : σ.alg.MeetBelow) (hcells : σ.alg.CellsBelow)
     {y : PiAtom N} (hy : y ∈ r.pos) :
     σ.alg.refines y.bnd r.head.bnd = true ∨ σ.alg.refines r.head.bnd y.bnd = true ∨
       y.bnd = r.head.bnd := by
-  have hhb := (piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)).1
-  rcases piOn_pos_flow (pi_sub hr) hy with hf | ⟨b, a, hh, _, hyb⟩
+  have hhb := (piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)).1
+  rcases piOn_pos_flow (piOn₂_sub hr) hy with hf | ⟨b, a, hh, _, hyb⟩
   · exact hf.related hhb hmeet hcells
   · rw [hh]
     exact Or.inl hyb
 
-/-- **MT-4 (1) and (2) for `Π(Σ)`, one step.** If `B₁` and `B₂` are disjoint boundaries of `𝔅(Σ)`,
-no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on
-`B₂`. -/
-theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
+/-- `piOn₂_premise_meets` for `Π(Σ)`. -/
+theorem pi_premise_meets {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
+    (hmeet : σ.alg.MeetBelow) (hcells : σ.alg.CellsBelow)
+    {y : PiAtom N} (hy : y ∈ r.pos) :
+    σ.alg.refines y.bnd r.head.bnd = true ∨ σ.alg.refines r.head.bnd y.bnd = true ∨
+      y.bnd = r.head.bnd :=
+  piOn₂_premise_meets hr hmeet hcells hy
+
+/-- **MT-4 (1) and (2), one step**, for every stratified program: if `B₁` and `B₂` are disjoint
+boundaries of `𝔅(Σ)`, no rule whose head lies on a sub-boundary of `B₁` has a positive or negative
+premise on `B₂`. -/
+theorem piOn₂_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
     (hh : σ.alg.refines r.head.bnd b₁ = true) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ := by
-  have hhb := (piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)).1
+  have hhb := (piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)).1
   -- A boundary of `𝔅(Σ)` below `B₁` is not `B₂`, and no boundary below `B₁` refines `B₂`.
   have hnot : ∀ c ∈ σ.alg.bounds, σ.alg.refines c b₁ = true → σ.alg.refines c b₂ = true → False :=
     hdisj _ hb₁ _ hb₂ h12
   intro y hy hyb
   rcases List.mem_append.mp hy with hy | hy
-  · have hyB := (piOn_atoms (pi_sub hr) y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
-    rcases pi_premise_meets hr hmeet hcells hy with h | h | h
+  · have hyB := (piOn_atoms (piOn₂_sub hr) y (List.mem_cons_of_mem _ (List.mem_append_left _ hy))).1
+    rcases piOn₂_premise_meets hr hmeet hcells hy with h | h | h
     · -- `B₂ ⊑ bh ⊑ B₁`.
       rw [hyb] at h hyB
       exact hnot b₂ hb₂ (htrans _ hb₂ _ hhb _ hb₁ h hh) (hrefl _ hb₂)
@@ -148,13 +160,38 @@ theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.T
     · rw [hyb] at h
       rw [← h] at hh
       exact hnot b₂ hb₂ hh (hrefl _ hb₂)
-  · rcases piOn_neg (pi_sub hr) with hn | ⟨b, p, a, hrh, hn⟩
+  · rcases piOn_neg (piOn₂_sub hr) with hn | ⟨b, p, a, hrh, hn⟩
     · rw [hn] at hy
       exact absurd hy List.not_mem_nil
     · rw [hn, List.mem_singleton] at hy
       subst hy
       rw [hrh] at hh hhb
       exact hnot b₂ hb₂ (hyb ▸ hh) (hrefl _ hb₂)
+
+/-- **MT-4 (1) and (2) for `Π(Σ)`, one step.** If `B₁` and `B₂` are disjoint boundaries of `𝔅(Σ)`,
+no rule of `Π(Σ)` whose head lies on a sub-boundary of `B₁` has a positive or negative premise on
+`B₂`. -/
+theorem pi_mt4_no_premise_on_disjoint (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+    {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
+    (hh : σ.alg.refines r.head.bnd b₁ = true) : ∀ y ∈ r.pos ++ r.neg, y.bnd ≠ b₂ :=
+  piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hh
+
+/-- **MT-4 (1), zero negative leakage**, for every stratified program: no rule for a record or
+authority on a sub-boundary `B' ⊑ B₁` has a premise on a boundary `B₂` disjoint from `B₁`. -/
+theorem piOn₂_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+    {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {b' : N} (hb' : σ.alg.refines b' b₁ = true) {p : Pol}
+    {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ piOn₂ σ U₀ U)
+    (hh : r.head = .record b' p a ∨ r.head = .live b' p a) (q : Pol) (x : Item N) :
+    PiAtom.record b₂ q x ∉ r.pos ∧ PiAtom.live b₂ q x ∉ r.pos := by
+  have hbh : σ.alg.refines r.head.bnd b₁ = true := by
+    rcases hh with hh | hh <;> rw [hh] <;> exact hb'
+  have h := piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh
+  exact ⟨fun hx => h _ (List.mem_append_left _ hx) rfl,
+    fun hx => h _ (List.mem_append_left _ hx) rfl⟩
 
 /-- **MT-4 (1) for `Π(Σ)`, zero negative leakage.** No rule for a record or authority on a
 sub-boundary `B' ⊑ B₁` has a premise on a boundary `B₂` disjoint from `B₁`: in particular the
@@ -165,12 +202,22 @@ theorem pi_mt4_zero_leakage (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {b' : N} (hb' : σ.alg.refines b' b₁ = true) {p : Pol}
     {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
     (hh : r.head = .record b' p a ∨ r.head = .live b' p a) (q : Pol) (x : Item N) :
-    PiAtom.record b₂ q x ∉ r.pos ∧ PiAtom.live b₂ q x ∉ r.pos := by
+    PiAtom.record b₂ q x ∉ r.pos ∧ PiAtom.live b₂ q x ∉ r.pos :=
+  piOn₂_mt4_zero_leakage hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hb' hr hh q x
+
+/-- **MT-4 (2), local non-obstruction**, for every stratified program: `obs(B₁, A)` has no rule
+with the premise `coll(B₂, A)` for a boundary `B₂` disjoint from `B₁`. -/
+theorem piOn₂_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
+    (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
+    {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
+    (h12 : σ.alg.meet b₁ b₂ = .disjoint) {a : Item N} {r : Rule (PiAtom N)}
+    (hr : r ∈ piOn₂ σ U₀ U) (hh : r.head = .obs b₁ a) : PiAtom.coll b₂ a ∉ r.pos := by
   have hbh : σ.alg.refines r.head.bnd b₁ = true := by
-    rcases hh with hh | hh <;> rw [hh] <;> exact hb'
-  have h := pi_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh
-  exact ⟨fun hx => h _ (List.mem_append_left _ hx) rfl,
-    fun hx => h _ (List.mem_append_left _ hx) rfl⟩
+    rw [hh]
+    exact hrefl _ hb₁
+  exact fun hx =>
+    piOn₂_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh _
+      (List.mem_append_left _ hx) rfl
 
 /-- **MT-4 (2) for `Π(Σ)`, local non-obstruction.** `obs(B₁, A)` has no rule with the premise
 `coll(B₂, A)` for a boundary `B₂` disjoint from `B₁`: a collision on `(B₂, A)` does not obstruct
@@ -179,13 +226,8 @@ theorem pi_mt4_local_non_obstruction (hrefl : σ.alg.ReflOn) (htrans : σ.alg.Tr
     (hmeet : σ.alg.MeetBelow) (hdisj : σ.alg.DisjointBelow) (hcells : σ.alg.CellsBelow)
     {b₁ b₂ : N} (hb₁ : b₁ ∈ σ.alg.bounds) (hb₂ : b₂ ∈ σ.alg.bounds)
     (h12 : σ.alg.meet b₁ b₂ = .disjoint) {a : Item N} {r : Rule (PiAtom N)} (hr : r ∈ pi σ Q)
-    (hh : r.head = .obs b₁ a) : PiAtom.coll b₂ a ∉ r.pos := by
-  have hbh : σ.alg.refines r.head.bnd b₁ = true := by
-    rw [hh]
-    exact hrefl _ hb₁
-  exact fun hx =>
-    pi_mt4_no_premise_on_disjoint hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hbh _
-      (List.mem_append_left _ hx) rfl
+    (hh : r.head = .obs b₁ a) : PiAtom.coll b₂ a ∉ r.pos :=
+  piOn₂_mt4_local_non_obstruction hrefl htrans hmeet hdisj hcells hb₁ hb₂ h12 hr hh
 
 end Disjoint
 

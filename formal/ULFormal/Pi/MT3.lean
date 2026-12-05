@@ -21,6 +21,13 @@ state `σ` and query list `Q`.
   reflexive on `𝔅(Σ)` (A18), which `BoundaryAlgebra` does not state and the theorem takes as a
   hypothesis. `pi_live_no_opposite` is the general form: a true `live(B, p, A)` has no true opposite
   record `rec(B, p̄, A)`.
+
+Each theorem is proved for every stratified program `piOn₂ σ U₀ U`, whatever the strata
+(`piOn₂_live_no_opposite`, `piOn₂_mt3_bot_not_live`, `piOn₂_mt3_non_explosion`), and read for
+`pi σ Q` as a corollary under its own name; `recordRules_atoms` holds of `recordRules P` for every
+program `P` whose rules are rules of some `piOn σ U`. The written proof covers a reflection value
+through `piOn₂ Σ' (univ σ []) (univ σ Q)`, whose strata are those of `Σ`, not of `Σ'`
+(`audit-reflection-reduction-strata`).
 -/
 
 namespace ULFormal.Pi
@@ -107,19 +114,20 @@ theorem pi_record_of_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom
     M.tru (.record b p a) :=
   hM.tru_iff_derivable.mpr (piOn₂_record_of_live (hM.tru_iff_derivable.mp h) rfl)
 
-/-- **A `Live` record has no opposite record.** If `live(B, p, A)` is true, `rec(B, p̄, A)` is not:
-both records would make `coll(B, A)` and, `⊑` being reflexive on `𝔅(Σ)`, `obs(B, A)` true, while
-every rule for `live(B, p, A)` has the literal `not obs(B, A)`. -/
-theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
-    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (pi σ Q) M) {b : N}
+/-- **A `Live` record has no opposite record**, in every stratified program. If `live(B, p, A)` is
+true, `rec(B, p̄, A)` is not: both records would make `coll(B, A)` and, `⊑` being reflexive on
+`𝔅(Σ)`, `obs(B, A)` true, while every rule for `live(B, p, A)` has the literal `not obs(B, A)`. -/
+theorem piOn₂_live_no_opposite {σ : State N} {U₀ U : List (Item N)} {M : Interp (PiAtom N)}
+    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (piOn₂ σ U₀ U) M) {b : N}
     {p : Pol} {a : Item N} (h : M.tru (.live b p a)) : ¬ M.tru (.record b p.opp a) := by
   intro hopp
   obtain ⟨r, hr, hh, _, hneg⟩ := hM.rule_of_tru h
   have hobsF : M.fls (.obs b a) :=
-    hneg _ (by rw [piOn_live (pi_sub hr) hh]; exact List.mem_singleton_self _)
-  obtain ⟨hb, ha⟩ := piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)
+    hneg _ (by rw [piOn_live (piOn₂_sub hr) hh]; exact List.mem_singleton_self _)
+  obtain ⟨hb, ha⟩ := piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)
   rw [hh] at hb ha
-  have hrec := pi_record_of_live hM h
+  have hrec : M.tru (.record b p a) :=
+    hM.tru_iff_derivable.mpr (piOn₂_record_of_live (hM.tru_iff_derivable.mp h) rfl)
   have hcoll : M.tru (.coll b a) := by
     refine hM.tru_of_rule (piOn₂_coll_mem hb ha) ?_ (fun _ h => nomatch h)
     intro y hy
@@ -139,20 +147,25 @@ theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
     exact hcoll
   exact hM.consistent _ hobs hobsF
 
+/-- **A `Live` record has no opposite record**, in `Π(Σ)`. -/
+theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
+    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (pi σ Q) M) {b : N}
+    {p : Pol} {a : Item N} (h : M.tru (.live b p a)) : ¬ M.tru (.record b p.opp a) :=
+  piOn₂_live_no_opposite hrefl hM h
+
 /-! ## Part 2 -/
 
-/-- **MT-3 (2) for `Π(Σ)`, non-witnessing of `⊥`.** No boundary holds a `Live` positive witness of
-`⊥`: `live(B, +, ⊥)` is never true in the well-founded model, whichever rule would produce it. Every
-state is covered, base admissibility (`⊥ ∉ G⁺`) included or not; the one hypothesis is that `⊑` is
+/-- **MT-3 (2), non-witnessing of `⊥`**, for every stratified program: `live(B, +, ⊥)` is never true
+in the well-founded model, whichever rule would produce it. The one hypothesis is that `⊑` is
 reflexive on `𝔅(Σ)` (A18). -/
-theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
-    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (pi σ Q) M) (b : N) :
+theorem piOn₂_mt3_bot_not_live {σ : State N} {U₀ U : List (Item N)} {M : Interp (PiAtom N)}
+    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (piOn₂ σ U₀ U) M) (b : N) :
     ¬ M.tru (.live b .pos .bot) := by
   intro h
   obtain ⟨r, hr, hh, _, _⟩ := hM.rule_of_tru h
-  obtain ⟨hb, ha⟩ := piOn_atoms (pi_sub hr) r.head (List.mem_cons_self ..)
+  obtain ⟨hb, ha⟩ := piOn_atoms (piOn₂_sub hr) r.head (List.mem_cons_self ..)
   rw [hh] at hb ha
-  have hi : (⟨b, .neg, .bot, []⟩ : Inst N) ∈ instances σ (univ σ Q) := by
+  have hi : (⟨b, .neg, .bot, []⟩ : Inst N) ∈ instances σ U := by
     unfold instances
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
@@ -160,7 +173,16 @@ theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
   have hneg : M.tru (.record b .neg .bot) :=
     hM.tru_of_rule (piOn₂_mem (recRule_nil_mem hi hb ha rfl) fun _ _ h => nomatch h)
       (fun _ h => nomatch h) (fun _ h => nomatch h)
-  exact pi_live_no_opposite hrefl hM h hneg
+  exact piOn₂_live_no_opposite hrefl hM h hneg
+
+/-- **MT-3 (2) for `Π(Σ)`, non-witnessing of `⊥`.** No boundary holds a `Live` positive witness of
+`⊥`: `live(B, +, ⊥)` is never true in the well-founded model, whichever rule would produce it. Every
+state is covered, base admissibility (`⊥ ∉ G⁺`) included or not; the one hypothesis is that `⊑` is
+reflexive on `𝔅(Σ)` (A18). -/
+theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
+    (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (pi σ Q) M) (b : N) :
+    ¬ M.tru (.live b .pos .bot) :=
+  piOn₂_mt3_bot_not_live hrefl hM b
 
 /-! ## Part 1 -/
 
@@ -193,18 +215,20 @@ theorem piOn_pos_isRecLive {σ : State N} {U : List (Item N)} {r : Rule (PiAtom 
   · cases hh
   · cases hh
 
-/-- **No collision atom in a derivation of a record.** Every atom of every rule of
-`recordRules (piOn σ U)`, head and bodies, is a `rec` or a `live` atom: no `coll` or `obs` atom
+/-- **No collision atom in a derivation of a record.** For a program `P` whose rules are rules of
+`piOn σ U`, as those of `piOn₂ σ U₀ U` and of `pi σ Q` are (`piOn₂_sub`, `pi_sub`), every atom of
+every rule of `recordRules P`, head and bodies, is a `rec` or a `live` atom: no `coll` or `obs` atom
 occurs. -/
-theorem recordRules_atoms {σ : State N} {U : List (Item N)} {r : Rule (PiAtom N)}
-    (hr : r ∈ recordRules (piOn σ U)) : ∀ x ∈ r.head :: (r.pos ++ r.neg), x.isRecLive = true := by
+theorem recordRules_atoms {σ : State N} {U : List (Item N)} {P : Program (PiAtom N)}
+    (hP : ∀ r ∈ P, r ∈ piOn σ U) {r : Rule (PiAtom N)} (hr : r ∈ recordRules P) :
+    ∀ x ∈ r.head :: (r.pos ++ r.neg), x.isRecLive = true := by
   obtain ⟨r0, hr0, rfl⟩ := List.mem_map.mp hr
   obtain ⟨hr0, hh⟩ := List.mem_filter.mp hr0
   intro x hx
   rcases List.mem_cons.mp hx with rfl | hx
   · exact hh
   · rcases List.mem_append.mp hx with hx | hx
-    · exact piOn_pos_isRecLive hr0 hh x hx
+    · exact piOn_pos_isRecLive (hP _ hr0) hh x hx
     · exact absurd hx List.not_mem_nil
 
 omit [DecidableEq N] [Ord N] in
@@ -229,6 +253,15 @@ theorem piOn_derivable_recordRules {σ : State N} {U : List (Item N)} {x : PiAto
     Derivable (recordRules (piOn σ U)) [] x :=
   derivable_recordRules (fun _ hr => piOn_pos_isRecLive hr) h hx
 
+/-- **MT-3 (1), non-explosion**, for every stratified program `P = piOn₂ σ U₀ U`: every `rec` or
+`live` atom that is true or undefined in the well-founded model has a derivation from the facts of
+`P` by `recordRules P`, in which no `coll` or `obs` atom occurs (`recordRules_atoms`). -/
+theorem piOn₂_mt3_non_explosion {σ : State N} {U₀ U : List (Item N)} {M : Interp (PiAtom N)}
+    (hM : IsWFM (piOn₂ σ U₀ U) M) {x : PiAtom N} (hx : x.isRecLive = true) (h : ¬ M.fls x) :
+    Derivable (recordRules (piOn₂ σ U₀ U)) [] x :=
+  derivable_recordRules (fun _ hr => piOn_pos_isRecLive (piOn₂_sub hr)) (hM.derivable_of_not_fls h)
+    hx
+
 /-- **MT-3 (1) for `Π(Σ)`, non-explosion.** A collision supplies no premise to any record: every
 `rec` or `live` atom that is true or undefined in the well-founded model has a derivation from the
 facts of `Π(Σ)` by `recordRules (pi σ Q)`, in which no `coll` or `obs` atom occurs
@@ -236,6 +269,6 @@ facts of `Π(Σ)` by `recordRules (pi σ Q)`, in which no `coll` or `obs` atom o
 theorem pi_mt3_non_explosion {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) {x : PiAtom N} (hx : x.isRecLive = true) (h : ¬ M.fls x) :
     Derivable (recordRules (pi σ Q)) [] x :=
-  derivable_recordRules (fun _ hr => piOn_pos_isRecLive (pi_sub hr)) (hM.derivable_of_not_fls h) hx
+  piOn₂_mt3_non_explosion hM hx h
 
 end ULFormal.Pi
