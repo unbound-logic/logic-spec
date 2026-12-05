@@ -26,7 +26,12 @@ Input:
      "theorems"?: [{"boundary", "polarity", "item", "bases": [observation…],
                     "grounds": [{"boundary", "polarity", "item"}…],
                     "covers": [{"boundary", "cells": [B…]}…]}…],
-     "reflections"?: [{"polarity", "item"}…]}
+     "reflections"?: [{"polarity", "item"}…],
+     "refinements"?: [request…], "refine"?: {"request"?: request}}
+
+with `request` = `{"from", "to", "universal", "target", "criterion", "variable"}` and, in
+`algebra`, an optional `"contingent": [{"boundary", "handles": […]}…]`, the handles contingent in
+each declared boundary (`BoundaryAlgebra.contingent`; none when absent).
 
 An observation without `id` takes its position. `witnessed` answers item 5's judgment of a cover
 (`BoundaryAlgebra.witnessed`), in any order of cells, for every cover in `covers` and every cover a
@@ -56,6 +61,17 @@ of `Π(Σ)`, every premise's `live` atom is true and `obs` on its slot is false.
 `{"error": {"kind", "message", "cuts"?}}` when `evalPi` reports an error, or
 `{"skipped": {"reason": "rules", "rules": n, "limit": m}}` when `Π(Σ)` has more rules than
 `maxRules`. Malformed input is reported on standard error with exit code 1.
+
+With `refine`, `pieval` reads the admitted refinements `refinements` into `State.refinements` and
+prints instead `{"refine": {"obligations": [obligation…], "request"?: {…}}}`: the revision
+obligations of `Σ` (`refinementObligations`), each `{"from", "to", "handle", "instance"}`; and for
+the request, the `M1 + M2` check of `ULFormal.Pi.Refine` on `Σ`: `verdict` (`m1m2Verdict`),
+`reason` (the constructor of `m1m2Refusal`, or `admitted`), `foreign` and `contingent` (the flags
+of `namesHandle`), `statusBefore` (the status of the universal on `from` in the values of `Π(Σ)` for
+the query `[universal]`, or null on an error of `evalPi`) and, when admitted, `after`: for
+`Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from`, and
+the obligations of `Σ'`. A criterion is read with its `variable` as the variable of an enclosing
+quantifier, so that no occurrence of it is a handle.
 -/
 
 open Lean ULFormal ULFormal.Pi
@@ -167,6 +183,9 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
   let witnessed : List (String × List String) ← match optField j "witnessed" with
     | some _ => readTable (α := List String) j "witnessed" "cells"
     | none => pure []
+  let contingent : List (String × List String) ← match optField j "contingent" with
+    | some _ => readTable (α := List String) j "contingent" "handles"
+    | none => pure []
   for b1 in bounds do
     for b2 in bounds do
       unless meets.any (fun m => m.1 == b1 && m.2.1 == b2) do
@@ -186,6 +205,7 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
     native := fun d rel => memB rel (lookup native d [])
     covers := fun b => lookup covers b []
     witnessed := fun b cells => witnessed.any fun w => w.1 == b && subB w.2 cells && subB cells w.2
+    contingent := fun b h => memB h (lookup contingent b [])
   }
 
 /-- An observation; without `id`, it takes `dflt`. -/
@@ -205,6 +225,12 @@ def readTheorem (t : Json) : Except String (RecordedTheorem String) := do
   let covers ← readTable (α := List String) t "covers" "cells"
   return ⟨← t.getObjValAs? String "boundary", ← readPol (← t.getObjValAs? String "polarity"),
     ← readItem [] (← t.getObjVal? "item"), bases, grounds, covers⟩
+
+/-- A `RefineBoundary` request, its criterion read under its variable. -/
+def readRequest (r : Json) : Except String (Refinement String) := do
+  return ⟨← r.getObjValAs? String "from", ← r.getObjValAs? String "to",
+    ← readItem [] (← r.getObjVal? "universal"), ← r.getObjValAs? String "target",
+    ← readItem [← r.getObjValAs? String "variable"] (← r.getObjVal? "criterion")⟩
 
 def readState (j : Json) : Except String (State String × List (Item String)) := do
   let alg ← readAlgebra (← j.getObjVal? "algebra")
@@ -226,8 +252,12 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
     | some v => (← fromJson? (α := Array Json) v).toList.mapM fun r => do
         return (← readPol (← r.getObjValAs? String "polarity"), ← readItem [] (← r.getObjVal? "item"))
     | none => pure []
-  return ({ alg, observations, incompatibilities, collapses, closed, history, theorems, reflections },
-    queries)
+  let refinements ← match optField j "refinements" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM readRequest
+    | none => pure []
+  let σ : State String :=
+    { alg, observations, incompatibilities, collapses, closed, history, theorems, reflections }
+  return ({ σ with refinements }, queries)
 
 /-! ## Writing -/
 
@@ -322,8 +352,82 @@ def thmLive (σ : State String) (U U₀ : List (Item String)) (m : Model) (t : R
     (!memB t.item.canon U₀ || t.prems.all fun pr => memB pr.a U₀) &&
     t.prems.all (fun pr => m.tru.contains pr.liveAtom) && !m.notFalse.contains (.obs t.b t.item.canon)
 
+def statusJson : LocalStatus → Json
+  | .grounded => "Grounded"
+  | .excluded => "Excluded"
+  | .collision => "Collision"
+  | .open_ => "Open"
+
+def verdictJson : Verdict → Json
+  | .admitted => "admitted"
+  | .notSubBoundary => "notSubBoundary"
+  | .outsideDomains => "outsideDomains"
+  | .undeclaredBoundary => "undeclaredBoundary"
+  | .targetAbsent => "targetAbsent"
+  | .emptyExcision => "emptyExcision"
+  | .notRefuted => "notRefuted"
+  | .circular => "circular"
+  | .foreignHandle => "foreignHandle"
+  | .contingentExcision => "contingentExcision"
+  | .unwitnessedProxy => "unwitnessedProxy"
+  | .unboundCriterion => "unboundCriterion"
+  | .linkNotClosed => "linkNotClosed"
+  | .evalError => "evalError"
+
+def reasonJson : Option (Refusal String) → Json
+  | none => "admitted"
+  | some .notSubBoundary => "notSubBoundary"
+  | some .outsideDomains => "outsideDomains"
+  | some .undeclaredBoundary => "undeclaredBoundary"
+  | some .targetAbsent => "targetAbsent"
+  | some .emptyExcision => "emptyExcision"
+  | some (.notRefuted _) => "notRefuted"
+  | some .circularDirect => "circularDirect"
+  | some .circularLink => "circularLink"
+  | some .linkNotClosed => "linkNotClosed"
+  | some (.namesHandle _ _) => "namesHandle"
+  | some .vacuousExcision => "vacuousExcision"
+  | some .survivorExcluded => "survivorExcluded"
+  | some .noWitness => "noWitness"
+  | some (.unbound _) => "unbound"
+  | some (.evalError _) => "evalError"
+
+/-- The revision obligations of `σ` against its admitted refinements. -/
+def obligationsJson (σ : State String) : Json :=
+  Json.arr ((refinementObligations σ).toArray.map fun (r, v) =>
+    Json.mkObj [("from", r.src), ("to", r.dst), ("handle", v), ("instance", writeItem (r.inst v))])
+
+/-- The check of the request `r` on `σ`, and what `State.refine` gives when it is admitted. -/
+def requestJson (σ : State String) (r : Refinement String) : Json :=
+  let refusal := m1m2Refusal σ r
+  let verdict := match refusal with
+    | none => Verdict.admitted
+    | some e => e.verdict
+  let (foreign, contingent) := match refusal with
+    | some (.namesHandle f c) => (f, c)
+    | _ => (false, false)
+  let status (σ : State String) (Q : List (Item String)) : Json :=
+    match evalPi σ Q with
+    | .ok P => statusJson (statusOf (wfs P) r.src r.universal.canon)
+    | .error _ => Json.null
+  let after : List (String × Json) := match refusal with
+    | none =>
+      let σ' := σ.refine r
+      [("after", Json.mkObj [("universe", Json.arr ((univ σ' []).toArray.map writeItem)),
+        ("status", status σ' []), ("obligations", obligationsJson σ')])]
+    | some _ => []
+  Json.mkObj ([("verdict", verdictJson verdict), ("reason", reasonJson refusal),
+    ("foreign", toJson foreign), ("contingent", toJson contingent),
+    ("statusBefore", status σ [r.universal])] ++ after)
+
 def run (j : Json) : Except String Json := do
   let (σ, Q) ← readState j
+  if let some mode := optField j "refine" then
+    let request ← match optField mode "request" with
+      | some req => (some ·) <$> readRequest req
+      | none => pure none
+    return Json.mkObj [("refine", Json.mkObj ([("obligations", obligationsJson σ)] ++
+      (request.toList.map fun r => ("request", requestJson σ r))))]
   let maxRules : Option Nat := (optField j "maxRules").bind fun v => (fromJson? v).toOption
   match evalPi σ Q with
   | .error e => return errorJson e
