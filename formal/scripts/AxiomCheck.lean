@@ -245,4 +245,14 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 #check_axioms lake_refused lake_admitted honest_law_admitted honest_proxy_admitted honest_patterns
   afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
 
+open ULFormal.Pi.Defs in
+-- MT-2: the formation check is the conditions; the model, its leastness and its hierarchy.
+#check_axioms checkDefs_ok_iff mem_reach strictlyPositive_iff ev_congr ev_mono ev_eq_of_agree
+  not_reach_of_flagged atRoot_layer mt2_interpretation mt2_least mt2_hierarchy mt2_curry_blocked
+
+open ULFormal.Pi.Defs ULFormal.Pi.Defs.Examples in
+-- MT-2 examples: the vectors, G1, the Liar and a domain constraint.
+#check_axioms v1_no_model v2_no_model v3_model v4_no_model g1_stratified g1_positive g1_not_cover
+  g1_no_model liar_gap_model liar_no_two_valued exC_model
+
 #check_all_axioms
