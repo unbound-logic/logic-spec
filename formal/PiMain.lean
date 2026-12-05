@@ -37,13 +37,19 @@ other is a handle. The items are read into the locally nameless items of `ULForm
 a quantifier keeps no name.
 
 Output, one line:
-`{"ok": {"boundaries": [B…], "universe": [item…], "rules": n, "values": [s…], "laws": {…}}}`,
+`{"ok": {"boundaries": [B…], "universe": [item…], "rules": n, "values": [s…], "laws": {…},
+"theorems": [{"inForce", "chained", "live"}…]}}`,
 where `values` has one string per slot, boundary-major in the order of `boundaries` and `universe`,
 of six letters `t`, `f` or `u` for `rec(B, +, A)`, `rec(B, -, A)`, `live(B, +, A)`, `live(B, -, A)`,
 `coll(B, A)` and `obs(B, A)`; the items of `universe` are locally nameless, a bound position written
 `{"bound": i}` (de Bruijn index) and a quantifier without its variable. `laws` gives the result of
 each check of `ULFormal.Pi.BoundaryAlgebra.lawsB` on the algebra: the laws of items 4 and 5 that
-the theorems take as hypotheses, each check proved to imply its law. Or
+the theorems take as hypotheses, each check proved to imply its law. `theorems` has one entry per
+recorded theorem, in input order: whether it is in force (`RecordedTheorem.inForce`), whether it is
+chained (`RecordedTheorem.chained`, true of every theorem of a state `evalPi` accepts), and whether
+the record it supplies is `Live` (`ULFormal.Pi.ThmLive`): it is in force, its conclusion and
+premises lie in `𝔅(Σ) × U(Σ, Q)` as `pi_thm_liveRule_mem` asks, so that its Theorem rule is a rule
+of `Π(Σ)`, every premise's `live` atom is true and `obs` on its slot is false. Or
 `{"error": {"kind", "message", "cuts"?}}` when `evalPi` reports an error, or
 `{"skipped": {"reason": "rules", "rules": n, "limit": m}}` when `Π(Σ)` has more rules than
 `maxRules`. Malformed input is reported on standard error with exit code 1.
@@ -276,12 +282,19 @@ def errorJson : PiError String → Json
 where
   err (kind message : String) : Json := Json.mkObj [("error", Json.mkObj [("kind", kind), ("message", message)])]
 
-/-- The value of every atom of every slot, from the model `wfs P`. -/
-def slotValues (P : Program (PiAtom String)) (bounds : List String) (U : List (Item String)) :
-    Array Json := Id.run do
+/-- The model `wfs P`: its true atoms and its atoms that are not false. -/
+structure Model where
+  tru : Std.HashSet (PiAtom String)
+  notFalse : Std.HashSet (PiAtom String)
+
+def model (P : Program (PiAtom String)) : Model :=
   let w := wfs P
-  let tru : Std.HashSet (PiAtom String) := Std.HashSet.ofList w.1
-  let notFalse : Std.HashSet (PiAtom String) := Std.HashSet.ofList w.2
+  ⟨Std.HashSet.ofList w.1, Std.HashSet.ofList w.2⟩
+
+/-- The value of every atom of every slot, in the model `m`. -/
+def slotValues (m : Model) (bounds : List String) (U : List (Item String)) : Array Json := Id.run do
+  let tru := m.tru
+  let notFalse := m.notFalse
   let letter (x : PiAtom String) : Char :=
     if tru.contains x then 't' else if notFalse.contains x then 'u' else 'f'
   let mut out : Array Json := #[]
@@ -290,6 +303,15 @@ def slotValues (P : Program (PiAtom String)) (bounds : List String) (U : List (I
       out := out.push (Json.str (String.ofList [letter (.record b .pos a), letter (.record b .neg a),
         letter (.live b .pos a), letter (.live b .neg a), letter (.coll b a), letter (.obs b a)]))
   return out
+
+/-- Whether the record the recorded theorem `t` supplies is `Live` in the model `m` of `Π(Σ)`
+(`ThmLive`), its Theorem rule a rule of `Π(Σ)` by the conditions of `pi_thm_liveRule_mem`. -/
+def thmLive (σ : State String) (U U₀ : List (Item String)) (m : Model) (t : RecordedTheorem String) :
+    Bool :=
+  t.inForce σ && memB t.b σ.alg.bounds && memB t.item.canon U &&
+    t.prems.all (Prem.inRange σ.alg.bounds U) &&
+    (!memB t.item.canon U₀ || t.prems.all fun pr => memB pr.a U₀) &&
+    t.prems.all (fun pr => m.tru.contains pr.liveAtom) && !m.notFalse.contains (.obs t.b t.item.canon)
 
 def run (j : Json) : Except String Json := do
   let (σ, Q) ← readState j
@@ -301,10 +323,15 @@ def run (j : Json) : Except String Json := do
       if P.length > m then
         return Json.mkObj [("skipped", Json.mkObj [("reason", "rules"), ("rules", P.length), ("limit", m)])]
     let U := univ σ Q
+    let U₀ := univ σ []
+    let m := model P
     return Json.mkObj [("ok", Json.mkObj [("boundaries", toJson σ.alg.bounds),
       ("universe", Json.arr (U.toArray.map writeItem)), ("rules", P.length),
-      ("values", Json.arr (slotValues P σ.alg.bounds U)),
-      ("laws", Json.mkObj (σ.alg.lawsB.map fun (name, ok) => (name, toJson ok)))])]
+      ("values", Json.arr (slotValues m σ.alg.bounds U)),
+      ("laws", Json.mkObj (σ.alg.lawsB.map fun (name, ok) => (name, toJson ok))),
+      ("theorems", Json.arr (σ.theorems.toArray.map fun t =>
+        Json.mkObj [("inForce", toJson (t.inForce σ)), ("chained", toJson (t.chained σ.alg)),
+          ("live", toJson (thmLive σ U U₀ m t))]))])]
 
 partial def readAll (s : IO.FS.Stream) (acc : String) : IO String := do
   let line ← s.getLine

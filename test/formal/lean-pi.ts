@@ -64,6 +64,31 @@
  * compared, no undefined atom, fewer than half of the undetermined suite's compared states with an
  * undefined atom, or no ambiguous Scoped Cut matched.
  *
+ * The states of these suites hold no recorded theorem, as the oracle reads none (A15). The theorem
+ * suite compares Lean with the kernel alone on states that hold them (test/random-derivations.ts):
+ * random base observations on boundaries whose overlaps are all known, derivations built from every
+ * rule kind of UL-Core and admitted by the proof checker (`admitVerifiedDerivation`), and then
+ * sometimes `Retract` of a base observation a theorem names with its fact observed again under a new
+ * identifier, `Withdraw` of a cover a theorem names, or an observation that obstructs a theorem in
+ * force; with them the three states of
+ * `crossingTheoremStates`, the twin of formal/ULFormal/Pi/ExamplesThm.lean, whose theorem on `K1`
+ * has a premise on the disjoint `K2`. Each goes to `pieval` with its theorems, the base observations
+ * each names with their identifiers, and the covers each names that are witnessed. Then
+ *
+ * - every theorem the kernel recorded is chained, in Lean (`RecordedTheorem.chained`, and `evalPi`
+ *   accepts the state) and by the same moves read from the kernel's boundaries (`isChained`);
+ * - Lean's `inForce` is the kernel's: every named base observation in G±, every named cover witnessed;
+ * - Lean's `live`, `ThmLive` of formal/ULFormal/Pi/MT8b.lean, is whether the kernel's model holds a
+ *   `Live` entry of the theorem's own rule (rule `theorem`, leaf `@thm:<id>`), as `isEntryLive` reads it;
+ * - U(Σ, ∅) is the kernel's as α-classes, and the local status, the authority of each polarity,
+ *   obstruction and the revision obligations read from the Lean values are the kernel's on every slot;
+ * - the observations sent in the reverse order give the same values and the same theorem verdicts
+ *   (MT-8b, Order Independence).
+ *
+ * The script fails unless some theorem is `Live`, some is out of force, some is in force and not
+ * `Live`, some has a premise on a boundary disjoint from its own, some random state retracts a named
+ * base and observes its fact again, and some withdraws a named cover.
+ *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
  * UL_FUZZ_SEED act as in test/differential.test.ts. Exits with 1 at the first disagreement.
@@ -86,6 +111,15 @@ import {
   type RandomState,
 } from "../differential-states.ts";
 import { evaluatePi, type PiModel, type Truth } from "../oracle/pi-sigma.ts";
+import {
+  crossingTheoremStates,
+  isChained,
+  isInForce,
+  randomTheoremState,
+  type ObservationRecord,
+  type TheoremRecord,
+  type TheoremState,
+} from "../random-derivations.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
 /** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`). */
@@ -296,6 +330,7 @@ type LeanOutput =
         readonly rules: number;
         readonly values: string[];
         readonly laws: Readonly<Record<string, boolean>>;
+        readonly theorems: readonly { readonly inForce: boolean; readonly chained: boolean; readonly live: boolean }[];
       };
     }
   | { readonly error: { readonly kind: string; readonly message: string; readonly cuts?: LeanCut[] } }
@@ -589,6 +624,213 @@ function checkUndeclared(exe: string, state: RandomState, rng: Rng, ctx: string)
   return planted.length;
 }
 
+// ---------------------------------------------------------------- recorded theorems
+
+type TheoremTally = {
+  states: number;
+  compared: number;
+  slots: number;
+  theorems: number;
+  live: number;
+  notLive: number;
+  outOfForce: number;
+  /** Theorems in force whose record is not Live: their slot or a premise is obstructed or not Live. */
+  inForceNotLive: number;
+  crossing: number;
+  reobserved: number;
+  withdrawn: number;
+  skipped: Map<string, number>;
+};
+
+function theoremSigmaJson(state: TheoremState, covers: Covers, reversed: boolean): string {
+  const bs = state.boundaries;
+  const bounds = [...bs.nonEmptyBoundaries()];
+  const declared = [...bounds, BOT_BOUNDARY];
+  const items = [
+    ...state.observed.map((o) => o.item),
+    ...state.incompatibilities.flatMap((c) => [c.left, c.right]),
+    ...state.theorems.flatMap((t) => [t.item, ...t.requiredGrounds.map((g) => g.item)]),
+  ];
+  const relations = new Set<string>();
+  for (const item of items) {
+    relationsOf(item, relations);
+  }
+  const observation = (o: ObservationRecord) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id });
+  const current = state.observed.filter((o) => state.current.has(o.baseId)).map(observation);
+  const named = new Map<string, { boundary: string; cells: string[] }>();
+  for (const c of state.theorems.flatMap((t) => t.requiredCovers)) {
+    if (bs.isWitnessedCover(c.boundary, c.cells)) {
+      named.set(JSON.stringify([c.boundary, ...c.cells]), { boundary: c.boundary, cells: [...c.cells] });
+    }
+  }
+  const base = (id: string): ObservationRecord => {
+    const o = state.observed.find((x) => x.baseId === id);
+    assert.ok(o !== undefined, `the base observation ${id} a theorem names was made`);
+    return o;
+  };
+  return JSON.stringify({
+    algebra: {
+      bounds,
+      bot: BOT_BOUNDARY,
+      declared,
+      refines: bounds.flatMap((sub) => declared.filter((sup) => bs.refines(sub, sup)).map((sup) => [sub, sup])),
+      meets: bounds.flatMap((b1) => bounds.map((b2) => meetOf(bs, b1, b2))),
+      handles: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).map((h) => h.id) })),
+      native: declared.map((d) => ({ boundary: d, relations: [...relations].filter((r) => bs.hasNativeRelation(d, r)) })),
+      covers: bounds.map((b) => ({ boundary: b, cells: covers.get(b) ?? [] })),
+      witnessed: [...named.values()],
+    },
+    observations: reversed ? current.reverse() : current,
+    incompatibilities: state.incompatibilities.map((c) => ({ boundary: c.boundary, left: c.left, right: c.right })),
+    collapses: [],
+    closedDomains: [],
+    history: state.observed.map((o) => o.item),
+    queries: [],
+    maxRules: MAX_RULES,
+    theorems: state.theorems.map((t) => ({
+      boundary: t.boundary,
+      polarity: t.polarity,
+      item: t.item,
+      bases: t.requiredBaseIds.map((id) => observation(base(id))),
+      grounds: t.requiredGrounds.map((g) => ({ boundary: g.boundary, polarity: g.polarity, item: g.item })),
+      covers: t.requiredCovers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
+    })),
+  });
+}
+
+/** Whether the kernel's model holds a Live entry of the theorem's own rule. */
+function kernelTheoremLive(snap: ReturnType<TheoremState["engine"]["evaluate"]>, t: TheoremRecord): boolean {
+  return snap
+    .liveGrounds(t.boundary, t.polarity, t.item)
+    .some((g) => g.provenance.kind === "derived" && g.provenance.rule === "theorem" && g.provenance.baseLeaves.includes(`@thm:${t.theoremId}`));
+}
+
+/** The Lean values by slot, keyed by boundary and α-class, with the theorem verdicts. */
+function leanReading(lean: Extract<LeanOutput, { ok: unknown }>["ok"]): unknown {
+  const nu = lean.universe.length;
+  const slots = lean.boundaries.flatMap((b, i) => lean.universe.map((item, a) => [JSON.stringify([b, lnKey(item)]), lean.values[i * nu + a]] as const));
+  return { slots: slots.sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)), theorems: lean.theorems };
+}
+
+function checkTheoremState(exe: string, state: TheoremState, ctx: string, tally: TheoremTally, expectLive?: boolean): void {
+  tally.states += 1;
+  const covers = kernelCovers(state.boundaries);
+  assert.ok(covers !== undefined, `${ctx} the theorem world judges its covers with no ambiguous meet`);
+  const minimalCovers = new Map([...covers].map(([b, cs]) => [b, minimal(cs).map((c) => JSON.parse(c) as string[])] as const));
+  const snap = state.engine.evaluate([]);
+  const lean = runLean(exe, theoremSigmaJson(state, minimalCovers, false), ctx);
+  if ("skipped" in lean) {
+    tally.skipped.set(`more than ${lean.skipped.limit} rules`, (tally.skipped.get(`more than ${lean.skipped.limit} rules`) ?? 0) + 1);
+    return;
+  }
+  assert.ok("ok" in lean, `${ctx} Lean accepts the state the kernel holds (Lean: ${"error" in lean ? lean.error.message : "?"})`);
+  const out = lean.ok;
+
+  // U(Σ, ∅) and every slot, against the kernel.
+  const leanKeys = out.universe.map(lnKey);
+  const index = new Map(leanKeys.map((k, i) => [k, i] as const));
+  assert.equal(index.size, leanKeys.length, `${ctx} Lean's U(Σ, ∅) holds each α-class once`);
+  const universe = snap.universe();
+  assert.deepEqual([...index.keys()].sort(), [...new Set(universe.map(alphaKey))].sort(), `${ctx} U(Σ, ∅) as α-classes: Lean and the kernel`);
+  const nu = out.universe.length;
+  const leanRevision = new Set<string>();
+  out.boundaries.forEach((b, i) => {
+    for (const item of universe) {
+      const label = `${ctx} (${b}, ${itemKey(item)})`;
+      const letters = out.values[i * nu + (index.get(alphaKey(item)) ?? -1)];
+      assert.ok(letters !== undefined && letters.length === 6, `${label} Lean has the slot`);
+      const read = readLetters(letters);
+      assert.equal(snap.localStatus(b, item), read.localStatus, `${label} local status: kernel and Lean`);
+      for (const p of ["+", "-"] as const) {
+        assert.equal(snap.authorityOf(b, p, item), read.authority[p], `${label} authority ${p}: kernel and Lean`);
+      }
+      assert.equal(snap.isObstructed(b, item), read.obstructed, `${label} obstruction: kernel and Lean`);
+      if (read.revision) {
+        leanRevision.add(JSON.stringify([b, alphaKey(item)]));
+      }
+      tally.slots += 1;
+    }
+  });
+  const byItemKey = new Map(universe.map((item) => [itemKey(item), alphaKey(item)] as const));
+  const kernelRevision = snap.revisionObligations().map((r) => JSON.stringify([r.boundary, byItemKey.get(r.itemKey)]));
+  assert.deepEqual([...new Set(kernelRevision)].sort(), [...leanRevision].sort(), `${ctx} revision obligations: kernel and Lean`);
+  for (const [law, holds] of Object.entries(out.laws)) {
+    assert.equal(holds, true, `${ctx} the theorem world meets ${law}`);
+  }
+
+  // Every theorem: chained, in force and Live as the kernel holds it.
+  assert.equal(out.theorems.length, state.theorems.length, `${ctx} Lean reads every theorem`);
+  state.theorems.forEach((t, i) => {
+    const label = `${ctx} theorem ${t.theoremId} (${t.boundary} ⊩${t.polarity} ${itemKey(t.item)})`;
+    const verdict = out.theorems[i];
+    assert.ok(verdict !== undefined, `${label} has a Lean verdict`);
+    assert.equal(verdict.chained, true, `${label} is chained in Lean`);
+    assert.equal(isChained(state.boundaries, state.observed, t), true, `${label} is chained on the kernel's boundaries`);
+    assert.equal(verdict.inForce, isInForce(state, t), `${label} in force: kernel and Lean`);
+    const live = kernelTheoremLive(snap, t);
+    assert.equal(verdict.live, live, `${label} Live: the kernel's entry and Lean's ThmLive`);
+    if (expectLive !== undefined) {
+      assert.equal(live, expectLive, `${label} Live as expected`);
+    }
+    const premises = [
+      ...t.requiredBaseIds.map((id) => state.observed.find((o) => o.baseId === id)?.boundary ?? t.boundary),
+      ...t.requiredGrounds.map((g) => g.boundary),
+    ];
+    if (premises.some((b) => meetOf(state.boundaries, t.boundary, b).kind === "disjoint")) {
+      tally.crossing += 1;
+    }
+    tally.theorems += 1;
+    if (live) {
+      tally.live += 1;
+    } else {
+      tally.notLive += 1;
+    }
+    if (!verdict.inForce) {
+      tally.outOfForce += 1;
+    } else if (!live) {
+      tally.inForceNotLive += 1;
+    }
+  });
+
+  // The observations in the reverse order give the same answer.
+  const reversed = runLean(exe, theoremSigmaJson(state, minimalCovers, true), `${ctx} reversed`);
+  assert.ok("ok" in reversed, `${ctx} Lean accepts the state with its observations reversed`);
+  assert.deepEqual(leanReading(reversed.ok), leanReading(out), `${ctx} the observations in the reverse order give the same values and verdicts`);
+
+  tally.compared += 1;
+  if (state.reobserved) {
+    tally.reobserved += 1;
+  }
+  if (state.withdrewNamedCover) {
+    tally.withdrawn += 1;
+  }
+}
+
+function theoremSuite(exe: string): { readonly tally: TheoremTally; readonly replay: boolean } {
+  const tally: TheoremTally = {
+    states: 0,
+    compared: 0,
+    slots: 0,
+    theorems: 0,
+    live: 0,
+    notLive: 0,
+    outOfForce: 0,
+    inForceNotLive: 0,
+    crossing: 0,
+    reobserved: 0,
+    withdrawn: 0,
+    skipped: new Map(),
+  };
+  for (const { label, state, live } of crossingTheoremStates()) {
+    checkTheoremState(exe, state, `[${label}]`, tally, live);
+  }
+  const { seeds, replay } = suiteSeeds(45, 40);
+  for (const seed of seeds) {
+    checkTheoremState(exe, randomTheoremState(new Rng(seed), { reflections: false }), `[theorems seed=${seed}; replay with UL_FUZZ_SEED=${seed}]`, tally);
+  }
+  return { tally, replay };
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -647,6 +889,13 @@ function main(): void {
     }
   }
   assert.ok(undeclared > 0, "some query that names an undeclared boundary is checked");
+  // Recorded theorems, against the kernel alone.
+  const theorems = theoremSuite(exe);
+  replay ||= theorems.replay;
+  const th = theorems.tally;
+  assert.ok(th.compared > 0 && th.live > 0 && th.notLive > 0, `some theorem is Live and some is not (${th.live} and ${th.notLive})`);
+  assert.ok(th.crossing > 0, "some theorem has a premise on a boundary disjoint from its own");
+  assert.ok(th.outOfForce > 0 && th.inForceNotLive > 0, `some theorem is out of force, and some in force is not Live (${th.outOfForce} and ${th.inForceNotLive})`);
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
   // compared.
@@ -660,6 +909,7 @@ function main(): void {
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
     assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
     assert.ok(cycles.queryCycles > 0, "some compared state of the undetermined suite plants a query cycle through Σ");
+    assert.ok(th.reobserved > 1 && th.withdrawn > 1, `some random state retracts a named base and observes its fact again (${th.reobserved - 1}), and some withdraws a named cover (${th.withdrawn - 1})`);
   }
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
@@ -678,6 +928,13 @@ function main(): void {
   console.log(`lean-pi: ${ALPHA_SUITE.name}: ${line(alpha, counts.get(alpha) ?? 0)}`);
   console.log(`lean-pi: query-conservativity seeds: ${line(conservativity, replayed)}`);
   console.log(`lean-pi: ${undeclared} queries that name an undeclared boundary are refused by all three`);
+  const thSkipped = [...th.skipped].map(([reason, k]) => `${k} ${reason}`);
+  console.log(
+    `lean-pi: recorded theorems: ${th.compared} of ${th.states} states agree with the kernel on ${th.slots} slots, in the reverse order too; ` +
+      `${th.theorems} theorems chained, ${th.live} Live, ${th.notLive} not (${th.outOfForce} out of force, ${th.inForceNotLive} in force), ${th.crossing} with a premise on a disjoint boundary; ` +
+      `${th.reobserved} states retract a named base and observe its fact again, ${th.withdrawn} withdraw a named cover; ` +
+      `skipped: ${thSkipped.length === 0 ? "none" : thSkipped.join(", ")}`,
+  );
 }
 
 main();
