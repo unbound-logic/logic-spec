@@ -15,7 +15,7 @@
  * attempts of `spec/worked-examples.md` §2, Corollary (a) and (b) of MT-7, the bypasses of
  * `audit-m1-guard-bypasses` (R24: the template variable, an `≈_⊤` alias outside `Dom(B)`, `≈`
  * literals and quantifier constraints in M1(i)) and of `audit-top-boundary-kind` (R28, in both
- * declaration orders), and the four kernel reproductions R-A to R-D of the MT-7 design note.
+ * declaration orders), and the kernel reproductions R40 to R43 of `audit-mt7-statement`.
  *
  * `randomRefineCase` draws a boundary `B` with the handles `h1` to `h4` of random kinds, sometimes
  * below a `C` that adds `c1`, the chain `B2 ⊑ B1 ⊑ B` keeping random subsets of `Dom(B)`, and `D`,
@@ -378,7 +378,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     })),
     {
-      label: "R-A: a refinement in Collision stays in Collision",
+      label: "R40: a refinement in Collision stays in Collision",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "+", allWhite),
@@ -389,7 +389,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R-B: Excluded, admitted, then Observe⁺ of the universal",
+      label: "R41: Excluded, admitted, then Observe⁺ of the universal",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -400,7 +400,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R-C: a derived counterexample, then an observation that quarantines its premise",
+      label: "R42: a derived counterexample, then an observation that quarantines its premise",
       boundaries: swanSystem(),
       steps: [
         { kind: "incompatibility", boundary: "Swan", left: un("Black", "swan_402"), right: un("White", "swan_402") },
@@ -412,7 +412,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R-D: an admitted refinement that keeps the counterexample",
+      label: "R43: an admitted refinement that keeps the counterexample",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),

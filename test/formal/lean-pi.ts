@@ -100,7 +100,7 @@
  * (`m1m2Refusal`) with the kernel's `refineBoundary`, against the kernel alone, on the cases of
  * test/random-refinements.ts: the named requests of the specification and of the audit rows on M1
  * (the attempts of spec/worked-examples.md §2, Corollary (a) and (b) of MT-7, R24, R28 in both
- * declaration orders, and R-A to R-D of the MT-7 design), and random cases, each a sequence of
+ * declaration orders, and R40 to R43 of audit-mt7-statement), and random cases, each a sequence of
  * observations, retractions, incompatibilities and two to four requests. Before each request, Σ goes
  * to `pieval` in refinement mode with the refinements admitted so far, the kinds of handles
  * (`BoundaryAlgebra.contingent`) and the request. Then
