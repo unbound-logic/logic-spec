@@ -121,6 +121,16 @@
  * M1(iii), some is refused by a path of M1(i) through an incompatibility alone, some criterion names
  * both kinds of handle, and some obligation is compared.
  *
+ * The definitions suite compares the formation check of MT-2 in formal/ULFormal/Pi/Defs.lean
+ * (`checkDefs`, which `checkDefs_ok_iff` proves to admit exactly the systems meeting MT-2's
+ * conditions with CORE-3's level cover) with the kernel's `checkRecursiveDefinitionSystem`, on the
+ * systems of test/random-definitions.ts: the named ones (the four vectors, cross-stage reflection
+ * and the systems of the audit of MT-2's statement) and random ones, all in one run of `pieval`.
+ * Lean's result must be the kernel's: the same acceptance, the same label for a refusal and the same
+ * `minLevel` for an acceptance. Unless a seed is replayed, the script fails unless each label and
+ * acceptance occur at least 50 times in 1,500 random systems (scaled by UL_FUZZ_MULTIPLIER) and at
+ * least a fifth of them are accepted.
+ *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
  * UL_FUZZ_SEED act as in test/differential.test.ts. Exits with 1 at the first disagreement.
@@ -130,7 +140,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
 import type { Authority, LocalStatus, M1RefinementRequest } from "../../src/engine.ts";
-import { itemKey, type Item, type Polarity } from "../../src/syntax.ts";
+import { checkRecursiveDefinitionSystem, itemKey, type Item, type Polarity } from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
   QUERY_CONSERVATIVITY_SEEDS,
@@ -152,6 +162,7 @@ import {
   type TheoremRecord,
   type TheoremState,
 } from "../random-derivations.ts";
+import { namedDefinitionSystems, randomDefinitionSystem, type DefinitionSystem } from "../random-definitions.ts";
 import {
   bindVariable,
   criterionInstance,
@@ -167,6 +178,8 @@ const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
 const LAWS = 8;
 /** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
 const REFINE_CASES = 30;
+/** The random definition systems, before UL_FUZZ_MULTIPLIER. */
+const DEFINITION_CASES = 1500;
 
 // ---------------------------------------------------------------- α-classes
 
@@ -1151,6 +1164,124 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
   return { tally, replay };
 }
 
+// ---------------------------------------------------------------- definition systems (MT-2)
+
+type DefinitionTally = {
+  systems: number;
+  random: number;
+  results: Map<string, number>;
+  byCount: Map<number, number>;
+  withReflection: number;
+  withConstraint: number;
+  withCycle: number;
+};
+
+/** Visits every node of an item, the item included. */
+function walkItem(item: Item, visit: (node: Item) => void): void {
+  visit(item);
+  switch (item.kind) {
+    case "flip":
+      walkItem(item.inner, visit);
+      break;
+    case "and":
+    case "or":
+      walkItem(item.left, visit);
+      walkItem(item.right, visit);
+      break;
+    case "implies":
+      walkItem(item.antecedent, visit);
+      walkItem(item.consequent, visit);
+      break;
+    case "forall":
+    case "exists":
+      walkItem(item.body, visit);
+      if (item.domainConstraint !== undefined) walkItem(item.domainConstraint, visit);
+      break;
+    case "refl":
+      walkItem(item.targetItem, visit);
+      break;
+    default:
+      break;
+  }
+}
+
+/** Whether some definition's body holds a node that `test` accepts. */
+function holds(sys: DefinitionSystem, test: (node: Item) => boolean): boolean {
+  let found = false;
+  for (const d of sys.defs) {
+    walkItem(d.body, (node) => {
+      found ||= test(node);
+    });
+  }
+  return found;
+}
+
+/** Whether the dependency graph of the defined names has a directed cycle. */
+function hasCycle(sys: DefinitionSystem): boolean {
+  const defined = new Set(sys.defs.map((d) => d.name));
+  const edges = new Map<string, Set<string>>();
+  for (const d of sys.defs) {
+    const out = edges.get(d.name) ?? new Set<string>();
+    walkItem(d.body, (node) => {
+      if (node.kind === "ref" && defined.has(node.name)) out.add(node.name);
+    });
+    edges.set(d.name, out);
+  }
+  const reaches = (from: string, to: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [...(edges.get(from) ?? [])];
+    while (stack.length > 0) {
+      const n = stack.pop() as string;
+      if (n === to) return true;
+      if (seen.has(n)) continue;
+      seen.add(n);
+      stack.push(...(edges.get(n) ?? []));
+    }
+    return false;
+  };
+  return [...defined].some((n) => reaches(n, n));
+}
+
+function definitionSuite(exe: string): { readonly tally: DefinitionTally; readonly replay: boolean } {
+  const systems = namedDefinitionSystems();
+  const { seeds, replay } = suiteSeeds(47, DEFINITION_CASES);
+  for (const seed of seeds) {
+    systems.push(randomDefinitionSystem(new Rng(seed), `definitions seed=${seed}; replay with UL_FUZZ_SEED=${seed}`));
+  }
+  const input = JSON.stringify({ definitions: systems.map((sys) => ({ defs: sys.defs, external: [...sys.external] })) });
+  const run = spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (run.status !== 0) {
+    throw new Error(`pieval failed on the definition systems (exit ${run.status}): ${run.stderr}`);
+  }
+  const out = (JSON.parse(run.stdout) as { definitions: unknown[] }).definitions;
+  assert.equal(out.length, systems.length, "pieval gives one result per definition system");
+  const tally: DefinitionTally = {
+    systems: 0,
+    random: seeds.length,
+    results: new Map(),
+    byCount: new Map(),
+    withReflection: 0,
+    withConstraint: 0,
+    withCycle: 0,
+  };
+  systems.forEach((sys, i) => {
+    const kernel = checkRecursiveDefinitionSystem(sys.defs, sys.external);
+    const expected = kernel.ok ? { ok: true, minLevel: kernel.minLevel } : { ok: false, violation: kernel.violation };
+    assert.deepEqual(out[i], expected, `[${sys.label}] Lean's formation check gives the kernel's result`);
+    if (i < systems.length - seeds.length) return;
+    const key = kernel.ok ? "accepted" : kernel.violation;
+    tally.systems += 1;
+    tally.results.set(key, (tally.results.get(key) ?? 0) + 1);
+    tally.byCount.set(sys.defs.length, (tally.byCount.get(sys.defs.length) ?? 0) + 1);
+    if (holds(sys, (node) => node.kind === "refl")) tally.withReflection += 1;
+    if (holds(sys, (node) => (node.kind === "forall" || node.kind === "exists") && node.domainConstraint !== undefined)) {
+      tally.withConstraint += 1;
+    }
+    if (hasCycle(sys)) tally.withCycle += 1;
+  });
+  return { tally, replay };
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -1223,6 +1354,10 @@ function main(): void {
   const rf = refinements.tally;
   assert.ok(rf.admittedCollision > 0, "some admitted request finds its universal in Collision");
   assert.ok(rf.linkByConditional > 0, "some request is refused by a path of M1(i) through a conditional alone");
+  // Definition systems, against the kernel alone.
+  const definitions = definitionSuite(exe);
+  replay ||= definitions.replay;
+  const df = definitions.tally;
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
   // compared.
@@ -1242,6 +1377,11 @@ function main(): void {
     assert.ok(rf.linkByIncompatibility > 0, "some request is refused by a path of M1(i) through an incompatibility alone");
     assert.ok(rf.bothKinds > 0, "some criterion names a handle outside Dom(B) and a contingent one");
     assert.ok(rf.obligations > 0, `some revision obligation against a refinement is compared (${rf.obligations} in ${rf.obligationStates} states)`);
+    const least = Math.min(50, Math.floor(df.random / 30));
+    for (const key of ["accepted", "left-of-implies", "polarity-flip", "boundary-promotion", "stratification-violation"]) {
+      assert.ok((df.results.get(key) ?? 0) >= least, `at least ${least} random definition systems give ${key} (${df.results.get(key) ?? 0})`);
+    }
+    assert.ok(5 * (df.results.get("accepted") ?? 0) >= df.systems, `at least a fifth of the random definition systems are accepted`);
     assert.ok(th.reobserved > 1 && th.withdrawn > 1, `some random state retracts a named base and observes its fact again (${th.reobserved - 1}), and some withdraws a named cover (${th.withdrawn - 1})`);
   }
   const line = (t: Tally, n: number): string => {
@@ -1275,6 +1415,12 @@ function main(): void {
       `${rf.linkByConditional} M1(i) paths through conditionals alone, ${rf.linkByIncompatibility} through incompatibilities alone; ` +
       `after RefineBoundary the status is kept ${rf.statusKept} times, changed ${rf.statusChanged}; ` +
       `${rf.obligations} revision obligations in ${rf.obligationStates} states agree`,
+  );
+  const results = [...df.results].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, k]) => `${k} ${key}`);
+  const perCount = [...df.byCount].sort(([a], [b]) => a - b).map(([n, k]) => `${k} with ${n}`);
+  console.log(
+    `lean-pi: definitions: the named systems and ${df.systems} random ones get the kernel's result from the formation check (${results.join(", ")}); ` +
+      `definitions per system: ${perCount.join(", ")}; ${df.withReflection} hold a reflection, ${df.withConstraint} a domain constraint, ${df.withCycle} a cycle`,
   );
 }
 
