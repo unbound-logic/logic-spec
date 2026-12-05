@@ -13,7 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
-import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
+import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, refl, type Item } from "../src/syntax.ts";
 import {
   evaluatePi,
   type Authority,
@@ -1901,3 +1901,45 @@ function test_oracle_queries_are_evaluated_above_sigma(): void {
   expectRow(queried, "X", all, EXCLUDED_LIVE);
 }
 test("test_oracle_queries_are_evaluated_above_sigma", test_oracle_queries_are_evaluated_above_sigma);
+
+/**
+ * A16, as item 14 states it for audit-query-undeclared-boundary-divergence: an evaluation whose
+ * tracked or queried items name a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, is refused,
+ * whether the boundary is the subscript of an ≈, a quantifier domain, the boundary of a reflection
+ * or a boundary inside a reflection's judgment or a domain constraint. ⊥_B and ⊤_B are named
+ * freely.
+ */
+function test_oracle_refuses_items_naming_undeclared_boundaries(): void {
+  const bs = new BoundarySystem();
+  bs.defineBoundary("D", { handles: [handle("a"), handle("b")] });
+  const base = [{ boundary: "D", polarity: "+" as const, item: P }];
+  const naming = (name: string): readonly Item[] => [
+    equiv(name, "a", "b"),
+    forall("x", name, unary("R", "x")),
+    exists("x", "D", forall("y", name, unary("R", "y"))),
+    forall("x", "D", unary("R", "x"), equiv(name, "x", "a")),
+    implies(P, or(Q, flip(exists("x", name, unary("R", "x"))))),
+    refl(0, name, "+", P),
+    refl(0, "D", "+", forall("x", name, unary("R", "x"))),
+    and(P, refl(0, "D", "-", equiv(name, "a", "b"))),
+  ];
+  const refusal = /^Error: Π\(Σ\) oracle: the item .* names the boundary "Nowhere", which is not a non-empty boundary declared in Σ\.$/;
+  for (const item of naming("Nowhere")) {
+    assert.throws(() => evaluatePi({ boundaries: bs, observations: base, queries: [item] }), refusal, itemKey(item));
+    assert.throws(
+      () => evaluatePi({ boundaries: bs, observations: base, historyItems: [item] }),
+      refusal,
+      itemKey(item),
+    );
+  }
+  for (const item of [...naming(BOT_BOUNDARY), ...naming(TOP_BOUNDARY)]) {
+    const model = evaluatePi({ boundaries: bs, observations: base, queries: [item] });
+    assert.ok(model.universe.some((u) => itemKey(u) === itemKey(item)), itemKey(item));
+  }
+  const model = evaluatePi({ boundaries: bs, observations: base, queries: naming(BOT_BOUNDARY) });
+  expectRow(model, "D", refl(0, BOT_BOUNDARY, "+", P), OPEN);
+}
+test(
+  "test_oracle_refuses_items_naming_undeclared_boundaries",
+  test_oracle_refuses_items_naming_undeclared_boundaries,
+);

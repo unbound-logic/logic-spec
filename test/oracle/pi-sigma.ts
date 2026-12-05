@@ -46,7 +46,10 @@
  * variables: the oracle reads an item through alphaKey, part of the item syntax it imports, and
  * shows each class by the spelling with the least itemKey (A43). Item 14 as amended for
  * audit-query-conservativity-cycles evaluates queries above Σ: an instance whose conclusion lies in
- * U(Σ, ∅) exists only when all its premises do (A44).
+ * U(Σ, ∅) exists only when all its premises do (A44). Item 14 as amended for
+ * audit-query-undeclared-boundary-divergence refuses an evaluation whose Q has a member naming a
+ * boundary outside 𝔅(Σ) other than ⊥_B at any depth, reflections and their judgments included
+ * (A16).
  */
 
 import { BOT_BOUNDARY, type BoundarySystem, type MeetStatus } from "../../src/boundary.ts";
@@ -278,6 +281,45 @@ function rowKey(boundary: string, item: Item): string {
 }
 
 /**
+ * The first boundary that `item` names outside `declared`, at any depth, if any: the subscript of
+ * an `≈`, the domain of a quantifier, the boundary of a reflection, and every boundary that the
+ * items below them name, the domain constraint of a quantifier and the item of a reflection's
+ * judgment included (A16).
+ */
+export function undeclaredBoundaryIn(item: Item, declared: ReadonlySet<string>): string | undefined {
+  const first = (...names: (string | undefined)[]): string | undefined =>
+    names.find((name) => name !== undefined);
+  const named = (name: string): string | undefined => (declared.has(name) ? undefined : name);
+  switch (item.kind) {
+    case "atom":
+    case "bottom":
+    case "ref":
+      return undefined;
+    case "equiv":
+      return named(item.boundary);
+    case "flip":
+      return undeclaredBoundaryIn(item.inner, declared);
+    case "and":
+    case "or":
+      return first(undeclaredBoundaryIn(item.left, declared), undeclaredBoundaryIn(item.right, declared));
+    case "implies":
+      return first(
+        undeclaredBoundaryIn(item.antecedent, declared),
+        undeclaredBoundaryIn(item.consequent, declared),
+      );
+    case "forall":
+    case "exists":
+      return first(
+        named(item.domain),
+        item.domainConstraint === undefined ? undefined : undeclaredBoundaryIn(item.domainConstraint, declared),
+        undeclaredBoundaryIn(item.body, declared),
+      );
+    case "refl":
+      return first(named(item.targetBoundary), undeclaredBoundaryIn(item.targetItem, declared));
+  }
+}
+
+/**
  * U(Σ, Q): the tracked and queried items, closed under direct sub-items, quantifier
  * instances A(w) and δ(w) for w ∈ Dom(D), and congruence rewrites at one position by the
  * handles of the boundaries in 𝔅(Σ). A polarity flip belongs to U(Σ, Q) whenever it arises
@@ -352,7 +394,6 @@ export function buildUniverse(
         });
         break;
       case "equiv":
-        bs.handlesOf(item.boundary); // throws on an undeclared boundary
         for (const u of handles) {
           add(equiv(item.boundary, u, item.right));
           add(equiv(item.boundary, item.left, u));
@@ -453,6 +494,18 @@ export function evaluatePi(state: PiState): PiModel {
     // A22: ⊥ is always tracked.
     bottom(),
   ];
+  // A16: an item of Σ or of Q that names a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, has
+  // no domain to take instances from and no boundary to carry a record, and the evaluation is
+  // refused (item 14, Universe).
+  const declared = new Set([...boundaries, BOT_BOUNDARY]);
+  for (const item of [...tracked, ...queries]) {
+    const name = undeclaredBoundaryIn(item, declared);
+    if (name !== undefined) {
+      throw new Error(
+        `Π(Σ) oracle: the item ${itemKey(item)} names the boundary "${name}", which is not a non-empty boundary declared in Σ.`,
+      );
+    }
+  }
   const universe = buildUniverse(bs, boundaries, tracked, queries);
   const nu = universe.length;
   // A43: an item is read through alphaKey, so every spelling of its bound variables finds its row.

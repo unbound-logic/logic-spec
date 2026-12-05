@@ -101,7 +101,7 @@ The maintainer ruled on every reading after the differential comparison with the
 **A16. Invalid states are rejected, not evaluated.** `[Decided]`
 - Status: ratified.
 - Text: item 12, "base observations obey `⊥ ∉ G⁺`"; item 7, observations are anchored "on non-empty `B ≠ ⊥_B`".
-- Reading: the oracle throws on `+⊥` in the observations and on observations, incompatibilities, collapses, closures, `≈` subscripts or quantifier domains naming a boundary the system does not declare.
+- Reading: the oracle throws on `+⊥` in the observations and on observations, incompatibilities, collapses or closures naming a boundary the system does not declare. It also throws on a tracked or queried item that names, at any depth, a boundary outside `𝔅(Σ)` other than `⊥_B`: as an `≈` subscript, a quantifier domain or the boundary of a reflection, the domain constraint of a quantifier and the item of a reflection's judgment included. Item 14 states this refusal for the members of `Q` since [`audit-query-undeclared-boundary-divergence`](../../docs/design-review.md#audit-query-undeclared-boundary-divergence); before it, the oracle refused only an `≈` subscript or a quantifier domain, and read a reflection on such a boundary as a member with no record.
 
 **A17. Atoms exist only for items of `U(Σ, Q)`.** `[Decided]`
 - Status: ratified. Since A3 was amended, every flip a rule needs belongs to `U(Σ, Q)`, so this now affects only rewrites by handles outside `𝔅(Σ)`.
