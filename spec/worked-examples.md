@@ -1,6 +1,6 @@
 ---
 title: UL-Core Worked Derivations & Adversarial Stress-Tests
-version: 0.7.0
+version: 0.7.1
 status: active
 date: 2026-11-30
 ---
