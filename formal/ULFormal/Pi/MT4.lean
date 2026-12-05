@@ -42,10 +42,13 @@ it by evaluation:
   program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below
   `B₂`, `Σ₀` has no `Collision`, the universe has the same items, and no witnessed cover of a
-  boundary not at or below `B₂` has a cell at or below `B₂`: neither one `Π(Σ)` glues over
-  (`CoversBelow`) nor one a recorded theorem in force for `Σ₁` names (`State.ThmCoversBelow`). The
-  recorded theorems are chained (`State.ThmChained`), a condition of a valid `Σ` that the proof
-  checker guarantees and `checkState` checks (`checkState_chained`). Then whatever rules of
+  boundary not at or below `B₂` has a cell at or below `B₂` (`WitnessedBelow`, over item 5's
+  judgment of witnessed covers). That premise gives both the covers `Π(Σ)` glues over
+  (`CoversBelow`) and those a recorded theorem in force for `Σ₁` names (`State.ThmCoversBelow`).
+  Two conditions of a valid `Σ` that `checkState` checks are hypotheses: every cover the provider
+  lists is judged witnessed (`CoversWitnessed`, `checkState_coversWitnessed`), and the recorded
+  theorems are chained (`State.ThmChained`, `checkState_chained`), which the proof checker
+  guarantees. Then whatever rules of
   `Π(Σ₀)` whose heads lie on boundaries with no non-empty sub-boundary at or below `B₂` (`Clear`)
   derive is true for `Σ₀` and stays true for `Σ₁`. The proof is `piOn₂_addObs_local`: an atom other
   than `obs` that `Σ₁` newly derives lies at or below `B₂`, a theorem that `Σ₁` brings into force
@@ -122,22 +125,25 @@ theorem Flow.related {A : BoundaryAlgebra N} {bh bp : N} (hf : Flow A bh bp) (hb
     · exact Or.inl (hcells _ hbh _ hc _ hbp)
 
 omit [DecidableEq N] in
-/-- A climb whose end lies at or below `b₂` starts at or below `b₂`, when no cover it passes through
-has a cell at or below `b₂` without its boundary being so. -/
+/-- A climb whose end lies at or below `b₂` starts at or below `b₂`, when no cover of a boundary of
+`𝔅(Σ)` it passes through has a cell at or below `b₂` without its boundary being so. A climb from a
+boundary of `𝔅(Σ)` passes only through covers of boundaries of `𝔅(Σ)` (`Climb.mem`). -/
 theorem Climb.start_below {A : BoundaryAlgebra N} {covs : List (N × List N)} {c e b₂ : N}
     (hcl : Climb A covs c e) (hc : c ∈ A.bounds) (hb₂ : b₂ ∈ A.bounds) (htrans : A.TransOn)
-    (hcov : ∀ cv ∈ covs, ∀ x ∈ cv.2, A.refines x b₂ = true → A.refines cv.1 b₂ = true)
+    (hcov : ∀ cv ∈ covs, cv.1 ∈ A.bounds → ∀ x ∈ cv.2, A.refines x b₂ = true →
+      A.refines cv.1 b₂ = true)
     (h : A.refines e b₂ = true) : A.refines c b₂ = true := by
   revert h
   induction hcl with
   | refl => exact id
   | up hcd he hde ih => exact fun h => ih (htrans _ (hcd.mem hc) _ he _ hb₂ hde h)
-  | cell _ hmem hcell _ ih => exact fun h => ih (hcov _ hmem _ hcell h)
+  | cell hcd hmem hcell _ ih => exact fun h => ih (hcov _ hmem (hcd.mem hc) _ hcell h)
 
 /-- No recorded theorem in force names a witnessed cover that crosses `b₂`: a cover of a boundary
-not at or below `b₂` with a cell at or below `b₂`. -/
+of `𝔅(Σ)` not at or below `b₂` with a cell at or below `b₂`. It follows from MT-4 (3)'s cover
+premise, which speaks of every witnessed cover (`BoundaryAlgebra.WitnessedBelow.thmCoversBelow`). -/
 def State.ThmCoversBelow [Ord N] (σ : State N) (b₂ : N) : Prop :=
-  ∀ t ∈ σ.theorems, t.inForce σ = true → ∀ cv ∈ t.covers, ∀ c ∈ cv.2,
+  ∀ t ∈ σ.theorems, t.inForce σ = true → ∀ cv ∈ t.covers, cv.1 ∈ σ.alg.bounds → ∀ c ∈ cv.2,
     σ.alg.refines c b₂ = true → σ.alg.refines cv.1 b₂ = true
 
 /-- A recorded theorem in force one of whose premises lies at or below `b₂` lies there itself, when
@@ -335,6 +341,27 @@ def BoundaryAlgebra.Clear (A : BoundaryAlgebra N) (b₂ bn : N) : Prop :=
 `b₂`. -/
 def BoundaryAlgebra.CoversBelow (A : BoundaryAlgebra N) (b₂ : N) : Prop :=
   ∀ b ∈ A.bounds, ∀ cells ∈ A.covers b, ∀ c ∈ cells, A.refines c b₂ = true → A.refines b b₂ = true
+
+/-- **MT-4 (3)'s cover premise**, as `spec/metatheory.md` words it: no witnessed cover of a boundary
+not at or below `b₂` has a cell at or below `b₂`. A witnessed cover of a boundary `b` of `𝔅(Σ)` is
+a family of cells that item 5's judgment takes as one (`BoundaryAlgebra.witnessed`), so the premise
+covers at once the covers `Π(Σ)` glues over (`WitnessedBelow.coversBelow`) and those a recorded
+theorem in force names (`WitnessedBelow.thmCoversBelow`). -/
+def BoundaryAlgebra.WitnessedBelow (A : BoundaryAlgebra N) (b₂ : N) : Prop :=
+  ∀ b ∈ A.bounds, ∀ cells, A.witnessed b cells = true → ∀ c ∈ cells, A.refines c b₂ = true →
+    A.refines b b₂ = true
+
+omit [DecidableEq N] in
+/-- The covers `Π(Σ)` glues over meet the premise, since every one is judged witnessed. -/
+theorem BoundaryAlgebra.WitnessedBelow.coversBelow {A : BoundaryAlgebra N} {b₂ : N}
+    (h : A.WitnessedBelow b₂) (hw : A.CoversWitnessed) : A.CoversBelow b₂ :=
+  fun b hb cells hc => h b hb cells (hw b hb cells hc)
+
+/-- The covers a recorded theorem in force names meet the premise, since a theorem is in force only
+while every cover it names is witnessed. -/
+theorem BoundaryAlgebra.WitnessedBelow.thmCoversBelow [Ord N] {σ : State N} {b₂ : N}
+    (h : σ.alg.WitnessedBelow b₂) : σ.ThmCoversBelow b₂ := fun _ _ hf cv hcv hb =>
+  h cv.1 hb cv.2 (List.all_eq_true.mp ((Bool.and_eq_true _ _).mp hf).2 cv hcv)
 
 /-- `Σ` with the base observations `extra` added. -/
 def State.addObs (σ : State N) (extra : List (Observation N)) : State N :=
@@ -603,13 +630,15 @@ theorem piOn_addObs_coll_false (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBel
 /-- **MT-4 (3) for `piOn₂`.** The statement of `piOn_mt4_selective_survival` below, for the
 stratified program, when both states share the lower stratum `U₀` as well as the universe `U`. -/
 theorem piOn₂_mt4_selective_survival {U₀ : List (Item N)} (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hwit : σ.alg.WitnessedBelow b₂)
+    (hcw : σ.alg.CoversWitnessed) (hb₂ : b₂ ∈ σ.alg.bounds) (hchain : σ.ThmChained)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn₂ σ U₀ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn₂ (σ.addObs extra) U₀ U) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ piOn₂ σ U₀ U) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
+  have hcov := hwit.coversBelow hcw
+  have hcross : (σ.addObs extra).ThmCoversBelow b₂ := BoundaryAlgebra.WitnessedBelow.thmCoversBelow hwit
   -- Every `obs` atom on a node of `π` is false for `Σ₁`.
   have hobs : ∀ r ∈ π, ∀ y ∈ r.neg, M₁.fls y := fun r hr y hy => by
     rcases piOn_neg (piOn₂_sub (hπ r hr)) with hn | ⟨b, p, a, hh, hn⟩
@@ -647,8 +676,8 @@ provenance DAG) lie on boundaries with no non-empty sub-boundary at or below `B�
 derives, read with every `not obs(…)` satisfied, is true for `Σ₀` and stays true for `Σ₁`: a `Live`
 record whose provenance DAG is such a `π` stays `Live`. -/
 theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
-    {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
+    {b₂ : N} (hwit : σ.alg.WitnessedBelow b₂) (hcw : σ.alg.CoversWitnessed)
+    (hb₂ : b₂ ∈ σ.alg.bounds) (hchain : σ.ThmChained)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     {M₀ M₁ : Interp (PiAtom N)} (hM₀ : IsWFM (piOn σ U) M₀) (hcf : ∀ b a, M₀.fls (.coll b a))
     (hM₁ : IsWFM (piOn (σ.addObs extra) U) M₁) {π : Program (PiAtom N)}
@@ -656,7 +685,7 @@ theorem piOn_mt4_selective_survival (htrans : σ.alg.TransOn) (hmeet : σ.alg.Me
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
   rw [← piOn₂_self σ U] at hM₀ hπ
   rw [← piOn₂_self (σ.addObs extra) U] at hM₁
-  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁ hπ hclear hx
+  exact piOn₂_mt4_selective_survival htrans hmeet hwit hcw hb₂ hchain hextra hM₀ hcf hM₁ hπ hclear hx
 
 /-- Lower strata and universes with the same items give `piOn₂` the same rules. -/
 theorem piOn₂_congr {U₀ U₀' U' : List (Item N)} (h₀ : SameMem U₀ U₀') (h : SameMem U U') :
@@ -674,8 +703,8 @@ rules of `piOn₂ Σ₁ U(Σ₀, ∅) U(Σ₀, Q)` (`piOn₂_congr`) and so its 
 (`isWFM_congr`). Queries are evaluated above `Σ`, so the lower stratum `U(Σ, ∅)` decides which
 rule instances exist, and both states must share it. -/
 theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hwit : σ.alg.WitnessedBelow b₂)
+    (hcw : σ.alg.CoversWitnessed) (hb₂ : b₂ ∈ σ.alg.bounds) (hchain : σ.ThmChained)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     (hU₀ : SameMem (univ (σ.addObs extra) []) (univ σ []))
     (hU : SameMem (univ (σ.addObs extra) Q) (univ σ Q))
@@ -684,7 +713,7 @@ theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x := by
   have hM₁' := (isWFM_congr (piOn₂_congr (σ := σ.addObs extra) hU₀ hU)).mp hM₁
-  exact piOn₂_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra hM₀ hcf hM₁' hπ hclear hx
+  exact piOn₂_mt4_selective_survival htrans hmeet hwit hcw hb₂ hchain hextra hM₀ hcf hM₁' hπ hclear hx
 
 omit [DecidableEq N] [Ord N] in
 theorem mem_tracked_addObs {x : Item N} :
@@ -721,8 +750,8 @@ ruling of 2026-11-30 on `audit-query-conservativity-cycles`: an observation of a
 queried moves it into the lower stratum and changes which rule instances exist. That is a limit of
 this proof, not a known counterexample. With `Q = []` the two premises are one. -/
 theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.TransOn)
-    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hcov : σ.alg.CoversBelow b₂) (hb₂ : b₂ ∈ σ.alg.bounds)
-    (hchain : σ.ThmChained) (hcross : (σ.addObs extra).ThmCoversBelow b₂)
+    (hmeet : σ.alg.MeetBelow) {b₂ : N} (hwit : σ.alg.WitnessedBelow b₂)
+    (hcw : σ.alg.CoversWitnessed) (hb₂ : b₂ ∈ σ.alg.bounds) (hchain : σ.ThmChained)
     (hextra : ∀ o ∈ extra, σ.alg.refines o.b b₂ = true)
     (hitems : ∀ o ∈ extra, o.item.canon ∈ univ σ []) (hn₀ : universeClosed σ [] = true)
     (hn₁ : universeClosed (σ.addObs extra) [] = true) (hc₀ : universeClosed σ Q = true)
@@ -731,7 +760,7 @@ theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.Tr
     (hM₁ : IsWFM (pi (σ.addObs extra) Q) M₁) {π : Program (PiAtom N)}
     (hπ : ∀ r ∈ π, r ∈ pi σ Q) (hclear : ∀ r ∈ π, σ.alg.Clear b₂ r.head.bnd)
     {x : PiAtom N} (hx : Derivable π [] x) : M₀.tru x ∧ M₁.tru x :=
-  pi_mt4_selective_survival htrans hmeet hcov hb₂ hchain hcross hextra (univ_addObs_sameMem hn₀ hn₁ hitems)
+  pi_mt4_selective_survival htrans hmeet hwit hcw hb₂ hchain hextra (univ_addObs_sameMem hn₀ hn₁ hitems)
     (univ_addObs_sameMem hc₀ hc₁ fun o ho => univ_nil_sub hc₀ _ (hitems o ho)) hM₀ hcf hM₁ hπ
     hclear hx
 

@@ -36,6 +36,11 @@ namespace ULFormal.Pi.Examples
 
 open ULFormal ULFormal.Pi
 
+/-- Item 5's judgment that takes exactly the listed covers of each boundary as witnessed, in any
+order of their cells, so that every listed cover is judged witnessed (`unwitnessedCover`). -/
+def judgedBy (covers : Nat → List (List Nat)) (b : Nat) (cells : List Nat) : Bool :=
+  (covers b).any fun c => subB c cells && subB cells c
+
 /-- One boundary, `⊤_B`, with no handle. -/
 def topOnly : BoundaryAlgebra Nat where
   bounds := [0]

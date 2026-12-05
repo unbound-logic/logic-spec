@@ -455,4 +455,40 @@ theorem evalPi_chained [Ord N] {σ : State N} {Q : List (Item N)} {P : Program (
   | error e => rw [hc] at h; cases h
   | ok u => exact checkState_chained hc
 
+/-- Every cover that the provider lists among the ⊆-minimal witnessed covers of a boundary of
+`𝔅(Σ)` (`BoundaryAlgebra.covers`) is a witnessed cover by item 5's judgment
+(`BoundaryAlgebra.witnessed`): a condition of a valid `Σ`, which `checkState` checks
+(`checkState_coversWitnessed`). -/
+def BoundaryAlgebra.CoversWitnessed (A : BoundaryAlgebra N) : Prop :=
+  ∀ b ∈ A.bounds, ∀ cells ∈ A.covers b, A.witnessed b cells = true
+
+/-- **`checkState` refuses a listed cover that is not judged witnessed.** A state `checkState`
+accepts meets `BoundaryAlgebra.CoversWitnessed`. -/
+theorem checkState_coversWitnessed [Ord N] {σ : State N} {Q : List (Item N)} {u : Unit}
+    (h : checkState σ Q = .ok u) : σ.alg.CoversWitnessed := by
+  unfold checkState at h
+  cases hf : σ.theorems.findSome? (RecordedTheorem.check σ.alg) with
+  | some e => rw [hf] at h; cases h
+  | none =>
+    rw [hf] at h
+    cases hw : σ.alg.bounds.find? (fun b => !(σ.alg.covers b).all (σ.alg.witnessed b)) with
+    | some b => rw [hw] at h; cases h
+    | none =>
+      intro b hb cells hc
+      have hn := List.find?_eq_none.mp hw b hb
+      have hall : (σ.alg.covers b).all (σ.alg.witnessed b) = true := by
+        cases hx : (σ.alg.covers b).all (σ.alg.witnessed b) with
+        | false => rw [hx] at hn; exact absurd rfl hn
+        | true => rfl
+      exact List.all_eq_true.mp hall cells hc
+
+/-- A state `evalPi` accepts meets `BoundaryAlgebra.CoversWitnessed`. -/
+theorem evalPi_coversWitnessed [Ord N] {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)}
+    (h : evalPi σ Q = .ok P) : σ.alg.CoversWitnessed := by
+  unfold evalPi checkPi at h
+  dsimp only at h
+  cases hc : checkState σ Q with
+  | error e => rw [hc] at h; cases h
+  | ok u => exact checkState_coversWitnessed hc
+
 end ULFormal.Pi

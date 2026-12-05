@@ -183,6 +183,7 @@ def coverTriple : BoundaryAlgebra Nat where
   handles := fun _ => []
   native := fun _ _ => false
   covers := fun b => if b = 0 then [[1, 2], [1, 2, 3]] else []
+  witnessed := judgedBy fun b => if b = 0 then [[1, 2], [1, 2, 3]] else []
 
 /-- `+P` on each of the cells `1`, `2` and `3`. -/
 def coverState : State Nat :=

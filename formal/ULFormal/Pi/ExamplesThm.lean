@@ -72,7 +72,8 @@ theorem crossing_premise :
 `2`, has the cell `2`. -/
 theorem crossing_covers : ¬ crossState.ThmCoversBelow 2 := by
   intro h
-  have h' := h crossThm crossThm_mem (by decide) (0, [1, 2]) (List.mem_singleton_self _) 2
+  have h' := h crossThm crossThm_mem (by decide) (0, [1, 2]) (List.mem_singleton_self _)
+    (memB_iff.mp (show memB 0 crossState.alg.bounds = true by decide)) 2
     (List.mem_cons_of_mem _ (List.mem_singleton_self _)) (by decide)
   revert h'
   decide

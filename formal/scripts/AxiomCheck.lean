@@ -121,7 +121,7 @@ open ULFormal.Pi in
   piOn₂_premise_meets piOn₂_mt4_no_premise_on_disjoint piOn₂_mt4_zero_leakage
   piOn₂_mt4_local_non_obstruction heredity_mem_pi Climb.start_below RecordedTheorem.below
   climbStep_sound climbFrom_sound RecordedTheorem.climb_of_chained RecordedTheorem.chained_of_check
-  checkState_chained evalPi_chained
+  checkState_chained evalPi_chained checkState_coversWitnessed evalPi_coversWitnessed
 
 open ULFormal.Pi in
 -- MT-4 (3) read for Π(Σ): locality and selective survival.
@@ -130,7 +130,8 @@ open ULFormal.Pi in
   pi_mt4_selective_survival mem_tracked_addObs univ_addObs_sameMem pi_mt4_selective_survival_closed
   mem_piOn₂_addObs piOn₂_sub_addObs piOn₂_addObs_local tru_of_collision_free
   piOn₂_addObs_coll_false piOn₂_mt4_selective_survival piOn₂_congr RecordedTheorem.inForce_addObs
-  RecordedTheorem.inForce_addObs_new mem_instances_iff
+  RecordedTheorem.inForce_addObs_new mem_instances_iff BoundaryAlgebra.WitnessedBelow.coversBelow
+  BoundaryAlgebra.WitnessedBelow.thmCoversBelow
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-3 and MT-4 non-vacuity witnesses, and the counterexamples to MT-4 (3) as first stated.
