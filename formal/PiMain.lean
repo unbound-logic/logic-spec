@@ -72,6 +72,12 @@ the query `[universal]`, or null on an error of `evalPi`) and, when admitted, `a
 `Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from`, and
 the obligations of `Σ'`. A criterion is read with its `variable` as the variable of an enclosing
 quantifier, so that no occurrence of it is a handle.
+
+With `definitions`, `pieval` reads no state: `{"definitions": [{"defs": [{"name", "level", "body"}…],
+"external"?: [[name, level]…]}…]}` gives definition systems, and it prints
+`{"definitions": [result…]}` with, per system, the formation check `ULFormal.Pi.Defs.checkDefs`:
+`{"ok": true, "minLevel": n}` or `{"ok": false, "violation": label}`, `label` the kernel's name of
+the refusal. Levels are natural numbers; any other level is malformed input.
 -/
 
 open Lean ULFormal ULFormal.Pi
@@ -420,7 +426,28 @@ def requestJson (σ : State String) (r : Refinement String) : Json :=
     ("foreign", toJson foreign), ("contingent", toJson contingent),
     ("statusBefore", status σ [r.universal])] ++ after)
 
+/-! ## Definition systems -/
+
+/-- A definition `{"name", "level", "body"}`. -/
+def readDef (d : Json) : Except String (Defs.Def String) := do
+  return ⟨← d.getObjValAs? String "name", ← d.getObjValAs? Nat "level",
+    ← readItem [] (← d.getObjVal? "body")⟩
+
+/-- The formation check of each system of `definitions`. -/
+def runDefinitions (ds : Json) : Except String Json := do
+  let out ← (← fromJson? (α := Array Json) ds).mapM fun sys => do
+    let defs ← (← sys.getObjValAs? (Array Json) "defs").toList.mapM readDef
+    let ext : List (String × Nat) ← match optField sys "external" with
+      | some e => fromJson? e
+      | none => pure []
+    return match Defs.checkDefs ext defs with
+      | .ok m => Json.mkObj [("ok", toJson true), ("minLevel", toJson m)]
+      | .error v => Json.mkObj [("ok", toJson false), ("violation", toJson v.name)]
+  return Json.mkObj [("definitions", Json.arr out)]
+
 def run (j : Json) : Except String Json := do
+  if let some ds := optField j "definitions" then
+    return ← runDefinitions ds
   let (σ, Q) ← readState j
   if let some mode := optField j "refine" then
     let request ← match optField mode "request" with
