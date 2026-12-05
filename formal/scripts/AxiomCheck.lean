@@ -183,4 +183,24 @@ open ULFormal ULFormal.Pi in
   shapeInsts_key equivInsts_key shapeInsts_lower equivInsts_lower instances_lower piOn_lower
   instances_mono piOn_mono pi_lower_iff pi_split pi_query_conservative pi_query_conservative_model
 
+open ULFormal ULFormal.Pi in
+-- MT-6 read for Π(Σ): Retract, Withdraw and what they keep, domination, (1) and (2).
+#check_axioms retract_shrinks withdraw_shrinks State.Shrinks.addObs univ_shrinks
+  State.Shrinks.minimalCovers_below State.Shrinks.shapeInsts_below State.Shrinks.gluing_dominated
+  State.Shrinks.instances_dominated State.Shrinks.piOn₂_dominated Derivable.of_dominated
+  Derivable.of_sub piOn₂_derivable_shrinks pi_derivable_shrinks piOn₂_mt6_reveal_only
+  pi_mt6_reveal_only pi_mt6_retract_reveal_only pi_mt6_withdraw_reveal_only
+  piOn₂_mt6_reveal_only_addObs piOn₂_mt6_open_unless_derivable pi_mt6_open_unless_derivable
+  piOn₂_obs_false piOn₂_mt6_true_through_safe_slots pi_mt6_true_through_safe_slots piOn₂_nil_rules
+  piOn₂_mt6_reinstatement observation_mem_univ pi_mt6_reinstatement
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-6 non-vacuity witnesses, and the counterexample of MT-6 (3).
+#check_axioms derivable_of_gamma not_derivable_of_gamma noOpposite_of_check safe_of_check
+  topOnly_refl observeRetract_checked retractObserve_checked vertical_values vertical_readings
+  pi_mt6_vertical_non_commutative quarantined_checked reinstated_checked quarantined_values
+  reinstated_values nonvacuous_retract_reveal_only unconflicted_checked
+  nonvacuous_withdraw_reveal_only coverState_checked coverDropped_checked nonvacuous_cover_withdraw
+  nonvacuous_retract_open nonvacuous_reinstatement nonvacuous_true_through_safe_slots
+
 #check_all_axioms
