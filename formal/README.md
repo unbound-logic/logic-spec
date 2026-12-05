@@ -78,6 +78,8 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Cover.lean` | The laws of item 5 that MT-5 uses, stated over the covers `Π(Σ)` reads, the base change of a cover, and a check of each law of items 4 and 5 that the theorems take as hypotheses, proved to imply it (below). |
 | `ULFormal/Pi/MT5.lean` | MT-5 read for `Π(Σ)` (below). |
 | `ULFormal/Pi/ExamplesMT5.lean` | States that meet the premises of the MT-5 readings (`nonvacuous_*`), and an invalid cover under which the record of `∨E` is obstructed. |
+| `ULFormal/Pi/MT6.lean` | `Retract`, `Withdraw` and `Observe⁺`, what `Retract` and `Withdraw` keep, and MT-6 (1) and (2) read for `Π(Σ)` (below). |
+| `ULFormal/Pi/ExamplesMT6.lean` | The counterexample of MT-6 (3), and states that meet the premises of the MT-6 (1) and (2) readings (`nonvacuous_*`). |
 | `ULFormal/Pi/Query.lean` | Splitting the well-founded semantics, the rules of `Π(Σ)` over a lower stratum, and query conservativity (below). |
 | `PiMain.lean` | The `pieval` executable (below). |
 
@@ -231,7 +233,7 @@ No law makes `meet` symmetric: the base change reads `meet Bᵢ B'` and Validity
 
 Validity is needed in (2): `invalidCover_obstructs` below has `E` `Live` on both cells while `+E` on `B` is obstructed.
 
-The laws are hypotheses because `BoundaryAlgebra` states none, and Lean does not compute the witnessed covers: judging the registered covers and closing them (A33–A37) stay with the provider. `pieval` checks, for every state it evaluates, the eight laws of items 4 and 5 that the MT-3, MT-4, MT-5 and MT-9b theorems take as hypotheses, and the comparison below requires them of every compared state. MT-9b's Coverage, which speaks of a list of cells, is not among them.
+The laws are hypotheses because `BoundaryAlgebra` states none, and Lean does not compute the witnessed covers: judging the registered covers and closing them (A33–A37) stay with the provider. `pieval` checks, for every state it evaluates, the eight laws of items 4 and 5 that the MT-3, MT-4, MT-5, MT-6 and MT-9b theorems take as hypotheses, and the comparison below requires them of every compared state. MT-9b's Coverage, which speaks of a list of cells, is not among them.
 
 The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT5.lean`:
 
@@ -240,6 +242,33 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT5.lean`:
 - `coveredPair_mt5_laws`: `coveredPair` of `ULFormal/Pi/ExamplesMT9b.lean` meets the five laws of (2).
 - `nonvacuous_or_elim` and `nonvacuous_gluing` (`glued`: `+P` on `1`, `+C` on `2`, `+(P → E)` and `+(C → E)` on `⊤_B`, `P ∨ C` among the items of past transitions, so that it lies in U(Σ, ∅), and the query `P ∨ C`; its universes are closed): `+(P ∨ C)`, `+(P → E)` and `+(C → E)` are `Live` on `⊤_B` while neither `+P` nor `+C` is recorded there; `E` is `Live` on both cells and on `⊤_B`, and the Cover-Gluing instance for `E` over `{1, 2}` fires.
 - `invalidCover_laws` and `invalidCover_obstructs`: `⊤_B` covered by `{1, 2}`, with a third boundary `3 ⊑ ⊤_B` disjoint from both, which makes the cover invalid; every other law of (2) holds. `invalidGlued` is `glued` over this algebra with `-E` on `3`, so `P ∨ C` lies among the items of past transitions and every premise of `pi_mt5_or_elim` but Validity holds, the one on `U(Σ, ∅)` included (`invalidGlued_lower`). `E` is `Live` on both cells, but `+E` on `⊤_B`, recorded by `∨E` and by Cover-Gluing over the cells, is inherited by `3`, collides there with `-E`, and is obstructed.
+
+## MT-6 for `Π(Σ)`
+
+`ULFormal/Pi/MT6.lean` models the transitions that MT-6 speaks of. The Lean `State` carries no identifiers, so a transition names its target by position, and a position that holds nothing changes nothing:
+
+- `State.retract σ i` removes the base observation at position `i`; its item joins the items of past transitions, so it stays tracked (A23).
+- `State.withdraw σ c` removes an incompatibility or a collapse, whose items join the items of past transitions (A38), or a closure; `.covers keep` keeps a sub-family of the witnessed covers, which reads `Withdraw` of a registered cover by the written step that MT-6's `Proof:` states.
+- `State.observe σ o` is `Observe⁺`: it appends `o` (`addObs`).
+
+`State.Shrinks σ' σ` holds when `σ'` keeps the algebra of `σ` up to a sub-family of its covers, sub-lists of its observations and constraints, and the same tracked items. `Retract` and `Withdraw` give it (`retract_shrinks`, `withdraw_shrinks`), and the universes then have the same items, with no hypothesis of closure (`univ_shrinks`). The theorems are proved for `piOn₂ σ U₀ U` with every pair of strata, and for `pi σ Q` as corollaries; `Π⁺` is derivability with every `not obs` literal read as satisfied (`Derivable P [] x`).
+
+- **MT-6 (1)** — `piOn₂_mt6_reveal_only`, and `pi_mt6_retract_reveal_only` and `pi_mt6_withdraw_reveal_only`: if `σ'.Shrinks σ`, every atom that is not false in the well-founded model of `piOn₂ σ' U₀ U` is derivable in `Π⁺` of `piOn₂ σ U₀ U`.
+  - The rules after a cover withdrawal are not a subset of those before: `Π(Σ)` reads only the ⊆-minimal covers, and a larger cover can become minimal. Each instance after is dominated by one before, with the same conclusion and no more premises (`State.Shrinks.piOn₂_dominated`), so derivability in `Π⁺` carries back (`piOn₂_derivable_shrinks`).
+  - `piOn₂_mt6_reveal_only_addObs` reads (1) with reflection values as base observations `extra` and the strata of `σ`, as the reflection step of `audit-lean-theorem-values` needs (`State.Shrinks.addObs`).
+  - The particular case: `piOn₂_mt6_open_unless_derivable` and `pi_mt6_open_unless_derivable`. A slot with no record derivable in `Π⁺` is `Open`.
+- **MT-6 (2)** — `piOn₂_mt6_reinstatement` and `pi_mt6_reinstatement`, under `ReflOn`: for a positive base observation `o` of `σ'` on a boundary of 𝔅(Σ') whose item lies in `U` (for `pi`, `observation_mem_univ`), if no record `(B', -, A)` with `B' ⊑ o.b` is derivable in `Π⁺`, the record of `o` is true and `Live`, and the opposite record and the collision are false. The general part: `piOn₂_mt6_true_through_safe_slots` and `pi_mt6_true_through_safe_slots`.
+- **MT-6 (3)** — `pi_mt6_vertical_non_commutative` of `ULFormal/Pi/ExamplesMT6.lean`, decided.
+
+Three core list lemmas depend on `Classical.choice` (`List.mem_eraseIdx_iff_getElem?`, `List.Nodup.mem_erase_iff`, `List.mem_erase_of_ne`); `MT6.lean` proves what it needs of them directly.
+
+The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT6.lean`:
+
+- `nonvacuous_retract_reveal_only` (`quarantined`: `+P`, `-P` and `+(P → C)` on `⊤_B`): `rec(⊤_B, +, C)` is false, present after `Retract` of `-P`, and derivable in `Π⁺` before it.
+- `nonvacuous_withdraw_reveal_only`: withdrawing `P ⊥ C` from `symmetric` makes `live(⊤_B, +, P)`, undefined before, true.
+- `nonvacuous_cover_withdraw` (`coverState`: `+P` on the cells `1`, `2` and `3` of `⊤_B`, with the covers `{1, 2}` and `{1, 2, 3}`): withdrawing `{1, 2}` makes `{1, 2, 3}` minimal, and the program after holds a Cover-Gluing rule for `rec(⊤_B, +, P)` that takes `live(3, +, P)`, which no rule before does; the record is still derivable in `Π⁺` before.
+- `nonvacuous_retract_open` (`groundedOnce`: `+P` alone): after `Retract`, `P` stays tracked, no record of `(⊤_B, P)` is derivable in `Π⁺`, and `(⊤_B, P)` is `Open`.
+- `nonvacuous_reinstatement` and `nonvacuous_true_through_safe_slots` (`reinstated`: `quarantined` after `Retract` of `-P`): no opposite record is derivable in `Π⁺`, `(⊤_B, P)` is `Grounded` and `+P` `Live`, and `live(⊤_B, +, C)`, derived through slots with no derivable conflict, is true.
 
 ## Query conservativity
 
