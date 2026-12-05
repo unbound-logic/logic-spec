@@ -20,10 +20,11 @@ Small inquiry states, evaluated by `decide` as in `ULFormal.Pi.Examples`, each o
   (`nonvacuous_gluing`). Without that item, `P ∨ C` is only queried, the `∨E` instance on `⊤_B`
   is not in the stratified program, and `E` is still `Live` there through Scoped Cut on the cells
   and Cover-Gluing (`queried_or_elim_values`), which `pi_mt5_or_elim` does not prove.
-* `invalidGlued`: the same records over `invalidCover`, where `3 ⊑ ⊤_B` is disjoint from both cells
-  of `{1, 2} ▷ ⊤_B`, so the cover is invalid, with `-E` on `3`. Every premise of MT-5 (2) holds but
-  Validity, and `E` is `Live` on both cells but obstructed on `⊤_B`: MT-5 (2) needs Validity
-  (`invalidCover_obstructs`).
+* `invalidGlued`: `glued` over `invalidCover`, where `3 ⊑ ⊤_B` is disjoint from both cells of
+  `{1, 2} ▷ ⊤_B`, so the cover is invalid, with `-E` on `3`. It is defined from `glued`, so it keeps
+  `P ∨ C` among the items of past transitions, and `P ∨ C`, `P → E` and `C → E` lie in `U(Σ, ∅)`
+  (`invalidGlued_lower`). Every premise of MT-5 (2) holds but Validity, and `E` is `Live` on both
+  cells but obstructed on `⊤_B`: MT-5 (2) needs Validity (`invalidCover_obstructs`).
 -/
 
 namespace ULFormal.Pi.Examples
@@ -248,16 +249,29 @@ theorem invalidCover_laws :
       rw [hd] at hm
       cases hm
 
-/-- The records of `glued`, and `-E` on `3`. -/
-def invalidGlued : State Nat := mkState invalidCover (gluedObs ++ [⟨3, .neg, E⟩]) [] []
+/-- `glued` over `invalidCover`, with `-E` on `3`: the records of `glued`, and `P ∨ C` among the
+items of past transitions. -/
+def invalidGlued : State Nat :=
+  { glued with alg := invalidCover, observations := glued.observations ++ [⟨3, .neg, E⟩] }
 
 theorem invalidGlued_checked : (evalPi invalidGlued [orPC]).isOk = true := by decide
 
+theorem invalidGlued_closed : universeClosed invalidGlued [orPC] = true := by decide
+
+theorem invalidGlued_closed_nil : universeClosed invalidGlued [] = true := by decide
+
+/-- As in `glued`, `P ∨ C`, `P → E` and `C → E` lie in `U(Σ, ∅)`, so the premise of
+`pi_mt5_or_elim` on `U(Σ, ∅)` holds and the `∨E` instance on `⊤_B` is in the stratified program. -/
+theorem invalidGlued_lower : Item.or P C ∈ univ invalidGlued [] ∧
+    Item.imp P E ∈ univ invalidGlued [] ∧ Item.imp C E ∈ univ invalidGlued [] :=
+  ⟨memB_iff.mp (by decide), memB_iff.mp (by decide), memB_iff.mp (by decide)⟩
+
 set_option maxHeartbeats 2000000 in
 /-- **Validity is needed in MT-5 (2).** On `invalidGlued`, `+(P ∨ C)`, `+(P → E)` and `+(C → E)`
-are `Live` on `⊤_B`, the cells of `{1, 2} ▷ ⊤_B` carry `Live P` and `Live C`, and `E` is `Live` on
-both cells; but `+E` on `⊤_B`, recorded by `∨E`, is inherited by `3`, collides there with `-E`, and
-is obstructed, since `3` lies below no cell. -/
+are `Live` on `⊤_B`, the cells of `{1, 2} ▷ ⊤_B` carry `Live P` and `Live C`, `E` is `Live` on
+both cells, and `P ∨ C`, `P → E` and `C → E` lie in `U(Σ, ∅)` (`invalidGlued_lower`); but `+E` on
+`⊤_B`, recorded by `∨E` and by Cover-Gluing over the cells, is inherited by `3`, collides there with
+`-E`, and is obstructed, since `3` lies below no cell. -/
 theorem invalidCover_obstructs :
     (([.live 1 .pos P, .live 2 .pos C, .live 0 .pos orPC, .live 0 .pos (.imp P E),
           .live 0 .pos (.imp C E), .live 1 .pos E, .live 2 .pos E, .record 0 .pos E,

@@ -170,7 +170,8 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-5 non-vacuity witnesses, and an invalid cover under which the record of ∨E is obstructed.
 #check_axioms coverFive_laws split_closed_nil nonvacuous_base_change coveredPair_mt5_laws
   glued_closed_nil glued_lower queried_or_elim_values nonvacuous_or_elim nonvacuous_gluing
-  invalidCover_laws invalidCover_obstructs
+  invalidCover_laws invalidGlued_closed invalidGlued_closed_nil invalidGlued_lower
+  invalidCover_obstructs
 
 open ULFormal ULFormal.Pi in
 -- Query conservativity: splitting the well-founded semantics, and the rules over U(Σ, ∅).
