@@ -28,8 +28,8 @@ it by evaluation:
   steps, through a common ancestor or a witnessed cover. Each is proved for every stratified program
   `piOn₂ σ U₀ U` (`piOn₂_mt4_no_premise_on_disjoint`, `piOn₂_mt4_zero_leakage`,
   `piOn₂_mt4_local_non_obstruction`) and read for `pi σ Q` as a corollary under its own name, so the
-  written proof covers a reflection value through `piOn₂ Σ' (univ σ []) (univ σ Q)`
-  (`audit-reflection-reduction-strata`).
+  written proof covers a reflection value through
+  `piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)` (`audit-reflection-reduction-strata`).
 * **Part 3** — `piOn_mt4_selective_survival`, `piOn₂_mt4_selective_survival` for the stratified
   program, and `pi_mt4_selective_survival` over `U(Σ, ∅)` and `U(Σ, Q)`:
   MT-4 (3) as restated by the maintainer on 2026-11-30. `Σ₁` adds to `Σ₀` observations at or below

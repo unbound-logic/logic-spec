@@ -13,9 +13,9 @@ of `Π(Σ)`'s `obs` rules (`ULFormal.Pi.Shape`). `evalPi_ok` makes every program
 Each theorem is proved for every stratified program `piOn₂ σ U₀ U`, whatever the strata `U₀` and
 `U` (`piOn₂_mt1_*`), and read for `pi σ Q = piOn₂ σ (univ σ []) (univ σ Q)` as a corollary under its
 own name. The written proofs cover a reflection value by reading `Π(Σ)` with reflection values as
-`piOn₂ Σ' (univ σ []) (univ σ Q)`, where `Σ'` adds an observation for each value and keeps the
-strata of `Σ` (`audit-reflection-reduction-strata`), so they need the theorems for strata other than
-those of `Σ'`.
+`piOn₂ (σ.addObs extra) (univ σ []) (univ σ Q)`, where `extra` holds an observation for each value
+(`audit-reflection-reduction-strata`), so they need the theorems for strata other than those of
+`σ.addObs extra`.
 
 * **Part 1** — `pi_mt1_wfm_exists_unique`, `pi_mt1_alternating_fixpoint` and
   `pi_mt1_iteration_bound`: `Π(Σ)` has exactly one well-founded model, `wfs (pi σ Q)` computes
