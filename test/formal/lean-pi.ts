@@ -35,6 +35,11 @@
  * would disagree with the kernel and the oracle there. The script fails unless some planted state
  * and all ten replayed states are compared.
  *
+ * On the first ten states of each suite, the queries of `undeclaredBoundaryQueries` name a boundary
+ * outside 𝔅(Σ), one for each kind of reference item 14 refuses
+ * (audit-query-undeclared-boundary-divergence). The kernel and the oracle must refuse each, and Lean
+ * must report the error `itemBoundary` for it, naming the same boundary.
+ *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the
  * kernel's boundary system: 𝔅(Σ) (A1), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
  * or ambiguous (A26, A31), Dom of every declared boundary (A25, A42), the native relations of the
@@ -76,6 +81,7 @@ import {
   Rng,
   SUITES,
   suiteSeeds,
+  undeclaredBoundaryQueries,
   UNDETERMINED_SUITE,
   type RandomState,
 } from "../differential-states.ts";
@@ -550,6 +556,39 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
   }
 }
 
+/**
+ * The planted queries of `undeclaredBoundaryQueries` on `state`: the kernel and the oracle refuse
+ * each, and Lean reports `itemBoundary` for the same boundary. Returns how many were checked.
+ */
+function checkUndeclared(exe: string, state: RandomState, rng: Rng, ctx: string): number {
+  const planted = undeclaredBoundaryQueries(rng, state);
+  for (const item of planted) {
+    const label = `${ctx} ${itemKey(item)}`;
+    const queries = [...state.queries, item];
+    assert.throws(() => state.engine.evaluate(queries), /names the boundary "Undeclared"/, `${label}: kernel`);
+    assert.throws(
+      () =>
+        evaluatePi({
+          boundaries: state.boundaries,
+          observations: state.observations,
+          incompatibilities: state.incompatibilities,
+          collapses: state.collapses,
+          closedDomains: state.closedDomains,
+          queries,
+          historyItems: state.historyItems,
+        }),
+      /names the boundary "Undeclared"/,
+      `${label}: oracle`,
+    );
+    const lean = runLean(exe, sigmaJson({ ...state, queries }, new Map()), label);
+    assert.ok(
+      "error" in lean && lean.error.kind === "itemBoundary" && lean.error.message.includes("Undeclared"),
+      `${label}: Lean reports itemBoundary for Undeclared (Lean: ${JSON.stringify(lean)})`,
+    );
+  }
+  return planted.length;
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -599,6 +638,15 @@ function main(): void {
     }
   }
   assert.equal(conservativity.compared, replayed, "every state that broke query conservativity is compared");
+  // Queries that name an undeclared boundary, planted on the first ten states of each suite.
+  let undeclared = 0;
+  for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
+    for (const seed of suiteSeeds(suite.id, 10).seeds) {
+      const state = randomState(new Rng(seed), suite.profile);
+      undeclared += checkUndeclared(exe, state, new Rng(seed ^ 0x5bd1e995), `[undeclared suite=${suite.name} seed=${seed}]`);
+    }
+  }
+  assert.ok(undeclared > 0, "some query that names an undeclared boundary is checked");
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
   // compared.
@@ -629,6 +677,7 @@ function main(): void {
   console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, counts.get(cycles) ?? 0)}`);
   console.log(`lean-pi: ${ALPHA_SUITE.name}: ${line(alpha, counts.get(alpha) ?? 0)}`);
   console.log(`lean-pi: query-conservativity seeds: ${line(conservativity, replayed)}`);
+  console.log(`lean-pi: ${undeclared} queries that name an undeclared boundary are refused by all three`);
 }
 
 main();
