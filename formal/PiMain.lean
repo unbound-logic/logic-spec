@@ -25,11 +25,13 @@ Input:
      "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?,
      "theorems"?: [{"boundary", "polarity", "item", "bases": [observation…],
                     "grounds": [{"boundary", "polarity", "item"}…],
-                    "covers": [{"boundary", "cells": [B…]}…]}…]}
+                    "covers": [{"boundary", "cells": [B…]}…]}…],
+     "reflections"?: [{"polarity", "item"}…]}
 
 An observation without `id` takes its position. `witnessed` answers item 5's judgment of a cover
 (`BoundaryAlgebra.witnessed`) for the covers the theorems name, in any order of cells; a cover it
-does not list is not witnessed.
+does not list is not witnessed. `reflections` gives the value of each stage-indexed reflection
+item (`State.reflections`), as the kernel computes it from its archived stages.
 
 Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
 name is the variable of an enclosing quantifier (the innermost, if several) is that variable; any
@@ -219,7 +221,12 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
   let theorems ← match optField j "theorems" with
     | some v => (← fromJson? (α := Array Json) v).toList.mapM readTheorem
     | none => pure []
-  return ({ alg, observations, incompatibilities, collapses, closed, history, theorems }, queries)
+  let reflections ← match optField j "reflections" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM fun r => do
+        return (← readPol (← r.getObjValAs? String "polarity"), ← readItem [] (← r.getObjVal? "item"))
+    | none => pure []
+  return ({ alg, observations, incompatibilities, collapses, closed, history, theorems, reflections },
+    queries)
 
 /-! ## Writing -/
 

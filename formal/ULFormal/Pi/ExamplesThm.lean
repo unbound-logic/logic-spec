@@ -22,6 +22,8 @@ observations and the cover.
   its own Base rule (MT-8b, Scope).
 * `nonvacuous_live_only_while_withdraw`: after `Withdraw` of the cover, the theorem is out of force.
 * `nonvacuous_order_independent`: the observations in the other order give the same answer.
+* `nonvacuous_reflection_value`: a reflection value `+` (`State.reflections`) makes the record of its
+  item `Live` on every boundary of `𝔅(Σ)`, and `Retract` keeps the value.
 -/
 
 namespace ULFormal.Pi.Examples
@@ -140,5 +142,25 @@ theorem nonvacuous_order_independent {M M' : Interp (PiAtom Nat)}
     ThmLive reordered (pi reordered []) M' crossThm :=
   (pi_mt8b_order_independent reordered_sameMem (SameMem.refl _) hM hM' crossThm).mpr
     (crossState_thmLive hM)
+
+/-! ## A reflection value -/
+
+/-- `Refl_0@Σ_0(1 ⊩+ P)`: the reflection of `+P` on `1` at stage `0`. -/
+def reflP : Item Nat := .refl 0 (some 0) 1 (.pol .pos) P
+
+/-- `crossState` with `reflP` tracked as a past item and given the value `+`. -/
+def reflState : State Nat := { crossState with history := [reflP], reflections := [(.pos, reflP)] }
+
+theorem reflState_checked : (evalPi reflState []).isOk = true := by decide
+
+/-- **Non-vacuity of the reflection values.** The value `+` of `reflP` makes its record `Live` on
+every boundary of `𝔅(Σ)`, from no premise (`FactSource.refl`), and `Retract` keeps it: a transition
+gives every reflection the same value, as MT-6 reads it. -/
+theorem nonvacuous_reflection_value {M : Interp (PiAtom Nat)} (hM : IsWFM (pi reflState []) M) :
+    (∀ b ∈ reflState.alg.bounds, M.tru (.live b .pos reflP.canon)) ∧
+      (reflState.retract 0).reflections = reflState.reflections := by
+  have h : ∀ b ∈ reflState.alg.bounds, wfsValue (pi reflState []) (.live b .pos reflP.canon) = .tt := by
+    decide
+  exact ⟨fun b hb => (hM.of_wfsValue _).1 (h b hb), rfl⟩
 
 end ULFormal.Pi.Examples

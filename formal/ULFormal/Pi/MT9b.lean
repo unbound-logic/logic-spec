@@ -131,6 +131,10 @@ structure Agrees (σ : State N) (cells : List N) (v₀ : N → Item N → Bool) 
     cellVal σ.alg v₀ c k.item = false
   thm : ∀ t ∈ σ.theorems, t.inForce σ = true → ∀ c ∈ cells, σ.alg.refines c t.b = true →
     cellVal σ.alg v₀ c t.item = t.p.toBool
+  /-- A reflection value lies on every boundary, so it agrees with every cell. A reflection item is
+  valued `0`, so this holds when every value is negative, and vacuously at object level `0`, where
+  `(C2)` leaves no reflection item and so no value. -/
+  refl : ∀ v ∈ σ.reflections, ∀ c ∈ cells, cellVal σ.alg v₀ c v.2 = v.1.toBool
 
 /-! ## Values of the items the rules build -/
 
@@ -598,7 +602,7 @@ theorem instances_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     {i : Inst N} (hi : i ∈ instances σ U) : Inst.Sound σ.alg cells v₀ i := by
   unfold instances at hi
   simp only [List.mem_append, List.mem_flatMap] at hi
-  rcases hi with ((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi
+  rcases hi with (((((((hi | hi) | hi) | ⟨a, _, hi⟩) | hi) | ⟨a, _, hi⟩) | hi) | hi) | hi
   -- Base.
   · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hi
     refine sound_nil fun _ c hc hcb => ?_
@@ -679,6 +683,12 @@ theorem instances_sound (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     show cellVal σ.alg v₀ c t.item.canon = t.p.toBool
     rw [cellVal_canon (hval.perm c hc)]
     exact hagree.thm t ht hf c hc hcb
+  -- Structural, a reflection value: it agrees with every cell.
+  · obtain ⟨b, _, hi⟩ := List.mem_flatMap.mp hi
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hi
+    refine sound_nil fun _ c hc _ => ?_
+    rw [cellVal_canon (hval.perm c hc)]
+    exact hagree.refl v hv c hc
 
 end Families
 
@@ -842,7 +852,7 @@ theorem agrees_cellFacts {k : Nat}
     (hatom : ∀ c ∈ cells, ∀ c' ∈ cells, σ.alg.refines c' c = true → c' = c)
     (hk : ∀ t ∈ σ.theorems, ∀ o ∈ t.bases, o.id ≠ k)
     (hagree : Agrees σ cells v₀) : Agrees (σ.addObs (cellFacts σ.alg cells v₀ U k)) cells v₀ := by
-  refine ⟨?_, hagree.incomp, hagree.coll, ?_⟩
+  refine ⟨?_, hagree.incomp, hagree.coll, ?_, hagree.refl⟩
   · intro o ho c' hc' hc'o
     rcases List.mem_append.mp ho with ho | ho
     · exact hagree.obs o ho c' hc' hc'o
@@ -892,7 +902,7 @@ theorem piOn_mt9b_closure (hrefl : σ.alg.ReflOn) (htrans : σ.alg.TransOn)
         instances (σ.addObs (cellFacts σ.alg cells v₀ U σ.freshId)) U := by
       unfold instances
       simp only [List.mem_append]
-      refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_))))))
+      refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ?_)))))))
       exact List.mem_map.mpr ⟨⟨c, Pol.ofBool (cellVal σ.alg v₀ c a), a, σ.freshId⟩,
         List.mem_append_right _ (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩), rfl⟩
     exact hM.tru_of_rule (recRule_nil_mem hi hcB hca rfl) (fun _ h => absurd h List.not_mem_nil)

@@ -153,7 +153,7 @@ def baseInsts (σ : State N) : List (Inst N) :=
 
 /-- Structural: `(B, -, ⊥)` on every boundary; `(B, +, A → ⊥)` and `(B, -, A)` for a collapse
 `B ⊓ [A] = ⊥_B`, on that `B` only (A8). Structural reflexivity is with the `≈` rules, and
-reflection values are not modeled (A15). -/
+reflection values are `reflInsts`. -/
 def structuralInsts (σ : State N) : List (Inst N) :=
   σ.alg.bounds.map (fun b => ⟨b, .neg, .bot, []⟩) ++
     σ.collapses.flatMap fun c =>
@@ -359,10 +359,16 @@ theorem mem_thmInsts {σ : State N} {i : Inst N} :
   · rintro ⟨t, ht, hf, rfl⟩
     exact ⟨t, ht, by simp only [hf, Bool.cond_true]⟩
 
+/-- Structural, reflection values: `(B, p, R)` on every boundary `B` of `𝔅(Σ)` for the value `p` of
+the reflection `R`, with no premise, as the kernel emits it (`refl-eval`). -/
+def reflInsts (σ : State N) : List (Inst N) :=
+  σ.alg.bounds.flatMap fun b => σ.reflections.map fun v => ⟨b, v.1, v.2.canon, []⟩
+
 /-- Every rule instance of item 14's table for `σ` over the universe `U`. -/
 def instances (σ : State N) (U : List (Item N)) : List (Inst N) :=
   baseInsts σ ++ structuralInsts σ ++ heredityInsts σ.alg U ++ U.flatMap (shapeInsts σ U) ++
-    incompInsts σ ++ U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts σ
+    incompInsts σ ++ U.flatMap (equivInsts σ.alg U) ++ gluingInsts σ.alg U ++ thmInsts σ ++
+    reflInsts σ
 
 /-- `Π(Σ)` over the universe `U`. -/
 def piOn (σ : State N) (U : List (Item N)) : Program (PiAtom N) :=

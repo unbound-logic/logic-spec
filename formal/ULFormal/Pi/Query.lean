@@ -448,6 +448,10 @@ theorem instances_lower {σ : State N} {i : Inst N} (hi : i ∈ instances σ U)
   rotate_left
   · exact Or.inr hi
   refine Or.inl ?_
+  rcases hi with hi | hi
+  rotate_left
+  · exact Or.inr hi
+  refine Or.inl ?_
   rcases hi with (((((hi | hi) | hi) | hi) | hi) | hi) | hi
   · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl hi)))))
   · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr hi)))))
@@ -544,6 +548,10 @@ theorem instances_mono {σ : State N} {i : Inst N} (hi : i ∈ instances σ U₀
     i ∈ instances σ U := by
   unfold instances at hi ⊢
   simp only [List.mem_append] at hi ⊢
+  rcases hi with hi | hi
+  rotate_left
+  · exact Or.inr hi
+  refine Or.inl ?_
   rcases hi with hi | hi
   rotate_left
   · exact Or.inr hi

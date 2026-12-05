@@ -554,7 +554,11 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
       }
       case "refl-intro":
         if (options.reflections && engine.stage > 0) {
-          const reflItem = refl(0, rng.pick(bounds), rng.bool(0.8) ? "+" : "-", rng.pick(state.observed).item, rng.int(0, engine.stage - 1));
+          // Mostly an observation's own judgment at the last stage before this one, which has a value.
+          const o = rng.pick(state.observed);
+          const reflItem = rng.bool(0.6)
+            ? refl(0, o.boundary, o.polarity, o.item, engine.stage - 1)
+            : refl(0, rng.pick(bounds), rng.bool(0.8) ? "+" : "-", o.item, rng.int(0, engine.stage - 1));
           attempt({ kind: "refl-intro", boundary: rng.pick(bounds), reflItem });
         }
         return;
@@ -586,6 +590,13 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
     }
     for (let i = rng.int(1, 2); i > 0; i--) {
       admit();
+    }
+    // A reflection admitted as a theorem is tracked, and the kernel gives it its value.
+    if (options.reflections && rng.bool(0.5)) {
+      const reflection = pickFact(pool.filter((x) => x.proof.kind === "refl-intro"));
+      if (reflection !== undefined) {
+        admitIn(state, reflection.proof);
+      }
     }
     liveGrounds();
   }

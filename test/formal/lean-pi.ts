@@ -72,8 +72,11 @@
  * identifier, `Withdraw` of a cover a theorem names, or an observation that obstructs a theorem in
  * force; with them the three states of
  * `crossingTheoremStates`, the twin of formal/ULFormal/Pi/ExamplesThm.lean, whose theorem on `K1`
- * has a premise on the disjoint `K2`. Each goes to `pieval` with its theorems, the base observations
- * each names with their identifiers, and the covers each names that are witnessed. Then
+ * has a premise on the disjoint `K2`. A derivation may use refl-intro, so Σ can hold stage-indexed
+ * reflections, and the kernel gives each the value its judgment has at that stage. Each state goes
+ * to `pieval` with its theorems, the base observations each names with their identifiers, the covers
+ * each names that are witnessed, and the reflection values, read off the kernel's model (its
+ * premise-free `refl-eval` entries, on every boundary). Then
  *
  * - every theorem the kernel recorded is chained, in Lean (`RecordedTheorem.chained`, and `evalPi`
  *   accepts the state) and by the same moves read from the kernel's boundaries (`isChained`);
@@ -86,7 +89,8 @@
  *   (MT-8b, Order Independence).
  *
  * The script fails unless some theorem is `Live`, some is out of force, some is in force and not
- * `Live`, some has a premise on a boundary disjoint from its own, some random state retracts a named
+ * `Live`, some has a premise on a boundary disjoint from its own, some reflection item has a value,
+ * some random state retracts a named
  * base and observes its fact again, and some withdraws a named cover.
  *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
@@ -98,7 +102,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
 import type { Authority, LocalStatus } from "../../src/engine.ts";
-import { itemKey, type Item } from "../../src/syntax.ts";
+import { itemKey, type Item, type Polarity } from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
   QUERY_CONSERVATIVITY_SEEDS,
@@ -637,12 +641,44 @@ type TheoremTally = {
   /** Theorems in force whose record is not Live: their slot or a premise is obstructed or not Live. */
   inForceNotLive: number;
   crossing: number;
+  /** Reflection values sent to Lean, read off the kernel's model. */
+  reflections: number;
   reobserved: number;
   withdrawn: number;
   skipped: Map<string, number>;
 };
 
-function theoremSigmaJson(state: TheoremState, covers: Covers, reversed: boolean): string {
+/**
+ * The kernel's reflection values: the premise-free `refl-eval` entries of its model, which it gives
+ * a reflection item on every boundary of 𝔅(Σ) or on none.
+ */
+function kernelReflections(
+  snap: ReturnType<TheoremState["engine"]["evaluate"]>,
+  boundaries: readonly string[],
+  ctx: string,
+): { readonly polarity: Polarity; readonly item: Item }[] {
+  const out: { readonly polarity: Polarity; readonly item: Item }[] = [];
+  for (const item of snap.universe()) {
+    for (const polarity of ["+", "-"] as const) {
+      const on = boundaries.filter((b) =>
+        snap.allGrounds(b, polarity, item).some((e) => e.provenance.kind === "structural" && e.provenance.rule === "refl-eval"),
+      );
+      assert.ok(on.length === 0 || on.length === boundaries.length, `${ctx} the kernel gives the value ${polarity} of ${itemKey(item)} on every boundary or none`);
+      if (on.length > 0) {
+        assert.equal(item.kind, "refl", `${ctx} only a reflection item has a reflection value`);
+        out.push({ polarity, item });
+      }
+    }
+  }
+  return out;
+}
+
+function theoremSigmaJson(
+  state: TheoremState,
+  covers: Covers,
+  reflections: readonly { readonly polarity: Polarity; readonly item: Item }[],
+  reversed: boolean,
+): string {
   const bs = state.boundaries;
   const bounds = [...bs.nonEmptyBoundaries()];
   const declared = [...bounds, BOT_BOUNDARY];
@@ -687,6 +723,7 @@ function theoremSigmaJson(state: TheoremState, covers: Covers, reversed: boolean
     history: state.observed.map((o) => o.item),
     queries: [],
     maxRules: MAX_RULES,
+    reflections,
     theorems: state.theorems.map((t) => ({
       boundary: t.boundary,
       polarity: t.polarity,
@@ -718,7 +755,8 @@ function checkTheoremState(exe: string, state: TheoremState, ctx: string, tally:
   assert.ok(covers !== undefined, `${ctx} the theorem world judges its covers with no ambiguous meet`);
   const minimalCovers = new Map([...covers].map(([b, cs]) => [b, minimal(cs).map((c) => JSON.parse(c) as string[])] as const));
   const snap = state.engine.evaluate([]);
-  const lean = runLean(exe, theoremSigmaJson(state, minimalCovers, false), ctx);
+  const reflections = kernelReflections(snap, state.boundaries.nonEmptyBoundaries(), ctx);
+  const lean = runLean(exe, theoremSigmaJson(state, minimalCovers, reflections, false), ctx);
   if ("skipped" in lean) {
     tally.skipped.set(`more than ${lean.skipped.limit} rules`, (tally.skipped.get(`more than ${lean.skipped.limit} rules`) ?? 0) + 1);
     return;
@@ -793,11 +831,12 @@ function checkTheoremState(exe: string, state: TheoremState, ctx: string, tally:
   });
 
   // The observations in the reverse order give the same answer.
-  const reversed = runLean(exe, theoremSigmaJson(state, minimalCovers, true), `${ctx} reversed`);
+  const reversed = runLean(exe, theoremSigmaJson(state, minimalCovers, reflections, true), `${ctx} reversed`);
   assert.ok("ok" in reversed, `${ctx} Lean accepts the state with its observations reversed`);
   assert.deepEqual(leanReading(reversed.ok), leanReading(out), `${ctx} the observations in the reverse order give the same values and verdicts`);
 
   tally.compared += 1;
+  tally.reflections += reflections.length;
   if (state.reobserved) {
     tally.reobserved += 1;
   }
@@ -817,6 +856,7 @@ function theoremSuite(exe: string): { readonly tally: TheoremTally; readonly rep
     outOfForce: 0,
     inForceNotLive: 0,
     crossing: 0,
+    reflections: 0,
     reobserved: 0,
     withdrawn: 0,
     skipped: new Map(),
@@ -826,7 +866,7 @@ function theoremSuite(exe: string): { readonly tally: TheoremTally; readonly rep
   }
   const { seeds, replay } = suiteSeeds(45, 40);
   for (const seed of seeds) {
-    checkTheoremState(exe, randomTheoremState(new Rng(seed), { reflections: false }), `[theorems seed=${seed}; replay with UL_FUZZ_SEED=${seed}]`, tally);
+    checkTheoremState(exe, randomTheoremState(new Rng(seed), { reflections: true }), `[theorems seed=${seed}; replay with UL_FUZZ_SEED=${seed}]`, tally);
   }
   return { tally, replay };
 }
@@ -895,6 +935,7 @@ function main(): void {
   const th = theorems.tally;
   assert.ok(th.compared > 0 && th.live > 0 && th.notLive > 0, `some theorem is Live and some is not (${th.live} and ${th.notLive})`);
   assert.ok(th.crossing > 0, "some theorem has a premise on a boundary disjoint from its own");
+  assert.ok(th.reflections > 0, "some state gives a reflection item a value");
   assert.ok(th.outOfForce > 0 && th.inForceNotLive > 0, `some theorem is out of force, and some in force is not Live (${th.outOfForce} and ${th.inForceNotLive})`);
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
@@ -931,7 +972,7 @@ function main(): void {
   const thSkipped = [...th.skipped].map(([reason, k]) => `${k} ${reason}`);
   console.log(
     `lean-pi: recorded theorems: ${th.compared} of ${th.states} states agree with the kernel on ${th.slots} slots, in the reverse order too; ` +
-      `${th.theorems} theorems chained, ${th.live} Live, ${th.notLive} not (${th.outOfForce} out of force, ${th.inForceNotLive} in force), ${th.crossing} with a premise on a disjoint boundary; ` +
+      `${th.theorems} theorems chained, ${th.live} Live, ${th.notLive} not (${th.outOfForce} out of force, ${th.inForceNotLive} in force), ${th.crossing} with a premise on a disjoint boundary; ${th.reflections} reflection values; ` +
       `${th.reobserved} states retract a named base and observe its fact again, ${th.withdrawn} withdraw a named cover; ` +
       `skipped: ${thSkipped.length === 0 ? "none" : thSkipped.join(", ")}`,
   );
