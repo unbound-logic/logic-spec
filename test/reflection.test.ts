@@ -36,8 +36,8 @@ function test_reflection_values_and_formal_layer_syntax(): void {
   assert.equal(undetermined.ok ? "accepted" : undetermined.violation, "ground-not-live");
 
   // audit-unexecuted-syntax: a stage-less reflection and a recursive reference belong to the formal
-  // layer: they are well-formed items, but evaluation gives them no value, and refl-intro refuses a
-  // stage-less reflection.
+  // layer: they are well-formed items, but with no record evaluation gives them no value, and
+  // refl-intro refuses a stage-less reflection.
   const stageless = refl(1, "B", "+", X);
   const recursive = ref("Loop");
   const formal = e.evaluate([stageless, recursive]);
@@ -45,6 +45,15 @@ function test_reflection_values_and_formal_layer_syntax(): void {
   assert.equal(formal.localStatus("B", recursive), "Open");
   const stagelessIntro = verifyDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: stageless });
   assert.equal(stagelessIntro.ok, false);
+
+  // audit-formal-layer-observed-values (R47): they have no value of their own. Evaluation reads no
+  // stage for a stage-less reflection and no definition for a reference, so a record of Σ gives
+  // either its status, as it does any other item.
+  e.observePositive("B", stageless, "ws");
+  e.observeNegative("B", recursive, "wl");
+  const observed = e.evaluate([stageless, recursive]);
+  assert.equal(observed.localStatus("B", stageless), "Grounded");
+  assert.equal(observed.localStatus("B", recursive), "Excluded");
 }
 
 function test_cross_stage_reflection_trace_and_historical_immutability(): void {
