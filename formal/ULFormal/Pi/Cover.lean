@@ -13,6 +13,8 @@ hypothesis.
 
 * `MeetIn` (item 4): the meet of two boundaries of `𝔅(Σ)` known to overlap lies in `𝔅(Σ)`: it is a
   declared boundary other than `⊥_B` (A1, A26), as `evalPi` checks (`PiError.meetOutside`).
+* `MeetSelf` (item 4): a boundary of `𝔅(Σ)` overlaps itself at itself, `B ⊓ B = B`. With
+  `MeetBelow` it gives the reflexivity of `⊑` on `𝔅(Σ)` (`reflOn_of_meetSelf`).
 * `MeetStable` (item 5, Axiom 3, Meet-Stability): if `{Bᵢ} ▷ B`, `B' ⊑ B` and each cell is known to
   overlap `B'` or disjoint from it, the base change `{Bᵢ ⊓ B' | Bᵢ known to overlap B'}`
   (`baseChange`) is a witnessed cover of `B'`. `Π(Σ)` holds the rule instances of the ⊆-minimal
@@ -59,6 +61,10 @@ def baseChange (A : BoundaryAlgebra N) (cells : List N) (b' : N) : List N :=
 def MeetIn (A : BoundaryAlgebra N) : Prop :=
   ∀ b1 ∈ A.bounds, ∀ b2 ∈ A.bounds, ∀ m, A.meet b1 b2 = .overlap m → m ∈ A.bounds
 
+/-- A boundary of `𝔅(Σ)` overlaps itself at itself: `B ⊓ B = B` (item 4). -/
+def MeetSelf (A : BoundaryAlgebra N) : Prop :=
+  ∀ b ∈ A.bounds, A.meet b b = .overlap b
+
 /-- **Meet-Stability** (item 5, Axiom 3): the base change of a witnessed cover of a boundary of
 `𝔅(Σ)` to a sub-boundary `b'` of `𝔅(Σ)` that every cell is known to overlap or is disjoint from
 contains a witnessed cover of `b'`. -/
@@ -74,6 +80,11 @@ def Valid (A : BoundaryAlgebra N) : Prop :=
     ∃ c ∈ cells, ∃ m, A.meet b' c = .overlap m
 
 variable {A : BoundaryAlgebra N} {b : N} {cells : List N}
+
+omit [DecidableEq N] in
+/-- `B ⊓ B = B` and a known meet refining both boundaries make `⊑` reflexive on `𝔅(Σ)`. -/
+theorem reflOn_of_meetSelf (hself : A.MeetSelf) (hmeet : A.MeetBelow) : A.ReflOn :=
+  fun b hb => (hmeet b hb b hb b (hself b hb)).1
 
 /-- `minimalCovers b` filters `allCovers b`. -/
 theorem minimalCovers_eq (A : BoundaryAlgebra N) (b : N) :
@@ -174,7 +185,7 @@ theorem baseChange_ne_nil (hvalid : A.Valid) (hin : A.MeetIn) (hmeet : A.MeetBel
 /-! ## The laws as checks
 
 Each law is a statement over the finite lists of `𝔅(Σ)` and the covers, so a concrete algebra meets
-it when a check computes `true`. `pieval` prints the eight checks below for the algebra of every
+it when a check computes `true`. `pieval` prints the nine checks below for the algebra of every
 state it evaluates (`lawsB`), and `test/formal/lean-pi.ts` requires every compared state to meet
 them, so the hypotheses of the MT-3, MT-4, MT-5 and MT-9b theorems on the laws of items 4 and 5 hold
 of the oracle's boundaries and covers on those states. -/
@@ -227,11 +238,15 @@ def meetStableB (A : BoundaryAlgebra N) : Bool :=
     !A.refines b' b || !(cells.all fun c => (A.meet c b').known) ||
       (A.allCovers b').any fun cs => subB cs (A.baseChange cells b')
 
-/-- The eight checks, named as `pieval` prints them. -/
+/-- `MeetSelf` read as a check over `𝔅(Σ)`. -/
+def meetSelfB (A : BoundaryAlgebra N) : Bool :=
+  A.bounds.all fun b => decide (A.meet b b = .overlap b)
+
+/-- The nine checks, named as `pieval` prints them. -/
 def lawsB (A : BoundaryAlgebra N) : List (String × Bool) :=
   [("reflOn", A.reflOnB), ("transOn", A.transOnB), ("meetBelow", A.meetBelowB),
     ("disjointBelow", A.disjointBelowB), ("cellsBelow", A.cellsBelowB), ("meetIn", A.meetInB),
-    ("valid", A.validB), ("meetStable", A.meetStableB)]
+    ("valid", A.validB), ("meetStable", A.meetStableB), ("meetSelf", A.meetSelfB)]
 
 omit [DecidableEq N] in
 theorem reflOn_of_check (h : A.reflOnB = true) : A.ReflOn :=
@@ -294,6 +309,9 @@ theorem meetStable_of_check (h : A.meetStableB = true) : A.MeetStable := by
   simp only [hr, hk, Bool.not_true, Bool.false_or] at h
   obtain ⟨cs, hcs, hsub⟩ := List.any_eq_true.mp h
   exact ⟨cs, hcs, subB_iff.mp hsub⟩
+
+theorem meetSelf_of_check (h : A.meetSelfB = true) : A.MeetSelf :=
+  fun b hb => of_decide_eq_true (List.all_eq_true.mp h b hb)
 
 end BoundaryAlgebra
 

@@ -222,6 +222,7 @@ open ULFormal.Pi in
   BoundaryAlgebra.transOn_of_check BoundaryAlgebra.meetBelow_of_check
   BoundaryAlgebra.disjointBelow_of_check BoundaryAlgebra.cellsBelow_of_check
   BoundaryAlgebra.meetIn_of_check BoundaryAlgebra.valid_of_check BoundaryAlgebra.meetStable_of_check
+  BoundaryAlgebra.reflOn_of_meetSelf BoundaryAlgebra.meetSelf_of_check
 
 open ULFormal.Pi in
 -- MT-5 read for Π(Σ): base change of a cover-witnessed disjunction, and ∨E gluing.

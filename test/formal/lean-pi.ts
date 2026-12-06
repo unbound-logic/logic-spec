@@ -214,7 +214,7 @@ import {
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
 /** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`). */
-const LAWS = 8;
+const LAWS = 9;
 /** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
 const REFINE_CASES = 30;
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
