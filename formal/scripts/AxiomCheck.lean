@@ -336,6 +336,10 @@ open ULFormal.ND in
   chk_mt8a_no_lem chk_mt8a_no_dne chk_mt8a_no_dne_open chk_mt8a_no_efq M₂_int M₂_forces
   chk_mt8a_int_no_lem chk_mt8a_int_no_wlem chk_mt8a_int_no_dne chk_mt8a_efq chk_mt8a_admit_no_exfalso
 
+open ULFormal.ND in
+-- MT-8a: NJ_min and NJ simulated in the checker.
+#check_axioms nj_simulation nj_verify
+
 #check_all_axioms
 
 #check_sources
