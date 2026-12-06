@@ -374,8 +374,9 @@ theorem piOn_premise_free {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) (hp : r.po
     cases hp
 
 /-- **The premise-free rules of `Π(Σ)` under item 5's Non-Vacuity**, by which no boundary of `𝔅(Σ)`
-has the empty cover: each is the `rec` or the `live` rule of an instance from Base, Structural, or
-`∀` generic or `∃` exclusion over a closed domain with an empty `Dom`. -/
+has the empty cover: each is the `rec` or the `live` rule of an instance from Base, Structural (a
+reflection value included), Theorem (a recorded theorem in force that names no base observation and
+requires no ground), or `∀` generic or `∃` exclusion over a closed domain with an empty `Dom`. -/
 theorem piOn_premise_free_of_nonVacuous (hnv : ∀ b ∈ σ.alg.bounds, [] ∉ σ.alg.covers b)
     {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) (hp : r.pos = []) :
     ∃ i : Inst N, FactSource σ i ∧ i.b ∈ σ.alg.bounds ∧ i.a ∈ U ∧
