@@ -747,8 +747,11 @@ already belong to `U(Σ₀, ∅)` and the four universes are closed, as `evalPi`
 `U(Σ₁, ∅)` has the items of `U(Σ₀, ∅)` and `U(Σ₁, Q)` those of `U(Σ₀, Q)`
 (`univ_addObs_sameMem`). The premise asks for `U(Σ₀, ∅)`, not `U(Σ₀, Q)`, by the maintainer's
 ruling of 2026-11-30 on `audit-query-conservativity-cycles`: an observation of an item that was only
-queried moves it into the lower stratum and changes which rule instances exist. That is a limit of
-this proof, not a known counterexample. With `Q = []` the two premises are one. -/
+queried moves it into the lower stratum and changes which rule instances exist. The premise cannot
+be weakened to `U(Σ₀, Q)`: `queriedAll_refutes` (`ULFormal.Pi.ExamplesMT4Q`) meets every other
+premise with the item of an added observation in `U(Σ₀, Q)` only, and a query-level answer `Live`
+for `Σ₀` is false for `Σ₁`, reclassified when its item enters `Σ`. The items of `Σ` keep
+zero-leakage. With `Q = []` the two premises are one. -/
 theorem pi_mt4_selective_survival_closed {Q : List (Item N)} (htrans : σ.alg.TransOn)
     (hmeet : σ.alg.MeetBelow) {b₂ : N} (hwit : σ.alg.WitnessedBelow b₂)
     (hcw : σ.alg.CoversWitnessed) (hb₂ : b₂ ∈ σ.alg.bounds) (hchain : σ.ThmChained)
