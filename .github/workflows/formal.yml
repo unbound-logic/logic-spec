@@ -108,23 +108,19 @@ jobs:
           path: formal/.lake
           key: lake-${{ env.LEAN_VERSION }}-${{ github.event.pull_request.base.sha }}
           restore-keys: lake-${{ env.LEAN_VERSION }}-
-      # Lake builds up to four modules at once, and several example modules take 4 to 7 GB each. On
-      # 2026-12-06 a full build peaked at about 21 GB of memory and swap, against the runner's 16 GB
-      # of memory and 3 GB of swap; without more swap the runner was shut down mid-build. Lake has no
-      # option that limits its parallel jobs, so the job adds 12 GB of swap, and the build step
-      # reports its peak and warns when it uses more than 80% of memory and swap together.
-      - name: Add swap space for the Lean build
-        if: steps.scope.outputs.full == 'true'
-        run: |
-          set -euo pipefail
-          sudo fallocate -l 12G /swapfile-lean
-          sudo chmod 600 /swapfile-lean
-          sudo mkswap /swapfile-lean
-          sudo swapon /swapfile-lean
-          free -m
+      # Lake builds as many modules at once as the runtime has worker threads, four on this runner, and
+      # several example modules take gigabytes each. On 2026-12-06 four at once peaked at about 21 GB
+      # against 16 GB of memory: with 3 GB of swap the runner was shut down, and with 12 GB more it
+      # thrashed until the job timed out. Lake has no option for its parallel jobs, but the Lean
+      # runtime reads LEAN_NUM_THREADS, so the build runs one module at a time, and its peak is that of
+      # the heaviest module (about 10 GB, ExamplesMT7Honest). Measured from scratch: two at a time took
+      # 356 s and peaked at 14.9 GB; one at a time took 400 s and peaked at 11.9 GB. The step reports
+      # the peak and warns above 80% of memory and swap together.
       - name: Build the proofs and the wfs and pieval executables
         if: steps.scope.outputs.full == 'true'
         working-directory: formal
+        env:
+          LEAN_NUM_THREADS: "1"
         run: |
           set -euo pipefail
           peakfile="$RUNNER_TEMP/lean-memory-peak"
