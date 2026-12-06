@@ -188,9 +188,10 @@ def defOk (lv : N → Nat) (d : Def N) : Bool :=
   (refls d.body).all (fun r => decide (itemLevel lv r.2 ≤ r.1) && decide (r.1 < d.level)) &&
     decide (itemLevel lv d.body ≤ d.level)
 
-/-- The kernel's `minLevel`: the largest body level read with the external levels alone. -/
+/-- The kernel's `minLevel`: the largest body level, read as the level cover reads it, with the
+levels of the system's definitions and of the external names. -/
 def minLevel (ext : List (N × Nat)) (S : List (Def N)) : Nat :=
-  (S.map fun d => itemLevel (extLevel ext) d.body).foldl max 0
+  (S.map fun d => itemLevel (levelOf ext S) d.body).foldl max 0
 
 /-- The formation check (default-deny): the kernel's `checkRecursiveDefinitionSystem` on systems
 whose levels are natural numbers. -/

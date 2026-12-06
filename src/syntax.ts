@@ -788,7 +788,7 @@ export function checkRecursiveDefinitionSystem(
     }
   }
 
-  const minLevel = Math.max(0, ...defs.map((d) => computeItemLevel(d.body, externalLevels)));
+  const minLevel = Math.max(0, ...defs.map((d) => computeItemLevel(d.body, allLevels)));
   return { ok: true, minLevel };
 }
 
