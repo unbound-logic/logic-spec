@@ -58,7 +58,7 @@ def queriedAllAlg : BoundaryAlgebra Nat where
   covers := fun b => if b = 1 then [[3, 4]] else []
   witnessed := judgedBy fun b => if b = 1 then [[3, 4]] else []
 
-/-- `queriedAllAlg` meets the nine laws that `pieval` checks, Validity and `MeetSelf` among them. -/
+/-- `queriedAllAlg` meets every law that `pieval` checks, Validity and `MeetSelf` among them. -/
 theorem queriedAll_laws : (queriedAllAlg.lawsB.all fun l => l.2) = true := by decide
 
 /-- `P(t)`, `R(t)` and `D(t)`. -/
