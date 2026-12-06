@@ -670,6 +670,57 @@ export class InquiryEngine {
     requiredCovers: readonly CoverDependency[] = [],
   ): void {
     this.#syncBoundaries();
+    this.#checkTheorem(boundary, polarity, item, theoremId, requiredGrounds, requiredCovers);
+    this.#usedTheoremIds.add(theoremId);
+    this.#track(item);
+    for (const dep of requiredGrounds) {
+      this.#track(dep.item);
+    }
+    this.#theorems.set(theoremId, {
+      theoremId,
+      boundary,
+      polarity,
+      item,
+      requiredBaseIds: [...requiredBaseIds],
+      requiredGrounds: [...requiredGrounds],
+      requiredCovers: requiredCovers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
+    });
+    this.#stage += 1;
+    this.#history.push(`Σ${this.#stage}:Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`);
+    this.#captureStage();
+  }
+
+  /**
+   * Why `recordTheorem` would refuse this theorem, or `undefined` if it would record it: the
+   * message it would throw, read without recording anything. Admission returns this refusal instead
+   * of throwing it (core.md §3 item 12).
+   */
+  theoremRefusal(
+    boundary: string,
+    polarity: Polarity,
+    item: Item,
+    theoremId: string,
+    requiredGrounds: readonly GroundDependency[] = [],
+    requiredCovers: readonly CoverDependency[] = [],
+  ): string | undefined {
+    this.#syncBoundaries();
+    try {
+      this.#checkTheorem(boundary, polarity, item, theoremId, requiredGrounds, requiredCovers);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return undefined;
+  }
+
+  /** Throws the first reason `recordTheorem` refuses a theorem for; records nothing. */
+  #checkTheorem(
+    boundary: string,
+    polarity: Polarity,
+    item: Item,
+    theoremId: string,
+    requiredGrounds: readonly GroundDependency[],
+    requiredCovers: readonly CoverDependency[],
+  ): void {
     if (boundary === BOT_BOUNDARY) {
       throw new Error(
         polarity === "+"
@@ -703,23 +754,6 @@ export class InquiryEngine {
     if (this.#usedTheoremIds.has(theoremId)) {
       throw new Error(`Theorem identifier "${theoremId}" is already used in this inquiry.`);
     }
-    this.#usedTheoremIds.add(theoremId);
-    this.#track(item);
-    for (const dep of requiredGrounds) {
-      this.#track(dep.item);
-    }
-    this.#theorems.set(theoremId, {
-      theoremId,
-      boundary,
-      polarity,
-      item,
-      requiredBaseIds: [...requiredBaseIds],
-      requiredGrounds: [...requiredGrounds],
-      requiredCovers: requiredCovers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
-    });
-    this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`);
-    this.#captureStage();
   }
 
   /**
