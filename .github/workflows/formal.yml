@@ -150,7 +150,7 @@ jobs:
         run: bash formal/scripts/test-wfs.sh
       # The comparison scripts import only node: modules and the repository's own TypeScript,
       # which Node 24 runs directly, so it needs no npm ci.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.full == 'true'
         with:
           node-version: 24
