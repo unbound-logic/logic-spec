@@ -346,6 +346,19 @@ open ULFormal.Pi in
   piOn₂_mt8a_no_quarantine pi_mt8a_no_quarantine piOn₂_mt8a_fires pi_mt8a_fires
   piOn₂_mt8a_no_pos_bot pi_mt8a_no_pos_bot
 
+open ULFormal.ND.Examples in
+-- MT-8a: the reproductions evaluated, and a non-vacuity witness for each theorem with a premise.
+#check_axioms r3_refl_lem_true r3_refl_lem_false r3_refl_dne r3_p_lem r3_undetermined_refused
+  r5_closed_bot r5_closed_bot_unrecordable r5_efq r5_efq_not_admitted r6_min_refused r6_core_refused
+  r6_int r6_int_not_admitted r2_disjoint_refused r2_unknown_refused r2_overlap pLemC_grounds
+  nonvacuous_verify_derives nonvacuous_verify_sound nonvacuous_chk_mt8a_no_lem
+  nonvacuous_chk_mt8a_no_dne nonvacuous_chk_mt8a_no_efq dne_assumed nonvacuous_chk_mt8a_no_dne_open
+  nonvacuous_chk_mt8a_int_no_lem nonvacuous_chk_mt8a_int_no_wlem nonvacuous_chk_mt8a_int_no_dne
+  nonvacuous_chk_mt8a_efq pLem_admitted nonvacuous_chk_mt8a_admit_no_exfalso njTaut njEfq
+  nonvacuous_nj_simulation nonvacuous_nj_verify closedAllModel_isWFM closedAll_noGluts
+  nonvacuous_pi_mt8a_live_iff_record nonvacuous_pi_mt8a_no_quarantine nonvacuous_pi_mt8a_fires
+  nonvacuous_pi_mt8a_no_pos_bot
+
 #check_all_axioms
 
 #check_sources
