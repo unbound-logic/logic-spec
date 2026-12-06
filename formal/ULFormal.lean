@@ -44,6 +44,7 @@ import ULFormal.ND.Kripke
 import ULFormal.ND.MT8a
 import ULFormal.ND.NJ
 import ULFormal.Pi.MT8a
+import ULFormal.ND.Examples
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
