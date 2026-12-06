@@ -19,7 +19,8 @@ Small inquiry states, evaluated by `decide` as in `ULFormal.Pi.Examples`, each o
   `⊤_B` and on both cells (`nonvacuous_or_elim`), and Cover-Gluing over the cells fires
   (`nonvacuous_gluing`). Without that item, `P ∨ C` is only queried, the `∨E` instance on `⊤_B`
   is not in the stratified program, and `E` is still `Live` there through Scoped Cut on the cells
-  and Cover-Gluing (`queried_or_elim_values`), which `pi_mt5_or_elim` does not prove.
+  and Cover-Gluing (`queried_or_elim_values`), which `pi_mt5_or_elim` does not prove and
+  `pi_mt5_or_elim_full` does (`nonvacuous_or_elim_full` in `ULFormal.Pi.ExamplesMT5Q`).
 * `invalidGlued`: `glued` over `invalidCover`, where `3 ⊑ ⊤_B` is disjoint from both cells of
   `{1, 2} ▷ ⊤_B`, so the cover is invalid, with `-E` on `3`. It is defined from `glued`, so it keeps
   `P ∨ C` among the items of past transitions, and `P ∨ C`, `P → E` and `C → E` lie in `U(Σ, ∅)`

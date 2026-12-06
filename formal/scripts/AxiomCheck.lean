@@ -239,6 +239,31 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   invalidCover_laws invalidGlued_closed invalidGlued_closed_nil invalidGlued_lower
   invalidCover_obstructs
 
+open ULFormal.Pi in
+-- No introduction above the lower stratum: a conditional outside U(Σ, ∅) is never Live.
+#check_axioms rootsIn_univ RootsIn.tracked NoIntro.not_mem NoIntro.inv_flip NoIntro.inv_and
+  NoIntro.inv_all NoIntro.inv_allC NoIntro.not_neg_and NoIntro.not_or NoIntro.not_neg_imp
+  NoIntro.not_neg_quant NoIntro.not_ex NoIntro.not_neg_quantC NoIntro.not_exC NoIntro.not_bot
+  NoIntro.not_atom NoIntro.not_equiv NoIntro.not_refl NoIntro.down piOn₂_live_clash
+  atomBlocked_recAtom usable_choice mem_of_choices_each parent_not_mem root_not_blocked
+  obs_mem_tracked incomp_mem_tracked collapse_mem_tracked thm_mem_tracked fact_not_blocked
+  equiv_not_blocked heredity_prem_blocked gluing_prem_blocked quantInsts_ex_head
+  shape_prem_blocked inst_prem_blocked piOn₂_not_blocked piOn₂_noIntro_not_tru
+  piOn₂_upper_imp_not_tru
+
+open ULFormal.Pi in
+-- MT-5 (2) read for Π(Σ) in full: ∨E over a cover whose conclusion lies in U(Σ, ∅).
+#check_axioms cut_mem piOn₂_cut_self_live piOn₂_gluing_live piOn₂_mt5_or_elim_cut
+  piOn₂_mt5_or_elim_full piOn₂_mt5_gluing_full pi_mt5_or_elim_full pi_mt5_gluing_full
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-5 (2) in full: non-vacuity witnesses, a query-level conditional that is never Live, and an
+-- algebra without B ⊓ B = B under which ∨E fails on a vacuous cell.
+#check_axioms coveredPair_meetSelf queried_checked queried_closed queried_closed_nil
+  queried_reflItems queried_strata queried_values queried_cells nonvacuous_or_elim_full
+  nonvacuous_gluing_full queriedImp_closed queriedImp_strata nonvacuous_upper_imp meetNotSelf_laws
+  notSelf_checked notSelf_closed notSelf_closed_nil meetNotSelf_values
+
 open ULFormal ULFormal.Pi in
 -- Query conservativity: splitting the well-founded semantics, and the rules over U(Σ, ∅).
 #check_axioms derivable_split gamma_split chain_split chain_sub_afpTrue afpTrue_sub_chain
