@@ -14,11 +14,12 @@
  *   oracle's;
  * - the local status, the authority of each polarity, obstruction and the revision obligations
  *   read from the Lean values must equal the kernel's (src/engine.ts) for every slot;
- * - the boundaries and the covers must meet the eight laws of items 4 and 5 that the Lean theorems
+ * - the boundaries and the covers must meet every law of items 4 and 5 that the Lean theorems
  *   take as hypotheses (reflexivity and transitivity of ⊑ on 𝔅(Σ), a known meet lies in 𝔅(Σ) and
- *   refines both boundaries, no boundary refines two disjoint ones, and the covers' Refinement,
- *   Validity and Meet-Stability), by the checks `pieval` prints, each proved to imply its law
- *   (`BoundaryAlgebra.lawsB`, formal/ULFormal/Pi/Cover.lean).
+ *   refines both boundaries, no boundary refines two disjoint ones, the covers' Refinement,
+ *   Validity and Meet-Stability, and B ⊓ B = B), by the checks `pieval` prints, each proved to
+ *   imply its law (`BoundaryAlgebra.lawsB`, formal/ULFormal/Pi/Cover.lean); `pieval` must print
+ *   exactly the checks named in `LAW_NAMES`, so a law added, renamed or dropped in Lean fails here.
  *
  * Items are matched by α-class. Lean's items are locally nameless, so items that differ only in
  * the names of their bound variables are one Lean item (`audit-alpha-equivalent-items`); each
@@ -213,8 +214,26 @@ import {
 } from "../random-refinements.ts";
 
 const MAX_RULES = Number(process.env.UL_PI_MAX_RULES ?? 200000);
-/** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`). */
-const LAWS = 9;
+/** The checks of the laws of items 4 and 5 that `pieval` prints (`BoundaryAlgebra.lawsB`), by name. */
+const LAW_NAMES: readonly string[] = [
+  "reflOn",
+  "transOn",
+  "meetBelow",
+  "disjointBelow",
+  "cellsBelow",
+  "meetIn",
+  "valid",
+  "meetStable",
+  "meetSelf",
+];
+
+/** Every check of `LAW_NAMES`, and no other, is printed in `laws` and holds; `meets` says what does. */
+function assertLaws(laws: Readonly<Record<string, boolean>>, ctx: string, meets: string): void {
+  assert.deepEqual(Object.keys(laws).sort(), [...LAW_NAMES].sort(), `${ctx} Lean checks the laws of LAW_NAMES`);
+  for (const [law, holds] of Object.entries(laws)) {
+    assert.equal(holds, true, `${ctx} ${meets} ${law}`);
+  }
+}
 /** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
 const REFINE_CASES = 30;
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
@@ -590,10 +609,7 @@ function compareModel(
 
   // The laws of items 4 and 5 that the Lean theorems take as hypotheses hold of these boundaries
   // and covers, by checks proved to imply them (BoundaryAlgebra.lawsB, formal/ULFormal/Pi/Cover.lean).
-  assert.equal(Object.keys(lean.laws).length, LAWS, `${ctx} Lean checks ${LAWS} laws`);
-  for (const [law, holds] of Object.entries(lean.laws)) {
-    assert.equal(holds, true, `${ctx} the boundaries and the oracle's covers meet ${law}`);
-  }
+  assertLaws(lean.laws, ctx, "the boundaries and the oracle's covers meet");
 
   tally.compared += 1;
   tally.rules += lean.rules;
@@ -896,9 +912,7 @@ function checkTheoremState(exe: string, state: TheoremState, ctx: string, tally:
   const byItemKey = new Map(universe.map((item) => [itemKey(item), alphaKey(item)] as const));
   const kernelRevision = snap.revisionObligations().map((r) => JSON.stringify([r.boundary, byItemKey.get(r.itemKey)]));
   assert.deepEqual([...new Set(kernelRevision)].sort(), [...leanRevision].sort(), `${ctx} revision obligations: kernel and Lean`);
-  for (const [law, holds] of Object.entries(out.laws)) {
-    assert.equal(holds, true, `${ctx} the theorem world meets ${law}`);
-  }
+  assertLaws(out.laws, ctx, "the theorem world meets");
 
   // Every theorem: chained, in force and Live as the kernel holds it.
   assert.equal(out.theorems.length, state.theorems.length, `${ctx} Lean reads every theorem`);
@@ -2004,7 +2018,7 @@ function main(): void {
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
     return (
-      `${t.compared} of ${n} states agree and meet the ${LAWS} laws (${t.rules} rules, ${t.slots} slots; atom values ` +
+      `${t.compared} of ${n} states agree and meet the ${LAW_NAMES.length} laws (${t.rules} rules, ${t.slots} slots; atom values ` +
       `${t.values.t} true, ${t.values.f} false, ${t.values.u} undefined; ${t.threeValued} states with an undefined atom); ` +
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +

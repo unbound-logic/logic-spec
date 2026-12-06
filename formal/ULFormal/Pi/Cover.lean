@@ -185,7 +185,7 @@ theorem baseChange_ne_nil (hvalid : A.Valid) (hin : A.MeetIn) (hmeet : A.MeetBel
 /-! ## The laws as checks
 
 Each law is a statement over the finite lists of `𝔅(Σ)` and the covers, so a concrete algebra meets
-it when a check computes `true`. `pieval` prints the nine checks below for the algebra of every
+it when a check computes `true`. `pieval` prints every check below for the algebra of every
 state it evaluates (`lawsB`), and `test/formal/lean-pi.ts` requires every compared state to meet
 them, so the hypotheses of the MT-3, MT-4, MT-5 and MT-9b theorems on the laws of items 4 and 5 hold
 of the oracle's boundaries and covers on those states. -/
@@ -242,7 +242,7 @@ def meetStableB (A : BoundaryAlgebra N) : Bool :=
 def meetSelfB (A : BoundaryAlgebra N) : Bool :=
   A.bounds.all fun b => decide (A.meet b b = .overlap b)
 
-/-- The nine checks, named as `pieval` prints them. -/
+/-- The checks, named as `pieval` prints them. -/
 def lawsB (A : BoundaryAlgebra N) : List (String × Bool) :=
   [("reflOn", A.reflOnB), ("transOn", A.transOnB), ("meetBelow", A.meetBelowB),
     ("disjointBelow", A.disjointBelowB), ("cellsBelow", A.cellsBelowB), ("meetIn", A.meetInB),
