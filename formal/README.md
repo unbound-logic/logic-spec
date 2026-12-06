@@ -260,7 +260,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT5.lean`:
 
 ## MT-6 for `Π(Σ)`
 
-`ULFormal/Pi/MT6.lean` models the transitions that MT-6 speaks of. The Lean `State` carries no identifiers, so a transition names its target by position, and a position that holds nothing changes nothing:
+`ULFormal/Pi/MT6.lean` models the transitions that MT-6 speaks of. The constraints of the Lean `State` carry no identifiers, and `Retract` and `Withdraw` name their target by position, so a position that holds nothing changes nothing:
 
 - `State.retract σ i` removes the base observation at position `i`; its item joins the items of past transitions, so it stays tracked (A23).
 - `State.withdraw σ c` removes an incompatibility or a collapse, whose items join the items of past transitions (A38), or a closure; `.covers keep` keeps a sub-family of the witnessed covers, which reads `Withdraw` of a registered cover by the written step that MT-6's `Proof:` states.
