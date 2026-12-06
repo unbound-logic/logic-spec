@@ -14,12 +14,19 @@
 //   node scripts/release-blockers.ts --release vX.Y.Z   strict mode: exits 1 and lists the blockers
 //                                                       of vX.Y.Z if any remain
 //
+// Strict mode also holds the documents of spec/ to the release: each Markdown file directly under
+// spec/ opens with a frontmatter whose `version` is X.Y.Z and whose `date` (YYYY-MM-DD) is no earlier
+// than the committer date of the last commit that changed the file, so the release commit sets both
+// (governance-release-blockers). A document whose frontmatter lacks either, or whose last change git
+// cannot give, blocks the release.
+//
 // A target that does not follow the pattern is a warning naming its row, and in report mode the row
 // counts as untargeted. Strict mode fails closed: every malformed target also blocks the release,
 // whatever its version and the row's status, since the intended target cannot be read, so a typo
 // never lets a tag pass. A configuration or register that cannot be read exits 2. The pattern is
 // fixed by agreement with spec-graph, which plans to read the same targets; it is not configurable.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -373,10 +380,74 @@ export function readLedger(root: string): { ledger: Ledger; closing: ReadonlySet
   return { ledger: { rows, warnings }, closing: config.closing };
 }
 
+/** The `version` and `date` of a document's frontmatter, the block between its first two `---` lines. */
+export function readFrontmatter(text: string): { version?: string; date?: string } {
+  const lines = text.split(/\r?\n/);
+  const found: { version?: string; date?: string } = {};
+  if (lines[0] !== "---") return found;
+  for (let i = 1; i < lines.length && lines[i] !== "---"; i += 1) {
+    const m = /^(version|date):\s*(\S+)\s*$/.exec(lines[i]!);
+    if (m !== null) found[m[1] as "version" | "date"] = m[2]!;
+  }
+  return found;
+}
+
+/** The committer date, YYYY-MM-DD, of the last commit that changed `file` under `root`, by git. */
+export function gitLastChange(root: string, file: string): string | undefined {
+  try {
+    const date = execFileSync("git", ["-C", root, "log", "-1", "--format=%cs", "--", file], { encoding: "utf8" }).trim();
+    return date === "" ? undefined : date;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why each document of spec/ blocks release `v`: a frontmatter whose `version` is not `v`, whose
+ * `date` is missing, malformed or earlier than the document's last change, or a last change that
+ * cannot be read. Empty when spec/ holds no Markdown file.
+ */
+export function frontmatterBlockersOf(root: string, v: Version, lastChange: (file: string) => string | undefined): string[] {
+  const dir = path.join(root, "spec");
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith(".md")).sort() : [];
+  const blockers: string[] = [];
+  for (const name of files) {
+    const file = `spec/${name}`;
+    const { version, date } = readFrontmatter(fs.readFileSync(path.join(dir, name), "utf8"));
+    const parsed = version === undefined ? undefined : parseVersion(version);
+    if (parsed === undefined || compareVersions(parsed, v) !== 0) {
+      blockers.push(`${file}: version ${version ?? "missing"}, not ${formatVersion(v).slice(1)}`);
+    }
+    const changed = lastChange(file);
+    if (date === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      blockers.push(`${file}: date ${date ?? "missing"}, not a YYYY-MM-DD date`);
+    } else if (changed === undefined) {
+      blockers.push(`${file}: git gives no last change of it`);
+    } else if (date < changed) {
+      blockers.push(`${file}: date ${date} is earlier than its last change, ${changed}`);
+    }
+  }
+  return blockers;
+}
+
+/** The frontmatter part of strict mode: exits 1 and lists each document of spec/ that blocks `v`. */
+export function checkFrontmatter(root: string, v: Version, io: Output, lastChange: (file: string) => string | undefined): number {
+  const blockers = frontmatterBlockersOf(root, v, lastChange);
+  if (blockers.length === 0) return 0;
+  io.err(`release-blockers: the frontmatter of spec/ blocks ${formatVersion(v)} (the release commit sets each version and date):`);
+  for (const line of blockers) io.err(`  ${line}`);
+  return 1;
+}
+
 const USAGE = "usage: node scripts/release-blockers.ts [--release vX.Y.Z]";
 
 /** The command line: report mode with no arguments, strict mode with `--release <V>`. Returns the exit code. */
-export function main(argv: readonly string[], root: string, io: Output): number {
+export function main(
+  argv: readonly string[],
+  root: string,
+  io: Output,
+  lastChange: (file: string) => string | undefined = (file) => gitLastChange(root, file),
+): number {
   let release: string | undefined;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]!;
@@ -406,7 +477,9 @@ export function main(argv: readonly string[], root: string, io: Output): number 
     io.err(`release-blockers: ${error instanceof Error ? error.message : String(error)}`);
     return 2;
   }
-  return version === undefined ? report(read.ledger, read.closing, io) : check(read.ledger, read.closing, version, io);
+  if (version === undefined) return report(read.ledger, read.closing, io);
+  const rows = check(read.ledger, read.closing, version, io);
+  return Math.max(rows, checkFrontmatter(root, version, io, lastChange));
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
