@@ -7,7 +7,7 @@ import ULFormal.Pi.Facts
 
 Small inquiry states whose programs `pi` builds and whose well-founded models `wfs` computes, both
 evaluated by `decide` in Lean's kernel. Names are natural numbers: boundary `0` is `⊤_B`, and the
-relations, roles and handles have numbers of their own in each example.
+relations, roles and handles have numbers of their own in each instance.
 
 * `symmetric`: two observations that an incompatibility makes exclude each other; the conflict
   reads `Collision` with `Undetermined` authority on both sides (item 14, Reporting).
