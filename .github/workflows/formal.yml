@@ -10,6 +10,15 @@ name: formal
 # check of `main`: a required check that never reports holds the pull request. Pushes to main are
 # checked as they land.
 #
+# Two shortcuts apply to pull requests only (governance-formal-fast-path in docs/design-review.md).
+# A pull request whose merge commit changes, against main, only files under docs/ or spec/,
+# Markdown files at the top level or LICENSE passes without building, since no step reads those
+# files; any other file, or a checkout that is not such a merge commit, runs the job in full. A
+# full run of a pull request starts from the Lean build that the latest push to main saved, so
+# Lake rebuilds only the modules whose sources changed. Only a push to main saves that build,
+# once every step has passed, and such a push builds from scratch, so each commit of main is
+# built and checked clean.
+#
 # The organization allows only GitHub's own actions, pinned by full commit SHA, so the Lean
 # toolchain is not installed by leanprover/lean-action or by elan: the step below downloads the
 # release that formal/lean-toolchain names from GitHub and checks its SHA-256 before using it.
@@ -38,7 +47,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request's merge commit and its first parent, the tip of main.
+          fetch-depth: 2
+      - name: Decide whether the change can affect this job
+        id: scope
+        run: |
+          set -euo pipefail
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ]; then
+            # --no-renames lists a moved file under its old path as well as its new one.
+            changed="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            printf 'Files the pull request changes against main:\n%s\n' "$changed"
+            if [ -n "$changed" ]; then
+              full=false
+              while IFS= read -r file; do
+                case "$file" in
+                  docs/* | spec/* | LICENSE) ;;
+                  */*) full=true ;;
+                  *.md) ;;
+                  *) full=true ;;
+                esac
+              done <<< "$changed"
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = true ]; then
+            echo "formal runs in full." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The pull request changes only files that no step of formal reads (docs/, spec/, top-level Markdown files, LICENSE), so formal passes without building." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Install the pinned Lean toolchain
+        if: steps.scope.outputs.full == 'true'
         run: |
           set -euo pipefail
           expected="leanprover/lean4:v${LEAN_VERSION}"
@@ -56,23 +95,46 @@ jobs:
           lean_bin="$(dirname "$(find "$RUNNER_TEMP/lean" -path '*/bin/lean' -type f | head -n 1)")"
           echo "$lean_bin" >> "$GITHUB_PATH"
       - name: Show the toolchain
+        if: steps.scope.outputs.full == 'true'
         run: |
           lean --version
           lake --version
+      # Pull requests only read the cache; a pull request's run never saves one, so it cannot plant
+      # .olean files that a later run would load without rechecking their proofs.
+      - name: Restore the Lean build of the latest push to main
+        if: github.event_name == 'pull_request' && steps.scope.outputs.full == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.lake
+          key: lake-${{ env.LEAN_VERSION }}-${{ github.event.pull_request.base.sha }}
+          restore-keys: lake-${{ env.LEAN_VERSION }}-
       - name: Build the proofs and the wfs and pieval executables
+        if: steps.scope.outputs.full == 'true'
         working-directory: formal
         run: lake build
       - name: Check axioms
+        if: steps.scope.outputs.full == 'true'
         working-directory: formal
         run: lake env lean scripts/AxiomCheck.lean
       - name: Run the wfs test cases
+        if: steps.scope.outputs.full == 'true'
         run: bash formal/scripts/test-wfs.sh
       # The comparison scripts import only node: modules and the repository's own TypeScript,
       # which Node 24 runs directly, so it needs no npm ci.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.scope.outputs.full == 'true'
         with:
           node-version: 24
       - name: Compare the wfs models with the oracle and the kernel on the differential states
+        if: steps.scope.outputs.full == 'true'
         run: node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
       - name: Compare the pieval translation and models with the oracle and the kernel on the differential states
+        if: steps.scope.outputs.full == 'true'
         run: node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
+      # Reached only when every step above passed. Pushes to main never restore a cache.
+      - name: Save the Lean build for pull requests
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/.lake
+          key: lake-${{ env.LEAN_VERSION }}-${{ github.sha }}
