@@ -10,10 +10,12 @@ import { after, test } from "node:test";
 import {
   blockersOf,
   compareVersions,
+  gitLastChange,
   isMajorRelease,
   main,
   parseRegister,
   parseVersion,
+  readFrontmatter,
   readRegisterConfig,
   splitRow,
   statusWord,
@@ -368,4 +370,71 @@ test("a bad argument, version, configuration or register exits 2", () => {
   const badConfig = run(["--release", "v0.7.0"], rootWith(LEDGER, { patterns: [] }));
   assert.equal(badConfig.code, 2);
   assert.match(badConfig.err[0]!, /names no registers/);
+});
+
+test("strict mode holds each document of spec/ to the release's version and to a date no earlier than its last change", () => {
+  const root = rootWith(table(row("a", "superseded: by [b](#b)")));
+  fs.mkdirSync(path.join(root, "spec"));
+  const write = (name: string, version: string | undefined, date: string | undefined): void => {
+    const lines = ["---", "title: X"];
+    if (version !== undefined) lines.push(`version: ${version}`);
+    if (date !== undefined) lines.push(`date: ${date}`);
+    fs.writeFileSync(path.join(root, "spec", name), [...lines, "---", "", "# X", ""].join("\r\n"));
+  };
+  const changes = new Map([
+    ["spec/a.md", "2026-12-10"],
+    ["spec/b.md", "2026-12-09"],
+  ]);
+  const runWith = (argv: string[]): { code: number; out: string[]; err: string[] } => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { out: (line: string) => out.push(line), err: (line: string) => err.push(line) };
+    return { code: main(argv, root, io, (file) => changes.get(file)), out, err };
+  };
+  write("a.md", "1.0.0", "2026-12-10");
+  write("b.md", "1.0.0", "2026-12-11");
+  const clear = runWith(["--release", "v1.0.0"]);
+  assert.equal(clear.code, 0);
+  assert.deepEqual(clear.err, []);
+  write("a.md", "0.7.1", "2026-11-30");
+  // Report mode reads no frontmatter.
+  assert.equal(runWith([]).code, 0);
+  const stale = runWith(["--release", "v1.0.0"]);
+  assert.equal(stale.code, 1);
+  assert.deepEqual(stale.out, ["release-blockers: v1.0.0 is clear: no open row remains"]);
+  assert.deepEqual(stale.err, [
+    "release-blockers: the frontmatter of spec/ blocks v1.0.0 (the release commit sets each version and date):",
+    "  spec/a.md: version 0.7.1, not 1.0.0",
+    "  spec/a.md: date 2026-11-30 is earlier than its last change, 2026-12-10",
+  ]);
+  write("a.md", undefined, "12/10/2026");
+  changes.delete("spec/b.md");
+  assert.deepEqual(runWith(["--release", "v1.0.0"]).err.slice(1), [
+    "  spec/a.md: version missing, not 1.0.0",
+    "  spec/a.md: date 12/10/2026, not a YYYY-MM-DD date",
+    "  spec/b.md: git gives no last change of it",
+  ]);
+  // A row that blocks and a document that blocks both fail the release, each listed.
+  const both = rootWith(table(row("open-row", "decided")));
+  fs.mkdirSync(path.join(both, "spec"));
+  fs.writeFileSync(path.join(both, "spec", "a.md"), "---\nversion: 0.9.0\ndate: 2026-12-10\n---\n");
+  const err: string[] = [];
+  assert.equal(main(["--release", "v1.0.0"], both, { out: () => {}, err: (line) => err.push(line) }, () => "2026-12-01"), 1);
+  assert.equal(err.length, 4);
+  assert.match(err[3]!, /spec\/a\.md: version 0\.9\.0, not 1\.0\.0/);
+});
+
+test("readFrontmatter reads the version and date of the frontmatter only", () => {
+  assert.deepEqual(readFrontmatter("---\r\nversion: 0.7.1\r\ndate: 2026-11-30\r\n---\r\nversion: 9.9.9\r\n"), {
+    version: "0.7.1",
+    date: "2026-11-30",
+  });
+  assert.deepEqual(readFrontmatter("# No frontmatter\nversion: 1.0.0\n"), {});
+});
+
+test("gitLastChange gives nothing for a file outside a git repository", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "release-blockers-nogit-"));
+  roots.push(dir);
+  fs.writeFileSync(path.join(dir, "x.md"), "x");
+  assert.equal(gitLastChange(dir, "x.md"), undefined);
 });
