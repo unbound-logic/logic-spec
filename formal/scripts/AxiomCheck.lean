@@ -326,6 +326,10 @@ open ULFormal.Pi.Defs ULFormal.Pi.Defs.Examples in
   nonvacuous_mt2_least nonvacuous_mt2_hierarchy nonvacuous_mt2_level_model
   nonvacuous_mt2_curry_blocked
 
+open ULFormal.ND in
+-- MT-8a, the proof checker: every derivation it accepts is one of its rules.
+#check_axioms check_derives_cells check_derives verify_derives
+
 #check_all_axioms
 
 #check_sources

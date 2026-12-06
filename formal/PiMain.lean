@@ -78,6 +78,20 @@ With `definitions`, `pieval` reads no state: `{"definitions": [{"defs": [{"name"
 `{"definitions": [result…]}` with, per system, the formation check `ULFormal.Pi.Defs.checkDefs`:
 `{"ok": true, "minLevel": n}` or `{"ok": false, "violation": label}`, `label` the kernel's name of
 the refusal. Levels are natural numbers; any other level is malformed input.
+
+With `derivations`, `pieval` reads no state: `{"derivations": [{"env", "proof", "modes"}…]}` gives
+derivations of the proof checker (MT-8a). `proof` is a `ProofNode` of `src/deduction.ts`; `modes`
+lists `UL-Core`, `UL-Minimal` or `UL-Intuitionistic`; `env` is the `ULFormal.ND.Env` of the
+derivation, the kernel's answers on the names it uses:
+`{"declared": [B…], "refines": [[B, D]…], "meets": [{"left", "right", "kind", "meet"?}…],
+"witnessed": [{"boundary", "cells"}…], "admissible": [[D, h]…], "native": [[B, r]…],
+"handles": [h…], "stateHandles": [h…], "live": [{"boundary", "polarity", "item", "bases"}…],
+"reflections": [{"item", "value"}…], "monotone", "collisionFree"}`, a reflection's value being
+`"+"`, `"-"`, `"undetermined"` or `{"refused": violation}`. A pair, cover or name not listed fails,
+a meet not listed is unknown. It prints `{"derivations": [[{"verify", "admit"}…]…]}`, per mode the
+result of `ULFormal.ND.verify` and `ULFormal.ND.admitDerivation`: `{"ok": {"boundary", "polarity",
+"item", "ids", "grounds", "covers"}}` or `{"error": violation}`, `violation` the kernel's name of
+the refusal.
 -/
 
 open Lean ULFormal ULFormal.Pi
@@ -445,7 +459,199 @@ def runDefinitions (ds : Json) : Except String Json := do
       | .error v => Json.mkObj [("ok", toJson false), ("violation", toJson v.name)]
   return Json.mkObj [("definitions", Json.arr out)]
 
+/-! ## Derivations (MT-8a) -/
+
+/-- Every refusal of the checker model, in declaration order. -/
+def allViolations : List ND.Violation :=
+  [.invalidBoundary, .modePrecondition, .groundNotLive, .unknownAssumption, .shadowedAssumption,
+    .typeMismatch, .disjointMeet, .unknownMeet, .unwitnessedCover, .eigenNotFresh, .eigenEscape,
+    .inadmissibleTerm, .nonNativeRelation, .stratification, .exFalsoDisallowed, .modeOnlyRule,
+    .openAssumptions, .unrecordableTheorem]
+
+/-- The kernel's name of a refusal (`ProofViolation`). -/
+def violationName : ND.Violation → String
+  | .invalidBoundary => "invalid-boundary"
+  | .modePrecondition => "mode-precondition"
+  | .groundNotLive => "ground-not-live"
+  | .unknownAssumption => "unknown-assumption"
+  | .shadowedAssumption => "shadowed-assumption"
+  | .typeMismatch => "type-mismatch"
+  | .disjointMeet => "disjoint-meet"
+  | .unknownMeet => "unknown-meet"
+  | .unwitnessedCover => "unwitnessed-cover"
+  | .eigenNotFresh => "eigenvariable-not-fresh"
+  | .eigenEscape => "eigenvariable-escape"
+  | .inadmissibleTerm => "inadmissible-term"
+  | .nonNativeRelation => "non-native-relation"
+  | .stratification => "stratification-violation"
+  | .exFalsoDisallowed => "ex-falso-disallowed"
+  | .modeOnlyRule => "mode-only-rule"
+  | .openAssumptions => "open-assumptions"
+  | .unrecordableTheorem => "unrecordable-theorem"
+
+def readViolation (s : String) : Except String ND.Violation :=
+  match allViolations.find? (violationName · = s) with
+  | some v => pure v
+  | none => throw s!"unknown violation {s}"
+
+def readMode : String → Except String ND.Mode
+  | "UL-Core" => pure .core
+  | "UL-Minimal" => pure .min
+  | "UL-Intuitionistic" => pure .int
+  | m => throw s!"unknown mode {m}"
+
+def readSide : String → Except String ND.Side
+  | "left" => pure .left
+  | "right" => pure .right
+  | s => throw s!"unknown side {s}"
+
+def readDir : String → Except String ND.Dir
+  | "left-to-right" => pure .ltr
+  | "right-to-left" => pure .rtl
+  | d => throw s!"unknown direction {d}"
+
+/-- A `ProofNode` of `src/deduction.ts`. A template and a domain constraint are read under their
+quantifier's variable; every other item is closed, an eigenvariable or witness variable in it
+being a handle, as the kernel reads it. A universal elimination or an existential introduction
+with a constraint proof is the constructor that checks one (`allEC`, `exIC`). -/
+partial def readProof (j : Json) : Except String (ND.Proof String) := do
+  let str (k : String) : Except String String := j.getObjValAs? String k
+  let optStr (k : String) : Except String (Option String) :=
+    match optField j k with
+    | some v => some <$> fromJson? v
+    | none => pure none
+  let item (k : String) : Except String (Item String) := do readItem [] (← j.getObjVal? k)
+  let sub (k : String) : Except String (ND.Proof String) := do readProof (← j.getObjVal? k)
+  let template : Except String (Item String × Option (Item String)) := do
+    let v ← str "variable"
+    let δ ← match optField j "domainConstraint" with
+      | some c => some <$> readItem [v] c
+      | none => pure none
+    return (← readItem [v] (← j.getObjVal? "templateBody"), δ)
+  let cells : Except String (ND.Proof String) := do
+    (← j.getObjValAs? (Array Json) "cellProofs").toList.foldrM (init := .cnil) fun cp acc => do
+      return .ccons (← cp.getObjValAs? String "cell") (← readProof (← cp.getObjVal? "proof")) acc
+  match ← str "kind" with
+  | "live-ground" =>
+    return .liveGround (← str "boundary") (← readPol (← str "polarity")) (← item "item") (← optStr "baseId")
+  | "assume" => return .assume (← str "assumptionId") (← str "boundary")
+  | "weaken-boundary" => return .weaken (← sub "proof") (← str "toBoundary")
+  | "implies-intro" =>
+    return .impI (← str "boundary") (← str "assumptionId") (← item "antecedent") (← sub "body")
+  | "implies-elim" => return .impE (← sub "premise") (← sub "conditional")
+  | "and-intro" => return .andI (← sub "left") (← sub "right")
+  | "and-elim" => return .andE (← sub "pair") (← readSide (← str "side"))
+  | "or-intro" => return .orI (← sub "witness") (← readSide (← str "side")) (← item "other")
+  | "or-cover-intro" => return .orCover (← str "boundary") (← item "left") (← item "right") (← cells)
+  | "or-elim" =>
+    return .orE (← sub "disjunction") (← str "leftAssumpId") (← sub "leftBranch")
+      (← str "rightAssumpId") (← sub "rightBranch")
+  | "cover-glue" => return .glue (← str "boundary") (← item "item") (← cells)
+  | "forall-intro" =>
+    let (body, δ) ← template
+    return .allI (← str "boundary") (← str "domain") (← str "eigenvar") body δ
+      (← optStr "constraintAssumpId") (← sub "body")
+  | "forall-elim" =>
+    match optField j "constraintProof" with
+    | some c => return .allEC (← sub "universal") (← str "term") (← readProof c)
+    | none => return .allE (← sub "universal") (← str "term")
+  | "exists-intro" =>
+    let (body, δ) ← template
+    match optField j "constraintProof" with
+    | some c => return .exIC (← str "witnessTerm") (← str "domain") body δ (← sub "witnessProof") (← readProof c)
+    | none => return .exI (← str "witnessTerm") (← str "domain") body δ (← sub "witnessProof")
+  | "exists-elim" =>
+    return .exE (← sub "existential") (← str "witnessVar") (← str "assumptionId")
+      (← optStr "constraintAssumpId") (← sub "body")
+  | "flip-intro" => return .flipI (← sub "inner")
+  | "flip-elim" => return .flipE (← sub "inner")
+  | "equiv-refl" => return .eqRefl (← str "boundary") (← str "term")
+  | "equiv-subst" =>
+    let pos ← match optField j "position" with
+      | some p => some <$> fromJson? p
+      | none => pure none
+    return .eqSubst (← sub "equivProof") (← sub "targetProof") (← readDir (← str "direction")) pos
+  | "refl-intro" => return .reflI (← str "boundary") (← item "reflItem")
+  | "ex-falso-bottom" => return .efq (← sub "bottomProof") (← item "target")
+  | k => throw s!"unknown proof kind {k}"
+
+/-- The `Env` of a derivation from the kernel's answers on the names it uses: the pairs and names
+listed hold, every other fails, a meet not listed is unknown, a reflection not listed undetermined.
+Live grounds and reflections are matched up to the order of an atom's roles (`Item.canon`). -/
+def readEnv (j : Json) : Except String (ND.Env String) := do
+  let declared ← j.getObjValAs? (List String) "declared"
+  let refines ← j.getObjValAs? (List (String × String)) "refines"
+  let meets ← (← j.getObjValAs? (Array Json) "meets").toList.mapM fun m => do
+    let s ← match ← m.getObjValAs? String "kind" with
+      | "overlap" => ND.MeetS.overlap <$> m.getObjValAs? String "meet"
+      | "disjoint" => pure .disjoint
+      | "unknown" => pure .unknown
+      | k => throw s!"unknown meet kind {k}"
+    return ((← m.getObjValAs? String "left"), (← m.getObjValAs? String "right"), s)
+  let witnessed ← (← j.getObjValAs? (Array Json) "witnessed").toList.mapM fun w => do
+    return ((← w.getObjValAs? String "boundary"), (← w.getObjValAs? (List String) "cells"))
+  let admissible ← j.getObjValAs? (List (String × String)) "admissible"
+  let native ← j.getObjValAs? (List (String × String)) "native"
+  let handles ← j.getObjValAs? (List String) "handles"
+  let stateHandles ← j.getObjValAs? (List String) "stateHandles"
+  let live ← (← j.getObjValAs? (Array Json) "live").toList.mapM fun e => do
+    return ((← e.getObjValAs? String "boundary"), (← readPol (← e.getObjValAs? String "polarity")),
+      (← readItem [] (← e.getObjVal? "item")).canon, (← e.getObjValAs? (List String) "bases"))
+  let refl ← (← j.getObjValAs? (Array Json) "reflections").toList.mapM fun e => do
+    let v ← match ← e.getObjVal? "value" with
+      | .str "+" => pure (ND.ReflVal.value true)
+      | .str "-" => pure (ND.ReflVal.value false)
+      | .str "undetermined" => pure ND.ReflVal.undetermined
+      | v => ND.ReflVal.refused <$> readViolation (← v.getObjValAs? String "refused")
+    return ((← readItem [] (← e.getObjVal? "item")).canon, v)
+  let monotone ← j.getObjValAs? Bool "monotone"
+  let collisionFree ← j.getObjValAs? Bool "collisionFree"
+  return {
+    declared := fun b => declared.contains b
+    refines := fun a b => refines.contains (a, b)
+    meet := fun a b =>
+      match meets.find? fun (l, r, _) => l == a && r == b with
+      | some (_, _, s) => s
+      | none => .unknown
+    witnessed := fun b cs => witnessed.contains (b, cs)
+    admissible := fun d h => admissible.contains (d, h)
+    native := fun b r => native.contains (b, r)
+    handle := fun h => handles.contains h
+    stateHandle := fun h => stateHandles.contains h
+    live := fun b p a =>
+      (live.find? fun (b', p', a', _) => b' == b && p' == p && a' == a.canon).map (·.2.2.2)
+    refl := fun r =>
+      match refl.find? (·.1 == r.canon) with
+      | some (_, v) => v
+      | none => .undetermined
+    monotone, collisionFree }
+
+def groundJson (g : ND.Ground String) : Json :=
+  Json.mkObj [("boundary", g.b), ("polarity", writePol g.p), ("item", writeItem g.item)]
+
+/-- A result of `verify` or `admitDerivation`; an accepted one with its covers (`Proof.covers`). -/
+def derivationJson (n : ND.Proof String) : Except ND.Violation (ND.Concl String) → Json
+  | .ok c => Json.mkObj [("ok", Json.mkObj [("boundary", c.b), ("polarity", writePol c.p),
+      ("item", writeItem c.item), ("ids", toJson c.ids),
+      ("grounds", Json.arr (c.grounds.toArray.map groundJson)),
+      ("covers", Json.arr (n.covers.toArray.map fun (b, cs) =>
+        Json.mkObj [("boundary", b), ("cells", toJson cs)]))])]
+  | .error v => Json.mkObj [("error", violationName v)]
+
+/-- `verify` and `admitDerivation` of each derivation in each of its modes. -/
+def runDerivations (ds : Json) : Except String Json := do
+  let out ← (← fromJson? (α := Array Json) ds).mapM fun d => do
+    let env ← readEnv (← d.getObjVal? "env")
+    let n ← readProof (← d.getObjVal? "proof")
+    let modes ← (← d.getObjValAs? (List String) "modes").mapM readMode
+    return Json.arr (modes.toArray.map fun m =>
+      Json.mkObj [("verify", derivationJson n (ND.verify env m n)),
+        ("admit", derivationJson n (ND.admitDerivation env m n))])
+  return Json.mkObj [("derivations", Json.arr out)]
+
 def run (j : Json) : Except String Json := do
+  if let some ds := optField j "derivations" then
+    return ← runDerivations ds
   if let some ds := optField j "definitions" then
     return ← runDefinitions ds
   let (σ, Q) ← readState j
