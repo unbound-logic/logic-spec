@@ -760,9 +760,9 @@ theorem pi_mt5_base_change {Q : List (Item N)} (htrans : σ.alg.TransOn)
 /-- **MT-5 (2) for `pi σ Q`.** `piOn_mt5_or_elim` for the stratified program over `U(Σ, ∅)` and
 `U(Σ, Q)`, which holds `E` when it is closed, as `evalPi` checks. Queries are evaluated above `Σ`:
 when `E` lies in `U(Σ, ∅)`, the `∨E` instance on `B` exists only if `A ∨ C`, `A → E` and `C → E` lie
-there too (`hlowE`), as they always do for `Q = ∅`. Without that proviso the statement fails in this
-translation for an algebra in which `B ⊓ B` is not `B`; it is a limit of this proof, recorded with
-`audit-query-conservativity-cycles` in `docs/design-review.md`. -/
+there too (`hlowE`), as they always do for `Q = ∅`. `pi_mt5_or_elim_full` (`ULFormal.Pi.MT5Q`)
+drops that proviso for an algebra in which `B ⊓ B = B` and reflections are reflection items; without
+`B ⊓ B = B` the statement fails in this translation (`meetNotSelf_values`). -/
 theorem pi_mt5_or_elim {Q : List (Item N)} (htrans : σ.alg.TransOn) (hmeet : σ.alg.MeetBelow)
     (hin : σ.alg.MeetIn) (hbelow : σ.alg.CellsBelow) (hvalid : σ.alg.Valid)
     (hn : universeClosed σ [] = true) (hclosed : universeClosed σ Q = true)
