@@ -38,4 +38,36 @@ theorem afterRefine_collision :
     statusOf (wfs (pi afterRefine [])) 1 proxyReq.universal.canon = .collision := by
   decide +kernel
 
+/-- (2)–(5) for the admitted proxy, from `m1m2_sound`: every condition the check reads holds. -/
+theorem nonvacuous_m1m2_sound : M1M2Conditions lake' proxyReq :=
+  m1m2_sound (m1m2_of_verdict lake_admitted)
+
+/-- `lake'` refined by the proxy, then the fabricated `-FoundInLake7(swan_101)` (position 3)
+retracted and `+FoundInLake7(swan_101)`, `+TaggedOnTuesday(swan_101)` observed. -/
+def owed : State Nat :=
+  (((lake'.refine proxyReq).retract 3).observe ⟨1, .pos, subj 11 6, 5⟩).observe
+    ⟨1, .pos, subj 12 6, 6⟩
+
+theorem owed_downstream : Reach lake' owed :=
+  .tail (.tail (.tail (.tail (.refl _) (.refine _ _ (m1m2_of_verdict lake_admitted)))
+    (.retract _ _)) (.observe _ _)) (.observe _ _)
+
+set_option maxHeartbeats 4000000 in
+/-- In `owed` the refinement owes a revision on `swan_101`, the one handle it kept. -/
+theorem owed_obligations : refinementObligations owed = [(proxyReq, 6)] := by decide +kernel
+
+/-- (5) for `owed`, from `refinementObligations_iff`: the obligation on `swan_101` is a kept
+handle whose `δ` is `Live -` on `Swan`. -/
+theorem nonvacuous_refinement_obligation :
+    proxyReq ∈ owed.refinements ∧ 6 ∈ owed.alg.handles proxyReq.dst ∧
+      (wfsInterp (pi owed [])).tru (.live proxyReq.src .neg (proxyReq.inst 6)) := by
+  have hmem : (proxyReq, 6) ∈ refinementObligations owed := by
+    rw [owed_obligations]
+    exact List.mem_singleton_self _
+  cases hP : evalPi owed [] with
+  | error e => simp [refinementObligations, hP] at hmem
+  | ok P =>
+    obtain rfl := evalPi_ok hP
+    exact (refinementObligations_iff hP (wfsInterp_isWFM _)).mp hmem
+
 end ULFormal.Pi.Examples
