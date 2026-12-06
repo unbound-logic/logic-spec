@@ -342,6 +342,7 @@ function test_engine_reads_apply_a_pending_declare(): void {
   assert.throws(() => me.collapsesInForce(), refused);
   assert.throws(() => me.mentionedHandles(), refused);
   assert.throws(() => me.handleOutsideEveryDomain(P, []), refused);
+  assert.throws(() => me.theoremRefusal("X", "+", P, "t"), refused);
   assert.throws(() => me.isReflectionWellScopedAtStage(0, "X", P), refused);
   assert.throws(() => me.constraintKind("inc1"), refused);
   m.registerCover("X", ["C"], cover);
@@ -349,6 +350,7 @@ function test_engine_reads_apply_a_pending_declare(): void {
   assert.deepEqual(me.collapsesInForce().map((x) => x.id), ["col1"]);
   assert.equal(me.mentionedHandles().has("a"), true);
   assert.equal(me.handleOutsideEveryDomain(P, []), undefined);
+  assert.equal(me.theoremRefusal("X", "+", P, "t"), undefined);
   assert.equal(me.isReflectionWellScopedAtStage(0, "X", P), true);
 }
 

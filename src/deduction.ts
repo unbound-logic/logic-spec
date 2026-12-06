@@ -47,7 +47,8 @@ export type ProofViolation =
   | "stratification-violation"
   | "ex-falso-disallowed"
   | "mode-only-rule"
-  | "open-assumptions";
+  | "open-assumptions"
+  | "unrecordable-theorem";
 
 export type ProofNode =
   | {
@@ -1612,6 +1613,18 @@ export function admitVerifiedDerivation(
       reason: `The derivation names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ); it is verified but not admitted into Σ.`,
     };
   }
+  // Whatever recording a theorem refuses, such as B ⊩⁺ ⊥ from an observed +(A → ⊥) under
+  // UL-Minimal or an identifier already used, is verified but not admitted (core.md §3 item 12).
+  // Stryker disable next-line ArrayDeclaration: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
+  const covers = res.requiredCovers ?? [];
+  const refusal = engine.theoremRefusal(res.boundary, res.polarity, res.item, theoremId, res.requiredGrounds, covers);
+  if (refusal !== undefined) {
+    return {
+      ok: false,
+      violation: "unrecordable-theorem",
+      reason: `${refusal} The derivation is verified but not admitted into Σ.`,
+    };
+  }
   engine.recordTheorem(
     res.boundary,
     res.polarity,
@@ -1619,8 +1632,7 @@ export function admitVerifiedDerivation(
     theoremId,
     res.requiredBaseIds,
     res.requiredGrounds,
-    // Stryker disable next-line ArrayDeclaration: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
-    res.requiredCovers ?? [],
+    covers,
   );
   return res;
 }
