@@ -17,10 +17,11 @@
  * derivations from a pool, assembles a candidate and keeps it when `verifyDerivation` accepts it.
  * Some derivations are admitted as theorems (`admitVerifiedDerivation`), and later derivations may
  * cite what they supply. Then a named base observation may be retracted and its fact observed again
- * under a new identifier, a named cover withdrawn, and the opposite of a theorem's conclusion or of a
- * ground it requires observed. Every rule kind of `ProofNode` but
- * ex-falso-bottom has a template. Ex-falso-bottom lies outside UL-Core: `exFalsoRefused` builds a
- * derivation that uses it, which the checker verifies under UL-Intuitionistic and does not admit.
+ * under a new identifier, a named cover withdrawn (neither in a `monotoneOnly` state), and the
+ * opposite of a theorem's conclusion or of a ground it requires observed. Every rule kind of
+ * `ProofNode` but ex-falso-bottom has a template. Ex-falso-bottom lies outside UL-Core:
+ * `exFalsoRefused` builds a derivation that uses it, which the checker verifies under
+ * UL-Intuitionistic and does not admit.
  * `everyKindTheoremStates` admits one fixed derivation for each rule kind of UL-Core, each in a state
  * of its own, so that every kind is used whatever the number of random states.
  */
@@ -231,8 +232,8 @@ export function isInForce(state: TheoremState, t: TheoremRecord): boolean {
 }
 
 /** The theorem world with no observation and no theorem yet. */
-export function emptyTheoremState(): TheoremState {
-  const { boundaries, engine, covers } = theoremWorld();
+export function emptyTheoremState(options: EngineOptions = {}): TheoremState {
+  const { boundaries, engine, covers } = theoremWorld(options);
   return {
     boundaries,
     engine,
@@ -273,10 +274,15 @@ export function observeIn(state: TheoremState, boundary: string, polarity: Polar
   return baseId;
 }
 
-/** Admits `proof` as a theorem under a fresh identifier, if the checker accepts it. */
-export function admitIn(state: TheoremState, proof: ProofNode): TheoremRecord | undefined {
+/**
+ * Admits `proof` as a theorem under a fresh identifier, if the checker accepts it. `onAttempt`, if
+ * given, sees the candidate before admission and, through the function it returns, the result.
+ */
+export function admitIn(state: TheoremState, proof: ProofNode, onAttempt?: OnAttempt): TheoremRecord | undefined {
   const theoremId = freshIn(state, "t");
+  const admitted = onAttempt?.(state.engine, proof);
   const res = admitVerifiedDerivation(state.engine, proof, theoremId);
+  admitted?.(res);
   if (!res.ok) {
     return undefined;
   }
@@ -294,13 +300,28 @@ export function admitIn(state: TheoremState, proof: ProofNode): TheoremRecord | 
   return t;
 }
 
+/**
+ * A watcher of the candidate derivations of a random state, called with the engine before the
+ * checker sees each one, accepted or not; for a candidate about to be admitted, the function it
+ * returns is called with the result of `admitVerifiedDerivation`. It must leave the engine as it
+ * found it. The Lean comparison of MT-8a (test/formal/lean-pi.ts) reads the state here.
+ */
+export type OnAttempt = (engine: InquiryEngine, proof: ProofNode) => ((admitted: DerivationResult) => void) | undefined;
+
 export type TheoremStateOptions = {
   /** Whether derivations may use refl-intro and so admit reflections into Σ. */
   readonly reflections: boolean;
+  /** Sees every candidate derivation; the state built is the same with or without it. */
+  readonly onAttempt?: OnAttempt;
+  /**
+   * Whether the engine is `monotoneOnly`, so that the modes UL-Minimal and UL-Intuitionistic apply;
+   * such a state retracts and withdraws nothing.
+   */
+  readonly monotone?: boolean;
 };
 
 export function randomTheoremState(rng: Rng, options: TheoremStateOptions): TheoremState {
-  const state = emptyTheoremState();
+  const state = emptyTheoremState(options.monotone === true ? { monotoneOnly: true } : {});
   const { boundaries: bs, engine } = state;
   const bounds = proofBoundaries(bs);
   const freshId = (prefix: string): string => freshIn(state, prefix);
@@ -339,6 +360,7 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
 
   const pool: Fact[] = [];
   const attempt = (proof: ProofNode): Fact | undefined => {
+    options.onAttempt?.(engine, proof);
     const res = verifyDerivation(engine, proof);
     if (!res.ok) {
       return undefined;
@@ -581,7 +603,7 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
     if (fact === undefined) {
       return;
     }
-    admitIn(state, fact.proof);
+    admitIn(state, fact.proof, options.onAttempt);
   };
 
   const kinds = RULE_KINDS.filter((k) => k !== "ex-falso-bottom" && (options.reflections || k !== "refl-intro"));
@@ -597,7 +619,7 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
     if (options.reflections && rng.bool(0.5)) {
       const reflection = pickFact(pool.filter((x) => x.proof.kind === "refl-intro"));
       if (reflection !== undefined) {
-        admitIn(state, reflection.proof);
+        admitIn(state, reflection.proof, options.onAttempt);
       }
     }
     liveGrounds();
@@ -605,7 +627,7 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
 
   // Retract a named base observation, sometimes observing its fact again under a new identifier.
   const named = state.theorems.flatMap((t) => t.requiredBaseIds).filter((id) => state.current.has(id));
-  if (rng.bool(0.4)) {
+  if (!engine.monotoneOnly && rng.bool(0.4)) {
     const baseId = named.length > 0 && rng.bool(0.8) ? rng.pick(named) : rng.pick(state.observed).baseId;
     const o = state.observed.find((x) => x.baseId === baseId);
     if (o !== undefined && state.current.has(baseId) && engine.retract(baseId)) {
@@ -616,7 +638,7 @@ export function randomTheoremState(rng: Rng, options: TheoremStateOptions): Theo
     }
   }
   // Withdraw a cover, preferably one a theorem names.
-  if (rng.bool(0.3)) {
+  if (!engine.monotoneOnly && rng.bool(0.3)) {
     const namedCovers = [...state.covers].filter(([, c]) =>
       state.theorems.some((t) => t.requiredCovers.some((n) => n.boundary === c.boundary && n.cells.join() === [...c.cells].sort().join())),
     );

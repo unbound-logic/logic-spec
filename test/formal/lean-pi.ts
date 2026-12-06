@@ -131,6 +131,28 @@
  * acceptance occur at least 50 times in 1,500 random systems (scaled by UL_FUZZ_MULTIPLIER) and at
  * least a fifth of them are accepted.
  *
+ * The derivations suite compares the proof checker model of MT-8a in formal/ULFormal/ND/Check.lean
+ * (`verify`, `admit`) with the kernel's `verifyDerivation` and `admitVerifiedDerivation`. Each
+ * derivation goes to `pieval` with its `Env`, the kernel's answers on the names it uses: the
+ * declared boundaries, refinement and meets, closed under known meets; the witnessed covers; the
+ * admissible handles, native relations, handles of the domains and handles of Σ; the Live grounds of
+ * the snapshot the kernel takes; the value of each reflection by the kernel's refl-intro; monotoneOnly
+ * and No-Gluts. The derivations are every candidate that `randomTheoremState` builds in a monotone
+ * state, accepted or refused (its `onAttempt` hook); one mutation of each accepted one that is not a
+ * bare live-ground (the polarity of a ground, another boundary, a reused assumption identifier, a
+ * dropped constraint proof, a cell outside the cover, ex falso on it, a reflection on a stage not yet
+ * reached, a variable that is a handle of Σ); the reproductions R1 to R6 of the review of MT-8a; and an
+ * open assumption.
+ * In each of the three modes Lean's verdict must be the kernel's: the same refusal, or the same
+ * boundary, polarity and item (as an α-class) with the same base identifiers, grounds and covers (as
+ * sets). Each admission the kernel makes, in the random states (UL-Core) and in the reproductions,
+ * must be Lean's, the refusal of a closed +⊥ that `recordTheorem` would refuse included
+ * (`unrecordable-theorem`). A kernel exception,
+ * and the known difference on a variable that a quantified item binds by name (the kernel's freshness
+ * test counts it, the model's locally nameless items have no such name), are skipped and counted.
+ * Unless a seed is replayed, every rule kind occurs in some derivation the kernel accepts and concludes
+ * some it refuses.
+ *
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
  * UL_FUZZ_SEED act as in test/differential.test.ts. Exits with 1 at the first disagreement.
@@ -138,9 +160,23 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { BOT_BOUNDARY, type BoundarySystem } from "../../src/boundary.ts";
-import type { Authority, LocalStatus, M1RefinementRequest } from "../../src/engine.ts";
-import { checkRecursiveDefinitionSystem, itemKey, type Item, type Polarity } from "../../src/syntax.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../../src/boundary.ts";
+import { admitVerifiedDerivation, verifyDerivation, type DeductionMode, type DerivationResult, type ProofNode } from "../../src/deduction.ts";
+import { InquiryEngine, type Authority, type LocalStatus, type M1RefinementRequest } from "../../src/engine.ts";
+import {
+  and,
+  atom,
+  bottom,
+  checkRecursiveDefinitionSystem,
+  collectBoundaryRefs,
+  collectHandles,
+  flip,
+  implies,
+  itemKey,
+  refl,
+  type Item,
+  type Polarity,
+} from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
   QUERY_CONSERVATIVITY_SEEDS,
@@ -157,8 +193,11 @@ import {
   crossingTheoremStates,
   isChained,
   isInForce,
+  proofKinds,
   randomTheoremState,
+  RULE_KINDS,
   type ObservationRecord,
+  type OnAttempt,
   type TheoremRecord,
   type TheoremState,
 } from "../random-derivations.ts";
@@ -1282,6 +1321,578 @@ function definitionSuite(exe: string): { readonly tally: DefinitionTally; readon
   return { tally, replay };
 }
 
+// ---------------------------------------------------------------- derivations (MT-8a)
+
+const MODES: readonly DeductionMode[] = ["UL-Core", "UL-Minimal", "UL-Intuitionistic"];
+const DERIVATION_STATES = 12;
+
+type LeanJudgment = {
+  readonly boundary: string;
+  readonly polarity: Polarity;
+  readonly item: unknown;
+  readonly ids: readonly string[];
+  readonly grounds: readonly { readonly boundary: string; readonly polarity: Polarity; readonly item: unknown }[];
+  readonly covers: readonly { readonly boundary: string; readonly cells: readonly string[] }[];
+};
+type LeanVerdict = { readonly ok: LeanJudgment } | { readonly error: string };
+type LeanModes = readonly { readonly verify: LeanVerdict; readonly admit: LeanVerdict }[];
+
+/** A derivation to compare: its `Env`, the kernel's verdict in each mode and, when the kernel was asked to admit it, the admission. */
+type DerivationCase = {
+  readonly ctx: string;
+  readonly proof: ProofNode;
+  readonly env: Record<string, unknown>;
+  readonly verify: readonly unknown[];
+  admit?: { readonly mode: number; readonly verdict: unknown };
+};
+
+type DerivationTally = {
+  states: number;
+  candidates: number;
+  mutations: number;
+  fixed: number;
+  verdicts: number;
+  admissions: number;
+  byKind: Map<string, { accepted: number; refused: number }>;
+  violations: Map<string, number>;
+  skipped: Map<string, number>;
+};
+
+function skipDerivation(tally: DerivationTally, reason: string): void {
+  tally.skipped.set(reason, (tally.skipped.get(reason) ?? 0) + 1);
+}
+
+const sortedSet = (xs: readonly string[]): string[] => [...new Set(xs)].sort();
+const coverKey = (b: string, cells: readonly string[]): string => JSON.stringify([b, ...sortedSet(cells)]);
+
+/** The kernel's result in the terms Lean reports it: items as α-classes, base identifiers, grounds and covers as sets. */
+function kernelView(res: DerivationResult): unknown {
+  if (!res.ok) {
+    return { error: res.violation };
+  }
+  return {
+    ok: {
+      boundary: res.boundary,
+      polarity: res.polarity,
+      item: alphaKey(res.item),
+      ids: sortedSet(res.requiredBaseIds),
+      grounds: sortedSet(res.requiredGrounds.map((g) => JSON.stringify([g.boundary, g.polarity, alphaKey(g.item)]))),
+      covers: sortedSet((res.requiredCovers ?? []).map((c) => coverKey(c.boundary, c.cells))),
+    },
+  };
+}
+
+function leanView(v: LeanVerdict): unknown {
+  if ("error" in v) {
+    return { error: v.error };
+  }
+  const j = v.ok;
+  return {
+    ok: {
+      boundary: j.boundary,
+      polarity: j.polarity,
+      item: lnKey(j.item),
+      ids: sortedSet(j.ids),
+      grounds: sortedSet(j.grounds.map((g) => JSON.stringify([g.boundary, g.polarity, lnKey(g.item)]))),
+      covers: sortedSet(j.covers.map((c) => coverKey(c.boundary, c.cells))),
+    },
+  };
+}
+
+/** The kernel's verdict, or the message of the exception it throws. */
+function kernelRun(run: () => DerivationResult): unknown {
+  try {
+    return kernelView(run());
+  } catch (e) {
+    return { throws: (e as Error).message };
+  }
+}
+
+/** Every node of a derivation, depth first. */
+function nodesOf(proof: ProofNode): ProofNode[] {
+  const out: ProofNode[] = [];
+  const kinds = new Set<string>(RULE_KINDS);
+  const visit = (n: ProofNode): void => {
+    out.push(n);
+    for (const v of Object.values(n)) {
+      if (Array.isArray(v)) {
+        for (const el of v) {
+          visit((el as { readonly proof: ProofNode }).proof);
+        }
+      } else if (v !== null && typeof v === "object" && kinds.has((v as { readonly kind?: string }).kind ?? "")) {
+        visit(v as ProofNode);
+      }
+    }
+  };
+  visit(proof);
+  return out;
+}
+
+/** The items a node names. */
+function nodeItems(n: ProofNode): Item[] {
+  switch (n.kind) {
+    case "live-ground":
+    case "cover-glue":
+      return [n.item];
+    case "implies-intro":
+      return [n.antecedent];
+    case "or-intro":
+      return [n.other];
+    case "or-cover-intro":
+      return [n.left, n.right];
+    case "forall-intro":
+    case "exists-intro":
+      return [n.templateBody, ...(n.domainConstraint === undefined ? [] : [n.domainConstraint])];
+    case "refl-intro":
+      return [n.reflItem];
+    case "ex-falso-bottom":
+      return [n.target];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The `Env` of `ULFormal.ND.Check` for `proof` on the engine's current state, from the kernel's own
+ * answers, on the names the proof uses: its boundaries closed under known meets, its handles, terms
+ * and variables, and its relations. The live grounds come from the snapshot `verifyDerivation` takes,
+ * and the value of each reflection from the kernel's `refl-intro` on it.
+ */
+function derivationEnv(engine: InquiryEngine, proof: ProofNode): Record<string, unknown> {
+  const bs = engine.boundaries;
+  const nodes = nodesOf(proof);
+  const names = new Set<string>();
+  const relations = new Set<string>();
+  const bounds = new Set<string>();
+  for (const item of nodes.flatMap(nodeItems)) {
+    collectHandles(item).forEach((h) => names.add(h));
+    collectBoundaryRefs(item).forEach((b) => bounds.add(b));
+    relationsOf(item, relations);
+  }
+  for (const n of nodes) {
+    const fields = n as unknown as Record<string, unknown>;
+    for (const k of ["boundary", "toBoundary", "domain"]) {
+      const v = fields[k];
+      if (typeof v === "string") bounds.add(v);
+    }
+    for (const k of ["term", "witnessTerm", "eigenvar", "witnessVar"]) {
+      const v = fields[k];
+      if (typeof v === "string") names.add(v);
+    }
+    if (n.kind === "or-cover-intro" || n.kind === "cover-glue") {
+      n.cellProofs.forEach((cp) => bounds.add(cp.cell));
+    }
+  }
+  const declared = (b: string): boolean => {
+    if (b === BOT_BOUNDARY) return false;
+    try {
+      return bs.refines(b, b);
+    } catch {
+      return false;
+    }
+  };
+  for (let grew = true; grew; ) {
+    grew = false;
+    const ds = [...bounds].filter(declared);
+    for (const a of ds) {
+      for (const b of ds) {
+        const meet = meetOf(bs, a, b).meet;
+        if (meet !== undefined && !bounds.has(meet)) {
+          bounds.add(meet);
+          grew = true;
+        }
+      }
+    }
+  }
+  const ds = [...bounds].filter(declared).sort();
+  const holds = (f: () => boolean): boolean => {
+    try {
+      return f();
+    } catch {
+      return false;
+    }
+  };
+  const pairs = (xs: readonly string[], ys: readonly string[], f: (x: string, y: string) => boolean): string[][] =>
+    xs.flatMap((x) => ys.filter((y) => holds(() => f(x, y))).map((y) => [x, y]));
+  const meets = ds.flatMap((a) =>
+    ds.map((b) => {
+      const m = meetOf(bs, a, b);
+      if (m.kind === "overlap") return m.meet === BOT_BOUNDARY ? { left: a, right: b, kind: "disjoint" } : m;
+      // An ambiguous meet makes the kernel throw when a rule reads it; one no rule reads is never asked.
+      return m.kind === "ambiguous" ? { left: a, right: b, kind: "unknown" } : m;
+    }),
+  );
+  const covers = nodes.flatMap((n) => (n.kind === "or-cover-intro" || n.kind === "cover-glue" ? [{ boundary: n.boundary, cells: n.cellProofs.map((cp) => cp.cell) }] : []));
+  const liveNodes = nodes.flatMap((n) => (n.kind === "live-ground" ? [n] : []));
+  const snapshot = engine.evaluate(liveNodes.map((n) => n.item));
+  const live = liveNodes.flatMap((n) => {
+    if (!declared(n.boundary)) return [];
+    const entries = snapshot.liveGrounds(n.boundary, n.polarity, n.item);
+    if (entries.length === 0) return [];
+    const bases = entries.flatMap((e) => (e.provenance.kind === "base" ? [e.provenance.baseId] : []));
+    return [{ boundary: n.boundary, polarity: n.polarity, item: n.item, bases }];
+  });
+  const probe = bs.nonEmptyBoundaries().find((b) => b !== TOP_BOUNDARY && declared(b)) ?? TOP_BOUNDARY;
+  const reflections = nodes.flatMap((n) => {
+    if (n.kind !== "refl-intro") return [];
+    const res = verifyDerivation(engine, { kind: "refl-intro", boundary: probe, reflItem: n.reflItem });
+    const value = res.ok ? res.polarity : res.violation === "ground-not-live" ? "undetermined" : { refused: res.violation };
+    return [{ item: n.reflItem, value }];
+  });
+  const dom = new Set(bs.handlesOf(TOP_BOUNDARY).map((h) => h.id));
+  const mentioned = engine.mentionedHandles();
+  const hs = [...names].sort();
+  return {
+    declared: ds,
+    refines: pairs(ds, ds, (a, b) => bs.refines(a, b)),
+    meets,
+    witnessed: covers.filter((c) => holds(() => bs.isWitnessedCover(c.boundary, c.cells))),
+    admissible: pairs(ds, hs, (d, h) => bs.isAdmissibleHandle(d, h)),
+    native: pairs(ds, [...relations].sort(), (b, r) => bs.hasNativeRelation(b, r)),
+    handles: hs.filter((h) => dom.has(h)),
+    stateHandles: hs.filter((h) => mentioned.has(h)),
+    live,
+    reflections,
+    monotone: engine.monotoneOnly,
+    collisionFree: snapshot.isCollisionFree(),
+  };
+}
+
+/** The case of `proof` on the engine's state: its `Env` and the kernel's verdict in every mode. */
+function derivationCase(engine: InquiryEngine, proof: ProofNode, ctx: string): DerivationCase | string {
+  try {
+    const env = derivationEnv(engine, proof);
+    return { ctx, proof, env, verify: MODES.map((mode) => kernelRun(() => verifyDerivation(engine, proof, mode))) };
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+/** The mutation that changes a derivation's last rule itself, for the kinds that have one. */
+const ROOT_MUTATION: Partial<Record<ProofNode["kind"], number>> = {
+  "or-cover-intro": 4,
+  "cover-glue": 4,
+  "refl-intro": 6,
+  "forall-intro": 7,
+  "exists-elim": 7,
+};
+
+/**
+ * One mutation of an accepted derivation: the one that changes its last rule, if its kind has one,
+ * else the `k`th kind that applies to it, if any. `handle` is a handle of Σ.
+ */
+function mutate(proof: ProofNode, res: Extract<DerivationResult, { ok: true }>, k: number, bounds: readonly string[], handle: string, stage: number): ProofNode | undefined {
+  const first = ROOT_MUTATION[proof.kind];
+  for (let j = 0; j < 8; j++) {
+    const copy = structuredClone(proof) as ProofNode;
+    const nodes = nodesOf(copy);
+    switch (first !== undefined && j === 0 ? first : (k + j) % 8) {
+      case 0: {
+        // The polarity of a cited ground.
+        const g = nodes.find((n): n is Extract<ProofNode, { kind: "live-ground" }> => n.kind === "live-ground");
+        if (g === undefined) break;
+        (g as { polarity: Polarity }).polarity = g.polarity === "+" ? "-" : "+";
+        return copy;
+      }
+      case 1: {
+        // Another boundary for the conclusion's rule, or a weakening to a boundary that may not refine it.
+        const other = bounds.find((b) => b !== res.boundary) ?? res.boundary;
+        if ("boundary" in copy) {
+          (copy as { boundary: string }).boundary = other;
+          return copy;
+        }
+        return { kind: "weaken-boundary", proof: copy, toBoundary: other };
+      }
+      case 2: {
+        // An assumption identifier reused under an outer →I that already binds it.
+        const intro = nodes.find(
+          (n): n is Extract<ProofNode, { kind: "implies-intro" | "or-elim" | "exists-elim" }> =>
+            n.kind === "implies-intro" || n.kind === "or-elim" || n.kind === "exists-elim",
+        );
+        if (intro === undefined) break;
+        const id = intro.kind === "or-elim" ? intro.leftAssumpId : intro.assumptionId;
+        return { kind: "implies-intro", boundary: res.boundary, assumptionId: id, antecedent: atom("P"), body: copy };
+      }
+      case 3: {
+        // A dropped constraint proof.
+        const n = nodes.find((x) => (x.kind === "forall-elim" || x.kind === "exists-intro") && x.constraintProof !== undefined);
+        if (n === undefined) break;
+        delete (n as { constraintProof?: ProofNode }).constraintProof;
+        return copy;
+      }
+      case 4: {
+        // A cell replaced by a boundary outside the cover.
+        const n = nodes.find((x) => x.kind === "or-cover-intro" || x.kind === "cover-glue");
+        if (n === undefined || n.kind !== "or-cover-intro" && n.kind !== "cover-glue") break;
+        const cell = bounds.find((b) => !n.cellProofs.some((cp) => cp.cell === b));
+        if (cell === undefined) break;
+        (n.cellProofs[0] as { cell: string }).cell = cell;
+        return copy;
+      }
+      case 5:
+        // Ex falso on it.
+        return { kind: "ex-falso-bottom", bottomProof: copy, target: atom("Z") };
+      case 6: {
+        // A reflection on a stage not yet reached.
+        const n = nodes.find((x): x is Extract<ProofNode, { kind: "refl-intro" }> => x.kind === "refl-intro");
+        if (n === undefined || n.reflItem.kind !== "refl") break;
+        (n.reflItem as { targetStage?: number }).targetStage = stage;
+        return copy;
+      }
+      default: {
+        // An eigenvariable or a witness variable that is a handle of Σ.
+        const n = nodes.find((x) => x.kind === "forall-intro" || x.kind === "exists-elim");
+        if (n === undefined) break;
+        if (n.kind === "forall-intro") (n as { eigenvar: string }).eigenvar = handle;
+        else (n as { witnessVar: string }).witnessVar = handle;
+        return copy;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The variables of the quantifiers of `item`, at any depth. */
+function boundNames(item: Item, out: Set<string>): void {
+  switch (item.kind) {
+    case "forall":
+    case "exists":
+      out.add(item.variable);
+      boundNames(item.body, out);
+      if (item.domainConstraint !== undefined) boundNames(item.domainConstraint, out);
+      break;
+    case "flip":
+      boundNames(item.inner, out);
+      break;
+    case "and":
+    case "or":
+      boundNames(item.left, out);
+      boundNames(item.right, out);
+      break;
+    case "implies":
+      boundNames(item.antecedent, out);
+      boundNames(item.consequent, out);
+      break;
+    case "refl":
+      boundNames(item.targetItem, out);
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * Whether a disagreement is the known one on freshness: the kernel's test of ∀I and ∃E counts the
+ * names a quantified item binds (`collectAllIdentifiers`), the model's only its free handles.
+ */
+function boundNameFreshness(c: DerivationCase): boolean {
+  const vars = nodesOf(c.proof).flatMap((n) => (n.kind === "forall-intro" ? [n.eigenvar] : n.kind === "exists-elim" ? [n.witnessVar] : []));
+  const bound = new Set<string>();
+  nodesOf(c.proof).flatMap(nodeItems).forEach((item) => boundNames(item, bound));
+  return vars.some((v) => bound.has(v));
+}
+
+/** Runs `pieval` on the cases and compares each verdict and admission with the kernel's. */
+function compareDerivations(exe: string, cases: readonly DerivationCase[], tally: DerivationTally): void {
+  if (cases.length === 0) return;
+  const input = JSON.stringify({ derivations: cases.map((c) => ({ env: c.env, proof: c.proof, modes: MODES })) });
+  const run = spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (run.error !== undefined) throw run.error;
+  assert.equal(run.status, 0, `${cases[0]?.ctx} pieval exits with 0 on the derivations (stderr: ${run.stderr.trim()})`);
+  const out = (JSON.parse(run.stdout) as { derivations: LeanModes[] }).derivations;
+  assert.equal(out.length, cases.length, "pieval gives one result per derivation");
+  cases.forEach((c, i) => {
+    const lean = out[i] as LeanModes;
+    const countsOf = (kind: string): { accepted: number; refused: number } => {
+      const counts = tally.byKind.get(kind) ?? { accepted: 0, refused: 0 };
+      tally.byKind.set(kind, counts);
+      return counts;
+    };
+    MODES.forEach((mode, m) => {
+      const kernel = c.verify[m] as { throws?: string; error?: string; ok?: unknown };
+      if (kernel.throws !== undefined) {
+        skipDerivation(tally, "kernel exception");
+        return;
+      }
+      const leanV = leanView((lean[m] as { verify: LeanVerdict }).verify);
+      if (JSON.stringify(leanV) !== JSON.stringify(kernel) && (kernel.error === "eigenvariable-not-fresh" || (leanV as { error?: string }).error === "eigenvariable-not-fresh") && boundNameFreshness(c)) {
+        skipDerivation(tally, "bound-name freshness");
+        return;
+      }
+      assert.deepEqual(leanV, kernel, `${c.ctx} [${mode}] the checker model gives the kernel's verdict on ${JSON.stringify(c.proof)}`);
+      tally.verdicts += 1;
+      if (kernel.ok !== undefined) {
+        // An assumption concludes no closed derivation; it is accepted inside one.
+        for (const kind of proofKinds(c.proof)) countsOf(kind).accepted += 1;
+      } else {
+        countsOf(c.proof.kind).refused += 1;
+        tally.violations.set(kernel.error as string, (tally.violations.get(kernel.error as string) ?? 0) + 1);
+      }
+    });
+    if (c.admit !== undefined) {
+      const kernel = c.admit.verdict as { throws?: string };
+      assert.equal(kernel.throws, undefined, `${c.ctx} [${MODES[c.admit.mode]}] admission refuses rather than throws`);
+      const leanA = leanView((lean[c.admit.mode] as { admit: LeanVerdict }).admit);
+      assert.deepEqual(leanA, kernel, `${c.ctx} [${MODES[c.admit.mode]}] the checker model admits as the kernel does ${JSON.stringify(c.proof)}`);
+      tally.admissions += 1;
+    }
+  });
+}
+
+/**
+ * The reproductions R1 to R6 of the review of MT-8a: each derivation on a state of its own, and the admissions it reports.
+ * Then an open assumption, the one way an assumption concludes a derivation.
+ */
+function mt8aCases(): { readonly label: string; readonly build: () => InquiryEngine; readonly proof: ProofNode; readonly admit?: DeductionMode }[] {
+  const s = atom("S");
+  const p = atom("P");
+  const q = atom("Q");
+  const z = atom("MoonIsCheese");
+  const bot = bottom();
+  const world = (...names: string[]): BoundarySystem => {
+    const bs = new BoundarySystem();
+    names.forEach((n) => bs.defineBoundary(n));
+    return bs;
+  };
+  const r1 = (): InquiryEngine => {
+    const e = new InquiryEngine(world("B"));
+    e.observePositive("B", p, "w_p");
+    e.observePositive("B", implies(p, q), "w_pq");
+    e.observeNegative("B", s, "w_s");
+    e.retract("w_p");
+    e.observePositive("B", p, "w_p2");
+    return e;
+  };
+  const r2 = (): InquiryEngine => {
+    const bs = world("L", "M", "N");
+    bs.declareDisjoint("L", "M");
+    const e = new InquiryEngine(bs, { monotoneOnly: true });
+    e.observePositive("L", p, "w_p");
+    e.observePositive("M", implies(p, q), "w_pq");
+    e.observePositive("N", implies(p, q), "w_pq_n");
+    return e;
+  };
+  const cut = (b2: string): ProofNode => ({
+    kind: "implies-elim",
+    premise: { kind: "live-ground", boundary: "L", polarity: "+", item: p },
+    conditional: { kind: "live-ground", boundary: b2, polarity: "+", item: implies(p, q) },
+  });
+  const r3 = (withP: boolean) => (): InquiryEngine => {
+    const e = new InquiryEngine(world("B"), { monotoneOnly: true });
+    e.observePositive("B", s, "w_s");
+    e.observePositive("B", atom("Tick"), "w_t");
+    if (withP) e.observePositive("B", p, "w_p");
+    return e;
+  };
+  const rNo = refl(0, "B", "+", s, 0);
+  const rYes = refl(0, "B", "+", s, 1);
+  const r4 = (withNeg: boolean) => (): InquiryEngine => {
+    const e = new InquiryEngine(world("B"), { monotoneOnly: true });
+    e.observePositive("B", s, "w_s");
+    if (withNeg) e.observeNegative("B", p, "w_np");
+    return e;
+  };
+  const assumeH: ProofNode = { kind: "assume", assumptionId: "h", boundary: "B" };
+  const r5 = (): InquiryEngine => {
+    const e = new InquiryEngine(world("B"), { monotoneOnly: true });
+    e.observePositive("B", implies(implies(s, s), bot), "w_k");
+    return e;
+  };
+  const taut: ProofNode = { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: s, body: { kind: "assume", assumptionId: "a", boundary: "B" } };
+  const closedBot: ProofNode = { kind: "implies-elim", premise: taut, conditional: { kind: "live-ground", boundary: "B", polarity: "+", item: implies(implies(s, s), bot) } };
+  const boom: ProofNode = { kind: "ex-falso-bottom", bottomProof: closedBot, target: z };
+  const r5b = (admitted: boolean) => (): InquiryEngine => {
+    const e = new InquiryEngine(world("B"), { monotoneOnly: true });
+    e.observeNegative("B", implies(s, s), "w_n");
+    if (admitted) admitVerifiedDerivation(e, taut, "t_taut", "UL-Minimal");
+    return e;
+  };
+  const r6 = (): InquiryEngine => new InquiryEngine(world("B"), { monotoneOnly: true });
+  const efq: ProofNode = { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: bot, body: { kind: "ex-falso-bottom", bottomProof: { kind: "assume", assumptionId: "a", boundary: "B" }, target: z } };
+  return [
+    { label: "R1 a Live ground of a state that is not monotone", build: r1, proof: { kind: "live-ground", boundary: "B", polarity: "+", item: q } },
+    { label: "R2 Cut across disjoint L, M", build: r2, proof: cut("M") },
+    { label: "R2 Cut across L, N of unknown overlap", build: r2, proof: cut("N") },
+    { label: "R3 R ∨ ~R, R decided -", build: r3(false), proof: { kind: "or-intro", side: "right", other: rNo, witness: { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: rNo } } } },
+    { label: "R3 R ∨ ~R, R decided +", build: r3(false), proof: { kind: "or-intro", side: "left", other: flip(rYes), witness: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
+    { label: "R3 ((R → ⊥) → ⊥) → R", build: r3(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: implies(implies(rYes, bot), bot), body: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
+    { label: "R3 P ∨ ~P from a Live +P", build: r3(true), proof: { kind: "or-intro", side: "left", other: flip(p), witness: { kind: "live-ground", boundary: "B", polarity: "+", item: p } } },
+    { label: "R4 ~P → ~P", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "flip-elim", inner: assumeH } } } },
+    { label: "R4 ~P → ~(P ∧ Q) attempt", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "and-elim", side: "left", pair: { kind: "flip-elim", inner: assumeH } } } } },
+    { label: "R4 ~(P ∧ Q) from -(P ∧ Q)", build: r4(true), proof: { kind: "flip-intro", inner: { kind: "live-ground", boundary: "B", polarity: "-", item: and(p, q) } } },
+    { label: "R5 closed +⊥", build: r5, proof: closedBot, admit: "UL-Minimal" },
+    { label: "R5 ⊥E on the closed +⊥", build: r5, proof: boom, admit: "UL-Intuitionistic" },
+    { label: "R5 +(S → S) beside -(S → S)", build: r5b(false), proof: taut, admit: "UL-Minimal" },
+    { label: "R5 after admitting +(S → S)", build: r5b(true), proof: taut },
+    { label: "R6 ⊥ → Z by ⊥E", build: r6, proof: efq, admit: "UL-Intuitionistic" },
+    { label: "R6 ⊥ → Z in UL-Minimal", build: r6, proof: efq, admit: "UL-Minimal" },
+    { label: "an open assumption", build: r6, proof: assumeH },
+  ];
+}
+
+function derivationSuite(exe: string): { readonly tally: DerivationTally; readonly replay: boolean } {
+  const tally: DerivationTally = {
+    states: 0,
+    candidates: 0,
+    mutations: 0,
+    fixed: 0,
+    verdicts: 0,
+    admissions: 0,
+    byKind: new Map(),
+    violations: new Map(),
+    skipped: new Map(),
+  };
+  const fixed: DerivationCase[] = [];
+  for (const { label, build, proof, admit } of mt8aCases()) {
+    const c = derivationCase(build(), proof, `[${label}]`);
+    assert.ok(typeof c !== "string", `[${label}] the kernel answers every question of the Env (${c as string})`);
+    if (admit !== undefined) {
+      const engine = build();
+      c.admit = { mode: MODES.indexOf(admit), verdict: kernelRun(() => admitVerifiedDerivation(engine, proof, "t_case", admit)) };
+    }
+    fixed.push(c);
+  }
+  tally.fixed = fixed.length;
+  compareDerivations(exe, fixed, tally);
+  const { seeds, replay } = suiteSeeds(48, DERIVATION_STATES);
+  for (const seed of seeds) {
+    const ctx = `[derivations seed=${seed}; replay with UL_FUZZ_SEED=${seed}]`;
+    const cases: DerivationCase[] = [];
+    let serial = 0;
+    const onAttempt: OnAttempt = (engine, proof) => {
+      const c = derivationCase(engine, proof, `${ctx} candidate ${serial++}`);
+      if (typeof c === "string") {
+        skipDerivation(tally, "kernel exception");
+        return undefined;
+      }
+      cases.push(c);
+      tally.candidates += 1;
+      // A bare live-ground has one mutation, its polarity, which the candidates of liveGrounds already try.
+      const core = c.verify[0] as { ok?: unknown };
+      if (core.ok !== undefined && proof.kind !== "live-ground") {
+        const res = verifyDerivation(engine, proof);
+        const bounds = engine.boundaries.nonEmptyBoundaries().filter((b) => b !== TOP_BOUNDARY);
+        const handle = [...engine.mentionedHandles()].sort()[0] ?? "h1";
+        const mutant = res.ok ? mutate(proof, res, serial, bounds, handle, engine.stage) : undefined;
+        if (mutant !== undefined) {
+          const m = derivationCase(engine, mutant, `${ctx} mutation of candidate ${serial - 1}`);
+          if (typeof m !== "string") {
+            cases.push(m);
+            tally.mutations += 1;
+          }
+        }
+      }
+      return (admitted) => {
+        c.admit = { mode: 0, verdict: kernelView(admitted) };
+      };
+    };
+    randomTheoremState(new Rng(seed), { reflections: true, monotone: true, onAttempt });
+    tally.states += 1;
+    compareDerivations(exe, cases, tally);
+  }
+  return { tally, replay };
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -1358,6 +1969,10 @@ function main(): void {
   const definitions = definitionSuite(exe);
   replay ||= definitions.replay;
   const df = definitions.tally;
+  // Derivations of the proof checker, against the kernel alone (MT-8a).
+  const derivations = derivationSuite(exe);
+  replay ||= derivations.replay;
+  const dv = derivations.tally;
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
   // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
   // compared.
@@ -1382,6 +1997,8 @@ function main(): void {
       assert.ok((df.results.get(key) ?? 0) >= least, `at least ${least} random definition systems give ${key} (${df.results.get(key) ?? 0})`);
     }
     assert.ok(5 * (df.results.get("accepted") ?? 0) >= df.systems, `at least a fifth of the random definition systems are accepted`);
+    const unreached = RULE_KINDS.filter((k) => (dv.byKind.get(k)?.accepted ?? 0) === 0 || (dv.byKind.get(k)?.refused ?? 0) === 0);
+    assert.deepEqual(unreached, [], "every rule kind of the proof checker occurs in some derivation the kernel accepts and concludes some it refuses");
     assert.ok(th.reobserved > 1 && th.withdrawn > 1, `some random state retracts a named base and observes its fact again (${th.reobserved - 1}), and some withdraws a named cover (${th.withdrawn - 1})`);
   }
   const line = (t: Tally, n: number): string => {
@@ -1421,6 +2038,13 @@ function main(): void {
   console.log(
     `lean-pi: definitions: the named systems and ${df.systems} random ones get the kernel's result from the formation check (${results.join(", ")}); ` +
       `definitions per system: ${perCount.join(", ")}; ${df.withReflection} hold a reflection, ${df.withConstraint} a domain constraint, ${df.withCycle} a cycle`,
+  );
+  const refusals = [...dv.violations].sort(([a], [b]) => (a < b ? -1 : 1)).map(([v, k]) => `${k} ${v}`);
+  const dvSkipped = [...dv.skipped].map(([reason, k]) => `${k} ${reason}`);
+  console.log(
+    `lean-pi: derivations: the checker model gives the kernel's verdict in the three modes on ${dv.candidates} candidates of ${dv.states} states, ` +
+      `${dv.mutations} mutations and ${dv.fixed} fixed cases (R1–R6, an open assumption): ${dv.verdicts} verdicts (refusals: ${refusals.join(", ")}), and admits as it does ${dv.admissions} times; ` +
+      `skipped: ${dvSkipped.length === 0 ? "none" : dvSkipped.join(", ")}`,
   );
 }
 
