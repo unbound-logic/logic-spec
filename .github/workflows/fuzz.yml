@@ -1,8 +1,9 @@
 name: fuzz
 
 # Long property-based fuzzing runs of test/property-fuzz.test.ts, of the kernel-oracle differential
-# suites of test/differential.test.ts and of the MT-6 property tests of test/mt6-retraction.test.ts,
-# started by hand.
+# suites of test/differential.test.ts, of the MT-6 property tests of test/mt6-retraction.test.ts, of
+# the chained-theorem tests of test/theorem-chained.test.ts and of the MT-7 non-erasure tests of
+# test/mt7-non-erasure.test.ts, started by hand.
 
 on:
   workflow_dispatch:
@@ -30,7 +31,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: node --test test/property-fuzz.test.ts test/differential.test.ts test/mt6-retraction.test.ts
+      - run: node --test test/property-fuzz.test.ts test/differential.test.ts test/mt6-retraction.test.ts test/theorem-chained.test.ts test/mt7-non-erasure.test.ts
         env:
           UL_FUZZ_MULTIPLIER: ${{ inputs.multiplier }}
           UL_FUZZ_SEED: ${{ inputs.seed }}
