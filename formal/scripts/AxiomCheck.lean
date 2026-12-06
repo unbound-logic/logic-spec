@@ -330,6 +330,12 @@ open ULFormal.ND in
 -- MT-8a, the proof checker: every derivation it accepts is one of its rules.
 #check_axioms check_derives_cells check_derives verify_derives
 
+open ULFormal.ND in
+-- MT-8a for the checker: soundness for bilateral Kripke models, and the countermodels.
+#check_axioms forces_mono derives_sound check_sound verify_sound safe_forces M₁_forces
+  chk_mt8a_no_lem chk_mt8a_no_dne chk_mt8a_no_dne_open chk_mt8a_no_efq M₂_int M₂_forces
+  chk_mt8a_int_no_lem chk_mt8a_int_no_wlem chk_mt8a_int_no_dne chk_mt8a_efq chk_mt8a_admit_no_exfalso
+
 #check_all_axioms
 
 #check_sources
