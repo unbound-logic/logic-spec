@@ -340,6 +340,12 @@ open ULFormal.ND in
 -- MT-8a: NJ_min and NJ simulated in the checker.
 #check_axioms nj_simulation nj_verify
 
+open ULFormal.Pi in
+-- MT-8a part 1: under No-Gluts a state's records are its Live ones and its rules fire.
+#check_axioms piOn₂_rec_twin piOn₂_derivable_twins piOn₂_mt8a_live_iff_record pi_mt8a_live_iff_record
+  piOn₂_mt8a_no_quarantine pi_mt8a_no_quarantine piOn₂_mt8a_fires pi_mt8a_fires
+  piOn₂_mt8a_no_pos_bot pi_mt8a_no_pos_bot
+
 #check_all_axioms
 
 #check_sources
