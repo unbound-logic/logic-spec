@@ -312,9 +312,89 @@ function test_a_query_that_names_an_undeclared_boundary_is_refused(): void {
   }
 }
 
+/**
+ * MT-4 (3) asks that the items of the added observations already lie in U(Σ₀, ∅). An observation of
+ * an item that was only queried moves it into the lower stratum, and the query-level answer it was
+ * is read again there (formal-query-stratification-provisos): here a queried universal is glued
+ * over a valid cover with a vacuous cell, passes to B1 by heredity, and gives W on B1 by ∀E. -W on
+ * B2, disjoint from b, touches no record of Σ₀, but it puts W into U(Σ₁, ∅), where the ∀E instance
+ * for W has a premise that is only queried, so W on B1 is no longer recorded. The items of Σ₀ keep
+ * their readings on every boundary clear of B2 (queriedAll_refutes, formal/ULFormal/Pi/ExamplesMT4Q.lean).
+ */
+function test_mt4_selective_survival_needs_items_of_sigma(): void {
+  const D = (x: string): Item => unary("D", x);
+  const R = (x: string): Item => unary("R", x);
+  const ALL = forall("x", "b", or(P("x"), R("x")), D("x"));
+  const W = or(P("h"), R("h"));
+  const observations: PiObservation[] = [
+    { boundary: "c1", polarity: "+", item: P("h") },
+    { boundary: "c2", polarity: "-", item: D("h") },
+    { boundary: "B1", polarity: "+", item: D("h") },
+  ];
+  const extra: PiObservation = { boundary: "B2", polarity: "-", item: W };
+  const build = (withExtra: boolean) => {
+    const b = new BoundarySystem();
+    b.defineBoundary("b", { handles: [h("h")] });
+    b.defineBoundary("B1", { parents: ["b"] });
+    b.defineBoundary("c1", { parents: ["B1"] });
+    b.defineBoundary("c2", { parents: ["b"] });
+    b.declareDisjoint("c1", "c2");
+    b.defineBoundary("B2", { handles: [h("h")] });
+    b.declareDisjoint("b", "B2");
+    b.registerCover("b", ["c1", "c2"]);
+    const e = new InquiryEngine(b);
+    const all = withExtra ? [...observations, extra] : observations;
+    all.forEach((o, i) =>
+      o.polarity === "+" ? e.observePositive(o.boundary, o.item, `w${i}`) : e.observeNegative(o.boundary, o.item, `w${i}`),
+    );
+    e.closeDomain("b");
+    return { b, e, all };
+  };
+  const s0 = build(false);
+  const s1 = build(true);
+  // The cover is valid: B1 overlaps c1, though its overlap with c2 is unknown.
+  assert.equal(s0.b.judgeCover("b", ["c1", "c2"]).kind, "valid");
+  assert.equal(s0.b.meetStatus("B1", "c2").kind, "unknown");
+  const q0 = s0.e.evaluate([ALL]);
+  const q1 = s1.e.evaluate([ALL]);
+  assert.ok(q0.isCollisionFree() && q1.isCollisionFree());
+  // W is a query-level item of Σ₀ and an item of Σ₁.
+  assert.ok(!s0.e.evaluate().universe().some((i) => itemKey(i) === itemKey(W)));
+  assert.ok(s1.e.evaluate().universe().some((i) => itemKey(i) === itemKey(W)));
+  // Σ₀ grounds W on B1 through the universal; Σ₁ does not.
+  assert.equal(q0.localStatus("B1", ALL), "Grounded");
+  assert.equal(q0.localStatus("B1", W), "Grounded");
+  assert.equal(q0.authorityOf("B1", "+", W), "Live");
+  assert.equal(q1.localStatus("B1", ALL), "Grounded");
+  assert.equal(q1.localStatus("B1", W), "Open");
+  assert.equal(q1.authorityOf("B1", "+", W), null);
+  // The items of Σ₀ read the same on every boundary clear of B2.
+  for (const item of s0.e.evaluate().universe()) {
+    for (const bd of ["b", "B1", "c1", "c2"]) {
+      const where = `(${bd}, ${itemKey(item)})`;
+      assert.equal(q1.localStatus(bd, item), q0.localStatus(bd, item), `${where} local status`);
+      for (const p of ["+", "-"] as const) {
+        assert.equal(q1.authorityOf(bd, p, item), q0.authorityOf(bd, p, item), `${where} authority ${p}`);
+      }
+    }
+  }
+  // The oracle reads every slot as the kernel does, in both states.
+  for (const [s, q] of [[s0, q0], [s1, q1]] as const) {
+    const model = evaluatePi({ boundaries: s.b, observations: s.all, closedDomains: ["b"], queries: [ALL] });
+    for (const row of model.rows) {
+      const where = `(${row.boundary}, ${itemKey(row.item)})`;
+      assert.equal(q.localStatus(row.boundary, row.item), row.localStatus, `${where} local status`);
+      for (const p of ["+", "-"] as const) {
+        assert.equal(q.authorityOf(row.boundary, p, row.item), row.authority[p], `${where} authority ${p}`);
+      }
+    }
+  }
+}
+
 test("a query reads Σ and supplies nothing to it", test_a_query_reads_sigma_and_supplies_nothing_to_it);
 test("each kind of feedback from a query is left out", test_each_kind_of_feedback_from_a_query_is_left_out);
 test("queried items still read Σ", test_queried_items_still_read_sigma);
 test("an ambiguous cut that would feed back needs no meet", test_an_ambiguous_cut_that_would_feed_back_needs_no_meet);
 test("a stage is stratified by the items it tracks", test_a_stage_is_stratified_by_the_items_it_tracks);
 test("a query that names an undeclared boundary is refused", test_a_query_that_names_an_undeclared_boundary_is_refused);
+test("MT-4 (3) needs the items of the added observations in U(Σ₀, ∅)", test_mt4_selective_survival_needs_items_of_sigma);
