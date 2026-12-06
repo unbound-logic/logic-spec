@@ -11,6 +11,11 @@ error below.
   axiom other than `propext` and `Quot.sound`.
 * `#check_all_axioms` applies the same rule to every declaration of every `ULFormal` module, so a
   theorem missing from the list below is still checked.
+* `#check_sources` reads every source file of `ULFormal` and fails on what no axiom check can see:
+  an anonymous `example`, which Lean checks and then drops from the environment, so that neither
+  check above nor an `@assert-count` binding could notice it deleted or proved by `native_decide`;
+  and, as plain words, a proof left unfinished or trusting the compiler, or code run while
+  elaborating. A check worth keeping is a named theorem.
 
 The rule forbids `sorryAx` (an unfinished proof), `Classical.choice` (and with it excluded middle
 and choice), and `Lean.ofReduceBool` / `Lean.trustCompiler` (`native_decide`, which trusts the
@@ -53,6 +58,58 @@ elab "#check_all_axioms" : command => do
     logInfo m!"{checked} declarations of ULFormal modules depend on no axiom beyond {allowedAxioms}"
   else
     logError m!"{failed} of {checked} declarations of ULFormal modules depend on forbidden axioms"
+
+/-- The words no source file of `ULFormal` may contain, comments included, matched as whole runs of
+letters, digits and `_`: `example` (an anonymous check, invisible to the axiom checks), `sorry` and
+`admit` (an unfinished proof), `native_decide`, `ofReduceBool` and `trustCompiler` (a proof that
+trusts the compiler), and `run_cmd`, `run_tac` and `by_elab` (code run while elaborating). -/
+def forbiddenWords : List String :=
+  ["example", "sorry", "admit", "native_decide", "ofReduceBool", "trustCompiler", "run_cmd",
+    "run_tac", "by_elab"]
+
+/-- The words of a line: its maximal runs of ASCII letters, digits and `_`. -/
+def wordsOf (line : String) : List String :=
+  let step := fun (acc : List String × List Char) (c : Char) =>
+    if c.isAlphanum || c == '_' then (acc.1, c :: acc.2)
+    else if acc.2.isEmpty then acc else (String.ofList acc.2.reverse :: acc.1, [])
+  let (ws, cur) := line.toList.foldl step ([], [])
+  (if cur.isEmpty then ws else String.ofList cur.reverse :: ws).reverse
+
+/-- Why a line of a source file of `ULFormal` is refused, if it is: a forbidden word, `+native`
+(`decide +native`, which trusts the compiler), or a command such as `#eval` at its start. -/
+def lineRefusal (line : String) : Option String :=
+  match (wordsOf line).find? (· ∈ forbiddenWords) with
+  | some w => some s!"the word `{w}`"
+  | none =>
+    if (line.splitOn "+native").length > 1 then some "`+native`"
+    else match line.toList.dropWhile Char.isWhitespace with
+      | '#' :: c :: _ => if c.isAlpha then some "a `#` command" else none
+      | _ => none
+
+/-- The source files of `ULFormal`, run from `formal/`: `ULFormal.lean` and every `.lean` file under
+`ULFormal/`. -/
+def sourceFiles : IO (Array System.FilePath) := do
+  let files ← System.FilePath.walkDir "ULFormal"
+  return #[("ULFormal.lean" : System.FilePath)] ++ files.filter (·.extension == some "lean")
+
+/-- `#check_sources`: an error for each line of a source file of `ULFormal` that `lineRefusal`
+refuses, and a count of the files read. -/
+elab "#check_sources" : command => do
+  let files ← liftCoreM (sourceFiles : IO _)
+  let mut refused : Nat := 0
+  for file in files do
+    let text ← liftCoreM (IO.FS.readFile file : IO _)
+    let mut n : Nat := 0
+    for line in text.splitOn "
+" do
+      n := n + 1
+      if let some why := lineRefusal line then
+        refused := refused + 1
+        logError m!"{file}:{n}: {why} is not allowed in a source file of ULFormal"
+  if files.size ≤ 1 then
+    logError "no source file of ULFormal was found; run from formal/"
+  else if refused == 0 then
+    logInfo m!"{files.size} source files of ULFormal hold no anonymous example, unfinished proof, compiler-trusted proof or elaboration-time code"
 
 open ULFormal ULFormal.Examples
 
@@ -244,6 +301,7 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- a downstream state for (1), and a bare extensional excision.
 #check_axioms lake_refused lake_admitted honest_law_admitted honest_proxy_admitted honest_patterns
   afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
+  nonvacuous_m1m2_sound owed_downstream owed_obligations nonvacuous_refinement_obligation
 
 open ULFormal.Pi.Defs in
 -- MT-2: the formation check is the conditions; the model, its leastness and its hierarchy.
@@ -257,6 +315,17 @@ open ULFormal.Pi.Defs in
 open ULFormal.Pi.Defs ULFormal.Pi.Defs.Examples in
 -- MT-2 examples: the vectors, G1, the Liar and a domain constraint.
 #check_axioms v1_no_model v2_no_model v3_model v4_no_model g1_stratified g1_positive g1_not_cover
-  g1_no_model liar_gap_model liar_no_two_valued exC_model
+  g1_no_model liar_gap_model liar_no_two_valued exC_model v1_refused v2_refused v3_refused
+  v4_refused crossStage_checked crossStage_K0_verified crossStage_K1_unverified
+  crossStage_K1_unrefuted stream_checked stream_unverified evenOdd_checked evenOdd_E_verified
+  evenOdd_O_verified g1_refused liar_refused exC_refused
+
+open ULFormal.Pi.Defs ULFormal.Pi.Defs.Examples in
+-- MT-2 non-vacuity witnesses.
+#check_axioms crossStage_admissible nonvacuous_mt2_interpretation stream_comp stream_admissible
+  nonvacuous_mt2_least nonvacuous_mt2_hierarchy nonvacuous_mt2_level_model
+  nonvacuous_mt2_curry_blocked
 
 #check_all_axioms
+
+#check_sources
