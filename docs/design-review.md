@@ -129,6 +129,7 @@ No Phase 1 (Layers 1–8) question remains open. The entries below were found on
 | `audit-formal-layer-observed-values` | **CORE-3 says that stage-less reflections and recursive references receive no value, yet an observed one takes the status of its record.** CORE-3 ([core.md](../spec/core.md) §1 item 3, Formal-Layer Syntax) said that a stage-less `Refl_k(J)` and a recursive reference `ref(name)` "receive no value in `UL-Core`: evaluation leaves them `Open`", as [`audit-unexecuted-syntax`](design-review.md#audit-unexecuted-syntax) decided, and the sub-bullet of MT-2 on the semantics of the formal layer repeated that they "stay `Open`". With no record of them they are `Open`. But no entry point refuses to observe one, and a record gives it its status as it does any other item: an observed `+Refl_0(B ⊩⁺ A)` with no stage is `Grounded` and `Live`, and an observed `-ref(K)` is `Excluded` (R47); with `+ref(K)` and `+(ref(K) → Z)` observed, modus ponens grounds `Z` and reads no definition. What the kernel never does is read a stage for the one or a definition for the other. Found on 2026-12-06 while designing the Lean proof of MT-2, and reproduced against the kernel at commit `06ae9f1`. Executable reproduction: R47 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-12-06).** They have no value *of their own*: evaluation reads no stage for a stage-less reflection and no definition for a reference, so either is `Open` unless a record of `Σ` names it, and a record gives it its status as it does any other item. CORE-3 and MT-2's sub-bullet say so, and the kernel does not change. *Permits*: a record of `Σ` to name any item, these included, as it always could. *Excludes*: reading "no value" as a refusal to observe them, or as a status that evaluation derives for them from a definition or a stage. *Rejected*: refusing to observe them (a new check at every entry point, for no claim that needs it); giving them a value from their definitions or stages (what `audit-unexecuted-syntax` rejected). R47 shows the behavior the new wording states, so it still passes. **Reopen if:** an entry point comes to refuse such a record, or evaluation comes to read a definition or a stage for one. | done: [`core.md` §1](../spec/core.md#1-syntax-stratification--content-grammar) item 3, Formal-Layer Syntax, and the sub-bullet of [MT-2](../spec/metatheory.md#2-self-reference--triviality-resistance.2) on the semantics of the formal layer, reworded; R47 in `test_reflection_values_and_formal_layer_syntax` of `test/reflection.test.ts`, bound to CORE-3 (commit "test: give an observed formal-layer item the status of its record", commit "spec: say that formal-layer items have no value of their own") |
 | `audit-admission-throws` | **`admitVerifiedDerivation` throws, instead of refusing, on a verified derivation that recording a theorem refuses.** Admission verifies a derivation, refuses one that uses `ex-falso-bottom` or names a handle outside every domain, and then calls `recordTheorem`, which throws on what it refuses. Two such results pass verification: a theorem `B ⊩⁺ ⊥` on a non-empty boundary, which `UL-Minimal` verifies under `No-Gluts` from an observed `+((S → S) → ⊥)` by `→E` on the closed `S → S`, and a theorem whose identifier the inquiry has already used. For both, admission throws `recordTheorem`'s error, although it returns its other refusals (`mode-only-rule`, `inadmissible-term`) as results and `core.md` §3 item 12 calls a refused derivation verified but not admitted (R48). Nothing is recorded, since `recordTheorem` checks before it records. Found on 2026-12-06 while designing the Lean proof of MT-8a, and reproduced against the kernel at commit `53d8723`. Executable reproduction: R48 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-12-06).** Admission refuses whatever recording a theorem refuses, with the violation `unrecordable-theorem` and the reason `recordTheorem` would throw, and records nothing. The engine gives that reason through `theoremRefusal`, which runs the one private check that `recordTheorem` runs, so admission and recording cannot drift apart. *Permits*: a caller to read every verified derivation as admitted or refused, as for the other refusals. *Excludes*: admission throwing on a verified derivation; a second list of checks in admission beside the one of recording. *Rejected*: a check for `+⊥` alone in admission (the used identifier, and any later check of `recordTheorem`, would still throw); catching every error of `recordTheorem` in admission (a fault while recording would become a refusal). R48 records the earlier behavior, so it fails from this change on. **Reopen if:** `recordTheorem` comes to refuse something that `theoremRefusal` does not report, or admission comes to throw on a verified derivation. | done: [`core.md` §3](../spec/core.md#3-dual-polarity-semantics-provenance--derivation-calculus) item 12, Recorded theorems, says that admission refuses what recording a theorem refuses; `admitVerifiedDerivation` in [`src/deduction.ts`](../src/deduction.ts) returns `unrecordable-theorem` with the reason that `theoremRefusal` in [`src/engine.ts`](../src/engine.ts) gives, and both cases of R48 are in `test/admission-refusal.test.ts`, bound to CORE-12 (commit "fix: refuse at admission what recording a theorem refuses", commit "spec: say that admission refuses what recording a theorem refuses") |
 | `audit-lean-anonymous-examples` | **Sixteen checks of MT-2's Lean examples are anonymous, so no axiom check or binding sees them, and MT-2 and MT-7 lack non-vacuity witnesses.** Rule (iii) of `formal-lean-sealing` asks that each theorem with a premise come with a concrete instance that meets it, and its rule (c) that the claim bind each `nonvacuous_*` example. `ULFormal.Pi.ExamplesMT2` wrote its 16 checks of the formation check and of the model as `example`s, which Lean checks and then drops from the environment: `#check_all_axioms` never saw them and no `@assert-count` could name them, so deleting one, or proving it by `native_decide`, failed nothing. MT-2 had no `nonvacuous_*` witness, the only result without one, though its admitted systems met the premise `Admissible` through the check. MT-7 had none for `m1m2_sound` or for `refinementObligations_iff`, whose obligation only the kernel tests and the refinement suite of `test/formal/lean-pi.ts` exercised. Raised by an external review of `v0.7.1` (2026-12-06, H-1 and H-2), and confirmed at commit `53d8723`, where `ExamplesMT2.lean` was the one file of `formal/` with an `example`. | **Decided (Norman, 2026-12-06).** Close the class, not the instances. `#check_sources` in `formal/scripts/AxiomCheck.lean` reads every source file of `ULFormal`, registered or not, comments included, and fails on the word `example`, on the words of an unfinished proof (`sorry`, `admit`), of a proof that trusts the compiler (`native_decide`, `+native`, `ofReduceBool`, `trustCompiler`) and of code run while elaborating (`run_cmd`, `run_tac`, `by_elab`, a `#` command); a check worth keeping is a named theorem, which `#check_all_axioms` then checks. The 16 checks become named theorems. MT-2 gains a witness for each of its theorems (`nonvacuous_mt2_*`), `nonvacuous_mt2_least` with a solution above the least one. MT-7 gains `nonvacuous_m1m2_sound` on the admitted proxy, and `nonvacuous_refinement_obligation`, a downstream state that retracts the fabricated record and observes its true values, in which the refinement owes a revision. Each witness is bound. *Permits*: any Lean statement as a named theorem, checked and bindable. *Excludes*: a check that the gate cannot see; those words in a comment of `ULFormal`. *Rejected*: naming the 16 alone (the next anonymous check would escape again); reading Lean's comment syntax to allow the words there (a parser in the gate, for no claim that needs one). **Reopen if:** Lean gains a way to check a statement outside the environment that the words above do not name. | done: `#check_sources` in `formal/scripts/AxiomCheck.lean`, the named checks and witnesses of `ULFormal.Pi.ExamplesMT2` and `ULFormal.Pi.ExamplesMT7Downstream`, and the `Proof:` of [MT-2](../spec/metatheory.md#2-self-reference--triviality-resistance.2) and of [MT-7](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization.2), which bind each witness (commit "feat(formal): name the MT-2 checks and add non-vacuity witnesses for MT-2 and MT-7", commit "chore: refuse anonymous examples and unsafe words in the Lean sources", commit "spec: bind the MT-2 and MT-7 witnesses and record the review of v0.7.1") |
+| `audit-mt8a-statement` | **MT-8a assumed a hypothesis its part 1 does not need, called `Scoped Cut` unrestricted where the kernel scopes it, claimed a rejection that holds only for some atoms and that no proof backed, gave the checker Nelson's rules it lacks, and justified part 2 by a reason that fails for the checker.** MT-8a ([metatheory.md](../spec/metatheory.md) §5, `[Tested]`) said that under monotone `Σ` (forbidding `Retract`) and `No-Gluts` no ground is obstructed, every well-founded ground is `Live`, and `Scoped Cut` acts as unrestricted `Cut`; that the checker implements `NJ_min` "with Nelson-style strong negation" and rejects derivations of `A ∨ ~A` and of `A` from `(A → ⊥) → ⊥`; and that `⊥E` keeps `No-Gluts` since no non-empty boundary holds `+⊥` (MT-3), CORE-13 adding "so Modus Ponens never fires from `⊥`". **G1** (part 1): a state with a `Retract` and `No-Gluts` has every present record `Live` (R49), so monotone growth is not needed; and a Cut across disjoint boundaries, or boundaries of unknown overlap, is refused under `No-Gluts` (R50), so `Scoped Cut` stays scoped. **G2** (the rejection): `refl-intro` decides a reflection `R`, so `UL-Minimal` derives `R ∨ ~R` and `((R → ⊥) → ⊥) → R`, and from a `Live` `+P` it derives `P ∨ ~P` (R51); the proof sketch called the rejection "exercised by the bound tests, not proved". **G3** (strong negation): `~` flips the polarity of a judgment and has no rule for the exclusion of a compound: the natural attempt at `~P → ~(P ∧ Q)` is refused, and `-(P ∧ Q)` reaches the checker only as a `Live` ground of `Π(Σ)` (R52). **G4** (part 2): with only `+((S → S) → ⊥)` observed, `No-Gluts` holds and no `+⊥` record is present, yet `UL-Minimal` derives a closed `B ⊩⁺ ⊥` and `UL-Intuitionistic` derives `B ⊩⁺ MoonIsCheese` from it by `⊥E`; what keeps `No-Gluts` is that admission refuses both, as `mode-only-rule` and, since [`audit-admission-throws`](design-review.md#audit-admission-throws), as `unrecordable-theorem` (R53); and `⊥ → MoonIsCheese` is refused without `⊥E` and accepted with it (R54). Also, with `-(S → S)` observed, `UL-Minimal` admits `+(S → S)`, after which `No-Gluts` fails and the mode is refused (R53), so `UL-Minimal` is not closed under admission. Found on 2026-12-06 while designing the Lean proof of MT-8a, whose design note numbers these reproductions R1–R6 (the names `ULFormal.ND.Examples` and `test/formal/lean-pi.ts` keep), and reproduced against the kernel at commit `a751dfa`. Executable reproductions: R49–R54 under [Audit Reproductions](design-review.md#audit-reproductions). | **Decided (Norman, 2026-12-06).** MT-8a is restated and raised to `Proved` on Lean theorems. Part 1 holds in every state with `No-Gluts`, whatever its history: no record is obstructed, the well-founded model is two-valued, a record is present exactly when it is `Live`, and every rule instance of item 14 whose premises are present fires, `Scoped Cut` among them; a Cut still needs its two boundaries known to overlap. The checker's rules for `∧`, `∨`, `→`, `∀` and `∃` are those of `NJ_min` read on boundaries, with no rule for `⊥` and `~` a polarity flip; every derivation of `NJ_min` is one it accepts, and every derivation it accepts is sound for bilateral Kripke models of the erased items, whose clauses MT-8a states in a sub-bullet of its own (**Models**), so that the claim reads without Lean. "Rejects" becomes non-derivability for an atom whose relation no cited `Live` ground names outside a reflection, and MT-8a says that `refl-intro` derives `R ∨ ~R`. Part 2 says that `⊥E` leaves `Σ`, `Π(Σ)` and `No-Gluts` as they are because admission never admits a derivation that uses it; that under `No-Gluts` the checker can still derive `B ⊩⁺ ⊥`; that with `⊥E` its rules are those of `NJ`, sound for the models in which `⊥` is never forced; that, by a two-world intuitionistic countermodel, it then accepts no derivation from no `Live` ground of `A ∨ ~A`, `A ∨ (A → ⊥)` or `((A → ⊥) → ⊥) → A`; and that `⊥E` separates the two. CORE-13 aligns the *Consequences* of `UL-Minimal` and the *Closure conditions* and *Consequences* of `UL-Intuitionistic`, and says that `UL-Minimal` is not closed under admission. The kernel does not change. MT-8a keeps its eleven bindings and gains R49–R54, the Lean theorems, the decided examples and a non-vacuity witness for each theorem with a premise; its `Proof:` says that the comparison tests, without proving, that the model decides as the kernel does. *Permits*: MT-8a at `Proved` on Lean theorems over every state with `No-Gluts` and every derivation the model checks, with the model's agreement with `verifyDerivation` and `admitVerifiedDerivation` tested. *Excludes*: a reading of part 1 that needs monotone growth, or of `Scoped Cut` as a Cut across boundaries not known to overlap (R49, R50); a claim that the checker rejects `A ∨ ~A` or `((A → ⊥) → ⊥) → A` whatever `A` and its grounds (R51); a claim that the checker has Nelson's rules for compounds (R52); MT-3 as the reason `⊥E` keeps `No-Gluts` for the checker (R53). *Rejected*: a written proof (long and unchecked over 21 rule kinds, where a Lean route compared with the kernel exists); a model of the accepted shapes alone (it models no refusal, so the comparison could not check refused derivations); a Kripke semantics over handles (substitution lemmas for a sharper condition that the claim does not need); linking the checker's `Live` grounds to `Π(Σ)` inside Lean (the kernel's link, already tested); the converse inclusion, every accepted derivation being one of `NJ_min` (it needs the Kripke completeness of `NJ_min`); a model refuting `~A → ~(A ∧ C)` from no ground (R52 shows the behavior, and no claim needs the theorem). R49–R54 show the behavior the new wording states, so they still pass. **Reopen if:** the comparison finds the model and the kernel apart on a derivation; the checker gains a rule for `⊥`, for the exclusion of a compound, or one under which admission admits a derivation that uses `⊥E`; or the mode precondition of `UL-Minimal` changes. | decided |
 
 ### Audit Reproductions
 
@@ -1914,6 +1915,193 @@ assert.throws(() => admitVerifiedDerivation(e, closedBottom, "t_bot", "UL-Minima
 // So does a second admission under an identifier already used.
 assert.equal(admitVerifiedDerivation(e, tautology, "t1").ok, true);
 assert.throws(() => admitVerifiedDerivation(e, tautology, "t1"), /Theorem identifier "t1" is already used in this inquiry/);
+```
+
+#### R49: A state with a `Retract` has `No-Gluts`, and every present record in it is `Live`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, implies } from "./src/syntax.ts";
+
+const [P, Q, S] = [atom("P"), atom("Q"), atom("S")];
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b); // not monotoneOnly, so Retract is allowed
+e.observePositive("B", P, "w_p");
+e.observePositive("B", implies(P, Q), "w_pq");
+e.observeNegative("B", S, "w_s");
+e.retract("w_p");
+e.observePositive("B", P, "w_p2");
+const snap = e.evaluate();
+assert.equal(snap.isCollisionFree(), true);
+for (const boundary of b.nonEmptyBoundaries()) {
+  for (const item of snap.universe()) {
+    for (const polarity of ["+", "-"] as const) {
+      assert.ok([null, "Live"].includes(snap.authorityOf(boundary, polarity, item)));
+    }
+  }
+}
+assert.equal(snap.authorityOf("B", "+", Q), "Live"); // the conclusion of the Scoped Cut
+// The checker's UL-Minimal mode keeps CORE-13's closure conditions, monotone growth among them.
+const ground = { kind: "live-ground", boundary: "B", polarity: "+", item: Q } as const;
+const r = verifyDerivation(e, ground, "UL-Minimal");
+assert.equal(r.ok ? "accepted" : r.violation, "mode-precondition");
+```
+
+#### R50: Under `No-Gluts`, a Cut still needs its two boundaries known to overlap
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, implies } from "./src/syntax.ts";
+
+const [P, Q] = [atom("P"), atom("Q")];
+const b = new BoundarySystem();
+for (const id of ["L", "M", "N", "K"]) b.defineBoundary(id);
+b.declareDisjoint("L", "M");
+b.defineBoundary("LK", { parents: ["L", "K"] });
+b.defineMeet("L", "K", "LK");
+const e = new InquiryEngine(b, { monotoneOnly: true });
+e.observePositive("L", P, "w_p");
+for (const other of ["M", "N", "K"]) e.observePositive(other, implies(P, Q), `w_pq_${other}`);
+assert.equal(e.evaluate().isCollisionFree(), true);
+const cut = (other: string) => {
+  const r = verifyDerivation(e, {
+    kind: "implies-elim",
+    premise: { kind: "live-ground", boundary: "L", polarity: "+", item: P },
+    conditional: { kind: "live-ground", boundary: other, polarity: "+", item: implies(P, Q) },
+  }, "UL-Minimal");
+  return r.ok ? r.boundary : r.violation;
+};
+assert.equal(cut("M"), "disjoint-meet");
+assert.equal(cut("N"), "unknown-meet");
+assert.equal(cut("K"), "LK");
+```
+
+#### R51: `refl-intro` decides a reflection, so `UL-Minimal` derives `R ∨ ~R` and `((R → ⊥) → ⊥) → R`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, bottom, flip, implies, refl } from "./src/syntax.ts";
+
+const [P, S] = [atom("P"), atom("S")];
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b, { monotoneOnly: true });
+e.observePositive("B", S, "w_s");
+e.observePositive("B", atom("Tick"), "w_t");
+const no = refl(0, "B", "+", S, 0); // S had no record at Σ0: refl-intro gives -R
+const yes = refl(0, "B", "+", S, 1); // S was Live at Σ1: refl-intro gives +R
+const accepted = (proof: Parameters<typeof verifyDerivation>[1]) => verifyDerivation(e, proof, "UL-Minimal").ok;
+assert.ok(accepted({ kind: "or-intro", side: "right", other: no, witness: { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: no } } }));
+assert.ok(accepted({ kind: "or-intro", side: "left", other: flip(yes), witness: { kind: "refl-intro", boundary: "B", reflItem: yes } }));
+assert.ok(accepted({ kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: implies(implies(yes, bottom()), bottom()), body: { kind: "refl-intro", boundary: "B", reflItem: yes } }));
+// And P ∨ ~P from a Live ground +P, which names P.
+e.observePositive("B", P, "w_p");
+assert.ok(accepted({ kind: "or-intro", side: "left", other: flip(P), witness: { kind: "live-ground", boundary: "B", polarity: "+", item: P } }));
+```
+
+#### R52: `~` flips the polarity of a judgment, with no rule for the exclusion of a compound
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { and, atom, flip } from "./src/syntax.ts";
+
+const [P, Q, S] = [atom("P"), atom("Q"), atom("S")];
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b, { monotoneOnly: true });
+e.observePositive("B", S, "w_s");
+const h = { kind: "assume", assumptionId: "h", boundary: "B" } as const;
+const verdict = (proof: Parameters<typeof verifyDerivation>[1]) => {
+  const r = verifyDerivation(e, proof, "UL-Minimal");
+  return r.ok ? "accepted" : r.violation;
+};
+// Under +~P the checker reaches -P (flip-elim) and back (flip-intro), and has no rule from -P to -(P ∧ Q).
+assert.equal(verdict({ kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(P), body: { kind: "flip-intro", inner: { kind: "flip-elim", inner: h } } }), "accepted");
+assert.equal(verdict({ kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(P), body: { kind: "flip-intro", inner: { kind: "and-elim", side: "left", pair: { kind: "flip-elim", inner: h } } } }), "type-mismatch");
+// With a ground -P, Π(Σ) excludes P ∧ Q, and the checker may cite that Live ground.
+e.observeNegative("B", P, "w_np");
+assert.equal(verdict({ kind: "flip-intro", inner: { kind: "live-ground", boundary: "B", polarity: "-", item: and(P, Q) } }), "accepted");
+```
+
+#### R53: Under `No-Gluts` the checker derives a closed `B ⊩⁺ ⊥`, which `⊥E` explodes, and admission keeps `No-Gluts` only for what it refuses
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { admitVerifiedDerivation, verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, bottom, implies } from "./src/syntax.ts";
+
+const S = atom("S");
+const engine = () => {
+  const b = new BoundarySystem();
+  b.defineBoundary("B");
+  return new InquiryEngine(b, { monotoneOnly: true });
+};
+const tautology = { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: S, body: { kind: "assume", assumptionId: "a", boundary: "B" } } as const;
+const verdict = (r: ReturnType<typeof verifyDerivation>) => (r.ok ? `${r.polarity}${r.item.kind}` : r.violation);
+// Only +((S → S) → ⊥) is observed: No-Gluts holds and no record +⊥ is present.
+const e = engine();
+e.observePositive("B", implies(implies(S, S), bottom()), "w_k");
+const snap = e.evaluate([implies(S, S)]);
+assert.equal(snap.isCollisionFree(), true);
+assert.equal(snap.hasRecord("B", "+", bottom()), false);
+const closedBottom = {
+  kind: "implies-elim",
+  premise: tautology,
+  conditional: { kind: "live-ground", boundary: "B", polarity: "+", item: implies(implies(S, S), bottom()) },
+} as const;
+const explosion = { kind: "ex-falso-bottom", bottomProof: closedBottom, target: atom("MoonIsCheese") } as const;
+assert.equal(verdict(verifyDerivation(e, closedBottom, "UL-Minimal")), "+bottom");
+assert.equal(verdict(verifyDerivation(e, explosion, "UL-Intuitionistic")), "+atom");
+assert.equal(verdict(admitVerifiedDerivation(e, explosion, "t_boom", "UL-Intuitionistic")), "mode-only-rule");
+assert.equal(verdict(admitVerifiedDerivation(e, closedBottom, "t_bot", "UL-Minimal")), "unrecordable-theorem");
+// UL-Minimal is not closed under admission: with -(S → S) observed, it admits +(S → S).
+const e2 = engine();
+e2.observeNegative("B", implies(S, S), "w_n");
+assert.equal(e2.evaluate().isCollisionFree(), true);
+assert.equal(verdict(admitVerifiedDerivation(e2, tautology, "t_taut", "UL-Minimal")), "+implies");
+assert.equal(e2.evaluate().isCollisionFree(), false);
+assert.equal(verdict(verifyDerivation(e2, tautology, "UL-Minimal")), "mode-precondition");
+```
+
+#### R54: `⊥E` separates `UL-Minimal` from `UL-Intuitionistic`
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { admitVerifiedDerivation, verifyDerivation } from "./src/deduction.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { atom, bottom } from "./src/syntax.ts";
+
+const b = new BoundarySystem();
+b.defineBoundary("B");
+const e = new InquiryEngine(b, { monotoneOnly: true }); // no ground names MoonIsCheese
+const exFalso = {
+  kind: "implies-intro",
+  boundary: "B",
+  assumptionId: "a",
+  antecedent: bottom(),
+  body: { kind: "ex-falso-bottom", bottomProof: { kind: "assume", assumptionId: "a", boundary: "B" }, target: atom("MoonIsCheese") },
+} as const;
+const verdict = (r: ReturnType<typeof verifyDerivation>) => (r.ok ? "accepted" : r.violation);
+assert.equal(verdict(verifyDerivation(e, exFalso, "UL-Minimal")), "ex-falso-disallowed");
+assert.equal(verdict(verifyDerivation(e, exFalso, "UL-Core")), "ex-falso-disallowed");
+assert.equal(verdict(verifyDerivation(e, exFalso, "UL-Intuitionistic")), "accepted");
+assert.equal(verdict(admitVerifiedDerivation(e, exFalso, "t_efq", "UL-Intuitionistic")), "mode-only-rule");
 ```
 
 ## 8. Verification Process
