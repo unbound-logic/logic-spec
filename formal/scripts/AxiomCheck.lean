@@ -264,6 +264,11 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   nonvacuous_gluing_full queriedImp_closed queriedImp_strata nonvacuous_upper_imp meetNotSelf_laws
   notSelf_checked notSelf_closed notSelf_closed_nil meetNotSelf_values
 
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-4 (3) needs the items of the added observations in U(Σ₀, ∅): a refutation over U(Σ₀, Q).
+#check_axioms queriedAll_laws queriedAll_checked queriedAll_derivable queriedAll_values₀
+  queriedAll_values₁ queriedAll_clear queriedAll_refutes
+
 open ULFormal ULFormal.Pi in
 -- Query conservativity: splitting the well-founded semantics, and the rules over U(Σ, ∅).
 #check_axioms derivable_split gamma_split chain_split chain_sub_afpTrue afpTrue_sub_chain
