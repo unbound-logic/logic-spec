@@ -69,10 +69,10 @@ def v3 : List (Def Nat) := [⟨0, 0, .imp (.flip (.ref 0)) Z⟩]
 /-- Vector 4: `K := ∀(y : D ⊓ [K]) Z`. -/
 def v4 : List (Def Nat) := [⟨0, 0, .quantC .all D Z (.ref 0)⟩]
 
-example : checkDefs [] v1 = .error .leftOfImplies := rfl
-example : checkDefs [] v2 = .error .stratification := rfl
-example : checkDefs [] v3 = .error .polarityFlip := rfl
-example : checkDefs [] v4 = .error .boundaryPromotion := rfl
+theorem v1_refused : checkDefs [] v1 = .error .leftOfImplies := rfl
+theorem v2_refused : checkDefs [] v2 = .error .stratification := rfl
+theorem v3_refused : checkDefs [] v3 = .error .polarityFlip := rfl
+theorem v4_refused : checkDefs [] v4 = .error .boundaryPromotion := rfl
 
 theorem v1_no_model : ∀ M, ¬ Model F1 v1 M := by
   intro M hM
@@ -99,30 +99,30 @@ theorem v4_no_model : ∀ M, ¬ Model F1 v4 M := by
 /-- Cross-stage reflection: `K0(0) := A`, `K1(1) := Refl_0(B ⊩⁺ K0) → Z`. -/
 def crossStage : List (Def Nat) := [⟨3, 0, A⟩, ⟨4, 1, .imp (rf 0 .pos (.ref 3)) Z⟩]
 
-example : checkDefs [] crossStage = .ok 1 := rfl
-example : model F1 crossStage 3 B .pos = true := by decide
-example : model F1 crossStage 4 B .pos = false := by decide
-example : model F1 crossStage 4 B .neg = false := by decide
+theorem crossStage_checked : checkDefs [] crossStage = .ok 1 := rfl
+theorem crossStage_K0_verified : model F1 crossStage 3 B .pos = true := by decide
+theorem crossStage_K1_unverified : model F1 crossStage 4 B .pos = false := by decide
+theorem crossStage_K1_unrefuted : model F1 crossStage 4 B .neg = false := by decide
 
 /-- `Stream := A ∧ Stream`. -/
 def stream : List (Def Nat) := [⟨5, 0, .and A (.ref 5)⟩]
 
-example : checkDefs [] stream = .ok 0 := rfl
-example : model F1 stream 5 B .pos = false := by decide
+theorem stream_checked : checkDefs [] stream = .ok 0 := rfl
+theorem stream_unverified : model F1 stream 5 B .pos = false := by decide
 
 /-- `E := A ∨ O`, `O := E ∧ A`. -/
 def evenOdd : List (Def Nat) := [⟨6, 0, .or A (.ref 7)⟩, ⟨7, 0, .and (.ref 6) A⟩]
 
-example : checkDefs [] evenOdd = .ok 0 := rfl
-example : model F1 evenOdd 6 B .pos = true := by decide
-example : model F1 evenOdd 7 B .pos = true := by decide
+theorem evenOdd_checked : checkDefs [] evenOdd = .ok 0 := rfl
+theorem evenOdd_E_verified : model F1 evenOdd 6 B .pos = true := by decide
+theorem evenOdd_O_verified : model F1 evenOdd 7 B .pos = true := by decide
 
 /-! ## G1: the level cover is needed -/
 
 /-- `X(1) := Refl_0(B ⊩⁻ Y)`, `Y(0) := X`. -/
 def g1 : List (Def Nat) := [⟨1, 1, rf 0 .neg (.ref 2)⟩, ⟨2, 0, .ref 1⟩]
 
-example : checkDefs [] g1 = .error .stratification := rfl
+theorem g1_refused : checkDefs [] g1 = .error .stratification := rfl
 
 theorem g1_stratified : LevelStratified [] g1 := by
   unfold LevelStratified; decide
@@ -148,7 +148,7 @@ theorem g1_no_model (F : Frame Nat) (hB : B ∈ F.pts) : ∀ M, ¬ Model F g1 M 
 /-- `K := ~K`. -/
 def liar : List (Def Nat) := [⟨0, 0, .flip (.ref 0)⟩]
 
-example : checkDefs [] liar = .error .polarityFlip := rfl
+theorem liar_refused : checkDefs [] liar = .error .polarityFlip := rfl
 
 theorem liar_gap_model (F : Frame Nat) : Model F liar fun _ _ _ => false := by
   intro d hd w _ p
@@ -163,11 +163,67 @@ theorem liar_no_two_valued (F : Frame Nat) (M : Val Nat) (hM : Model F liar M) {
 /-- `K := ∃(y : D ⊓ [K]) Z`. -/
 def exC : List (Def Nat) := [⟨0, 0, .quantC .ex D Z (.ref 0)⟩]
 
-example : checkDefs [] exC = .error .boundaryPromotion := rfl
+theorem exC_refused : checkDefs [] exC = .error .boundaryPromotion := rfl
 
 theorem exC_model (F : Frame Nat) : Model F exC fun _ _ p => decide (p = .neg) := by
   intro d hd w _ p
   rw [List.mem_singleton.mp hd]
   cases p <;> simp [ev, exC, defined, names, memB]
+
+/-! ## Non-vacuity witnesses of MT-2
+
+Each theorem of `ULFormal.Pi.MT2` met on an admitted system, with `Admissible` read off the check
+by `checkDefs_ok_iff`. `mt2_least` is met with an interpretation `streamTop` that is not the
+model: it verifies `Stream`, a solution of `Stream := A ∧ Stream` above the least one. -/
+
+/-- `crossStage` meets the premise of every theorem of MT-2. -/
+theorem crossStage_admissible : Admissible [] crossStage := checkDefs_ok_iff.mp ⟨1, rfl⟩
+
+/-- MT-2 (1): the model of `crossStage` is a model of it. -/
+theorem nonvacuous_mt2_interpretation : Model F1 crossStage (model F1 crossStage) :=
+  mt2_interpretation crossStage_admissible F1
+
+/-- `Stream` is its own component: `mt2_least` reads it alone. -/
+theorem stream_comp : comp stream 5 = [5] := by decide
+
+/-- `stream` meets the premise of `mt2_least`. -/
+theorem stream_admissible : Admissible [] stream := checkDefs_ok_iff.mp ⟨0, rfl⟩
+
+/-- `Stream` verified on `B`, and every other value as the model gives it. -/
+def streamTop : Val Nat := fun y w p => if y = 5 ∧ p = .pos then true else model F1 stream y w p
+
+/-- MT-2 (1), leastness: `streamTop` solves `Stream`'s equation and differs from the model, which
+lies below it. -/
+theorem nonvacuous_mt2_least :
+    streamTop 5 B .pos = true ∧ model F1 stream 5 B .pos = false ∧
+      ∀ y ∈ comp stream 5, ∀ w p, model F1 stream y w p = true → streamTop y w p = true := by
+  refine ⟨rfl, by decide, mt2_least stream_admissible F1 (List.mem_singleton_self 5) streamTop ?_ ?_⟩
+  · intro y hy
+    have : y ≠ 5 := by rintro rfl; exact hy (stream_comp ▸ List.mem_singleton_self 5)
+    funext w p
+    show (if y = 5 ∧ p = .pos then true else model F1 stream y w p) = model F1 stream y w p
+    exact ite_eq_right_of_eq_false _ _ (eq_false fun h => this h.1)
+  · intro d hd _ w hw p
+    rw [List.mem_singleton.mp hd]
+    rw [show w = B from List.mem_singleton.mp hw]
+    cases p <;> decide
+
+/-- MT-2 (2): `K0` keeps its value when `crossStage` is cut to level 0, which drops `K1`. -/
+theorem nonvacuous_mt2_hierarchy : model F1 (upTo crossStage 0) 3 = model F1 crossStage 3 :=
+  mt2_hierarchy (n := 0) crossStage_admissible F1 (d := ⟨3, 0, A⟩) (List.mem_cons_self ..)
+    (Nat.le_refl 0)
+
+/-- MT-2 (2): the level-0 part of `crossStage` has its own model. -/
+theorem nonvacuous_mt2_level_model :
+    Model F1 (upTo crossStage 0) (model F1 (upTo crossStage 0)) :=
+  mt2_level_model (n := 0) crossStage_admissible F1
+
+/-- MT-2 (3): `Z`, which no definition names and `F1` leaves unverified, is not a consequence of
+`crossStage`, read as what every model of it verifies. -/
+theorem nonvacuous_mt2_curry_blocked :
+    ¬ ∀ M, Model F1 crossStage M → ev F1 (defined crossStage) M [] Z B .pos = true :=
+  mt2_curry_blocked (Der := fun φ w p => ∀ M, Model F1 crossStage M →
+      ev F1 (defined crossStage) M [] φ w p = true)
+    crossStage_admissible F1 (fun M hM _ _ _ h => h M hM) (by simp [Z, refNames]) (by decide)
 
 end ULFormal.Pi.Defs.Examples
