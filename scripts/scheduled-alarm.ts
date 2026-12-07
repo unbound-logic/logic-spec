@@ -13,12 +13,12 @@
 // anything else, a result or a summary this script cannot read included, raises the alarm:
 // - todos is `success`;
 // - when the mutation run was due, mutation is `success`, and summary.json is a well-formed
-//   summary of format 1 of a full run, not a gate, that stands and plans at least one mutant, with
-//   no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted equivalence comment and
-//   no mutant in error (CompileError, RuntimeError or Pending), and that counts no status but those
-//   the report counts;
+//   summary of format 2 of a full run at bound scale 1, not a gate, that stands and plans at least
+//   one mutant, with no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted
+//   equivalence comment, no unconfirmed kill (a kill that rests on elapsed time alone and that its
+//   shard's rerun did not confirm) and no mutant in error (CompileError, RuntimeError or Pending),
+//   and that counts no status but those the report counts;
 // - when it was not due, mutation is `skipped`.
-// Unconfirmed kills raise no alarm: the report lists them for review and refuses none yet.
 //
 // It writes the alarm's text, with the run's address, to --out when the checks do not stand: text
 // from the run, such as a replacement or a problem, stands in code, where it neither mentions nor
@@ -54,12 +54,28 @@ export interface Refuted extends Mutant {
   readonly comment: string;
 }
 
+export interface Unconfirmed extends Mutant {
+  readonly why: string;
+}
+
+/** How a rerun of a kill that rests on elapsed time alone can end, as summary.json counts them. */
+export const RERUN_OUTCOMES = ["assertion", "time", "survived", "timeouts", "errors", "unconfirmed"] as const;
+
+/** The reruns of a run: their scale and each shard's limit, how many ran and how each ended, and the kills past a limit. */
+export interface Confirmation extends Readonly<Record<(typeof RERUN_OUTCOMES)[number], number>> {
+  readonly scale: number | null;
+  readonly limit: number;
+  readonly rerun: number;
+  readonly over: number;
+}
+
 export interface Summary {
-  readonly format: 1;
+  readonly format: 2;
   readonly gate: boolean;
   readonly scope: string | null;
   readonly base: string | null;
   readonly commit: string | null;
+  readonly boundScale: number | null;
   readonly stands: boolean;
   readonly problems: readonly string[];
   readonly planned: number;
@@ -67,6 +83,9 @@ export interface Summary {
   readonly unexplained: readonly Mutant[];
   readonly timeouts: readonly Mutant[];
   readonly refuted: readonly Refuted[];
+  readonly unconfirmed: readonly Unconfirmed[];
+  readonly confirmation: Confirmation;
+  readonly statusDigest: string | null;
 }
 
 export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string };
@@ -76,8 +95,9 @@ const isCount = (value: unknown): value is number => typeof value === "number" &
 const isPlace = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isScaleOrNull = (value: unknown): value is number | null => value === null || (typeof value === "number" && Number.isFinite(value) && value > 0);
 
-function readMutant(value: unknown, where: string, withComment: boolean): string | undefined {
+function readMutant(value: unknown, where: string, extra: string | undefined): string | undefined {
   if (!isObject(value)) return `${where} is not an object`;
   for (const key of ["status", "file", "mutator", "replacement"]) {
     if (!isText(value[key])) return `${where}.${key} is not a string`;
@@ -85,14 +105,14 @@ function readMutant(value: unknown, where: string, withComment: boolean): string
   for (const key of ["line", "column"]) {
     if (!isPlace(value[key])) return `${where}.${key} is not a whole number from 1`;
   }
-  if (withComment && !isText(value["comment"])) return `${where}.comment is not a string`;
+  if (extra !== undefined && !isText(value[extra])) return `${where}.${extra} is not a string`;
   return undefined;
 }
 
-function readMutants(value: unknown, key: string, withComment: boolean): string | undefined {
+function readMutants(value: unknown, key: string, extra: string | undefined): string | undefined {
   if (!Array.isArray(value)) return `${key} is not an array`;
   for (const [i, each] of value.entries()) {
-    const why = readMutant(each, `${key}[${i}]`, withComment);
+    const why = readMutant(each, `${key}[${i}]`, extra);
     if (why !== undefined) return why;
   }
   return undefined;
@@ -110,12 +130,13 @@ export function parseSummary(text: string): Read<Summary> {
     return { ok: false, why: `it is not JSON (${error instanceof Error ? error.message : String(error)})` };
   }
   if (!isObject(value)) return { ok: false, why: "it is not a JSON object" };
-  if (value["format"] !== 1) return { ok: false, why: `its format is ${JSON.stringify(value["format"])}, not 1` };
+  if (value["format"] !== 2) return { ok: false, why: `its format is ${JSON.stringify(value["format"])}, not 2` };
   const fail = (why: string): Read<Summary> => ({ ok: false, why });
   if (typeof value["gate"] !== "boolean") return fail("gate is not a boolean");
   for (const key of ["scope", "base", "commit"]) {
     if (!isTextOrNull(value[key])) return fail(`${key} is neither a string nor null`);
   }
+  if (!isScaleOrNull(value["boundScale"])) return fail("boundScale is neither a number above 0 nor null");
   if (typeof value["stands"] !== "boolean") return fail("stands is not a boolean");
   const problems = value["problems"];
   if (!Array.isArray(problems) || !problems.every(isText)) return fail("problems is not an array of strings");
@@ -130,9 +151,24 @@ export function parseSummary(text: string): Read<Summary> {
   }
   const unknown = Object.keys(outcomes).filter((status) => !(STATUSES as readonly string[]).includes(status));
   if (unknown.length > 0) return fail(`outcomes counts a status the report does not count: ${unknown.join(", ")}`);
-  const lists = [readMutants(value["unexplained"], "unexplained", false), readMutants(value["timeouts"], "timeouts", false), readMutants(value["refuted"], "refuted", true)];
+  const lists = [
+    readMutants(value["unexplained"], "unexplained", undefined),
+    readMutants(value["timeouts"], "timeouts", undefined),
+    readMutants(value["refuted"], "refuted", "comment"),
+    readMutants(value["unconfirmed"], "unconfirmed", "why"),
+  ];
   const listWhy = lists.find((why) => why !== undefined);
   if (listWhy !== undefined) return fail(listWhy);
+  const confirmation = value["confirmation"];
+  if (!isObject(confirmation)) return fail("confirmation is not an object");
+  if (!isScaleOrNull(confirmation["scale"])) return fail("confirmation.scale is neither a number above 0 nor null");
+  for (const key of ["limit", "rerun", ...RERUN_OUTCOMES, "over"]) {
+    if (!isCount(confirmation[key])) return fail(`confirmation.${key} is not a whole number from 0`);
+  }
+  const ended = RERUN_OUTCOMES.reduce((sum, key) => sum + (confirmation[key] as number), 0);
+  if (ended !== confirmation["rerun"]) return fail(`confirmation counts ${ended} rerun outcome(s), but ${confirmation["rerun"]} rerun(s)`);
+  const digest = value["statusDigest"];
+  if (digest !== null && !(typeof digest === "string" && /^[0-9a-f]{64}$/.test(digest))) return fail("statusDigest is neither a SHA-256 in hex nor null");
   const summary = value as unknown as Summary;
   const survived = (summary.outcomes["Survived"] ?? 0) + (summary.outcomes["NoCoverage"] ?? 0);
   if (survived !== summary.unexplained.length) {
@@ -140,6 +176,9 @@ export function parseSummary(text: string): Read<Summary> {
   }
   if ((summary.outcomes["Timeout"] ?? 0) !== summary.timeouts.length) {
     return fail(`outcomes count ${summary.outcomes["Timeout"]} Timeout(s), but timeouts lists ${summary.timeouts.length}`);
+  }
+  if ((summary.outcomes["Unconfirmed"] ?? 0) !== summary.unconfirmed.length) {
+    return fail(`outcomes count ${summary.outcomes["Unconfirmed"]} unconfirmed kill(s), but unconfirmed lists ${summary.unconfirmed.length}`);
   }
   if (summary.stands !== (summary.problems.length === 0)) {
     return fail(`stands is ${summary.stands}, but problems lists ${summary.problems.length}`);
@@ -189,11 +228,15 @@ export function decide(inputs: Inputs): Decision {
   const summary = parsed.value;
   if (summary.scope !== "full") reasons.push(`summary.json is of a ${code(JSON.stringify(summary.scope))} run, not a full one.`);
   if (summary.gate) reasons.push("summary.json is of a gate run, not of the scheduled full run.");
+  // The scheduled run takes no bound_scale, so a summary at another scale shows a fault in how the
+  // run was started, though the outcomes do not depend on the scale.
+  if (summary.boundScale !== 1) reasons.push(`summary.json is of a run at bound scale ${code(JSON.stringify(summary.boundScale))}, not 1, which the scheduled run always takes.`);
   if (!summary.stands) reasons.push(`The mutation run does not stand: ${summary.problems.length} problem(s), listed below.`);
   if (summary.planned === 0) reasons.push("The full mutation run planned no mutant.");
   if (summary.unexplained.length > 0) reasons.push(`${summary.unexplained.length} unexplained survivor(s), listed below.`);
   if (summary.timeouts.length > 0) reasons.push(`${summary.timeouts.length} Timeout(s), listed below.`);
   if (summary.refuted.length > 0) reasons.push(`${summary.refuted.length} refuted equivalence comment(s), listed below.`);
+  if (summary.unconfirmed.length > 0) reasons.push(`${summary.unconfirmed.length} unconfirmed kill(s), each listed below with why its rerun did not confirm it.`);
   const errors = ERRORS.map((status) => summary.outcomes[status] ?? 0);
   if (errors.some((count) => count > 0)) {
     reasons.push(`${errors.reduce((a, b) => a + b, 0)} mutant(s) in error, neither caught nor survived: ${ERRORS.map((status, i) => `${status} ${errors[i]}`).join(", ")}.`);
@@ -239,12 +282,13 @@ export function alarmText(decision: Decision, runUrl: string): string {
       ...listed("Problems", s.problems, (problem) => code(problem, 500)),
       ...listed("Unexplained survivors", s.unexplained, place),
       ...listed("Timeouts", s.timeouts, place),
+      ...listed("Unconfirmed kills", s.unconfirmed, (m) => `${place(m)}: ${code(m.why)}`),
       ...listed("Refuted equivalence comments", s.refuted, (m) => `${place(m)}, named at ${code(m.comment)}`),
     );
   }
   lines.push(
     "",
-    "Each unexplained survivor and each Timeout is killed by a test or, where no test can tell it from the original, ignored by a comment that gives its reason (mutation-triage-and-sharding in docs/design-review.md). A todo whose trigger has come is done, moved to a new date with the reason, or dropped (docs/todo.md).",
+    "Each unexplained survivor and each Timeout is killed by a test or, where no test can tell it from the original, ignored by a comment that gives its reason (mutation-triage-and-sharding in docs/design-review.md). An unconfirmed kill is read with its reason: one past a shard's limit or without a rerun points at the run, which runs again once that is mended; one whose rerun did not stop on an assertion or on time gets a test that catches it by an assertion. A todo whose trigger has come is done, moved to a new date with the reason, or dropped (docs/todo.md).",
   );
   return capped(lines);
 }

@@ -1,38 +1,53 @@
-// Tests of the mutation report's gate (scripts/mutation/report.mjs --gate), the diff gate of a pull
-// request: a diff that holds an unexplained survivor or a Timeout fails it, a diff whose mutants
-// are all killed or ignored with a reason passes it, and so does a diff that holds no mutant; a run
-// that does not stand fails it as it fails the report. Without --gate the report fails on none of
-// the outcomes. A Killed mutant counts as killed only on its test command's `assertion` stop
-// verdict: any other is Unconfirmed, listed and counted apart by verdict and shard, annotated when
-// the gate lets it pass, named by a precise equivalence comment or not, and one without a verdict
-// fails the run; no other status reads a verdict. Every run writes stops.json and summary.json.
-// The shards' margins, from the records their test commands left, are printed and only warned of.
+// Tests of the mutation report (scripts/mutation/report.mjs) and its gate (--gate), the diff gate of
+// a pull request: a diff that holds an unexplained survivor or a Timeout fails the gate, a diff whose
+// mutants are all killed or ignored with a reason passes it, and so does a diff that holds no mutant;
+// a run that does not stand fails it as it fails the report. Without --gate the report fails on none
+// of the outcomes. A Killed mutant counts as killed on its test command's `assertion` stop verdict;
+// a kill that rests on elapsed time alone counts by its shard's rerun, by each row of a closed
+// table, and one the rerun leaves unconfirmed fails the run, named by a precise equivalence comment
+// or not; the rerun's report must hold exactly the selected kills and the mutants placed with them.
+// Every run writes stops.json and summary.json, whose digest closes the log, with a status digest
+// that a kill confirmed in the first pass or in its rerun leaves the same. The shards' margins, from
+// the records their test commands left, are printed and only warned of.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { formatDryRun, formatStopVerdict } from "./lib.mjs";
+import { SHARD_IGNORE_REASON, formatDryRun, formatStopVerdict, mutantKey, readTimeouts } from "./lib.mjs";
 import { parseSummary } from "../scheduled-alarm.ts";
 
 const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
+/** The configured timeout factor, which a rerun's dry-run record must name. */
+const FACTOR = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8")).factor;
+/** The dry-run record of a rerun at `scale` with `factor`. */
+const rerunRecord = (scale = 4, factor = FACTOR) => formatDryRun(new Map([["test/a.test.ts", 200]]), 200, { factor, scale });
 
 /** A planned mutant of src/a.ts on `line`, dealt to `shard`. */
 const planned = (line, replacement = "false", shard = 0) => ({ file: "src/a.ts", sl: line, sc: 4, el: line, ec: 9, mutator: "BooleanLiteral", replacement, shard });
 
 /** The stops.json of a run that judged no mutant. */
-const noStops = { kinds: ["assertion", "test-time", "file-time", "unclassified", "no-verdict"], all: { assertion: 0, "test-time": 0, "file-time": 0, unclassified: 0, "no-verdict": 0 }, shards: [], unconfirmed: [], margins: [] };
+const noStops = {
+  kinds: ["assertion", "test-time", "file-time", "unclassified", "no-verdict"],
+  all: { assertion: 0, "test-time": 0, "file-time": 0, unclassified: 0, "no-verdict": 0 },
+  shards: [],
+  rerunShards: [],
+  reruns: [],
+  unconfirmed: [],
+  margins: [],
+};
 
 /** The output of the test command that stopped with a verdict of `kind`, as Stryker's statusReason holds it. */
 const output = (kind) =>
   `✔ passes (1.2ms)\n✖ fails (2.3ms)\n  AssertionError: 1 !== 2\n\n${formatStopVerdict({ kind, file: "test/a.test.ts", test: kind === "file-time" || kind === "unclassified" ? null : "fails" })}\n`;
 
 /**
- * That mutant as its shard's Stryker report gives it, with `status` and `reason` as its statusReason:
- * by default, a Killed mutant's test command stopped on an assertion; null leaves it out.
+ * That mutant as a Stryker report gives it, with `status` and `reason` as its statusReason: by
+ * default, a Killed mutant's test command stopped on an assertion; null leaves it out.
  */
 const reported = (m, status, id, reason) => ({
   id: String(id),
@@ -43,10 +58,22 @@ const reported = (m, status, id, reason) => ({
   ...(reason === null ? {} : { statusReason: reason ?? (status === "Killed" ? output("assertion") : undefined) }),
 });
 
+/** The SHA-256 of the sorted lines `<mutant key>\t<status>`, as summary.json's statusDigest. */
+const digestOf = (list) =>
+  crypto
+    .createHash("sha256")
+    .update(list.map(([m, status]) => `${mutantKey(m)}\t${status}`).sort().join("\n"))
+    .digest("hex");
+
 /**
- * Runs the report on a diff plan of `mutants`, each paired with the status its shard reports for it
- * (null: the shard does not report it) and, optionally, its statusReason, and returns its exit
- * code, summary, error output and stops.json; the run's directory is then removed.
+ * Runs the report on a plan of `mutants`, each paired with the status its shard's first pass reports
+ * for it (null: the shard does not report it), optionally its statusReason, and optionally its
+ * rerun, [status, reason, shard]: the rerun report of `shard`, by default the mutant's own, then lists
+ * it with that status and statusReason. A shard's rerun report is written when a pair puts a mutant
+ * in it, beside a mutant its ignorer left Ignored, which the report skips, with the rerun's dry-run
+ * record at the plan's rerun scale. `records` maps a shard to the files its test commands left, by
+ * name under the shard's directory, null removing one. Returns the exit code,
+ * summary, output, stops.json and summary.json; the run's directory is then removed.
  */
 function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success", shardsResult, strykerResult, scope = "diff", records = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-report-"));
@@ -63,6 +90,8 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
       described: "the mutants that span a line of src/ changed since origin/main",
       base: "origin/main",
       head: "0123456789abcdef0123456789abcdef01234567",
+      boundScale: 1,
+      confirmScale: 4,
       shards,
       mutants,
       ignored,
@@ -70,12 +99,22 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
     }),
   );
   for (let k = 0; k < shards; k += 1) {
-    fs.mkdirSync(path.join(reports, `mutation-shard-${k}`), { recursive: true });
+    const dir = path.join(reports, `mutation-shard-${k}`);
+    fs.mkdirSync(dir, { recursive: true });
     const listed = pairs.filter(([m, status]) => m.shard === k && status !== null).map(([m, status, reason], n) => reported(m, status, n, reason));
-    const report = { files: { "src/a.ts": { language: "typescript", source: "", mutants: listed } } };
-    fs.writeFileSync(path.join(reports, `mutation-shard-${k}`, "mutation.json"), JSON.stringify(report));
-    // The test command's records the shard keeps beside its report: file name → text.
-    for (const [name, text] of Object.entries(records[k] ?? {})) fs.writeFileSync(path.join(reports, `mutation-shard-${k}`, name), text);
+    fs.writeFileSync(path.join(dir, "mutation.json"), JSON.stringify({ files: { "src/a.ts": { language: "typescript", source: "", mutants: listed } } }));
+    const reran = pairs.filter(([m, , , r]) => r !== undefined && (r[2] ?? m.shard) === k).map(([m, , , [status, reason]], n) => reported(m, status, `c${n}`, reason));
+    if (reran.length > 0) {
+      fs.mkdirSync(path.join(dir, "confirm"));
+      const placed = [...reran, reported(planned(999), "Ignored", "c-ignored", SHARD_IGNORE_REASON)];
+      fs.writeFileSync(path.join(dir, "confirm", "mutation.json"), JSON.stringify({ files: { "src/a.ts": { language: "typescript", source: "", mutants: placed } } }));
+      fs.writeFileSync(path.join(dir, "confirm", "dry-run.json"), rerunRecord());
+    }
+    for (const [name, text] of Object.entries(records[k] ?? {})) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      if (text === null) fs.rmSync(path.join(dir, name), { force: true });
+      else fs.writeFileSync(path.join(dir, name), text);
+    }
   }
   const args = [REPORT, "--plan", plan, "--reports", reports, "--out", out, "--plan-result", planResult];
   args.push("--shards-result", shardsResult ?? (mutants.length === 0 ? "skipped" : "success"));
@@ -185,68 +224,200 @@ test("the gate fails when the run does not stand: a failed plan, a failed shard,
   assert.match(missing.summary, /The gate fails: the run does not stand/);
 });
 
-test("a kill on a time bound or with no evidence is Unconfirmed: counted apart and listed, and the gate passes it for now", () => {
+test("a kill that rests on elapsed time alone counts by its rerun: a failure or a second stop on time confirms it, and a rerun that survives, times out or errs passes that on", () => {
   const pairs = [
     [planned(3), "Killed"],
-    [planned(5), "Killed", output("file-time")],
-    [planned(7), "Killed", output("test-time")],
-    [planned(9), "Killed", output("unclassified")],
+    [planned(5), "Killed", output("file-time"), ["Killed"]],
+    [planned(7), "Killed", output("test-time"), ["Killed", output("test-time")]],
+    [planned(9), "Killed", output("unclassified"), ["Killed"]],
+    [planned(11), "Killed", output("file-time"), ["Killed", output("test-time")]],
+    [planned(13), "Killed", output("test-time"), ["Survived"]],
+    [planned(15), "Killed", output("file-time"), ["NoCoverage"]],
+    [planned(17), "Killed", output("test-time"), ["Timeout"]],
+    [planned(19), "Killed", output("file-time"), ["CompileError"]],
   ];
-  const gate = run(pairs, { gate: true });
-  assert.equal(gate.status, 0, gate.summary);
-  assert.match(gate.summary, /\| \*\*All\*\* \| 100\.00% \| 25\.00% \| 1 \| 3 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \|/);
-  assert.match(gate.summary, /\*\*Unexplained survivors: 0\. Timeouts: 0\. Unconfirmed kills: 3\.\*\*/);
-  assert.match(gate.summary, /### Kills by stop verdict\n\n.*\n.*\n\| 0 \| 1 \| 1 \| 1 \| 1 \| 0 \|\n\| \*\*All\*\* \| 1 \| 1 \| 1 \| 1 \| 0 \|/);
-  assert.match(gate.summary, /### Unconfirmed kills in the diff since origin\/main, not counted as caught\n\n```text\n/);
-  assert.match(gate.summary, /src\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts, shard 0\]/);
-  assert.match(gate.summary, /src\/a\.ts:7:5 BooleanLiteral → false {2}\[test-time, test\/a\.test\.ts, "fails", shard 0\]/);
-  assert.match(gate.summary, /src\/a\.ts:9:5 BooleanLiteral → false {2}\[unclassified, test\/a\.test\.ts, shard 0\]/);
-  assert.match(gate.summary, /\*\*The gate passes\.\*\*/);
-  // Each kill the gate lets pass is annotated on its line.
-  const warnings = gate.stderr.split("\n").filter((l) => l.startsWith("::warning "));
-  assert.equal(warnings.length, 3, gate.stderr);
+  const report = run(pairs, { scope: "full" });
+  assert.equal(report.status, 0, report.summary);
+  assert.match(report.summary, /\| \*\*All\*\* \| 75\.00% \| 62\.50% \| 5 \| 0 \| 1 \| 1 \| 1 \| 0 \| 1 \| 2 \|/);
   assert.match(
-    warnings[0],
-    /^::warning file=src\/a\.ts,line=5,title=Unconfirmed kill::src\/a\.ts:5:5 BooleanLiteral → false \[file-time, test\/a\.test\.ts, shard 0\]: Stryker reports it Killed, but its test command stopped without a failure that counts as evidence/,
+    report.summary,
+    /### Reruns of the kills that rest on elapsed time alone\n\n.*\n.*\n\| 0 \| 8 \| 2 \| 2 \| 2 \| 1 \| 1 \| 0 \| 0 \|\n\| \*\*All\*\* \| 8 \| 2 \| 2 \| 2 \| 1 \| 1 \| 0 \| 0 \|\n\n.* 4 times wider, at scale 4:/,
   );
-  assert.match(warnings[1], /^::warning file=src\/a\.ts,line=7,title=Unconfirmed kill::src\/a\.ts:7:5 BooleanLiteral → false \[test-time, test\/a\.test\.ts, "fails", shard 0\]/);
-  assert.match(warnings[2], /^::warning file=src\/a\.ts,line=9,/);
-  const counts = { assertion: 1, "test-time": 1, "file-time": 1, unclassified: 1, "no-verdict": 0 };
-  assert.deepEqual(gate.stops.all, counts);
-  assert.deepEqual(gate.stops.shards, [{ shard: 0, ...counts }]);
+  assert.match(
+    report.summary,
+    /### Kills confirmed by time alone\n\n```text\nsrc\/a\.ts:7:5 BooleanLiteral → false {2}\[test-time, test\/a\.test\.ts, "fails"; then test-time, test\/a\.test\.ts, "fails" in the rerun; shard 0\]\nsrc\/a\.ts:11:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; then test-time, test\/a\.test\.ts, "fails" in the rerun; shard 0\]\n```/,
+  );
+  assert.match(report.summary, /### Unconfirmed kills, which fail the run\n\nNone\./);
+  assert.doesNotMatch(report.summary, /### Problems/);
+  // The kills by stop verdict stay as the first pass stopped them.
+  assert.deepEqual(report.stops.all, { assertion: 1, "test-time": 3, "file-time": 4, unclassified: 1, "no-verdict": 0 });
   assert.deepEqual(
-    gate.stops.unconfirmed.map((u) => [u.mutant, u.kind, u.test, u.named, u.problem]),
+    report.stops.reruns.map((r) => [r.mutant.split(" ")[0], r.outcome, r.status]),
     [
-      ["src/a.ts:5:5 BooleanLiteral → false", "file-time", null, false, null],
-      ["src/a.ts:7:5 BooleanLiteral → false", "test-time", "fails", false, null],
-      ["src/a.ts:9:5 BooleanLiteral → false", "unclassified", null, false, null],
+      ["src/a.ts:5:5", "assertion", "Killed"],
+      ["src/a.ts:7:5", "time", "Killed"],
+      ["src/a.ts:9:5", "assertion", "Killed"],
+      ["src/a.ts:11:5", "time", "Killed"],
+      ["src/a.ts:13:5", "survived", "Survived"],
+      ["src/a.ts:15:5", "survived", "NoCoverage"],
+      ["src/a.ts:17:5", "timeouts", "Timeout"],
+      ["src/a.ts:19:5", "errors", "CompileError"],
     ],
   );
-  const report = run(pairs, { gate: false });
-  assert.equal(report.status, 0);
-  assert.doesNotMatch(report.stderr, /::warning/, "only the gate annotates");
-});
-
-test("past 10 unconfirmed kills, the gate annotates their count once, and past 100 the summary leaves the rest to stops.json", () => {
-  const pairs = Array.from({ length: 101 }, (_, n) => [planned(n + 1), "Killed", output("file-time")]);
-  const gate = run(pairs, { gate: true });
-  assert.equal(gate.status, 0, gate.summary);
+  assert.deepEqual(report.stops.reruns[1].first, { kind: "test-time", file: "test/a.test.ts", test: "fails" });
+  assert.deepEqual(report.stops.reruns[1].rerun, { status: "Killed", stop: { kind: "test-time", file: "test/a.test.ts", test: "fails" } });
+  assert.deepEqual(report.stops.reruns[4].rerun, { status: "Survived", stop: null });
+  assert.deepEqual(report.json.confirmation, { scale: 4, limit: 64, rerun: 8, assertion: 2, time: 2, survived: 2, timeouts: 1, errors: 1, unconfirmed: 0, over: 0 });
+  assert.equal(report.json.boundScale, 1);
+  assert.deepEqual(report.json.unconfirmed, []);
   assert.deepEqual(
-    gate.stderr.split("\n").filter((l) => l.startsWith("::warning")),
-    ["::warning title=Unconfirmed kills::101 unconfirmed kills in the scope, listed in the summary: not counted as caught, and not refused until a later run confirms them"],
+    report.json.unexplained.map((m) => [m.line, m.status]),
+    [
+      [13, "Survived"],
+      [15, "NoCoverage"],
+    ],
   );
-  assert.match(gate.summary, /src\/a\.ts:100:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts, shard 0\]\n… and 1 more, in stops\.json\n```/);
-  assert.doesNotMatch(gate.summary, /src\/a\.ts:101:5/);
-  assert.equal(gate.stops.unconfirmed.length, 101);
-  assert.equal(gate.stops.unconfirmed[100].mutant, "src/a.ts:101:5 BooleanLiteral → false");
+  // The gate refuses the survivors and the Timeout the reruns found, and annotates nothing.
+  const gate = run(pairs, { gate: true });
+  assert.equal(gate.status, 1);
+  assert.match(gate.summary, /\*\*The gate fails: 2 unexplained survivor\(s\) and 1 Timeout\(s\)\.\*\*/);
+  assert.match(gate.summary, /### Unexplained survivors in the diff since origin\/main\n\n```text\nsrc\/a\.ts:13:5 BooleanLiteral → false\nNoCoverage src\/a\.ts:15:5 BooleanLiteral → false\n```/);
+  assert.doesNotMatch(gate.stderr, /::warning/);
 });
 
-test("kills are counted by stop verdict in each shard", () => {
-  const result = run(
+test("a kill its rerun does not confirm stays Unconfirmed, with the reason, and the run does not stand", () => {
+  const pairs = [
+    [planned(3), "Killed"],
+    [planned(5), "Killed", output("unclassified"), ["Killed", output("file-time")]],
+    [planned(7), "Killed", output("test-time"), ["Killed", output("unclassified")]],
+    [planned(9), "Killed", output("file-time"), ["Killed", null]],
+    [planned(11), "Killed", output("unclassified"), ["Weird"]],
+    [planned(13), "Killed", output("test-time"), ["Ignored", SHARD_IGNORE_REASON]],
+    [planned(15), "Killed", output("file-time")],
+  ];
+  for (const gate of [false, true]) {
+    const result = run(pairs, { gate, scope: "full" });
+    assert.equal(result.status, 1, result.summary);
+    assert.equal(result.json.stands, false);
+    assert.deepEqual(
+      result.json.unconfirmed.map((m) => [m.line, m.why]),
+      [
+        [5, "stopped unclassified, then on file-time in the rerun: one stop on time is not two"],
+        [7, "the rerun stopped unclassified too"],
+        [9, "the rerun left no stop verdict"],
+        [11, 'the rerun reports it "Weird"'],
+        [13, "not rerun: its shard's rerun report does not hold it"],
+        [15, "not rerun: its shard's rerun report does not hold it"],
+      ],
+    );
+    assert.deepEqual(result.json.confirmation, { scale: 4, limit: 64, rerun: 6, assertion: 0, time: 0, survived: 0, timeouts: 0, errors: 0, unconfirmed: 6, over: 0 });
+    const problems = result.json.problems;
+    assert.equal(problems.length, 4, problems.join("\n"));
+    assert.equal(problems[0], 'src/a.ts:13:4-13:9 BooleanLiteral "false" in the rerun of shard 0: expected 1 more time(s)');
+    assert.equal(problems[1], 'src/a.ts:15:4-15:9 BooleanLiteral "false" in the rerun of shard 0: expected 1 more time(s)');
+    assert.match(problems[2], /^src\/a\.ts:9:5 BooleanLiteral → false in shard 0 is Killed in its rerun, but its test command left no stop verdict: run-tests did not stop as designed\./);
+    assert.match(problems[3], /^6 kill\(s\) stay unconfirmed: /);
+    assert.match(result.summary, /\| \*\*All\*\* \| 100\.00% \| 14\.29% \| 1 \| 6 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \|/);
+    assert.match(result.summary, /src\/a\.ts:5:5 BooleanLiteral → false {2}\[unclassified, test\/a\.test\.ts; stopped unclassified, then on file-time in the rerun: one stop on time is not two; shard 0\]/);
+    assert.equal(result.stops.reruns[2].rerun.stop.kind, "no-verdict");
+    assert.deepEqual(
+      result.stops.unconfirmed.map((u) => [u.kind, u.why]),
+      result.json.unconfirmed.map((m, i) => [["unclassified", "test-time", "file-time", "unclassified", "test-time", "file-time"][i], m.why]),
+    );
+    if (gate) assert.match(result.summary, /The gate fails: the run does not stand/);
+    assert.doesNotMatch(result.stderr, /::warning/);
+  }
+});
+
+test("a shard that left no report of its rerun leaves each kill it was to rerun Unconfirmed, and past 100 the summary leaves the rest to stops.json", () => {
+  const one = run(
     [
       [planned(3), "Killed"],
       [planned(5), "Killed", output("file-time")],
-      [planned(7, "false", 1), "Killed", output("test-time")],
+    ],
+    { scope: "full" },
+  );
+  assert.equal(one.status, 1);
+  assert.match(one.summary, /- shard 0 left no report of its rerun, which was to confirm 1 kill\(s\) that rest on elapsed time alone/);
+  assert.deepEqual(
+    one.json.unconfirmed.map((u) => u.why),
+    ["not rerun: its shard's rerun report does not hold it"],
+  );
+  assert.equal(one.json.problems.length, 2, "the missing report, and the kill it leaves unconfirmed");
+  const many = run(
+    Array.from({ length: 101 }, (_, n) => [planned(n + 1), "Killed", output("file-time")]),
+    { gate: true },
+  );
+  assert.equal(many.status, 1);
+  assert.match(many.summary, /which was to confirm 64 kill\(s\)/);
+  assert.match(many.summary, /src\/a\.ts:100:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; not rerun: past its shard's limit of 64 reruns; shard 0\]\n… and 1 more, in stops\.json\n```/);
+  assert.doesNotMatch(many.summary, /src\/a\.ts:101:5/);
+  assert.equal(many.stops.unconfirmed.length, 101);
+  assert.equal(many.stops.unconfirmed[100].mutant, "src/a.ts:101:5 BooleanLiteral → false");
+  assert.deepEqual([many.json.confirmation.rerun, many.json.confirmation.unconfirmed, many.json.confirmation.over], [64, 64, 37]);
+  assert.doesNotMatch(many.stderr, /::warning/);
+});
+
+test("a shard reruns at most 64 kills, those a comment names first, and the rest stay Unconfirmed", () => {
+  const named = planned(66, "true");
+  const equivalent = [{ ...named, reason: "the branch is guarded above.", comment: "src/a.ts:65" }];
+  const pairs = [
+    ...Array.from({ length: 63 }, (_, n) => [planned(n + 1), "Killed", output("test-time"), ["Killed"]]),
+    [planned(64), "Killed", output("test-time")],
+    [planned(65), "Killed", output("file-time")],
+    [named, "Killed", output("file-time"), ["Survived"]],
+  ];
+  const result = run(pairs, { scope: "full", equivalent });
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.json.confirmation, { scale: 4, limit: 64, rerun: 64, assertion: 63, time: 0, survived: 1, timeouts: 0, errors: 0, unconfirmed: 0, over: 2 });
+  assert.deepEqual(
+    result.json.unconfirmed.map((m) => [m.line, m.why]),
+    [
+      [64, "not rerun: past its shard's limit of 64 reruns"],
+      [65, "not rerun: past its shard's limit of 64 reruns"],
+    ],
+  );
+  assert.equal(result.json.outcomes.Ignored, 1, "the named mutant survived its rerun");
+  assert.equal(result.json.problems.length, 1, result.json.problems.join("\n"));
+  assert.match(result.json.problems[0], /^2 kill\(s\) stay unconfirmed/);
+  assert.match(result.summary, /\| 0 \| 64 \| 63 \| 0 \| 1 \| 0 \| 0 \| 0 \| 2 \|/);
+  assert.deepEqual(
+    result.stops.reruns.filter((r) => r.outcome === "over").map((r) => r.key),
+    ['src/a.ts:64:4-64:9 BooleanLiteral "false"', 'src/a.ts:65:4-65:9 BooleanLiteral "false"'],
+  );
+});
+
+test("the rerun's report holds exactly the selected kills and the mutants placed with them, whose outcomes stay their own", () => {
+  const time = planned(3, "false");
+  const beside = planned(3, "true");
+  const elsewhere = planned(3, "null", 1);
+  const base = [
+    [time, "Killed", output("file-time"), ["Killed"]],
+    [beside, "Survived", undefined, ["Killed"]],
+    [elsewhere, "Killed", undefined, ["Survived", undefined, 0]],
+  ];
+  const ok = run(base, { scope: "full" });
+  assert.equal(ok.status, 0, ok.summary);
+  assert.deepEqual(ok.json.problems, []);
+  assert.deepEqual([ok.json.outcomes.Killed, ok.json.outcomes.Survived], [2, 1], "each extra keeps its own first pass's outcome");
+  assert.equal(ok.json.confirmation.rerun, 1);
+  const lacking = run([base[0], [beside, "Survived"], base[2]], { scope: "full" });
+  assert.equal(lacking.status, 1);
+  assert.deepEqual(lacking.json.problems, ['src/a.ts:3:4-3:9 BooleanLiteral "true" in the rerun of shard 0: expected 1 more time(s)']);
+  const more = run([...base, [planned(5), "Killed", undefined, ["Killed"]]], { scope: "full" });
+  assert.equal(more.status, 1);
+  assert.deepEqual(more.json.problems, ['src/a.ts:5:4-5:9 BooleanLiteral "false" in the rerun of shard 0: found 1 more time(s) than expected']);
+  // A shard with nothing to rerun needs no rerun report, and one it left anyway must hold nothing.
+  const stray = run([[planned(3), "Killed", undefined, ["Killed"]]], { scope: "full" });
+  assert.deepEqual(stray.json.problems, ['src/a.ts:3:4-3:9 BooleanLiteral "false" in the rerun of shard 0: found 1 more time(s) than expected']);
+});
+
+test("kills are counted by stop verdict in each shard, and their reruns by outcome", () => {
+  const result = run(
+    [
+      [planned(3), "Killed"],
+      [planned(5), "Killed", output("file-time"), ["Killed"]],
+      [planned(7, "false", 1), "Killed", output("test-time"), ["Killed"]],
       [planned(9, "false", 1), "Survived"],
     ],
     { scope: "full" },
@@ -257,12 +428,18 @@ test("kills are counted by stop verdict in each shard", () => {
     { shard: 0, assertion: 1, "test-time": 0, "file-time": 1, unclassified: 0, "no-verdict": 0 },
     { shard: 1, assertion: 0, "test-time": 1, "file-time": 0, unclassified: 0, "no-verdict": 0 },
   ]);
-  assert.match(result.summary, /src\/a\.ts:7:5 BooleanLiteral → false {2}\[test-time, test\/a\.test\.ts, "fails", shard 1\]/);
   assert.deepEqual(
-    result.stops.unconfirmed.map((u) => [u.key, u.shard]),
+    result.stops.reruns.map((r) => [r.key, r.shard, r.outcome]),
     [
-      ["src/a.ts:5:4-5:9 BooleanLiteral \"false\"", 0],
-      ["src/a.ts:7:4-7:9 BooleanLiteral \"false\"", 1],
+      ['src/a.ts:5:4-5:9 BooleanLiteral "false"', 0, "assertion"],
+      ['src/a.ts:7:4-7:9 BooleanLiteral "false"', 1, "assertion"],
+    ],
+  );
+  assert.deepEqual(
+    result.stops.rerunShards.map((s) => [s.shard, s.rerun, s.assertion]),
+    [
+      [0, 1, 1],
+      [1, 1, 1],
     ],
   );
 });
@@ -280,24 +457,24 @@ test("a Timeout, Survived or NoCoverage mutant keeps its status whatever verdict
   assert.equal(result.status, 0, result.summary);
   assert.match(result.summary, /\| \*\*All\*\* \| 50\.00% \| 0\.00% \| 0 \| 0 \| 2 \| 1 \| 1 \| 0 \| 0 \| 2 \|/);
   assert.deepEqual(result.stops.all, noStops.all);
-  assert.deepEqual(result.stops.unconfirmed, []);
+  assert.deepEqual([result.stops.unconfirmed, result.stops.reruns], [[], []]);
   assert.doesNotMatch(result.summary, /### Problems/);
 });
 
-test("an unconfirmed kill counts against Killed only, as a Timeout does, and Stryker score stays Stryker's own", () => {
+test("an unconfirmed kill counts against Killed only, and a kill that survives its rerun against both scores", () => {
   const result = run(
     [
       [planned(3), "Killed"],
-      [planned(5), "Killed", output("file-time")],
-      [planned(7), "Survived"],
+      [planned(5), "Killed", output("file-time"), ["Killed", output("unclassified")]],
+      [planned(7), "Killed", output("file-time"), ["Survived"]],
       [planned(9), "Survived"],
     ],
     { scope: "full" },
   );
-  assert.equal(result.status, 0, result.summary);
+  assert.equal(result.status, 1, result.summary);
   assert.match(result.summary, /\| \*\*All\*\* \| 50\.00% \| 25\.00% \| 1 \| 1 \| 0 \| 2 \| 0 \| 0 \| 0 \| 2 \|/);
   // A full run lists its survivors in survivors.txt, and its unconfirmed kills in the summary.
-  assert.match(result.summary, /### Unconfirmed kills, not counted as caught\n\n```text\nsrc\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts, shard 0\]\n```/);
+  assert.match(result.summary, /### Unconfirmed kills, which fail the run\n\n```text\nsrc\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; the rerun stopped unclassified too; shard 0\]\n```/);
 });
 
 test("a Killed mutant whose output holds no verdict, several or a malformed one fails the run, and the problem quotes the output", () => {
@@ -320,62 +497,111 @@ test("a Killed mutant whose output holds no verdict, several or a malformed one 
       assert.match(result.summary, /run-tests did not stop as designed, so the kill is not counted\. Its output ends: "/);
       assert.match(result.summary, /\| \*\*All\*\* \| 100\.00% \| 0\.00% \| 0 \| 1 \|/);
       assert.equal(result.stops.all["no-verdict"], 1);
+      assert.deepEqual(result.stops.reruns, [], "a kill without a verdict is not rerun");
       if (gate) assert.match(result.summary, /The gate fails: the run does not stand/);
     }
   }
 });
 
-test("a named mutant that a time bound stops is Unconfirmed as any other: listed with its comment, and the run passes", () => {
+test("a named mutant counts by its rerun as any other: a survivor stays Ignored, a confirmed kill refutes its comment, and an unconfirmed one is listed with it", () => {
   const named = planned(9, "true");
   const equivalent = [{ ...named, reason: "the branch is guarded above.", comment: "src/a.ts:8" }];
   for (const kind of ["file-time", "test-time", "unclassified"]) {
-    const gate = run([[named, "Killed", output(kind)]], { gate: true, equivalent });
+    const gate = run([[named, "Killed", output(kind), ["Survived"]]], { gate: true, equivalent });
     assert.equal(gate.status, 0, gate.summary);
-    assert.doesNotMatch(gate.summary, /### Problems/);
     assert.match(gate.summary, /\*\*The gate passes\.\*\*/);
-    // Neither refuted nor counted as Ignored: Unconfirmed, with the comment beside its stop.
-    assert.match(gate.summary, /\| \*\*All\*\* \| 100\.00% \| 0\.00% \| 0 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \|/);
-    assert.match(gate.summary, new RegExp(`src/a\\.ts:9:5 BooleanLiteral → true {2}\\[${kind}, test/a\\.test\\.ts.*, shard 0, named at src/a\\.ts:8\\]`));
-    // The gate annotates it as any kill it lets pass.
-    assert.match(gate.stderr, new RegExp(`::warning file=src/a\\.ts,line=9,title=Unconfirmed kill::src/a\\.ts:9:5 BooleanLiteral → true \\[${kind}, .*, named at src/a\\.ts:8\\]`));
-    assert.equal(gate.stops.unconfirmed[0].named, true);
-    assert.equal(run([[named, "Killed", output(kind)]], { gate: false, equivalent }).status, 0);
+    assert.match(gate.summary, /\| \*\*All\*\* \| n\/a \| n\/a \| 0 \| 0 \| 0 \| 0 \| 0 \| 1 \| 0 \| 0 \|/);
+    assert.match(gate.summary, /src\/a\.ts:9:5 BooleanLiteral → true\n {4}mutation-equivalent: the branch is guarded above\./);
   }
+  const loop = run([[named, "Killed", output("test-time"), ["Killed", output("file-time")]]], { gate: true, equivalent });
+  assert.equal(loop.status, 1);
+  assert.match(loop.summary, /and the run reports it Killed, by time confirmed in its rerun: the comment's reason does not hold/);
+  assert.deepEqual(
+    loop.json.refuted.map((m) => m.comment),
+    ["src/a.ts:8"],
+  );
+  const open = run([[named, "Killed", output("test-time"), ["Killed", output("unclassified")]]], { gate: true, equivalent });
+  assert.equal(open.status, 1);
+  assert.match(open.summary, /src\/a\.ts:9:5 BooleanLiteral → true {2}\[test-time, test\/a\.test\.ts, "fails"; the rerun stopped unclassified too; shard 0; named at src\/a\.ts:8\]/);
+  assert.equal(open.stops.unconfirmed[0].named, true);
+  assert.deepEqual(open.json.refuted, []);
   const caught = run([[named, "Killed"]], { gate: true, equivalent });
   assert.equal(caught.status, 1);
   assert.match(caught.summary, /and the run reports it Killed: the comment's reason does not hold/);
   const lost = run([[named, "Killed", null]], { gate: true, equivalent });
   assert.equal(lost.status, 1);
-  assert.equal((lost.summary.match(/^- /gm) ?? []).length, 1, "one problem: the missing verdict alone");
+  assert.equal(lost.json.problems.length, 2, "the missing verdict, and the kill it leaves unconfirmed");
+  assert.deepEqual(lost.json.refuted, []);
 });
 
-test("every run writes summary.json: the plan's scope, the counts, and each unexplained survivor and Timeout as new", () => {
+test("every run writes summary.json: the plan's scope, the counts, each unexplained survivor and Timeout as new, and the status digest", () => {
   const result = run([
     [planned(3), "Killed"],
     [planned(5), "Survived"],
     [planned(7), "NoCoverage"],
     [planned(9), "Timeout"],
-    [planned(11), "Killed", output("file-time")],
+    [planned(11), "Killed", output("file-time"), ["Killed", output("test-time")]],
   ]);
   assert.equal(result.status, 0, result.summary);
   const json = result.json;
-  assert.equal(json.format, 1);
+  assert.equal(json.format, 2);
   assert.equal(json.gate, false);
-  assert.deepEqual([json.scope, json.base, json.commit], ["diff", "origin/main", "0123456789abcdef0123456789abcdef01234567"]);
+  assert.deepEqual([json.scope, json.base, json.commit, json.boundScale], ["diff", "origin/main", "0123456789abcdef0123456789abcdef01234567", 1]);
   assert.equal(json.stands, true);
   assert.deepEqual(json.problems, []);
   assert.equal(json.planned, 5);
-  assert.deepEqual(json.outcomes, { Killed: 1, Unconfirmed: 1, Timeout: 1, Survived: 1, NoCoverage: 1, Ignored: 0, CompileError: 0, RuntimeError: 0, Pending: 0 });
+  const outcomes = { Killed: 2, Unconfirmed: 0, Timeout: 1, Survived: 1, NoCoverage: 1, Ignored: 0, CompileError: 0, RuntimeError: 0, Pending: 0 };
+  assert.deepEqual(json.outcomes, outcomes);
   const at = (line, status) => ({ status, file: "src/a.ts", line, column: 5, mutator: "BooleanLiteral", replacement: "false" });
   assert.deepEqual(json.unexplained, [at(5, "Survived"), at(7, "NoCoverage")]);
   assert.deepEqual(json.timeouts, [at(9, "Timeout")]);
-  assert.deepEqual(json.refuted, []);
+  assert.deepEqual([json.refuted, json.unconfirmed], [[], []]);
+  assert.deepEqual(json.confirmation, { scale: 4, limit: 64, rerun: 1, assertion: 0, time: 1, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 });
+  const digest = digestOf([
+    [planned(3), "Killed"],
+    [planned(5), "Survived"],
+    [planned(7), "NoCoverage"],
+    [planned(9), "Timeout"],
+    [planned(11), "Killed"],
+  ]);
+  assert.equal(json.statusDigest, digest);
   // The digest, the last line of stderr, which the workflow's log keeps, says the same; stdout, which
   // the workflow discards, does not carry it.
-  assert.match(result.stderr, /summary\.json: \{"stands":true,"scope":"diff","planned":5,"unexplained":2,"timeouts":1,"refuted":0,"unconfirmed":1\}\n$/);
+  const line = { stands: true, scope: "diff", planned: 5, outcomes, unexplained: 2, timeouts: 1, refuted: 0, unconfirmed: 0, rerun: 1, confirmedTime: 1, statusDigest: digest };
+  assert.ok(result.stderr.endsWith(`summary.json: ${JSON.stringify(line)}\n`), result.stderr);
   assert.doesNotMatch(result.stdout, /summary\.json:/);
   // The gate writes it too, and says so.
   assert.equal(run([[planned(3), "Killed"]], { gate: true }).json.gate, true);
+});
+
+test("the status digest is the same whether a mutant's outcome came from the first pass or its rerun, and differs when an outcome does", () => {
+  const first = run(
+    [
+      [planned(3), "Killed"],
+      [planned(5), "Survived"],
+      [planned(7), "Killed", output("test-time"), ["Killed", output("file-time")]],
+    ],
+    { scope: "full" },
+  );
+  const rerun = run(
+    [
+      [planned(3), "Killed", output("test-time"), ["Killed"]],
+      [planned(5), "Killed", output("file-time"), ["Survived"]],
+      [planned(7), "Killed", output("file-time"), ["Killed", output("test-time")]],
+    ],
+    { scope: "full" },
+  );
+  assert.equal(first.json.statusDigest, rerun.json.statusDigest);
+  assert.equal(first.json.statusDigest.length, 64);
+  const other = run(
+    [
+      [planned(3), "Killed"],
+      [planned(5), "Killed"],
+      [planned(7), "Killed"],
+    ],
+    { scope: "full" },
+  );
+  assert.notEqual(other.json.statusDigest, first.json.statusDigest);
 });
 
 test("summary.json counts what a comment explains as known: ignored, not unexplained", () => {
@@ -410,9 +636,10 @@ test("summary.json of a run that does not stand or holds no mutant", () => {
   const failed = run([], { planResult: "failure" });
   assert.equal(failed.status, 1);
   assert.equal(failed.json.stands, false);
-  assert.deepEqual([failed.json.scope, failed.json.base, failed.json.commit, failed.json.planned], [null, null, null, 0]);
+  assert.deepEqual([failed.json.scope, failed.json.base, failed.json.commit, failed.json.planned, failed.json.boundScale, failed.json.statusDigest], [null, null, null, 0, null, null]);
+  assert.deepEqual(failed.json.confirmation, { scale: null, limit: 64, rerun: 0, assertion: 0, time: 0, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 });
   assert.match(failed.json.problems[0], /the plan did not succeed \(failure\)/);
-  assert.match(failed.stderr, /summary\.json: \{"stands":false,"scope":null,"planned":0,[^\n]*\}\n$/);
+  assert.match(failed.stderr, /summary\.json: \{"stands":false,"scope":null,"planned":0,[^\n]*"statusDigest":null\}\n$/);
   const shard = run([[planned(3), "Killed"]], { shardsResult: "failure" });
   assert.equal(shard.json.stands, false);
   const empty = run([], { ignored: [{ ...planned(7), reason: "Ignored by a disable comment: the guard is unreachable." }] });
@@ -420,28 +647,37 @@ test("summary.json of a run that does not stand or holds no mutant", () => {
   assert.equal(empty.json.stands, true);
   assert.equal(empty.json.planned, 0);
   assert.equal(empty.json.outcomes.Ignored, 1);
+  assert.equal(empty.json.statusDigest, digestOf([]));
 });
 
-test("the report prints each shard's margins to its summary and log, warns below a margin of 2, and skips a ratio line it cannot read", () => {
+test("the report prints each run's margins to its summary and log, warns below a margin of 2, and skips a ratio line it cannot read", () => {
   const dry = formatDryRun(new Map([["test/a.test.ts", 200], ["test/differential.test.ts", 13600]]), 40400, { factor: 10, scale: 1 });
+  const wide = formatDryRun(new Map([["test/a.test.ts", 200], ["test/differential.test.ts", 13600]]), 40400, { factor: 10, scale: 4 });
   const ratios = ['{"passed":3,"max":2.2,"file":"test/differential.test.ts","elapsed":2.5}', '{"passed":1,"max":1.5,"fi', "garbage", '{"passed":0,"max":null,"file":null,"elapsed":0.1}', ""].join("\n");
   const tight = '{"passed":2,"max":6.2,"file":"test/a.test.ts","elapsed":3}\n';
   const result = run(
     [
       [planned(3), "Killed"],
       [planned(5, "true", 1), "Survived"],
-      [planned(7, "false", 2), "Killed"],
+      [planned(7, "false", 2), "Killed", output("file-time"), ["Killed"]],
     ],
-    { records: { 0: { "dry-run.json": dry, "ratios.jsonl": ratios }, 1: { "dry-run.json": dry, "ratios.jsonl": tight }, 2: { "dry-run.json": "{" } } },
+    {
+      records: {
+        0: { "dry-run.json": dry, "ratios.jsonl": ratios },
+        1: { "dry-run.json": dry, "ratios.jsonl": tight },
+        2: { "dry-run.json": "{", "confirm/dry-run.json": wide, "confirm/ratios.jsonl": tight },
+      },
+    },
   );
   assert.equal(result.status, 0, result.stderr);
-  const line0 = "shard 0 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 2.2 (test/differential.test.ts), max elapsed/D 2.5, factor 10, 2 run(s), 2 line(s) skipped";
+  const line0 = "shard 0 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 2.2 (test/differential.test.ts), max elapsed/D 2.5, factor 10, scale 1, 2 run(s), 2 line(s) skipped";
   assert.ok(result.summary.includes(["### Margins", "", "```text", line0, ""].join("\n")), result.summary);
-  assert.match(result.summary, /shard 2 first pass: no dry-run record/);
+  assert.match(result.summary, /shard 2 first pass: no dry-run record\nshard 2 rerun: D 40\.4 s, slowest test\/differential\.test\.ts 13\.6 s -> bound 544\.0 s, max t\/d 6\.2 \(test\/a\.test\.ts\), max elapsed\/D 3, factor 10, scale 4, 1 run\(s\)\n```/);
   assert.ok(result.stderr.includes(`margins: ${line0}`), result.stderr);
   assert.match(result.stderr, /::warning title=Ratio record::shard 0, first pass: 2 line\(s\) of the ratio record could not be read and were skipped/);
-  assert.match(result.stderr, /::warning title=Mutation margin::shard 1, first pass: a mutant run took 6\.2 times its dry run, more than half the factor 10 of its bounds, a margin below 2/);
+  assert.match(result.stderr, /::warning title=Mutation margin::shard 1, first pass: a mutant run took 6\.2 times its dry run, more than half the room of its bounds, 10 times \(factor 10 at scale 1\), a margin below 2/);
   assert.doesNotMatch(result.stderr, /title=Mutation margin::shard 0/);
+  assert.doesNotMatch(result.stderr, /title=Mutation margin::shard 2/, "the rerun's room is four times wider");
   assert.match(result.stderr.trimEnd().split("\n").at(-1), /^summary\.json: /, "the digest stays the log's last line");
   assert.deepEqual(
     result.stops.margins.map((m) => [m.shard, m.pass, m.runs, m.skipped, m.tight]),
@@ -449,8 +685,27 @@ test("the report prints each shard's margins to its summary and log, warns below
       [0, "first", 2, 2, false],
       [1, "first", 1, 0, true],
       [2, "first", 0, 0, false],
+      [2, "rerun", 1, 0, false],
     ],
   );
   // A shard without records, as every other test here has, prints a row that says so and passes.
   assert.match(run([[planned(3), "Killed"]]).summary, /shard 0 first pass: no dry-run record/);
+});
+
+test("a rerun whose own dry-run record shows another room than the plan's rerun scale and the configured factor, or none, is a problem, and the run does not stand", () => {
+  const pairs = [[planned(3), "Killed", output("file-time"), ["Killed", output("file-time")]]];
+  const good = run(pairs, { scope: "full" });
+  assert.equal(good.json.stands, true, good.summary);
+  assert.equal(good.json.confirmation.time, 1);
+  for (const [record, why] of [
+    [rerunRecord(1), "ran at scale 1, not the plan's rerun scale 4"],
+    [rerunRecord(4, FACTOR + 1), `ran with factor ${FACTOR + 1}, not the configured factor ${FACTOR}`],
+    ["{", "left a dry-run record that cannot be read"],
+    [null, "left no dry-run record"],
+  ]) {
+    const r = run(pairs, { scope: "full", records: { 0: { "confirm/dry-run.json": record } } });
+    assert.equal(r.status, 1, why);
+    assert.equal(r.json.stands, false, why);
+    assert.deepEqual(r.json.problems, [`the rerun of shard 0 ${why}, so its stops on time do not show the room a second stop needs`]);
+  }
 });

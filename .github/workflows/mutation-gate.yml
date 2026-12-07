@@ -7,8 +7,10 @@ name: mutation gate
 # commit of the base the merge was made on, even when the branch has moved on since.
 #
 # "mutation gate", the job below, is a required check of `main`. It fails when the plan or a shard
-# fails, when the shards' reports do not hold the plan's mutants exactly once, or when the diff
-# holds an unexplained survivor (Survived or NoCoverage) or a Timeout; a mutant ignored by a comment
+# fails, when the shards' reports do not hold the plan's mutants exactly once, when a kill that
+# rests on elapsed time alone stays unconfirmed after its shard's rerun, or when the diff holds an
+# unexplained survivor (Survived or NoCoverage) or a Timeout, a mutant that survives its rerun
+# included; a mutant ignored by a comment
 # passes on its reason, which the report lists for the pull request's reviewer. A pull request that
 # changes no line of src/ holds no mutant and passes once the plan has checked the comments and
 # the Stryker configuration and Stryker has started in a dry run, which every run makes, so that a

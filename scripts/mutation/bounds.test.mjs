@@ -151,7 +151,7 @@ test("a ratio record is read line by line, and a line that does not read as one 
   assert.deepEqual(parseRatios(""), { runs: [], skipped: 0 });
 });
 
-test("a run's margins name its slowest file with its bound and the largest ratios, and flag a ratio past half the factor", () => {
+test("a run's margins name its slowest file with its bound and the largest ratios, and flag a ratio past half the room, the factor times the scale", () => {
   const dry = formatDryRun(new Map([["test/a.test.ts", 200], ["test/differential.test.ts", 13600]]), 40400, { factor: 10, scale: 1 });
   const ratios = ['{"passed":3,"max":2.2,"file":"test/differential.test.ts","elapsed":2.5}', '{"passed":1,"max":4.9,"file":"test/a.test.ts","elapsed":0.2}', "torn{"].join("\n");
   const m = margins(dry, ratios);
@@ -159,6 +159,7 @@ test("a run's margins name its slowest file with its bound and the largest ratio
     totalMs: 40400,
     factor: 10,
     scale: 1,
+    room: 10,
     slowest: { file: "test/differential.test.ts", dryMs: 13600, fileMs: 136000 },
     max: { ratio: 4.9, file: "test/a.test.ts" },
     maxElapsed: 2.5,
@@ -168,11 +169,18 @@ test("a run's margins name its slowest file with its bound and the largest ratio
   });
   assert.equal(
     formatMargins("shard 7 first pass", m),
-    "shard 7 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 4.9 (test/a.test.ts), max elapsed/D 2.5, factor 10, 2 run(s), 1 line(s) skipped",
+    "shard 7 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 4.9 (test/a.test.ts), max elapsed/D 2.5, factor 10, scale 1, 2 run(s), 1 line(s) skipped",
   );
   assert.equal(margins(dry, '{"passed":1,"max":5.1,"file":"test/a.test.ts","elapsed":1}').tight, true);
   assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5.1}').tight, true);
   assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5}').tight, false);
+  // A rerun at scale 4 has four times the room.
+  const wide = formatDryRun(new Map([["test/a.test.ts", 200]]), 400, { factor: 10, scale: 4 });
+  assert.equal(margins(wide, '{"passed":1,"max":19.9,"file":"test/a.test.ts","elapsed":1}').tight, false);
+  assert.equal(margins(wide, '{"passed":1,"max":20.1,"file":"test/a.test.ts","elapsed":1}').tight, true);
+  assert.equal(margins(wide, undefined).room, 40);
+  // A record without a scale counts as scale 1.
+  assert.equal(margins(formatDryRun(new Map([["test/a.test.ts", 200]]), 400, { factor: 10 }), undefined).room, 10);
 });
 
 test("margins without a readable dry-run record leave their fields empty, and never throw", () => {

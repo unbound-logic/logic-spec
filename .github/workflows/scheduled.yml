@@ -5,8 +5,9 @@ name: scheduled
 # - daily, dev-method's checks with its clock (`--scheduled`), which fails on a todo of
 #   docs/todo.md whose trigger date has come;
 # - weekly, also the full mutation run of src/, whose summary.json must hold no unexplained survivor
-#   (Survived or NoCoverage), no Timeout, no refuted equivalence comment and no mutant in error. The
-#   baseline of known survivors is the comments in src/ (scripts/mutation/report.mjs).
+#   (Survived or NoCoverage), no Timeout, no refuted equivalence comment, no unconfirmed kill (one
+#   that rests on elapsed time alone and that its shard's rerun did not confirm) and no mutant in
+#   error. The baseline of known survivors is the comments in src/ (scripts/mutation/report.mjs).
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. An alarm opens the issue "Scheduled checks need attention", or

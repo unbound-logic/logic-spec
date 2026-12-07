@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatStopVerdict, mutantKey, parseFirstScale, rerunStop, shardIgnorer } from "./lib.mjs";
+import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatDryRun, formatStopVerdict, mutantKey, parseFirstScale, rerunRoomProblem, rerunStop, shardIgnorer } from "./lib.mjs";
 
 const CONFIRM = fileURLToPath(new URL("./confirm.mjs", import.meta.url));
 
@@ -131,4 +131,19 @@ test("confirm.mjs writes the rerun's share, ranges and selection, and prints how
   } finally {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
+});
+
+test("a rerun shows its room only by a dry-run record that names the plan's rerun scale and the configured factor", () => {
+  const record = (fields) => formatDryRun(new Map([["test/a.test.ts", 200]]), 200, fields);
+  const room = { scale: 4, factor: 10 };
+  assert.equal(rerunRoomProblem(record({ factor: 10, scale: 4 }), room), null);
+  assert.equal(rerunRoomProblem(undefined, room), "left no dry-run record");
+  assert.equal(rerunRoomProblem("{", room), "left a dry-run record that cannot be read");
+  assert.equal(rerunRoomProblem("null", room), "left a dry-run record that cannot be read");
+  assert.equal(rerunRoomProblem(record({ factor: 10, scale: 1 }), room), "ran at scale 1, not the plan's rerun scale 4");
+  assert.equal(rerunRoomProblem(record({ factor: 10 }), room), "ran at scale null, not the plan's rerun scale 4");
+  assert.equal(rerunRoomProblem(record({ factor: 1.5, scale: 4 }), room), "ran with factor 1.5, not the configured factor 10");
+  assert.equal(rerunRoomProblem(record({ scale: 4 }), room), "ran with factor null, not the configured factor 10");
+  // A factor the report could not read leaves no record good enough.
+  assert.equal(rerunRoomProblem(record({ factor: 10, scale: 4 }), { scale: 4, factor: null }), "ran with factor 10, not the configured factor null");
 });
