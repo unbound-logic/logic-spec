@@ -792,11 +792,12 @@ export function commandDeadline(stryker, totalMs) {
 }
 
 /**
- * The text of a dry-run record: each test file's time and the command's own, in milliseconds, and
- * the factor and scale the mutant runs bound the files with, for the report's margins.
+ * The text of a dry-run record: each test file's time and the command's own, in milliseconds, the
+ * factor and scale the mutant runs bound the files with, for the report's margins, and each file's
+ * heap peak in bytes, which the dry run that records measures (lib.mjs, "heap cap").
  */
-export function formatDryRun(files, totalMs, { factor = null, scale = null } = {}) {
-  return `${JSON.stringify({ format: 1, total: totalMs, factor, scale, files: Object.fromEntries(files) }, null, 1)}\n`;
+export function formatDryRun(files, totalMs, { factor = null, scale = null, heap = new Map() } = {}) {
+  return `${JSON.stringify({ format: 2, total: totalMs, factor, scale, files: Object.fromEntries(files), heap: Object.fromEntries(heap) }, null, 1)}\n`;
 }
 
 /**
@@ -806,7 +807,7 @@ export function formatDryRun(files, totalMs, { factor = null, scale = null } = {
 export function parseDryRun(text, order) {
   const record = JSON.parse(text);
   const time = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
-  if (record === null || typeof record !== "object" || record.format !== 1) throw new Error("it is no dry-run record of format 1");
+  if (record === null || typeof record !== "object" || record.format !== 2) throw new Error("it is no dry-run record of format 2");
   if (!time(record.total)) throw new Error("its total is no time");
   if (record.files === null || typeof record.files !== "object" || Array.isArray(record.files)) throw new Error("its files are no object");
   const files = new Map(Object.entries(record.files));
@@ -817,6 +818,52 @@ export function parseDryRun(text, order) {
   const number = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
   return { total: record.total, files, factor: number(record.factor), scale: number(record.scale) };
 }
+
+// --------------------------------------------------------------------------------- heap cap
+//
+// Each test file's process runs with its old generation, the part of V8's heap that holds what
+// outlives a few collections, capped at HEAP_CAP_MB (--max-old-space-size), whatever the bound
+// scale: how much a file holds does not depend on the runner's speed. Without the cap, V8 sizes the
+// heap by the machine's memory, about 4 GB on a 16 GB runner, so four files at once could exhaust
+// the runner, and the system's OOM killer would end one of them by SIGKILL, a stop no verdict can
+// tell from another. With it, a mutant that allocates without end exhausts its own process's heap
+// first, within seconds, and V8 aborts the process with a line of its own. The dry run that records
+// measures each file's peak (scripts/mutation/heap-reporter.mjs), and refuses a file whose peak
+// passes HEAP_CAP_MB / HEAP_ROOM, or whose peak it cannot read: so every mutant run has room for
+// HEAP_ROOM times what the original code held at most, as the time floors leave room for four times
+// the slowest file seen. The cap is tied to the runner's memory: the mutation workflow's
+// concurrency times the cap and HEAP_OVERHEAD_MB stays within half of RUNNER_MEMORY_MB, which
+// scripts/mutation/bounds.test.mjs checks against the workflow. Rules: `mutation-triage-and-sharding`
+// in docs/design-review.md.
+
+/** The size of each test file's old generation, in MiB: run-tests' --max-old-space-size. */
+export const HEAP_CAP_MB = 1024;
+/** How many times a file's dry-run peak its old generation has room for under the cap. */
+export const HEAP_ROOM = 4;
+/** The most bytes a file's old generation may hold at its peak in the dry run that records. */
+export const HEAP_PEAK_LIMIT = (HEAP_CAP_MB / HEAP_ROOM) * 2 ** 20;
+/**
+ * What a test file's process holds beside its old generation, in MiB: the young generation, which
+ * V8 sizes from the cap (192 MiB at 1024 on Node 24), code outside the heap, and Node itself.
+ */
+export const HEAP_OVERHEAD_MB = 512;
+/** The memory of a standard GitHub-hosted Linux runner of a public repository, in MiB. */
+export const RUNNER_MEMORY_MB = 16384;
+
+/** The peak in the line a heap reporter wrote, in bytes: a whole number of at least 0, or undefined. */
+export function parseHeapPeak(text) {
+  let record;
+  try {
+    record = JSON.parse(String(text ?? "").trim());
+  } catch {
+    return undefined;
+  }
+  const peak = record?.peak;
+  return Number.isSafeInteger(peak) && peak >= 0 ? peak : undefined;
+}
+
+/** Bytes as MiB, with one decimal. */
+export const mib = (bytes) => (bytes / 2 ** 20).toFixed(1);
 
 // ----------------------------------------------------------------------------------- margins
 //
@@ -885,8 +932,8 @@ export function parseRatios(text) {
  * record's text (or undefined): the dry run's time, its slowest file with that file's bound, the
  * largest ratios with the file of the first, the count of runs and of skipped lines, the room of its
  * bounds, the factor times the scale (1 when the record names none), which a file above its floor
- * gets over its dry-run time, and whether a ratio passed half that room. Never throws: a record it
- * cannot read leaves its fields null.
+ * gets over its dry-run time, whether a ratio passed half that room, and the largest heap peak of a
+ * file in the dry run with that file. Never throws: a record it cannot read leaves its fields null.
  */
 export function margins(dryText, ratioText) {
   let dry;
@@ -905,6 +952,12 @@ export function margins(dryText, ratioText) {
     }
     if (slowest && factor !== null && scale !== null) slowest.fileMs = fileBounds({ scale, factor, dryMs: slowest.dryMs }).fileMs;
   }
+  let heap = null;
+  if (valid && dry.heap !== null && typeof dry.heap === "object") {
+    for (const [file, peak] of Object.entries(dry.heap)) {
+      if (typeof peak === "number" && Number.isFinite(peak) && (heap === null || peak > heap.peak)) heap = { peak, file };
+    }
+  }
   const { runs, skipped } = parseRatios(ratioText);
   let max = null;
   let maxElapsed = null;
@@ -914,7 +967,7 @@ export function margins(dryText, ratioText) {
   }
   const room = factor === null ? null : factor * (scale ?? 1);
   const tight = room !== null && ((max !== null && max.ratio > room / 2) || (maxElapsed !== null && maxElapsed > room / 2));
-  return { totalMs: valid ? dry.total : null, factor, scale, room, slowest, max, maxElapsed, runs: runs.length, skipped, tight };
+  return { totalMs: valid ? dry.total : null, factor, scale, room, slowest, max, maxElapsed, heap, runs: runs.length, skipped, tight };
 }
 
 /** One line of the margins of a Stryker run, as the report's log and summary print it. */
@@ -924,7 +977,8 @@ export function formatMargins(label, m) {
   const slowest = m.slowest === null ? "no file" : `slowest ${m.slowest.file} ${s(m.slowest.dryMs)} -> bound ${m.slowest.fileMs === undefined ? "?" : s(m.slowest.fileMs)}`;
   const max = m.max === null ? "max t/d -" : `max t/d ${m.max.ratio} (${m.max.file})`;
   const skipped = m.skipped > 0 ? `, ${m.skipped} line(s) skipped` : "";
-  return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, scale ${m.scale ?? "?"}, ${m.runs} run(s)${skipped}`;
+  const heap = m.heap === null || m.heap === undefined ? "heap -" : `heap ${mib(m.heap.peak)}/${mib(HEAP_PEAK_LIMIT)} MiB (${m.heap.file})`;
+  return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, scale ${m.scale ?? "?"}, ${heap}, ${m.runs} run(s)${skipped}`;
 }
 
 // ------------------------------------------------------------------------------ confirmation
