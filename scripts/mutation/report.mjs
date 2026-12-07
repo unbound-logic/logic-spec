@@ -23,12 +23,34 @@
 //        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
-// mutation-shard-K, with Stryker's mutation.json; --out receives summary.md and stops.json (the
+// mutation-shard-K, with Stryker's mutation.json; --out receives summary.md, stops.json (the
 // Killed mutants by stop verdict and shard, and each unconfirmed kill; empty when the plan failed
-// or holds no mutant) on every run, and survivors.txt and merged.json when the plan holds a
-// mutant. The results are those of the workflow's plan and shard jobs. --stryker-result is
-// the outcome of the plan job's dry run, which starts Stryker once whatever the scope holds:
-// `failed` makes Stryker's failure to start a problem of its own, named first.
+// or holds no mutant) and summary.json on every run it judges, a failed plan or shard included,
+// and survivors.txt and merged.json when the plan holds a mutant. A report that throws, as on a
+// malformed plan.json or mutation.json, writes none of them, which the alarm of the scheduled full
+// run reads as a missing summary. The results are those of the workflow's plan and shard jobs.
+// --stryker-result is the outcome of the plan job's dry run, which starts Stryker once whatever
+// the scope holds: `failed` makes Stryker's failure to start a problem of its own, named first.
+//
+// summary.json is the run in a form a program reads, such as the alarm of the scheduled full run
+// (.github/workflows/scheduled.yml). Its digest is the last line the report writes to stderr,
+// which the workflow's log keeps while it sends stdout, the summary's text, elsewhere, so a log
+// alone says what it holds. Its baseline of known survivors is the comments in src/: a mutant a
+// disable comment ignores, or that a precise equivalence comment names and that survives, is
+// known, so every unexplained survivor is new; a comment that a test refutes, or whose mutant
+// times out, is listed under `refuted` and is also a problem of the run. Its keys:
+//   format       1, the version of this shape
+//   gate         whether the run was the gate of a pull request (--gate)
+//   scope, base, commit   the plan's scope, base and commit; null when the plan did not succeed
+//   stands       false when the run has a problem: then it shows nothing about the tests
+//   problems     why the run does not stand, each as summary.md lists it
+//   planned      the mutants the plan dealt to the shards
+//   outcomes     the count of each status, as summary.md's row All counts them
+//   unexplained  each Survived and NoCoverage mutant, new against the baseline
+//   timeouts     each Timeout, never counted as caught
+//   refuted      each mutant a precise equivalence comment names that a test caught or that timed
+//                out, with the comment's place
+// A mutant is { status, file, line, column, mutator, replacement }, its line and column from 1.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -59,8 +81,15 @@ const lines = [args.gate ? "## Kernel mutation gate" : "## Kernel mutation repor
 // plan's mutants are judged.
 const kinds = [...STOP_KINDS, "no-verdict"];
 let stops = { kinds, all: Object.fromEntries(kinds.map((k) => [k, 0])), shards: [], unconfirmed: [] };
+// summary.json, which every run writes: filled in as the run is judged, and with no mutant until then.
+const summary = { format: 1, gate: args.gate, scope: null, base: null, commit: null, stands: true, problems: [], planned: 0, outcomes: tally([]), unexplained: [], timeouts: [], refuted: [] };
+/** A mutant as summary.json lists it. */
+const entry = (m) => ({ status: m.status, file: m.file, line: m.sl, column: m.sc + 1, mutator: m.mutator, replacement: String(m.replacement) });
 const finish = () => {
   fs.writeFileSync(path.join(out, "stops.json"), `${JSON.stringify(stops, null, 2)}\n`);
+  summary.stands = problems.length === 0;
+  summary.problems = [...problems];
+  fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   if (problems.length > 0) {
     lines.push("### Problems", "", ...problems.slice(0, 100).map((p) => `- ${p}`), "");
     if (problems.length > 100) lines.push(`- … and ${problems.length - 100} more`, "");
@@ -75,6 +104,8 @@ const finish = () => {
   for (const w of warnings) console.error(w);
   if (problems.length > 0) console.error(`::error::the mutation run does not stand: ${problems.length} problem(s), listed in the summary`);
   if (refused.length > 0) console.error(`::error::the mutation gate fails: ${refused.join(" and ")}, listed in the summary`);
+  const digest = { stands: summary.stands, scope: summary.scope, planned: summary.planned, unexplained: summary.unexplained.length, timeouts: summary.timeouts.length, refuted: summary.refuted.length, unconfirmed: summary.outcomes.Unconfirmed };
+  console.error(`summary.json: ${JSON.stringify(digest)}`);
   process.exit(problems.length + refused.length > 0 ? 1 : 0);
 };
 
@@ -88,6 +119,11 @@ if (args["plan-result"] !== "success" || !fs.existsSync(planFile)) {
 }
 const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
 lines.push(`Scope: ${plan.scope}, ${plan.described}. Commit ${plan.head.slice(0, 7)}.`, "");
+summary.scope = plan.scope;
+summary.base = plan.base ?? null;
+summary.commit = plan.head;
+summary.planned = plan.mutants.length;
+summary.outcomes = tally(plan.ignored.map((m) => ({ ...m, status: "Ignored" })));
 
 if (plan.mutants.length === 0) {
   if (!["skipped", "success"].includes(args["shards-result"])) problems.push(`the plan made no shard, and the shards' result is ${args["shards-result"]}`);
@@ -159,6 +195,7 @@ const outcomes = plan.mutants.map((p) => {
   if (m.status === "Survived" || m.status === "NoCoverage") return { ...m, status: "Ignored", reason: `${EQUIVALENT_REASON_PREFIX}${named.reason}`, equivalent: true };
   if (m.status === "Killed" || m.status === "Timeout") {
     problems.push(`${describe(m)} is named by the precise equivalence comment at ${named.comment}, and the run reports it ${m.status}: the comment's reason does not hold`);
+    summary.refuted.push({ ...entry(m), comment: named.comment });
   }
   return { ...m, comment: named.comment };
 });
@@ -217,6 +254,9 @@ if (args.gate) {
 
 const survivors = outcomes.filter((m) => m.status === "Survived" || m.status === "NoCoverage");
 const timeouts = outcomes.filter((m) => m.status === "Timeout");
+summary.outcomes = all;
+summary.unexplained = survivors.map(entry);
+summary.timeouts = timeouts.map(entry);
 fs.writeFileSync(
   path.join(out, "survivors.txt"),
   [...survivors.map((m) => `${m.status}\t${describe(m)}`), ...timeouts.map((m) => `Timeout\t${describe(m)}`)].join("\n") + "\n",

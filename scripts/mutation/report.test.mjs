@@ -5,7 +5,7 @@
 // the outcomes. A Killed mutant counts as killed only on its test command's `assertion` stop
 // verdict: any other is Unconfirmed, listed and counted apart by verdict and shard, annotated when
 // the gate lets it pass, named by a precise equivalence comment or not, and one without a verdict
-// fails the run; no other status reads a verdict. Every run writes stops.json.
+// fails the run; no other status reads a verdict. Every run writes stops.json and summary.json.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -79,11 +79,14 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
   if (gate) args.push("--gate");
   const result = spawnSync(process.execPath, args, { encoding: "utf8" });
   const stops = path.join(out, "stops.json");
+  const json = path.join(out, "summary.json");
   const outcome = {
     status: result.status,
     summary: fs.readFileSync(path.join(out, "summary.md"), "utf8"),
+    stdout: result.stdout,
     stderr: result.stderr,
     stops: fs.existsSync(stops) ? JSON.parse(fs.readFileSync(stops, "utf8")) : undefined,
+    json: fs.existsSync(json) ? JSON.parse(fs.readFileSync(json, "utf8")) : undefined,
   };
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   return outcome;
@@ -335,4 +338,77 @@ test("a named mutant that a time bound stops is Unconfirmed as any other: listed
   const lost = run([[named, "Killed", null]], { gate: true, equivalent });
   assert.equal(lost.status, 1);
   assert.equal((lost.summary.match(/^- /gm) ?? []).length, 1, "one problem: the missing verdict alone");
+});
+
+test("every run writes summary.json: the plan's scope, the counts, and each unexplained survivor and Timeout as new", () => {
+  const result = run([
+    [planned(3), "Killed"],
+    [planned(5), "Survived"],
+    [planned(7), "NoCoverage"],
+    [planned(9), "Timeout"],
+    [planned(11), "Killed", output("file-time")],
+  ]);
+  assert.equal(result.status, 0, result.summary);
+  const json = result.json;
+  assert.equal(json.format, 1);
+  assert.equal(json.gate, false);
+  assert.deepEqual([json.scope, json.base, json.commit], ["diff", "origin/main", "0123456789abcdef0123456789abcdef01234567"]);
+  assert.equal(json.stands, true);
+  assert.deepEqual(json.problems, []);
+  assert.equal(json.planned, 5);
+  assert.deepEqual(json.outcomes, { Killed: 1, Unconfirmed: 1, Timeout: 1, Survived: 1, NoCoverage: 1, Ignored: 0, CompileError: 0, RuntimeError: 0, Pending: 0 });
+  const at = (line, status) => ({ status, file: "src/a.ts", line, column: 5, mutator: "BooleanLiteral", replacement: "false" });
+  assert.deepEqual(json.unexplained, [at(5, "Survived"), at(7, "NoCoverage")]);
+  assert.deepEqual(json.timeouts, [at(9, "Timeout")]);
+  assert.deepEqual(json.refuted, []);
+  // The digest, the last line of stderr, which the workflow's log keeps, says the same; stdout, which
+  // the workflow discards, does not carry it.
+  assert.match(result.stderr, /summary\.json: \{"stands":true,"scope":"diff","planned":5,"unexplained":2,"timeouts":1,"refuted":0,"unconfirmed":1\}\n$/);
+  assert.doesNotMatch(result.stdout, /summary\.json:/);
+  // The gate writes it too, and says so.
+  assert.equal(run([[planned(3), "Killed"]], { gate: true }).json.gate, true);
+});
+
+test("summary.json counts what a comment explains as known: ignored, not unexplained", () => {
+  const disabled = { ...planned(7), reason: "Ignored by a disable comment: the guard is unreachable." };
+  const named = planned(9, "true");
+  const result = run(
+    [
+      [planned(3), "Killed"],
+      [named, "Survived"],
+    ],
+    { scope: "full", ignored: [disabled], equivalent: [{ ...named, reason: "the branch is guarded above.", comment: "src/a.ts:8" }] },
+  );
+  assert.equal(result.status, 0, result.summary);
+  assert.equal(result.json.scope, "full");
+  assert.equal(result.json.outcomes.Ignored, 2);
+  assert.deepEqual([result.json.unexplained, result.json.timeouts, result.json.refuted], [[], [], []]);
+});
+
+test("summary.json lists a refuted comment, and the run does not stand", () => {
+  const named = planned(9, "true");
+  const equivalent = [{ ...named, reason: "the branch is guarded above.", comment: "src/a.ts:8" }];
+  for (const status of ["Killed", "Timeout"]) {
+    const result = run([[named, status]], { equivalent });
+    assert.equal(result.status, 1);
+    assert.equal(result.json.stands, false);
+    assert.deepEqual(result.json.refuted, [{ status, file: "src/a.ts", line: 9, column: 5, mutator: "BooleanLiteral", replacement: "true", comment: "src/a.ts:8" }]);
+    assert.match(result.json.problems[0], /the comment's reason does not hold/);
+  }
+});
+
+test("summary.json of a run that does not stand or holds no mutant", () => {
+  const failed = run([], { planResult: "failure" });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.json.stands, false);
+  assert.deepEqual([failed.json.scope, failed.json.base, failed.json.commit, failed.json.planned], [null, null, null, 0]);
+  assert.match(failed.json.problems[0], /the plan did not succeed \(failure\)/);
+  assert.match(failed.stderr, /summary\.json: \{"stands":false,"scope":null,"planned":0,[^\n]*\}\n$/);
+  const shard = run([[planned(3), "Killed"]], { shardsResult: "failure" });
+  assert.equal(shard.json.stands, false);
+  const empty = run([], { ignored: [{ ...planned(7), reason: "Ignored by a disable comment: the guard is unreachable." }] });
+  assert.equal(empty.status, 0, empty.summary);
+  assert.equal(empty.json.stands, true);
+  assert.equal(empty.json.planned, 0);
+  assert.equal(empty.json.outcomes.Ignored, 1);
 });
