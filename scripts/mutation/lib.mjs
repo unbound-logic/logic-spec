@@ -777,9 +777,12 @@ export function commandDeadline(stryker, totalMs) {
   return stryker.factor * totalMs + stryker.ms - DEADLINE_MARGIN_MS;
 }
 
-/** The text of a dry-run record: each test file's time and the command's own, in milliseconds. */
-export function formatDryRun(files, totalMs) {
-  return `${JSON.stringify({ format: 1, total: totalMs, files: Object.fromEntries(files) }, null, 1)}\n`;
+/**
+ * The text of a dry-run record: each test file's time and the command's own, in milliseconds, and
+ * the factor and scale the mutant runs bound the files with, for the report's margins.
+ */
+export function formatDryRun(files, totalMs, { factor = null, scale = null } = {}) {
+  return `${JSON.stringify({ format: 1, total: totalMs, factor, scale, files: Object.fromEntries(files) }, null, 1)}\n`;
 }
 
 /**
@@ -797,5 +800,112 @@ export function parseDryRun(text, order) {
   const missing = order.filter((f) => !files.has(f));
   const extra = [...files.keys()].filter((f) => !order.includes(f));
   if (missing.length > 0 || extra.length > 0) throw new Error(`it names other test files than the command runs (missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)})`);
-  return { total: record.total, files };
+  const number = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+  return { total: record.total, files, factor: number(record.factor), scale: number(record.scale) };
+}
+
+// ----------------------------------------------------------------------------------- margins
+//
+// How close each mutant run came to its bounds, which no up-front measurement can show: a runner's
+// speed drifts after the dry run that set them. When MUTATION_RATIO_FILE names a file, each mutant
+// run that has a dry-run record appends one line on every exit: the files that passed, the largest
+// ratio of a passed file's time to its dry-run time, that file, and the ratio of the command's time
+// to the dry run's. A run that no test stops, a survivor's, is the slowest a mutant that ends can
+// be, so the largest ratios measure four mutants at once and the drift on the shard's own code. The
+// report tabulates them by shard and warns when either passes half the factor, a margin below 2;
+// the record feeds only that warning, so a line it cannot read is skipped and counted, never fatal.
+
+/** The environment variable that names the ratio record of a Stryker run. */
+export const RATIO_FILE_ENV = "MUTATION_RATIO_FILE";
+
+/** A ratio rounded to three decimals, or null. */
+const ratio = (n, d) => (d > 0 && Number.isFinite(n) ? Math.round((1000 * n) / d) / 1000 : null);
+
+/**
+ * The line a mutant run appends to the ratio record: `passed` maps each file that passed to its
+ * time, `dry` is the dry-run record, `elapsedMs` the command's time.
+ */
+export function formatRatio(passed, dry, elapsedMs) {
+  let max = null;
+  let file = null;
+  for (const [f, ms] of passed) {
+    const r = ratio(ms, dry.files.get(f));
+    if (r !== null && (max === null || r > max)) [max, file] = [r, f];
+  }
+  return `${JSON.stringify({ passed: passed.size, max, file, elapsed: ratio(elapsedMs, dry.total) })}\n`;
+}
+
+/**
+ * The lines of a ratio record: { runs, skipped }, `skipped` counting the lines that do not read as
+ * one, such as a line a killed run left torn. Never throws.
+ */
+export function parseRatios(text) {
+  const runs = [];
+  let skipped = 0;
+  const ratioOrNull = (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0);
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    if (line.trim() === "") continue;
+    let run;
+    try {
+      run = JSON.parse(line);
+    } catch {
+      skipped += 1;
+      continue;
+    }
+    const ok =
+      run !== null &&
+      typeof run === "object" &&
+      Number.isInteger(run.passed) &&
+      run.passed >= 0 &&
+      ratioOrNull(run.max) &&
+      (run.file === null || typeof run.file === "string") &&
+      ratioOrNull(run.elapsed);
+    if (ok) runs.push(run);
+    else skipped += 1;
+  }
+  return { runs, skipped };
+}
+
+/**
+ * The margins of one Stryker run of a shard, from its dry-run record (or undefined) and its ratio
+ * record's text (or undefined): the dry run's time, its slowest file with that file's bound, the
+ * largest ratios with the file of the first, the count of runs and of skipped lines, and whether a
+ * ratio passed half the factor. Never throws: a record it cannot read leaves its fields null.
+ */
+export function margins(dryText, ratioText) {
+  let dry;
+  try {
+    dry = dryText === undefined ? undefined : JSON.parse(dryText);
+  } catch {
+    dry = undefined;
+  }
+  const valid = dry !== null && typeof dry === "object" && typeof dry?.total === "number" && dry.files !== null && typeof dry.files === "object";
+  const factor = valid && typeof dry.factor === "number" && dry.factor > 0 ? dry.factor : null;
+  const scale = valid && typeof dry.scale === "number" && dry.scale > 0 ? dry.scale : null;
+  let slowest = null;
+  if (valid) {
+    for (const [file, ms] of Object.entries(dry.files)) {
+      if (typeof ms === "number" && (slowest === null || ms > slowest.dryMs)) slowest = { file, dryMs: ms };
+    }
+    if (slowest && factor !== null && scale !== null) slowest.fileMs = fileBounds({ scale, factor, dryMs: slowest.dryMs }).fileMs;
+  }
+  const { runs, skipped } = parseRatios(ratioText);
+  let max = null;
+  let maxElapsed = null;
+  for (const run of runs) {
+    if (run.max !== null && (max === null || run.max > max.ratio)) max = { ratio: run.max, file: run.file };
+    if (run.elapsed !== null && (maxElapsed === null || run.elapsed > maxElapsed)) maxElapsed = run.elapsed;
+  }
+  const tight = factor !== null && ((max !== null && max.ratio > factor / 2) || (maxElapsed !== null && maxElapsed > factor / 2));
+  return { totalMs: valid ? dry.total : null, factor, scale, slowest, max, maxElapsed, runs: runs.length, skipped, tight };
+}
+
+/** One line of the margins of a Stryker run, as the report's log and summary print it. */
+export function formatMargins(label, m) {
+  const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  if (m.totalMs === null) return `${label}: no dry-run record`;
+  const slowest = m.slowest === null ? "no file" : `slowest ${m.slowest.file} ${s(m.slowest.dryMs)} -> bound ${m.slowest.fileMs === undefined ? "?" : s(m.slowest.fileMs)}`;
+  const max = m.max === null ? "max t/d -" : `max t/d ${m.max.ratio} (${m.max.file})`;
+  const skipped = m.skipped > 0 ? `, ${m.skipped} line(s) skipped` : "";
+  return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, ${m.runs} run(s)${skipped}`;
 }

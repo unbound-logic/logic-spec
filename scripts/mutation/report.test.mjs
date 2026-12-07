@@ -6,6 +6,7 @@
 // verdict: any other is Unconfirmed, listed and counted apart by verdict and shard, annotated when
 // the gate lets it pass, named by a precise equivalence comment or not, and one without a verdict
 // fails the run; no other status reads a verdict. Every run writes stops.json and summary.json.
+// The shards' margins, from the records their test commands left, are printed and only warned of.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -14,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { formatStopVerdict } from "./lib.mjs";
+import { formatDryRun, formatStopVerdict } from "./lib.mjs";
 import { parseSummary } from "../scheduled-alarm.ts";
 
 const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
@@ -23,7 +24,7 @@ const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
 const planned = (line, replacement = "false", shard = 0) => ({ file: "src/a.ts", sl: line, sc: 4, el: line, ec: 9, mutator: "BooleanLiteral", replacement, shard });
 
 /** The stops.json of a run that judged no mutant. */
-const noStops = { kinds: ["assertion", "test-time", "file-time", "unclassified", "no-verdict"], all: { assertion: 0, "test-time": 0, "file-time": 0, unclassified: 0, "no-verdict": 0 }, shards: [], unconfirmed: [] };
+const noStops = { kinds: ["assertion", "test-time", "file-time", "unclassified", "no-verdict"], all: { assertion: 0, "test-time": 0, "file-time": 0, unclassified: 0, "no-verdict": 0 }, shards: [], unconfirmed: [], margins: [] };
 
 /** The output of the test command that stopped with a verdict of `kind`, as Stryker's statusReason holds it. */
 const output = (kind) =>
@@ -47,7 +48,7 @@ const reported = (m, status, id, reason) => ({
  * (null: the shard does not report it) and, optionally, its statusReason, and returns its exit
  * code, summary, error output and stops.json; the run's directory is then removed.
  */
-function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success", shardsResult, strykerResult, scope = "diff" } = {}) {
+function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success", shardsResult, strykerResult, scope = "diff", records = {} } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-report-"));
   const plan = path.join(root, "plan");
   const reports = path.join(root, "reports");
@@ -73,6 +74,8 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
     const listed = pairs.filter(([m, status]) => m.shard === k && status !== null).map(([m, status, reason], n) => reported(m, status, n, reason));
     const report = { files: { "src/a.ts": { language: "typescript", source: "", mutants: listed } } };
     fs.writeFileSync(path.join(reports, `mutation-shard-${k}`, "mutation.json"), JSON.stringify(report));
+    // The test command's records the shard keeps beside its report: file name → text.
+    for (const [name, text] of Object.entries(records[k] ?? {})) fs.writeFileSync(path.join(reports, `mutation-shard-${k}`, name), text);
   }
   const args = [REPORT, "--plan", plan, "--reports", reports, "--out", out, "--plan-result", planResult];
   args.push("--shards-result", shardsResult ?? (mutants.length === 0 ? "skipped" : "success"));
@@ -417,4 +420,37 @@ test("summary.json of a run that does not stand or holds no mutant", () => {
   assert.equal(empty.json.stands, true);
   assert.equal(empty.json.planned, 0);
   assert.equal(empty.json.outcomes.Ignored, 1);
+});
+
+test("the report prints each shard's margins to its summary and log, warns below a margin of 2, and skips a ratio line it cannot read", () => {
+  const dry = formatDryRun(new Map([["test/a.test.ts", 200], ["test/differential.test.ts", 13600]]), 40400, { factor: 10, scale: 1 });
+  const ratios = ['{"passed":3,"max":2.2,"file":"test/differential.test.ts","elapsed":2.5}', '{"passed":1,"max":1.5,"fi', "garbage", '{"passed":0,"max":null,"file":null,"elapsed":0.1}', ""].join("\n");
+  const tight = '{"passed":2,"max":6.2,"file":"test/a.test.ts","elapsed":3}\n';
+  const result = run(
+    [
+      [planned(3), "Killed"],
+      [planned(5, "true", 1), "Survived"],
+      [planned(7, "false", 2), "Killed"],
+    ],
+    { records: { 0: { "dry-run.json": dry, "ratios.jsonl": ratios }, 1: { "dry-run.json": dry, "ratios.jsonl": tight }, 2: { "dry-run.json": "{" } } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const line0 = "shard 0 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 2.2 (test/differential.test.ts), max elapsed/D 2.5, factor 10, 2 run(s), 2 line(s) skipped";
+  assert.ok(result.summary.includes(["### Margins", "", "```text", line0, ""].join("\n")), result.summary);
+  assert.match(result.summary, /shard 2 first pass: no dry-run record/);
+  assert.ok(result.stderr.includes(`margins: ${line0}`), result.stderr);
+  assert.match(result.stderr, /::warning title=Ratio record::shard 0, first pass: 2 line\(s\) of the ratio record could not be read and were skipped/);
+  assert.match(result.stderr, /::warning title=Mutation margin::shard 1, first pass: a mutant run took 6\.2 times its dry run, more than half the factor 10 of its bounds, a margin below 2/);
+  assert.doesNotMatch(result.stderr, /title=Mutation margin::shard 0/);
+  assert.match(result.stderr.trimEnd().split("\n").at(-1), /^summary\.json: /, "the digest stays the log's last line");
+  assert.deepEqual(
+    result.stops.margins.map((m) => [m.shard, m.pass, m.runs, m.skipped, m.tight]),
+    [
+      [0, "first", 2, 2, false],
+      [1, "first", 1, 0, true],
+      [2, "first", 0, 0, false],
+    ],
+  );
+  // A shard without records, as every other test here has, prints a row that says so and passes.
+  assert.match(run([[planned(3), "Killed"]]).summary, /shard 0 first pass: no dry-run record/);
 });

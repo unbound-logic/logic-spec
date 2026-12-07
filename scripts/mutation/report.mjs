@@ -23,9 +23,10 @@
 //        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
-// mutation-shard-K, with Stryker's mutation.json; --out receives summary.md, stops.json (the
-// Killed mutants by stop verdict and shard, and each unconfirmed kill; empty when the plan failed
-// or holds no mutant) and summary.json on every run it judges, a failed plan or shard included,
+// mutation-shard-K, with Stryker's mutation.json and the records its test command left, dry-run.json
+// and ratios.jsonl, from which the report prints the shard's margins, warning when one is below 2;
+// --out receives summary.md, stops.json (the Killed mutants by stop verdict and shard, each
+// unconfirmed kill, and each shard's margins; empty when the plan failed or holds no mutant) and summary.json on every run it judges, a failed plan or shard included,
 // and survivors.txt and merged.json when the plan holds a mutant. A report that throws, as on a
 // malformed plan.json or mutation.json, writes none of them, which the alarm of the scheduled full
 // run reads as a missing summary. The results are those of the workflow's plan and shard jobs.
@@ -55,7 +56,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { EQUIVALENT_REASON_PREFIX, SHARD_IGNORE_REASON, STOP_KINDS, countProblems, fromReport, mutantKey, parseStopVerdict, tally } from "./lib.mjs";
+import { EQUIVALENT_REASON_PREFIX, SHARD_IGNORE_REASON, STOP_KINDS, countProblems, formatMargins, fromReport, margins, mutantKey, parseStopVerdict, tally } from "./lib.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -74,13 +75,17 @@ const problems = [];
 const refused = [];
 // With --gate: the workflow annotations of what the gate lets pass for now.
 const warnings = [];
+// Lines for the log alone, before its last line, the digest: the shards' margins.
+const logged = [];
+// Workflow warnings of every run, which never fail it: margins below 2 and unreadable ratio lines.
+const notices = [];
 const out = args.out;
 fs.mkdirSync(out, { recursive: true });
 const lines = [args.gate ? "## Kernel mutation gate" : "## Kernel mutation report", ""];
 // The kinds of stop stops.json counts, and its content, which every run writes: empty until the
 // plan's mutants are judged.
 const kinds = [...STOP_KINDS, "no-verdict"];
-let stops = { kinds, all: Object.fromEntries(kinds.map((k) => [k, 0])), shards: [], unconfirmed: [] };
+let stops = { kinds, all: Object.fromEntries(kinds.map((k) => [k, 0])), shards: [], unconfirmed: [], margins: [] };
 // summary.json, which every run writes: filled in as the run is judged, and with no mutant until then.
 const summary = { format: 1, gate: args.gate, scope: null, base: null, commit: null, stands: true, problems: [], planned: 0, outcomes: tally([]), unexplained: [], timeouts: [], refuted: [] };
 /** A mutant as summary.json lists it. */
@@ -101,7 +106,8 @@ const finish = () => {
   const text = `${lines.join("\n")}\n`;
   fs.writeFileSync(path.join(out, "summary.md"), text);
   console.log(text);
-  for (const w of warnings) console.error(w);
+  for (const l of logged) console.error(l);
+  for (const w of [...notices, ...warnings]) console.error(w);
   if (problems.length > 0) console.error(`::error::the mutation run does not stand: ${problems.length} problem(s), listed in the summary`);
   if (refused.length > 0) console.error(`::error::the mutation gate fails: ${refused.join(" and ")}, listed in the summary`);
   const digest = { stands: summary.stands, scope: summary.scope, planned: summary.planned, unexplained: summary.unexplained.length, timeouts: summary.timeouts.length, refuted: summary.refuted.length, unconfirmed: summary.outcomes.Unconfirmed };
@@ -237,6 +243,40 @@ lines.push(
   "Each mutant Stryker reports Killed, by why its test command stopped (scripts/mutation/run-tests.mjs): `assertion`, a failure that counts as evidence before any time bound, the one stop counted as caught; `test-time` and `file-time`, the test or file bound, which a slow runner reaches as surely as a loop; `unclassified`, a failure that counts as neither; `no verdict`, a test command that stated none, which fails the run. merged.json, which Stryker's report viewer reads, keeps Stryker's own statuses, so it shows each of these mutants as `Killed`, an unconfirmed kill too; stops.json holds their verdicts.",
   "",
 );
+// How close each shard's mutant runs came to their bounds, from the records its test command left
+// (scripts/mutation/lib.mjs, "margins"): a warning when a ratio passes half the factor, never a
+// failure, and a record that cannot be read leaves its row empty.
+const readOptional = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+const marginRows = Array.from({ length: plan.shards }, (_, k) => {
+  const dir = path.join(args.reports ?? "", `mutation-shard-${k}`);
+  return { shard: k, pass: "first", ...margins(readOptional(path.join(dir, "dry-run.json")), readOptional(path.join(dir, "ratios.jsonl"))) };
+});
+const marginLines = marginRows.map((m) => formatMargins(`shard ${m.shard} ${m.pass} pass`, m));
+for (const m of marginRows) {
+  const label = `shard ${m.shard}, ${m.pass} pass`;
+  if (m.tight) {
+    notices.push(`::warning title=Mutation margin::${label}: a mutant run took ${Math.max(m.max?.ratio ?? 0, m.maxElapsed ?? 0)} times its dry run, more than half the factor ${m.factor} of its bounds, a margin below 2`);
+  }
+  if (m.skipped > 0) notices.push(`::warning title=Ratio record::${label}: ${m.skipped} line(s) of the ratio record could not be read and were skipped`);
+}
+logged.push(...marginLines.map((l) => `margins: ${l}`));
+lines.push(
+  "### Margins",
+  "",
+  "```text",
+  ...marginLines,
+  "```",
+  "",
+  "Each shard's Stryker run, from the records its test command left: D, the dry run's time, which runs no mutant on the shard's instrumented code; the slowest file in it and that file's bound; the largest ratio of a file's time in a mutant run to its dry-run time, among the files that passed; and the largest ratio of a mutant run's time to D. A file's bound is the scale times the larger of its floor and the factor times its dry-run time, so a ratio past half the factor leaves a margin below 2, which the run warns of and does not fail on.",
+  "",
+);
+
 const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
 lines.push(
@@ -298,6 +338,7 @@ stops = {
   kinds,
   all: byKind(killed),
   shards: shardStops,
+  margins: marginRows,
   unconfirmed: unconfirmed.map((m) => ({
     mutant: describe(m),
     key: mutantKey(m),

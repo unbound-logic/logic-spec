@@ -205,6 +205,7 @@ jobs:
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           export MUTATION_SHARD_FILE="$RUNNER_TEMP/plan/shard-$SHARD.json"
           export MUTATION_DRY_RUN_FILE="$RUNNER_TEMP/dry-run.json"
+          export MUTATION_RATIO_FILE="$RUNNER_TEMP/ratios.jsonl"
           limits=$(node scripts/mutation/run-tests.mjs --limits)
           timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
           timeout_ms=$(echo "$limits" | sed -n 's/^timeout_ms=//p')
@@ -215,11 +216,16 @@ jobs:
           SHARD: ${{ matrix.shard }}
         # The artifact holds mutation-shard-K/, so that the report job, which merges the artifacts
         # into one directory, finds each shard's report in its own directory whether one shard ran
-        # or many: download-artifact extracts a lone artifact into its path itself.
+        # or many: download-artifact extracts a lone artifact into its path itself. The test
+        # command's records beside it give the shard's margins.
         run: |
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
-          mkdir -p "$RUNNER_TEMP/shard-report/mutation-shard-$SHARD"
-          if [ -d reports/mutation ]; then cp -R reports/mutation/. "$RUNNER_TEMP/shard-report/mutation-shard-$SHARD/"; fi
+          keep="$RUNNER_TEMP/shard-report/mutation-shard-$SHARD"
+          mkdir -p "$keep"
+          if [ -d reports/mutation ]; then cp -R reports/mutation/. "$keep/"; fi
+          for record in dry-run.json ratios.jsonl; do
+            if [ -f "$RUNNER_TEMP/$record" ]; then cp "$RUNNER_TEMP/$record" "$keep/$record"; fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

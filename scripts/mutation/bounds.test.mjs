@@ -4,7 +4,8 @@
 // a mutant run refuses unless it names exactly the test files the command runs. The repository's
 // own stryker.config.json is checked against the construction the deadline rests on: while a mutant
 // run is at most timeoutFactor times slower than its dry run, the deadline cuts no file's own bound
-// short, at the scale of a shard's run and of a confirmation rerun.
+// short, at the scale of a shard's run and of a confirmation rerun. The margins a run's ratio record
+// gives feed only a warning, so a line that cannot be read is skipped, never fatal.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -16,7 +17,11 @@ import {
   commandDeadline,
   fileBounds,
   formatDryRun,
+  formatMargins,
+  formatRatio,
+  margins,
   parseDryRun,
+  parseRatios,
   readTimeouts,
   strykerTimeouts,
 } from "./lib.mjs";
@@ -106,4 +111,72 @@ test("a dry-run record round-trips, and one that is not a record or names other 
     assert.throws(() => parseDryRun(record, order), why, record);
   }
   assert.throws(() => parseDryRun('{ "format": 1, "total"', order));
+});
+
+test("a mutant run's ratio line holds the largest ratio over the files that passed, and the command's ratio", () => {
+  const dry = parseDryRun(formatDryRun(new Map([["test/a.test.ts", 200], ["test/b.test.ts", 4000]]), 4400, { factor: 10, scale: 1 }), ["test/a.test.ts", "test/b.test.ts"]);
+  assert.equal(dry.factor, 10);
+  assert.equal(dry.scale, 1);
+  const line = (passed, elapsed) => JSON.parse(formatRatio(new Map(passed), dry, elapsed));
+  assert.deepEqual(line([["test/a.test.ts", 500], ["test/b.test.ts", 9000]], 9600), { passed: 2, max: 2.5, file: "test/a.test.ts", elapsed: 2.182 });
+  assert.deepEqual(line([["test/a.test.ts", 300], ["test/b.test.ts", 12000]], 12400), { passed: 2, max: 3, file: "test/b.test.ts", elapsed: 2.818 });
+  assert.deepEqual(line([], 30000), { passed: 0, max: null, file: null, elapsed: 6.818 });
+  assert.equal(formatRatio(new Map(), parseDryRun(formatDryRun(new Map([["test/a.test.ts", 0]]), 0), ["test/a.test.ts"]), 10), '{"passed":0,"max":null,"file":null,"elapsed":null}\n');
+});
+
+test("a ratio record is read line by line, and a line that does not read as one is skipped and counted, never fatal", () => {
+  const good = '{"passed":2,"max":2.5,"file":"test/a.test.ts","elapsed":2.1}';
+  const text = [
+    good,
+    '{"passed":0,"max":null,"file":null,"elapsed":0.4}',
+    '{"passed":1,"max":1.2,"fi', // torn by a kill
+    "not json",
+    "null",
+    "[1,2]",
+    '{"passed":-1,"max":1,"file":"x","elapsed":1}',
+    '{"passed":1,"max":"2","file":"x","elapsed":1}',
+    '{"passed":1,"max":2,"file":3,"elapsed":1}',
+    '{"passed":1,"max":2,"file":"x","elapsed":-1}',
+    "",
+    "   ",
+  ].join("\r\n");
+  const { runs, skipped } = parseRatios(text);
+  assert.equal(runs.length, 2);
+  assert.equal(skipped, 8);
+  assert.deepEqual(parseRatios(undefined), { runs: [], skipped: 0 });
+  assert.deepEqual(parseRatios(""), { runs: [], skipped: 0 });
+});
+
+test("a run's margins name its slowest file with its bound and the largest ratios, and flag a ratio past half the factor", () => {
+  const dry = formatDryRun(new Map([["test/a.test.ts", 200], ["test/differential.test.ts", 13600]]), 40400, { factor: 10, scale: 1 });
+  const ratios = ['{"passed":3,"max":2.2,"file":"test/differential.test.ts","elapsed":2.5}', '{"passed":1,"max":4.9,"file":"test/a.test.ts","elapsed":0.2}', "torn{"].join("\n");
+  const m = margins(dry, ratios);
+  assert.deepEqual(m, {
+    totalMs: 40400,
+    factor: 10,
+    scale: 1,
+    slowest: { file: "test/differential.test.ts", dryMs: 13600, fileMs: 136000 },
+    max: { ratio: 4.9, file: "test/a.test.ts" },
+    maxElapsed: 2.5,
+    runs: 2,
+    skipped: 1,
+    tight: false,
+  });
+  assert.equal(
+    formatMargins("shard 7 first pass", m),
+    "shard 7 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 4.9 (test/a.test.ts), max elapsed/D 2.5, factor 10, 2 run(s), 1 line(s) skipped",
+  );
+  assert.equal(margins(dry, '{"passed":1,"max":5.1,"file":"test/a.test.ts","elapsed":1}').tight, true);
+  assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5.1}').tight, true);
+  assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5}').tight, false);
+});
+
+test("margins without a readable dry-run record leave their fields empty, and never throw", () => {
+  for (const dry of [undefined, "{", "null", '{"total":"x"}']) {
+    const m = margins(dry, '{"passed":1,"max":9,"file":"test/a.test.ts","elapsed":9}');
+    assert.equal(m.totalMs, null, String(dry));
+    assert.equal(m.tight, false, "no factor, so no warning");
+    assert.equal(formatMargins("shard 0 first pass", m), "shard 0 first pass: no dry-run record");
+  }
+  assert.deepEqual(margins(formatDryRun(new Map(), 0), undefined).slowest, null);
 });
