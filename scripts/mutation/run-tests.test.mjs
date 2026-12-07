@@ -16,9 +16,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MEASURED_NODE_MAJORS, parseStopVerdict } from "./lib.mjs";
+import { MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts } from "./lib.mjs";
 
 const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
+const timeouts = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8"));
 const supported = MEASURED_NODE_MAJORS.includes(Number(process.versions.node.split(".")[0])) && process.allowedNodeEnvironmentFlags.has("--test-isolation");
 const skip = supported ? false : `run-tests refuses Node ${process.versions.node}`;
 
@@ -29,14 +30,22 @@ const HEAD = 'import { test, before } from "node:test";\nimport assert from "nod
  * to its exit code, its output, the verdict its output holds, what it left in its temporary
  * directory, and what the root held when it ended; the root is then removed.
  */
-function run(files, { env = {}, args = [], head = HEAD } = {}) {
+function run(files, { env = {}, args = [], head = HEAD, record, capture } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-run-tests-"));
   const tmp = path.join(root, "tmp");
   fs.mkdirSync(path.join(root, "test"));
   fs.mkdirSync(tmp);
   fs.writeFileSync(path.join(root, "package.json"), '{ "type": "module" }\n');
   for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(root, "test", name), `${head}${source}\n`);
+  // A dry-run record given as text is written to the root; MUTATION_DRY_RUN_FILE names it then, and
+  // when `capture` asks for what the run records there.
+  const recordFile = path.join(root, "dry-run.json");
+  if (record !== undefined) fs.writeFileSync(recordFile, record);
   const childEnv = { ...process.env, NODE_TEST_CONTEXT: "child-v8", MUTATION_BOUND_SCALE: "0.3", TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env };
+  delete childEnv.__STRYKER_ACTIVE_MUTANT__;
+  delete childEnv.MUTATION_DRY_RUN_FILE;
+  if (record !== undefined || capture) childEnv.MUTATION_DRY_RUN_FILE = recordFile;
+  Object.assign(childEnv, env);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN_TESTS, ...args], { cwd: root, env: childEnv });
     let stdout = "";
@@ -47,7 +56,8 @@ function run(files, { env = {}, args = [], head = HEAD } = {}) {
     child.on("close", (status) => {
       try {
         const verdict = parseStopVerdict(`${stdout}\n${stderr}`);
-        const result = { status, stdout, stderr, verdict, root, left: fs.readdirSync(tmp), held: fs.readdirSync(root), last: stdout.trimEnd().split("\n").at(-1) };
+        const recorded = capture && fs.existsSync(recordFile) ? fs.readFileSync(recordFile, "utf8") : undefined;
+        const result = { status, stdout, stderr, verdict, root, recorded, left: fs.readdirSync(tmp), held: fs.readdirSync(root), last: stdout.trimEnd().split("\n").at(-1) };
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
         resolve(result);
       } catch (error) {
@@ -140,6 +150,56 @@ test("run-tests prints the verdict of each way a test file can stop", { skip, co
   ]);
 });
 
+test("run-tests records each file's time in a dry run and bounds a mutant run's files by it, under the deadline", { skip, concurrency: true }, async (t) => {
+  // A file whose dry-run time times the factor is twice the file floor: its bound is that, not the floor.
+  const slow = (total) => formatDryRun(new Map([["test/a.test.ts", (2 * 30000) / timeouts.factor]]), total);
+  const loops = { "a.test.ts": 'test("loops", () => { for (;;) {} });' };
+  await Promise.all([
+    t.test("a dry run that passes records every file's time and its own", async () => {
+      const r = await run({ "a.test.ts": 'test("passes", () => {});', "b.test.ts": 'test("passes too", () => {});' }, { capture: true });
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+      const dry = parseDryRun(r.recorded, ["test/a.test.ts", "test/b.test.ts"]);
+      assert.ok(dry.files.get("test/a.test.ts") > 0 && dry.files.get("test/b.test.ts") > 0);
+      assert.ok(dry.total >= dry.files.get("test/a.test.ts") + dry.files.get("test/b.test.ts"), r.recorded);
+      assert.deepEqual(
+        r.held.filter((f) => f.startsWith("dry-run")),
+        ["dry-run.json"],
+        "the record is written whole, through a renamed temporary file",
+      );
+    }),
+    t.test("a dry run that fails records nothing", async () => {
+      const r = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { capture: true });
+      stopped(r, "assertion", "fails");
+      assert.equal(r.recorded, undefined);
+    }),
+    t.test("a mutant run bounds a file by its factor times its dry-run time, above the floor", async () => {
+      const r = await run(loops, { record: slow(20000), env: { __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_BOUND_SCALE: "0.1" } });
+      stopped(r, "file-time", null);
+      assert.match(r.stderr, /✖ test\/a\.test\.ts stopped after 6 s: a test did not return/, "0.1 × 60 s, where the floor alone gives 3 s");
+    }),
+    t.test("the command's deadline cuts a file's bound short", async () => {
+      const r = await run(loops, { record: slow(0), env: { __STRYKER_ACTIVE_MUTANT__: "7" } });
+      stopped(r, "file-time", null);
+      const after = /✖ test\/a\.test\.ts stopped after ([0-9.]+) s, at the command's deadline: a test did not return/.exec(r.stderr);
+      assert.ok(after, r.stderr);
+      // Stryker's fixed part at 0.3, less the margin, less the time before the file started.
+      assert.ok(Number(after[1]) <= (Math.ceil(0.3 * timeouts.ms) - 5000) / 1000, after[1]);
+    }),
+    t.test("with less than a second left before the deadline, a file is not started and the deadline stops it", async () => {
+      const r = await run({ "a.test.ts": 'test("passes", () => {});' }, { record: formatDryRun(new Map([["test/a.test.ts", 100]]), 0), env: { __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_BOUND_SCALE: "0.05" } });
+      stopped(r, "file-time", null);
+      assert.match(r.stderr, /✖ test\/a\.test\.ts not started: 0 ms were left before the command's deadline/);
+      assert.doesNotMatch(r.stdout, /✔ passes/);
+    }),
+    t.test("a mutant run without a record takes the floors, as a run by hand does", async () => {
+      const r = await run(loops, { env: { __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_BOUND_SCALE: "0.1" } });
+      stopped(r, "file-time", null);
+      assert.match(r.stderr, /✖ test\/a\.test\.ts stopped after 3 s: a test did not return/);
+    }),
+  ]);
+});
+
 test("run-tests refuses what a verdict cannot state, with exit 2 and no verdict", { skip, concurrency: true }, async (t) => {
   await Promise.all([
     ...["abc", "0", "-1", "Infinity", "101", "1e7"].map((scale) =>
@@ -156,11 +216,23 @@ test("run-tests refuses what a verdict cannot state, with exit 2 and no verdict"
       assert.match(r.stderr, /a stop verdict cannot name "test\/a b\.test\.ts"/);
       assert.doesNotMatch(r.stdout, /mutation-stop:/);
     }),
-    t.test("--limits prints the scaled bounds", async () => {
+    t.test("--limits prints the scaled floors, the factor, and Stryker's timeout settings at the scale", async () => {
       const r = await run({}, { args: ["--limits"], env: { MUTATION_BOUND_SCALE: "2" } });
       assert.equal(r.status, 0, r.stderr);
-      assert.equal(r.stdout, "test_ms=30000\nfile_ms=60000\n");
+      assert.equal(r.stdout, `test_ms=30000\nfile_ms=60000\nfactor=${timeouts.factor}\ntimeout_factor=${2 * timeouts.factor}\ntimeout_ms=${2 * timeouts.ms}\n`);
     }),
+    ...[
+      ["is missing", undefined, /the dry-run record .* cannot bound this mutant run: ENOENT/],
+      ["is not JSON", "{", /cannot bound this mutant run: .*JSON/],
+      ["names another test file", formatDryRun(new Map([["test/b.test.ts", 100]]), 100), /names other test files than the command runs \(missing \["test\/a\.test\.ts"\], extra \["test\/b\.test\.ts"\]\)/],
+    ].map(([what, record, why]) =>
+      t.test(`a mutant run whose dry-run record ${what}`, async () => {
+        const r = await run({ "a.test.ts": 'test("passes", () => {});' }, { record, capture: record === undefined, env: { __STRYKER_ACTIVE_MUTANT__: "7" } });
+        assert.equal(r.status, 2, r.stderr);
+        assert.match(r.stderr, why);
+        assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+      }),
+    ),
   ]);
 });
 
