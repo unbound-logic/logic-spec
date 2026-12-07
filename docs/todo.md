@@ -67,3 +67,19 @@ GitHub may delay or drop a scheduled run, and it switches off the schedules of a
 **Next:** 2026-12-21
 
 The alarm issue "Scheduled checks need attention" stays open after the checks stand again, and nothing says which run cleared it. The green path of the alarm job is to find the open issue that github-actions opened, comment with the run that stands, and close it, so an open alarm issue always means checks that do not stand.
+
+## bound-the-rerun-time
+
+**Keep a shard's rerun of slow kills within the shard job's time limit, or turn a long rerun into a named problem.**
+
+**Next:** 2027-01-04
+
+Under the relative bounds of Stage 2 ([`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), rule 11), a kill the rerun takes up can run until the rerun's deadline, Stryker's timeout at four times the room less 5 s: about 16 minutes at a dry-run time of 20 s, for a mutant that slows every test 10 to 40 times without looping, or about 4 minutes for a loop in `differential`, whose bound is relative. Sixty-four such kills, four at once, would pass the shard job's `timeout-minutes: 120`. The shard then fails and the run does not stand, so it fails closed, but a pull request whose diff holds many such mutants could not pass the gate. The full runs of Stage 2 reran at most 12 kills a shard, and their slowest shard took about 32 minutes. Either a time budget for the rerun step names the kills it could not rerun as a problem of the run, or the ledger's cost figures state the bound.
+
+## read-verdicts-after-close
+
+**Read a test command's stop verdict even when Stryker's command runner settles before the command's output is drained.**
+
+**Next:** 2027-01-04
+
+Stryker's command runner (`command-test-runner.js` in `@stryker-mutator/core`) settles a mutant run on the child process's `exit` event and then removes its listeners, so output still in the pipe can be lost, the stop verdict of run-tests included ([`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding), rule 11). Such a run reads as a kill without a verdict, a problem of the run, so it fails closed, and no run has shown it so far; it is the first suspect if a "no stop verdict" problem appears. Ways out are a command runner that settles on `close`, upstream, or a verdict the test command also leaves where the report can read it apart from Stryker's output.
