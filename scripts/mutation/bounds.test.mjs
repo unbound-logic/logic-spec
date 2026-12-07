@@ -269,3 +269,34 @@ test("a heap reporter's line reads as a whole number of bytes, and anything else
     assert.equal(parseHeapPeak(text), undefined, String(text));
   }
 });
+
+test("each workflow step that runs tests turns core dumps off first, a limit every process it starts inherits", () => {
+  const read = (name) => fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
+  // A line that runs tests: Stryker, run-tests other than for its limits, or the repository's checks.
+  const runsTests = /npx stryker run|scripts\/mutation\/run-tests\.mjs(?! --limits)|npm run verify|npm test\b|node --test/;
+  const found = [];
+  for (const name of ["mutation.yml", "verify.yml"]) {
+    const lines = read(name).split(/\r?\n/);
+    const starts = lines.flatMap((l, i) => (/^ {6}- /.test(l) ? [i] : []));
+    for (const [n, start] of starts.entries()) {
+      const step = lines.slice(start, starts[n + 1] ?? lines.length);
+      const at = step.findIndex((l) => /^ {6}(- | {2})run: /.test(l));
+      if (at < 0) continue;
+      const value = step[at].replace(/^ {6}(- | {2})run: /, "");
+      const script = (value === "|" ? step.slice(at + 1).filter((l) => /^ {10}\S/.test(l)) : [value]).map((l) => l.trim());
+      if (!script.some((l) => runsTests.test(l))) continue;
+      const label = `${name}: ${step.map((l) => /^ {6}(- | {2})name: (.*)$/.exec(l)?.[2]).find(Boolean) ?? script.find((l) => runsTests.test(l))}`;
+      found.push(label);
+      assert.equal(script[0], "ulimit -c 0", `${label} turns core dumps off before anything else`);
+    }
+  }
+  for (const step of [
+    "mutation.yml: Run the tests without a mutant, and time them as a shard runs them",
+    "mutation.yml: Start Stryker once, running no mutant",
+    "mutation.yml: Mutate this shard's share",
+    "mutation.yml: Rerun the kills that rest on elapsed time alone",
+    "verify.yml: npm run verify",
+  ]) {
+    assert.ok(found.includes(step), `${step} is found among the steps that run tests: ${JSON.stringify(found)}`);
+  }
+});

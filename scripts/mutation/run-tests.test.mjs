@@ -137,15 +137,19 @@ test("run-tests prints the verdict of each way a test file can stop", { skip, co
     t.test("a test exits the process: unclassified", async () => {
       stopped(await run({ "a.test.ts": 'test("exits", () => { process.exit(3); });' }), "unclassified", null);
     }),
-    t.test("a test allocates without end: heap, from the abort and V8's line, long before the file bound", { skip: process.platform === "win32" ? "Node aborts by exit status 134 on Windows, which no heap stop reads" : false }, async () => {
-      const r = await run({ "a.test.ts": 'const keep = [];\ntest("allocates", () => { for (;;) keep.push(new Array(131072).fill(0.5)); });' });
+    t.test("a test allocates without end: heap, from the abort and V8's line, before the file bound", { skip: process.platform === "win32" ? "Node aborts by exit status 134 on Windows, which no heap stop reads" : false }, async () => {
+      // At scale 1 the file bound is 30 s, beside the other tests' loops that hold the runner's cores.
+      const r = await run({ "a.test.ts": 'const keep = [];\ntest("allocates", () => { for (;;) keep.push(new Array(131072).fill(0.5)); });' }, { env: { MUTATION_BOUND_SCALE: "1" } });
       stopped(r, "heap", null);
       assert.match(r.stderr, /^FATAL ERROR: .*Allocation failed - JavaScript heap out of memory$/m, "the file's stderr is passed on");
       assert.match(r.stderr, /✖ test\/a\.test\.ts aborted on its heap, capped at 1024 MiB/);
       assert.doesNotMatch(r.stderr, /stopped after/);
     }),
     t.test("a process that aborts without V8's line: unclassified", async () => {
-      stopped(await run({ "a.test.ts": 'test("aborts", () => { process.abort(); });' }), "unclassified", null);
+      // At scale 1 the file bound is 30 s, so an abort that a crash handler slows, where core dumps
+      // are on, still ends well before it.
+      const r = await run({ "a.test.ts": 'test("aborts", () => { process.abort(); });' }, { env: { MUTATION_BOUND_SCALE: "1" } });
+      stopped(r, "unclassified", null);
     }),
     t.test("a test that writes V8's line and exits: unclassified", async () => {
       const r = await run({
