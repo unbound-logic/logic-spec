@@ -326,6 +326,15 @@ test("a kill its rerun does not confirm stays Unconfirmed, with the reason, and 
     );
     if (gate) assert.match(result.summary, /The gate fails: the run does not stand/);
     assert.doesNotMatch(result.stderr, /::warning/);
+    // The log names each unconfirmed kill and each problem before its last line, the digest.
+    const log = result.stderr.trimEnd().split("\n");
+    assert.ok(log.includes("unconfirmed: src/a.ts:5:5 BooleanLiteral → false  [unclassified, test/a.test.ts; stopped unclassified, then on file-time in the rerun: one stop on time is not two; shard 0]"), result.stderr);
+    assert.equal(log.filter((l) => l.startsWith("unconfirmed: ")).length, 6);
+    assert.deepEqual(
+      log.filter((l) => l.startsWith("problem: ")),
+      problems.map((p) => `problem: ${p}`),
+    );
+    assert.match(log.at(-1), /^summary\.json: /);
   }
 });
 
@@ -355,6 +364,9 @@ test("a shard that left no report of its rerun leaves each kill it was to rerun 
   assert.equal(many.stops.unconfirmed.length, 101);
   assert.equal(many.stops.unconfirmed[100].mutant, "src/a.ts:101:5 BooleanLiteral → false");
   assert.deepEqual([many.json.confirmation.rerun, many.json.confirmation.unconfirmed, many.json.confirmation.over], [64, 64, 37]);
+  const log = many.stderr.split("\n");
+  assert.equal(log.filter((l) => l.startsWith("unconfirmed: src/a.ts:")).length, 50, "the log names 50 unconfirmed kills");
+  assert.ok(log.includes("unconfirmed: … and 51 more, in stops.json"), many.stderr);
   assert.doesNotMatch(many.stderr, /::warning/);
 });
 
@@ -618,6 +630,14 @@ test("summary.json counts what a comment explains as known: ignored, not unexpla
   assert.equal(result.json.scope, "full");
   assert.equal(result.json.outcomes.Ignored, 2);
   assert.deepEqual([result.json.unexplained, result.json.timeouts, result.json.refuted], [[], [], []]);
+});
+
+test("past 20 problems, the log leaves the rest to summary.json", () => {
+  const result = run(Array.from({ length: 25 }, (_, n) => [planned(n + 1), "Killed", null]), { scope: "full" });
+  assert.equal(result.json.problems.length, 26, "25 kills without a verdict, and the kills they leave unconfirmed");
+  const log = result.stderr.split("\n");
+  assert.equal(log.filter((l) => l.startsWith("problem: src/a.ts:")).length, 20);
+  assert.ok(log.includes("problem: … and 6 more, in summary.json"), result.stderr);
 });
 
 test("summary.json lists a refuted comment, and the run does not stand", () => {
