@@ -463,7 +463,7 @@ function assertSnapshotCoreInvariants(
 
 /**
  * Suite 2 (MT-1, MT-3, MT-6): Randomized inquiry dynamics, Retract purity,
- * unbiased Quarantine invariants, plus biased high-density G-15 conflict attacks
+ * unbiased Quarantine invariants, plus biased high-density tension-source-scc-filtering conflict attacks
  * (covering both pure symmetric conflicts and asymmetric defeat reinstatement)
  * and MT-1 cross-conflict mutual bridge probing.
  */
@@ -591,7 +591,7 @@ function test_fuzz_inquiry_dynamics_quarantine_and_biased_conflict_graphs(): voi
     assert.equal(eRein.evaluate([reinItem]).isLive("BR", "+", reinItem), true);
   }
 
-  // Part B: Biased G-15 high-density conflict graphs + MT-1 cross-conflict bridge probe
+  // Part B: Biased tension-source-scc-filtering high-density conflict graphs + MT-1 cross-conflict bridge probe
   let knownCrossConflictBridgeHits = 0;
   const biasedSeeds = getSuiteSeeds(20, 12);
   for (let index = 0; index < biasedSeeds.length; index++) {
@@ -2065,7 +2065,7 @@ function test_fuzz_m1_m2_anti_immunization_refine_boundary(): void {
 
 test("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers", test_fuzz_semilattice_and_finitary_covers);
 test(
-  "fuzz MT-1 MT-3 & MT-6 inquiry dynamics, Quarantine, biased G-15 conflict graphs, and Retract purity",
+  "fuzz MT-1 MT-3 & MT-6 inquiry dynamics, Quarantine, biased tension-source-scc-filtering conflict graphs, and Retract purity",
   test_fuzz_inquiry_dynamics_quarantine_and_biased_conflict_graphs,
 );
 test("fuzz MT-4 disjoint regime zero leakage and selective Quarantine survival", test_fuzz_disjoint_zero_leakage_and_selective_survival);
