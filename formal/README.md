@@ -342,9 +342,11 @@ The theorems of `ULFormal/Pi/ExamplesMT7.lean` and the two modules beside it, on
 - `lake_refused` and `lake_admitted` (Corollary (a)): with `-White(swan_402)`, `+FoundInLake7(swan_402)` and `+TaggedOnTuesday(swan_402)`, the proxy `~(FoundInLake7(x) ∧ TaggedOnTuesday(x))` is refused `unwitnessedProxy`; one more record, `-FoundInLake7(swan_101)`, admits it.
 - `honest_law_admitted`, `honest_proxy_admitted` and `honest_patterns` (Corollary (b)): where `Habitat(swan_402, Australia)` holds and `Habitat(swan_101, Australia)` does not, the proxy and `~Habitat(x, Australia)` are both admitted, with the same `Live ±δ` pattern over `Dom(Swan)`.
 - `afterRefine_downstream`, `nonvacuous_non_erasure` and `afterRefine_collision`: after the admitted proxy and a later `Observe⁺(Swan, ∀(x : Swan) White(x))`, the universal keeps its `−` record, by `pi_mt7_non_erasure`, and is in `Collision`.
+- `nonvacuous_m1m2_sound`: the admitted proxy meets the premise of `m1m2_sound`, so every condition the check reads holds for it.
+- `owed_downstream`, `owed_obligations` and `nonvacuous_refinement_obligation`: `owed` follows the admitted proxy by retracting `-FoundInLake7(swan_101)` and observing `+FoundInLake7(swan_101)` and `+TaggedOnTuesday(swan_101)`. There the refinement owes a revision on `swan_101`, the one handle `Rest` keeps, and `refinementObligations_iff` reads that obligation as an admitted refinement, a handle of `Dom(B')` and a true `live(B, -, δ(v))`.
 - `excision_named_refused`: the bare excision `~(x ≈_Swan swan_402)` is refused `contingentExcision`.
 
-`decide +kernel` evaluates each of them; core list membership decided over numbers pulls in `Classical.choice`, so `nonvacuous_non_erasure` gives its memberships as terms.
+`decide +kernel` evaluates the models and verdicts they read; core list membership decided over numbers pulls in `Classical.choice`, so `nonvacuous_non_erasure` gives its memberships as terms.
 
 ## MT-2 for definition systems
 
@@ -486,3 +488,5 @@ bash scripts/test-wfs.sh
 ```
 
 [`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps, then the two comparisons above, on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.
+
+A full `lake build` needs about 12 GB of memory. Lake builds as many modules at once as the Lean runtime has worker threads, and the heaviest example module, `ULFormal/Pi/ExamplesMT7Honest.lean`, takes about 10 GB alone. Measured on the workflow's runner, one module at a time peaked at 11.9 GB and four at once at about 21 GB, so the workflow sets `LEAN_NUM_THREADS=1`. Do the same for a local build, and on a machine with less memory leave the full build to the workflow.
