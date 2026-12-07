@@ -253,7 +253,8 @@ test("run-tests records each file's time in a dry run and bounds a mutant run's 
       assert.doesNotMatch(r.stdout, /✔ passes/);
     }),
     t.test("a mutant run with a ratio record appends one line, whether it stops or passes", async () => {
-      const two = formatDryRun(new Map([["test/a.test.ts", 400], ["test/b.test.ts", 400]]), 800, { factor: timeouts.factor, scale: 0.3 });
+      // a's dry-run time gives it a relative bound, the factor times 2 s above the test floor; b's does not.
+      const two = formatDryRun(new Map([["test/a.test.ts", 2000], ["test/b.test.ts", 400]]), 2400, { factor: timeouts.factor, scale: 0.3 });
       const env = { __STRYKER_ACTIVE_MUTANT__: "7" };
       const stops = await run({ "a.test.ts": 'test("passes", () => {});', "b.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { record: two, ratios: true, env });
       stopped(stops, "assertion", "fails", "test/b.test.ts");
