@@ -31,7 +31,7 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
 ## 3. Language Split
 
 - **Language Split**:
-  - **Repository Artifacts**: All files, specifications, ADRs, code comments, and Git commit messages must be written in **English**. Original non-English philosophical terms (e.g., Greek, Sanskrit, Classical Chinese) may be included in parentheses alongside an operational English definition when precision requires it.
+  - **Repository Artifacts**: All files, specifications, ledger rows, code comments, and Git commit messages must be written in **English**. Original non-English philosophical terms (e.g., Greek, Sanskrit, Classical Chinese) may be included in parentheses alongside an operational English definition when precision requires it.
   - **Live Dialogue**: Always match the language used by the user in conversation (do not switch the dialogue to English simply because the repository is in English).
 
 ## 4. Workflow & Build-from-Zero Policy
@@ -44,15 +44,16 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
 - **Demand-Driven Repository Structure**: Grow the repository strictly as `[Decided]` (or stronger) decisions require; do not pre-create speculative folders. Expected evolution as consensus accumulates:
   - `AGENTS.md` — guardrails, stance, and workflow (Single Source of Truth).
   - `README.md` — concise charter and reading map (added once the charter is ratified).
-  - `docs/` — foundational records as needed (e.g., `assumptions-audit.md`, `glossary.md`, and `decisions/` ADRs capturing ratified choices and excluded alternatives).
+  - `docs/` — foundational records as needed (e.g., `assumptions-audit.md`, `glossary.md`, and the ledger `design-review.md`, whose rows record ratified choices and excluded alternatives under stable slug keys).
   - `spec/` — formal specification documents, created only after core primitives and architecture reach `[Decided]`.
 - **In-File Status Clarity**: Label every claim in a repository document with its ladder status (§2 item 5) so readers never mistake tentative hypotheses for settled specification, or tested behavior for proved results.
+- **dev-method**: This repository follows dev-method 1.7.0, pinned in `dev-method.json` and vendored in `.dev-method/1.7.0/`, and `npm run verify` runs its checks. Each exception in `dev-method.json` names a principle not yet met and the todo that ends it; the todos, each with its next trigger, are in `docs/todo.md`, and a daily scheduled run fails once a trigger's date has come (`.github/workflows/scheduled.yml`). A new record takes a slug key, never a serial number: only the claim identifiers that `labels` lists stay numbered.
 
 ## 5. Git & Commit Conventions
 
 - Write concise English Conventional Commits:
   - `meta:` — charter, guardrails, workflow, `AGENTS.md`
-  - `docs:` — assumption audits, glossary, ADRs, `README.md`
+  - `docs:` — assumption audits, glossary, ledger rows, `README.md`
   - `spec:` — ratified formal specification changes
   - `feat:` — reference kernel or executable implementation additions
   - `test:` — executable test suite and adversarial verification additions
