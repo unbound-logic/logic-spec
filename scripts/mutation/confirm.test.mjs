@@ -24,6 +24,7 @@ const results = (pairs) => new Map(pairs.map(([m, status, kind]) => [mutantKey(m
 test("a rerun confirms a Killed mutant whose verdict rests on time or on no evidence, and nothing else", () => {
   for (const kind of ["test-time", "file-time", "unclassified"]) assert.equal(rerunStop({ status: "Killed", reason: output(kind) })?.kind, kind);
   assert.equal(rerunStop({ status: "Killed", reason: output("assertion") }), null);
+  assert.equal(rerunStop({ status: "Killed", reason: output("heap") }), null, "a heap stop needs no rerun");
   assert.equal(rerunStop({ status: "Killed", reason: "no verdict here" }), null, "a kill without a verdict is a problem of its own");
   assert.equal(rerunStop({ status: "Killed", reason: `${output("file-time")}${output("file-time")}` }), null, "nor one with two");
   for (const status of ["Survived", "Timeout", "NoCoverage", "RuntimeError", "Ignored"]) assert.equal(rerunStop({ status, reason: output("file-time") }), null, status);

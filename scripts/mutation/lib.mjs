@@ -554,10 +554,11 @@ export function countProblems(expected, actual) {
 //
 // <kind> is `assertion` when a failure that counts as evidence came before any failure of the test
 // bound; `file-time` when the file bound killed the file without such evidence; `test-time` when
-// the test bound failed a test without such evidence; `unclassified` when the file failed with no
-// failure of either kind. <file> is the stopping test file, and <test> the test named, as a JSON
-// string with each `:` escaped, or `-`. Only an `assertion` verdict counts a mutant as caught
-// (scripts/mutation/report.mjs). Stryker joins the pieces of stdout and stderr in the order it read
+// the test bound failed a test without such evidence; `heap` when, without either, the file's
+// process exhausted its capped heap (`heapExhausted` below); `unclassified` when the file failed
+// with none of these. <file> is the stopping test file, and <test> the test named, as a JSON string
+// with each `:` escaped, or `-`. An `assertion` or `heap` verdict counts a mutant as caught at once;
+// the others rest on elapsed time or on nothing, and are rerun (scripts/mutation/report.mjs). Stryker joins the pieces of stdout and stderr in the order it read
 // them, so the report takes the one line of the output that starts as a verdict, wherever it lies,
 // and requires exactly one. The grammar is closed: the last field is required and every `:` in it
 // is escaped, so a verdict cut by a line break, which Stryker inserts wherever its output was read
@@ -567,7 +568,7 @@ export function countProblems(expected, actual) {
 /** How the verdict line of the mutation test command starts. */
 export const STOP_PREFIX = "mutation-stop:";
 /** The kinds of stop a verdict states. */
-export const STOP_KINDS = ["assertion", "test-time", "file-time", "unclassified"];
+export const STOP_KINDS = ["assertion", "heap", "test-time", "file-time", "unclassified"];
 /** A test file a verdict can name: no whitespace and no double quote. */
 export const STOP_FILE = /^[^\s"]+$/;
 /**
@@ -620,11 +621,13 @@ export function failureClass(record, file) {
 
 /**
  * The stop a test file's failure records show: { kind, file, test }, with `test` a name or null.
- * `killed` says whether the file bound killed the file. Evidence counts only before the first
- * failure of the test bound: a test that ran past it goes on running beside the tests after it, so
- * their failures may be its doing.
+ * `killed` says whether the file bound killed the file, and `heap` whether its process exhausted
+ * its heap (`heapExhausted`). Evidence counts only before the first failure of the test bound: a
+ * test that ran past it goes on running beside the tests after it, so their failures may be its
+ * doing. An exhausted heap counts only when no bound failed or killed anything, for the same reason;
+ * the abort leaves no record of the test it stopped, so it names none.
  */
-export function classifyStop(records, { killed, file }) {
+export function classifyStop(records, { killed, heap = false, file }) {
   const classes = records.map((r) => failureClass(r, file));
   const time = classes.indexOf("time");
   const evidence = classes.slice(0, time === -1 ? classes.length : time).indexOf("evidence");
@@ -632,7 +635,45 @@ export function classifyStop(records, { killed, file }) {
   if (evidence >= 0) return { kind: "assertion", file, test: name(evidence) };
   if (killed) return { kind: "file-time", file, test: name(time) };
   if (time >= 0) return { kind: "test-time", file, test: name(time) };
+  if (heap) return { kind: "heap", file, test: null };
   return { kind: "unclassified", file, test: name(records.length > 0 ? 0 : -1) };
+}
+
+/**
+ * The line Node writes to stderr when V8 cannot allocate in a full heap, before it aborts:
+ * `FATAL ERROR: <where> Allocation failed - JavaScript heap out of memory`, <where> being V8's own
+ * words, such as `Reached heap limit` or `Ineffective mark-compacts near heap limit`. An allocation
+ * that fails outside the heap ends `- process out of memory` instead, which this does not match.
+ */
+const HEAP_LINE = /^FATAL ERROR: (?:[^\r\n]* )?Allocation failed - JavaScript heap out of memory\r?$/m;
+/** How much of the end of a file's stderr the heap's line is looked for in, in bytes (`wholeLines`). */
+export const HEAP_TAIL_BYTES = 64 * 1024;
+
+/**
+ * The whole lines at the end of a stream, as text: `bytes` are its last bytes, of `total` in all.
+ * When the stream was longer, the first line of `bytes` may have begun before them, so it is
+ * dropped up to its line break, and a cut line never reads as a whole one, such as V8's line for a
+ * full heap. Given one byte more than the tail it keeps, a first byte that is a line break keeps
+ * the line after it.
+ */
+export function wholeLines(bytes, total) {
+  if (total <= bytes.length) return bytes.toString("utf8");
+  const end = bytes.indexOf(0x0a);
+  return end === -1 ? "" : bytes.subarray(end + 1).toString("utf8");
+}
+
+/**
+ * Whether a test file's process stopped by exhausting its heap, the cap run-tests gives it (lib.mjs,
+ * "heap cap"): it ended by SIGABRT, which run-tests never sends, rather than by run-tests' kill, and
+ * `stderrTail`, the whole lines at the end of its stderr (`wholeLines`), holds V8's line for a full
+ * heap as a whole line. Both parts
+ * are required. A process that aborts for another reason, or exits with any status, or one that
+ * prints the line and goes on, is no heap stop. On Windows, where Node aborts by exiting with
+ * status 134, no process ends by signal, so none stops on its heap there; the mutation runs are on
+ * Linux.
+ */
+export function heapExhausted({ signal, killed, stderrTail }) {
+  return !killed && signal === "SIGABRT" && HEAP_LINE.test(String(stderrTail ?? ""));
 }
 
 /**
@@ -663,7 +704,9 @@ export function formatStopVerdict({ kind, file, test }) {
   return `${STOP_PREFIX} ${kind} ${file} ${name}`;
 }
 
-const VERDICT = /^mutation-stop: (assertion|test-time|file-time|unclassified) ([^\s"]+) (-|"(?:[^"\\]|\\.)*")$/;
+// Built from STOP_KINDS, whose names hold no character a pattern reads otherwise, so that a kind
+// added there is read here.
+const VERDICT = new RegExp(`^mutation-stop: (${STOP_KINDS.join("|")}) ([^\\s"]+) (-|"(?:[^"\\\\]|\\\\.)*")$`);
 
 /**
  * The verdict in the output of the test command, as Stryker's statusReason holds it: { kind, file,
@@ -827,7 +870,8 @@ export function parseDryRun(text, order) {
 // heap by the machine's memory, about 4 GB on a 16 GB runner, so four files at once could exhaust
 // the runner, and the system's OOM killer would end one of them by SIGKILL, a stop no verdict can
 // tell from another. With it, a mutant that allocates without end exhausts its own process's heap
-// first, within seconds, and V8 aborts the process with a line of its own. The dry run that records
+// first, within seconds, and V8 aborts the process with a line of its own, a `heap` stop (`heapExhausted`
+// above), which needs no rerun: no runner's speed brings it about. The dry run that records
 // measures each file's peak (scripts/mutation/heap-reporter.mjs), and refuses a file whose peak
 // passes HEAP_CAP_MB / HEAP_ROOM, or whose peak it cannot read: so every mutant run has room for
 // HEAP_ROOM times what the original code held at most, as the time floors leave room for four times
@@ -1002,6 +1046,11 @@ export const CONFIRM_LIMIT = 64;
 export const MAX_FIRST_SCALE = MAX_BOUND_SCALE / CONFIRM_FACTOR;
 /** The stop verdicts of a Killed mutant that a rerun confirms. */
 export const RERUN_KINDS = ["test-time", "file-time", "unclassified"];
+/**
+ * The stop verdicts that count a Killed mutant as caught in either pass: a failure that counts as
+ * evidence, and an exhausted heap. Together with RERUN_KINDS they are STOP_KINDS, each once.
+ */
+export const CAUGHT_KINDS = ["assertion", "heap"];
 
 /**
  * The first pass's scale from a test dispatch's input: 1 when empty, else a number above 0 and at

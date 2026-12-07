@@ -1,11 +1,11 @@
 // Tests of the stop verdicts of the mutation test command (scripts/mutation/lib.mjs): which failure
 // records count as evidence that a test told the mutant apart, how a stopped file's records give its
-// verdict, and the verdict's closed grammar, which a line break inserted anywhere cannot turn into
-// another verdict.
+// verdict, when a process stopped on its heap, and the verdict's closed grammar, which a line break
+// inserted anywhere cannot turn into another verdict.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { STOP_KINDS, classifyStop, failureClass, formatStopVerdict, parseBoundScale, parseRecords, parseStopVerdict, removeQuietly } from "./lib.mjs";
+import { STOP_KINDS, classifyStop, failureClass, formatStopVerdict, heapExhausted, parseBoundScale, parseRecords, parseStopVerdict, removeQuietly, wholeLines } from "./lib.mjs";
 
 const FILE = "test/a.test.ts";
 
@@ -58,7 +58,7 @@ test("a stop is an assertion only on evidence before the first failure of the te
   const e = record("testCodeFailure", { name: "caught" });
   const t = record("testTimeoutFailure", { name: "slow" });
   const n = record("hookFailed", { name: FILE });
-  const stop = (records, killed = false) => classifyStop(records, { killed, file: FILE });
+  const stop = (records, killed = false, heap = false) => classifyStop(records, { killed, heap, file: FILE });
   assert.deepEqual(stop([e, t]), { kind: "assertion", file: FILE, test: "caught" });
   assert.deepEqual(stop([n, e, t], true), { kind: "assertion", file: FILE, test: "caught" });
   assert.deepEqual(stop([t, e]), { kind: "test-time", file: FILE, test: "slow" });
@@ -69,6 +69,50 @@ test("a stop is an assertion only on evidence before the first failure of the te
   assert.deepEqual(stop([]), { kind: "unclassified", file: FILE, test: null });
   assert.deepEqual(stop([n]), { kind: "unclassified", file: FILE, test: FILE });
   assert.deepEqual(stop([placeholder()]), { kind: "assertion", file: FILE, test: FILE });
+  // An exhausted heap counts after evidence, and only when no bound failed or killed anything.
+  assert.deepEqual(stop([], false, true), { kind: "heap", file: FILE, test: null });
+  assert.deepEqual(stop([n], false, true), { kind: "heap", file: FILE, test: null });
+  assert.deepEqual(stop([e], false, true), { kind: "assertion", file: FILE, test: "caught" });
+  assert.deepEqual(stop([t], false, true), { kind: "test-time", file: FILE, test: "slow" });
+  assert.deepEqual(stop([], true, true), { kind: "file-time", file: FILE, test: null });
+});
+
+test("a process stopped on its heap only when it ended by SIGABRT, not killed, with V8's line for a full heap whole in its stderr", () => {
+  const line = "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory";
+  const v8 = `\n<--- Last few GCs --->\n[1:0x1]  900 ms: Mark-Compact 1020.1 (1030.5) -> 1019.8 (1031.0) MB\n\n${line}\n----- Native stack trace -----\n\n 1: 0xb0 node::OOMErrorHandler\n`;
+  const heap = (signal, killed, stderrTail) => heapExhausted({ signal, killed, stderrTail });
+  assert.equal(heap("SIGABRT", false, v8), true);
+  assert.equal(heap("SIGABRT", false, "FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory\r\n"), true);
+  assert.equal(heap("SIGABRT", false, "FATAL ERROR: Allocation failed - JavaScript heap out of memory"), true);
+  // Either part alone is not enough.
+  assert.equal(heap("SIGABRT", false, "FATAL ERROR: Reached heap limit Allocation failed - process out of memory\n"), false);
+  assert.equal(heap("SIGABRT", false, "Error: something else\n"), false);
+  assert.equal(heap("SIGABRT", false, undefined), false);
+  assert.equal(heap(null, false, v8), false, "a process that exits, with any status, did not abort");
+  assert.equal(heap("SIGKILL", false, v8), false);
+  assert.equal(heap("SIGABRT", true, v8), false, "a file the bound killed stopped on time");
+  // The line must stand whole on a line of its own.
+  assert.equal(heap("SIGABRT", false, `console says ${line}\n`), false);
+  assert.equal(heap("SIGABRT", false, `${line} and more\n`), false);
+});
+
+test("the end of a long stderr keeps only whole lines, so a line its cut begins inside never reads as V8's line", () => {
+  const line = "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory";
+  const bytes = (text) => Buffer.from(text, "utf8");
+  const heap = (stderrTail) => heapExhausted({ signal: "SIGABRT", killed: false, stderrTail });
+  // A whole stream is kept as it is.
+  assert.equal(wholeLines(bytes(`${line}\n`), line.length + 1), `${line}\n`);
+  // Cut inside a longer line, just before V8's words: the cut line is dropped; no heap stop reads.
+  const cut = bytes(`${line}\nnext\n`);
+  assert.equal(heap(cut.toString("utf8")), true, "without the cut, the same bytes would read as the line");
+  assert.equal(wholeLines(cut, cut.length + 10), "next\n");
+  assert.equal(heap(wholeLines(cut, cut.length + 10)), false);
+  // The byte before the tail is a line break: the line after it is whole, and kept.
+  assert.equal(wholeLines(bytes(`\n${line}\n`), 100), `${line}\n`);
+  assert.equal(heap(wholeLines(bytes(`\n${line}\n`), 100)), true);
+  // Past a cut, bytes without a line break hold no whole line.
+  assert.equal(wholeLines(bytes(line), line.length + 1), "");
+  assert.equal(wholeLines(bytes(""), 0), "");
 });
 
 test("a lost tail of records can hide evidence but never add it: every sequence up to five records", () => {
@@ -81,10 +125,14 @@ test("a lost tail of records can hide evidence but never add it: every sequence 
   assert.equal(sequences.length, 364);
   for (const s of sequences) {
     const records = s.map((c) => byClass[c]);
-    for (const killed of [false, true]) {
-      const full = classifyStop(records, { killed, file: FILE }).kind;
+    for (const [killed, heap] of [
+      [false, false],
+      [true, false],
+      [false, true],
+    ]) {
+      const full = classifyStop(records, { killed, heap, file: FILE }).kind;
       for (let cut = 0; cut <= records.length; cut += 1) {
-        const prefix = classifyStop(records.slice(0, cut), { killed, file: FILE }).kind;
+        const prefix = classifyStop(records.slice(0, cut), { killed, heap, file: FILE }).kind;
         if (prefix === "assertion") assert.equal(full, "assertion", `${s.join(",")} cut at ${cut}`);
       }
     }

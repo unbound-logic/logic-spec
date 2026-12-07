@@ -137,6 +137,23 @@ test("run-tests prints the verdict of each way a test file can stop", { skip, co
     t.test("a test exits the process: unclassified", async () => {
       stopped(await run({ "a.test.ts": 'test("exits", () => { process.exit(3); });' }), "unclassified", null);
     }),
+    t.test("a test allocates without end: heap, from the abort and V8's line, long before the file bound", { skip: process.platform === "win32" ? "Node aborts by exit status 134 on Windows, which no heap stop reads" : false }, async () => {
+      const r = await run({ "a.test.ts": 'const keep = [];\ntest("allocates", () => { for (;;) keep.push(new Array(131072).fill(0.5)); });' });
+      stopped(r, "heap", null);
+      assert.match(r.stderr, /^FATAL ERROR: .*Allocation failed - JavaScript heap out of memory$/m, "the file's stderr is passed on");
+      assert.match(r.stderr, /✖ test\/a\.test\.ts aborted on its heap, capped at 1024 MiB/);
+      assert.doesNotMatch(r.stderr, /stopped after/);
+    }),
+    t.test("a process that aborts without V8's line: unclassified", async () => {
+      stopped(await run({ "a.test.ts": 'test("aborts", () => { process.abort(); });' }), "unclassified", null);
+    }),
+    t.test("a test that writes V8's line and exits: unclassified", async () => {
+      const r = await run({
+        "a.test.ts": 'test("pretends", () => { process.stderr.write("FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\\n"); process.exit(134); });',
+      });
+      stopped(r, "unclassified", null);
+      assert.match(r.stderr, /^FATAL ERROR: Reached heap limit/m);
+    }),
     t.test("a hook throws: unclassified, since a hook's failure may be its timeout", async () => {
       // A file-level `after` hook that throws leaves the file passing, so `before` it is.
       stopped(await run({ "a.test.ts": 'before(() => { throw new Error("setup"); });\ntest("set up", () => {});' }), "unclassified", "set up");

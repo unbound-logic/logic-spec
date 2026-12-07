@@ -17,7 +17,7 @@ function mutant(line: number, status = "Survived"): Mutant {
 }
 
 /** The reruns of a full run that stands: 77 kills rerun, each confirmed. */
-const CONFIRMATION = { scale: 4, limit: 64, rerun: 77, assertion: 5, time: 72, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 };
+const CONFIRMATION = { scale: 4, limit: 64, rerun: 77, assertion: 5, heap: 2, time: 70, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 };
 
 /** A summary of a full run that stands, with `changes` laid over it. */
 function summary(changes: Record<string, unknown> = {}): Record<string, unknown> {
@@ -36,6 +36,7 @@ function summary(changes: Record<string, unknown> = {}): Record<string, unknown>
     timeouts: [],
     refuted: [],
     unconfirmed: [],
+    heap: 3,
     confirmation: CONFIRMATION,
     statusDigest: "0123456789abcdef".repeat(4),
     ...changes,
@@ -168,7 +169,10 @@ test("a malformed summary.json raises the alarm and says what is wrong with it",
     ["a confirmation scale of 0", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, scale: 0 } })), /confirmation\.scale is neither a number above 0 nor null/],
     ["a fractional limit", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, limit: 6.4 } })), /confirmation\.limit is not a whole number from 0/],
     ["no count of kills past the limit", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, over: undefined } })), /confirmation\.over is not a whole number from 0/],
-    ["rerun outcomes that do not sum to the reruns", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, time: 71 } })), /confirmation counts 76 rerun outcome\(s\), but 77 rerun\(s\)/],
+    ["rerun outcomes that do not sum to the reruns", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, time: 69 } })), /confirmation counts 76 rerun outcome\(s\), but 77 rerun\(s\)/],
+    ["no count of reruns an exhausted heap confirmed", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, heap: undefined } })), /confirmation\.heap is not a whole number from 0/],
+    ["no count of heap kills", JSON.stringify(summary({ heap: undefined })), /heap is not a whole number from 0/],
+    ["a count of heap kills below 0", JSON.stringify(summary({ heap: -1 })), /heap is not a whole number from 0/],
     ["a statusDigest cut short", JSON.stringify(summary({ statusDigest: "0123" })), /statusDigest is neither a SHA-256 in hex nor null/],
     ["a statusDigest in capitals", JSON.stringify(summary({ statusDigest: "0123456789ABCDEF".repeat(4) })), /statusDigest is neither a SHA-256 in hex nor null/],
     ["counts that disagree with the survivors listed", JSON.stringify(summary({ outcomes: { ...OUTCOMES, NoCoverage: 2 }, unexplained: [mutant(1, "NoCoverage")] })), /count 2 unexplained survivor\(s\), but unexplained lists 1/],
