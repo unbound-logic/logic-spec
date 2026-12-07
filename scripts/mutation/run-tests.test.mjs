@@ -1,0 +1,172 @@
+// Tests of the mutation test command (scripts/mutation/run-tests.mjs) on fixture test files: the
+// verdict it prints for each way a file can stop, none when every file passes, the configurations
+// it refuses, and the failure records it leaves behind, none. The bounds are scaled down so that a
+// stop on a bound takes seconds: MUTATION_BOUND_SCALE 0.3 gives 4.5 s a test and 9 s a file, and
+// every expected end lies at least 4 s from the file bound. Each fixture's shape is what Node does
+// with it: an asynchronous test that never settles is failed at the test bound and its file ends;
+// one that waits on a live timer outlives the test bound until the file is killed; a synchronous
+// loop starves the reporter, so its file's records are lost. The tests run as `npm test` runs
+// them, with NODE_TEST_CONTEXT set, which run-tests must not pass on. On a Node major whose failure
+// records were not measured, they check only that run-tests refuses it.
+
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { MEASURED_NODE_MAJORS, parseStopVerdict } from "./lib.mjs";
+
+const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
+const supported = MEASURED_NODE_MAJORS.includes(Number(process.versions.node.split(".")[0])) && process.allowedNodeEnvironmentFlags.has("--test-isolation");
+const skip = supported ? false : `run-tests refuses Node ${process.versions.node}`;
+
+const HEAD = 'import { test, before } from "node:test";\nimport assert from "node:assert/strict";\n';
+
+/**
+ * Runs run-tests in a fresh root whose test/ holds `files` (name → source after HEAD), and resolves
+ * to its exit code, its output, the verdict its output holds, what it left in its temporary
+ * directory, and what the root held when it ended; the root is then removed.
+ */
+function run(files, { env = {}, args = [], head = HEAD } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-run-tests-"));
+  const tmp = path.join(root, "tmp");
+  fs.mkdirSync(path.join(root, "test"));
+  fs.mkdirSync(tmp);
+  fs.writeFileSync(path.join(root, "package.json"), '{ "type": "module" }\n');
+  for (const [name, source] of Object.entries(files)) fs.writeFileSync(path.join(root, "test", name), `${head}${source}\n`);
+  const childEnv = { ...process.env, NODE_TEST_CONTEXT: "child-v8", MUTATION_BOUND_SCALE: "0.3", TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env };
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [RUN_TESTS, ...args], { cwd: root, env: childEnv });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (c) => (stdout += c));
+    child.stderr.on("data", (c) => (stderr += c));
+    child.on("error", reject);
+    child.on("close", (status) => {
+      try {
+        const verdict = parseStopVerdict(`${stdout}\n${stderr}`);
+        const result = { status, stdout, stderr, verdict, root, left: fs.readdirSync(tmp), held: fs.readdirSync(root), last: stdout.trimEnd().split("\n").at(-1) };
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+        resolve(result);
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+/**
+ * Asserts that a run stopped at `file` with a verdict of `kind`, naming `name` unless it is
+ * undefined, printed as the last line of its stdout.
+ */
+function stopped(result, kind, name, file = "test/a.test.ts") {
+  const shown = `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`;
+  assert.equal(result.status, 1, shown);
+  assert.equal(result.verdict.kind, kind, shown);
+  assert.equal(result.verdict.file, file, shown);
+  if (name !== undefined) assert.equal(result.verdict.test, name, shown);
+  assert.match(result.last, /^mutation-stop: /, shown);
+  assert.deepEqual(result.left, [], "the failure records are removed");
+}
+
+test("run-tests prints the verdict of each way a test file can stop", { skip, concurrency: true }, async (t) => {
+  await Promise.all([
+    t.test("every file passes: no verdict, exit 0", async () => {
+      const r = await run({ "a.test.ts": 'test("passes", () => {});', "b.test.ts": 'test("passes too", () => {});' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+      assert.match(r.stdout, /✔ passes too \([0-9.]+ms\)/, "spec still reports to stdout");
+      assert.deepEqual(r.left, []);
+    }),
+    t.test("an assertion fails: assertion, and the files after it do not run", async () => {
+      const r = await run({
+        "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });',
+        "b.test.ts": 'import fs from "node:fs";\nfs.writeFileSync("b-ran", "");\ntest("passes", () => {});',
+      });
+      stopped(r, "assertion", "fails");
+      assert.ok(!r.held.includes("b-ran"));
+    }),
+    t.test("a file passes and the next one fails: the verdict names the failing file from its own records", async () => {
+      const r = await run({ "a.test.ts": 'test("passes", () => {});', "b.test.ts": 'test("fails in b", () => { assert.equal(1, 2); });' });
+      stopped(r, "assertion", "fails in b", "test/b.test.ts");
+      assert.match(r.stdout, /✔ passes \([0-9.]+ms\)/);
+    }),
+    t.test("an asynchronous test never settles: test-time", async () => {
+      stopped(await run({ "a.test.ts": 'test("never settles", async () => { await new Promise(() => {}); });' }), "test-time", "never settles");
+    }),
+    t.test("an assertion fails after a test ran past the test bound: test-time, the failure not counted", async () => {
+      const r = await run({ "a.test.ts": 'test("never settles", async () => { await new Promise(() => {}); });\ntest("fails after", () => { assert.ok(false); });' });
+      stopped(r, "test-time", "never settles");
+      assert.match(r.stdout, /✖ fails after/);
+    }),
+    t.test("a test runs past the test bound, then the next one loops: file-time, naming the first", async () => {
+      // The loop starts after a wait, which lets the reporter write the first test's record.
+      const r = await run({
+        "a.test.ts": 'test("never settles", async () => { await new Promise(() => {}); });\ntest("loops", async () => { await new Promise((r) => setTimeout(r, 100)); for (;;) {} });',
+      });
+      stopped(r, "file-time", "never settles");
+      assert.match(r.stderr, /✖ test\/a\.test\.ts stopped after 9 s/);
+    }),
+    t.test("an assertion fails, then a test outlives both bounds: assertion", async () => {
+      const r = await run({ "a.test.ts": 'test("fails", () => { assert.ok(false); });\ntest("waits", async () => { await new Promise(() => setInterval(() => {}, 1000)); });' });
+      stopped(r, "assertion", "fails");
+      assert.match(r.stderr, /✖ test\/a\.test\.ts stopped after 9 s: a test did not return/);
+    }),
+    t.test("an assertion fails, then a synchronous test loops: file-time, the records lost", async () => {
+      const r = await run({ "a.test.ts": 'test("fails", () => { assert.ok(false); });\ntest("loops", () => { for (;;) {} });' });
+      stopped(r, "file-time", null);
+      assert.match(r.stderr, /✖ test\/a\.test\.ts stopped after 9 s/);
+    }),
+    t.test("a test exits the process: unclassified", async () => {
+      stopped(await run({ "a.test.ts": 'test("exits", () => { process.exit(3); });' }), "unclassified", null);
+    }),
+    t.test("a hook throws: unclassified, since a hook's failure may be its timeout", async () => {
+      // A file-level `after` hook that throws leaves the file passing, so `before` it is.
+      stopped(await run({ "a.test.ts": 'before(() => { throw new Error("setup"); });\ntest("set up", () => {});' }), "unclassified", "set up");
+    }),
+    t.test("an error is thrown after its test ended: unclassified", async () => {
+      const r = await run({
+        "a.test.ts": 'test("returns", () => { setTimeout(() => { throw new Error("late"); }, 10); });\ntest("waits", async () => { await new Promise((r) => setTimeout(r, 200)); });',
+      });
+      stopped(r, "unclassified", null);
+    }),
+    t.test("a module throws while it loads: assertion, naming the file", async () => {
+      const r = await run({ "a.test.ts": 'throw new Error("load");' });
+      stopped(r, "assertion");
+      assert.equal(path.resolve(r.root, r.verdict.test), path.resolve(r.root, "test/a.test.ts"));
+    }),
+  ]);
+});
+
+test("run-tests refuses what a verdict cannot state, with exit 2 and no verdict", { skip, concurrency: true }, async (t) => {
+  await Promise.all([
+    ...["abc", "0", "-1", "Infinity", "101", "1e7"].map((scale) =>
+      t.test(`MUTATION_BOUND_SCALE=${scale}`, async () => {
+        const r = await run({ "a.test.ts": 'test("passes", () => {});' }, { env: { MUTATION_BOUND_SCALE: scale } });
+        assert.equal(r.status, 2, r.stderr);
+        assert.match(r.stderr, /MUTATION_BOUND_SCALE must be a number above 0 and at most 100/);
+        assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+      }),
+    ),
+    t.test("a test file whose path holds a space", async () => {
+      const r = await run({ "a b.test.ts": 'test("passes", () => {});' });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /a stop verdict cannot name "test\/a b\.test\.ts"/);
+      assert.doesNotMatch(r.stdout, /mutation-stop:/);
+    }),
+    t.test("--limits prints the scaled bounds", async () => {
+      const r = await run({}, { args: ["--limits"], env: { MUTATION_BOUND_SCALE: "2" } });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, "test_ms=30000\nfile_ms=60000\n");
+    }),
+  ]);
+});
+
+test("run-tests refuses a Node whose failure records were not measured, with exit 2 and no verdict", { skip: supported ? "this Node was measured" : false }, async () => {
+  const r = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /a stop verdict needs Node 24 with --test-isolation, the majors its failure records were measured on/);
+  assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+});
