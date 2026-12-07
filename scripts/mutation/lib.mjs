@@ -909,3 +909,78 @@ export function formatMargins(label, m) {
   const skipped = m.skipped > 0 ? `, ${m.skipped} line(s) skipped` : "";
   return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, ${m.runs} run(s)${skipped}`;
 }
+
+// ------------------------------------------------------------------------------ confirmation
+//
+// A kill whose only evidence is elapsed time is rerun before it counts (mutation-triage-and-sharding
+// in docs/design-review.md): right after a shard's own Stryker run, the shard runs Stryker again on
+// the mutants Stryker reported Killed whose stop verdict is `test-time`, `file-time` or
+// `unclassified`, with run-tests' bounds and Stryker's timeout CONFIRM_FACTOR times wider than the
+// first pass had, in a run that places only them, so that what slowed the first pass, a share of
+// placed mutants or a slow stretch of the runner, is gone. Named mutants go first: a precise
+// equivalence comment is a claim on record. The rerun places every mutant at the location of each
+// selected one, and at the locations between two selected ones where one lies within the other; the
+// report takes the selected mutants' outcomes from it and checks that it holds exactly those and
+// the extras, and recomputes the selection itself rather than reading the shard's.
+
+/** How much wider the rerun's bounds and timeout are than the first pass's. */
+export const CONFIRM_FACTOR = 4;
+/** The most mutants a shard reruns; the rest stay unconfirmed, which fails the run. */
+export const CONFIRM_LIMIT = 64;
+/** The largest first-pass scale, at which the rerun's scale reaches MAX_BOUND_SCALE. */
+export const MAX_FIRST_SCALE = MAX_BOUND_SCALE / CONFIRM_FACTOR;
+/** The stop verdicts of a Killed mutant that a rerun confirms. */
+export const RERUN_KINDS = ["test-time", "file-time", "unclassified"];
+
+/** The rerun's scale for a first pass at `scale`: four times the larger of it and 1. */
+export function confirmScale(scale) {
+  return CONFIRM_FACTOR * Math.max(1, scale);
+}
+
+/** The first-pass stop of a Stryker result ({ status, reason }) that a rerun is to confirm, or null. */
+export function rerunStop(result) {
+  if (result?.status !== "Killed") return null;
+  const stop = parseStopVerdict(result.reason);
+  return RERUN_KINDS.includes(stop.kind) ? stop : null;
+}
+
+const bySource = (a, b) => a.file.localeCompare(b.file) || a.sl - b.sl || a.sc - b.sc || a.el - b.el || a.ec - b.ec;
+const byIdentity = (a, b) => bySource(a, b) || a.mutator.localeCompare(b.mutator) || String(a.replacement).localeCompare(String(b.replacement));
+
+/**
+ * The rerun of shard `shard` of `plan` (plan.json), from `results`, a Map from each mutant's key to
+ * its first-pass result ({ status, reason }): { selected, over, extras, share }.
+ * - selected: the planned mutants of the shard that a rerun confirms, grouped by location, the
+ *   groups that hold a named mutant first, then in source order, as many whole groups as `limit`
+ *   holds;
+ * - over: the rest of them, past the limit, which stay unconfirmed;
+ * - extras: every other planned mutant the rerun places, of any shard: those whose location lies
+ *   within a selected location and holds one;
+ * - share: the rerun's share for the shard ignorer, whose ranges and kept locations are the selected
+ *   locations, with no unit, so that it places exactly the selected mutants and the extras.
+ */
+export function confirmationShare(plan, shard, results, limit = CONFIRM_LIMIT) {
+  const named = new Set((plan.equivalent ?? []).map(mutantKey));
+  const groups = new Map();
+  for (const m of plan.mutants) {
+    if (m.shard !== shard || rerunStop(results.get(mutantKey(m))) === null) continue;
+    groups.set(locKey(m), [...(groups.get(locKey(m)) ?? []), m]);
+  }
+  const ordered = [...groups.values()]
+    .map((list) => ({ list: [...list].sort(byIdentity), named: list.some((m) => named.has(mutantKey(m))) }))
+    .sort((a, b) => Number(b.named) - Number(a.named) || bySource(a.list[0], b.list[0]));
+  const selected = [];
+  const over = [];
+  for (const g of ordered) {
+    if (over.length === 0 && selected.length + g.list.length <= limit) selected.push(...g.list);
+    else over.push(...g.list);
+  }
+  const locations = [...new Map(selected.map((m) => [locKey(m), { file: m.file, sl: m.sl, sc: m.sc, el: m.el, ec: m.ec }])).values()].sort(bySource);
+  const chosen = new Set(selected.map(mutantKey));
+  const extras = plan.mutants
+    .filter((m) => !chosen.has(mutantKey(m)))
+    .filter((m) => locations.some((l) => l.file === m.file && within(m, l)) && locations.some((l) => l.file === m.file && within(l, m)))
+    .sort(byIdentity);
+  const keys = locations.map(locKey);
+  return { selected, over, extras, share: { shard, mutate: keys, keep: keys, units: [] } };
+}
