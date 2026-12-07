@@ -1,0 +1,37 @@
+{
+  "$schema": "./.dev-method/1.7.0/schema/dev-method.schema.json",
+  "method": "Dancraft3746/dev-method",
+  "version": "1.7.0",
+  "sha256": "5af8ca2b6a00983b5132d4ea7bf9dc139e601a4a10f4bbaddbca6e9b13f9ca2d",
+  "modules": [],
+  "exceptions": [
+    {
+      "rule": "every-obligation-checked",
+      "until": "move-rules-to-topic-documents",
+      "why": "logic-spec's rules are the governance and mutation rows of docs/design-review.md and the bullets of AGENTS.md; each names its mechanism in prose, but none has a Check line that names the check holding it or says unchecked"
+    },
+    {
+      "rule": "verify-once",
+      "until": "verify-each-tree-once",
+      "why": "a push to main runs verify again on both Node versions, on the tree its pull request's head already passed, and a pull request that changes only Markdown runs the whole verify and the mutation plan with Stryker's dry run"
+    },
+    {
+      "rule": "one-language",
+      "until": "move-wfs-test-to-node",
+      "why": "formal/scripts/test-wfs.sh, 37 lines of bash that the formal workflow runs, compares the Lean wfs executable's output with formal/test/*.out; every other tool is TypeScript or JavaScript on Node"
+    }
+  ],
+  "externalIds": [
+    { "pattern": "^LICENSE-2$", "why": "the Apache Software Foundation's address of the licence text, http://www.apache.org/licenses/LICENSE-2.0, quoted in LICENSE" }
+  ],
+  "labels": [
+    { "prefix": "MT", "why": "the results of spec/metatheory.md, numbered as a paper numbers its theorems, and given when Norman rules on them" },
+    { "prefix": "CORE", "why": "the numbered claims of spec/core.md, each with its ladder status" },
+    { "prefix": "WE", "why": "the worked examples of spec/worked-examples.md" }
+  ],
+  "registers": [
+    { "definition": "^\\*\\*A[0-9]+\\. ", "why": "the oracle's readings in test/oracle/AMBIGUITIES.md, which had numbers until #73 named them reading-…" },
+    { "definition": "^#### R[0-9]+:", "why": "the audit reproductions in docs/design-review.md, which had numbers until #73 named them repro-…" },
+    { "definition": "^\\| \\*\\*G-[0-9]+\\*\\* \\|", "why": "the rows of the audit table in spec/metatheory.md, which had numbers until #73 named them tension-…" }
+  ]
+}

@@ -27,6 +27,11 @@
 /.spec-graph.json @Dancraft3746
 /.spec-guard.json @Dancraft3746
 
+# The pin of dev-method, whose checks `npm run verify` runs, and its vendored copy. An exception in
+# dev-method.json switches off the checks of a principle, so the pin decides what they accept.
+/dev-method.json @Dancraft3746
+/.dev-method/ @Dancraft3746
+
 # The workflow and guardrails every agent follows, and the reporting of vulnerabilities.
 /AGENTS.md @Dancraft3746
 /CLAUDE.md @Dancraft3746

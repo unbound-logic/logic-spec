@@ -15,7 +15,8 @@
     "spec-guard:prove": "spec-guard prove",
     "spec-guard:claims": "spec-guard claims",
     "release-blockers": "node scripts/release-blockers.ts",
-    "verify": "npm run typecheck && npm test && npm run spec-graph && npm run spec-guard && npm run spec-guard:prove && npm run spec-guard:claims && npm run release-blockers",
+    "dev-method": "node .dev-method/1.7.0/checks/run.mjs",
+    "verify": "npm run typecheck && npm test && npm run spec-graph && npm run spec-guard && npm run spec-guard:prove && npm run spec-guard:claims && npm run release-blockers && npm run dev-method",
     "mutation": "stryker run"
   },
   "devDependencies": {

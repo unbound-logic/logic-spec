@@ -1,0 +1,53 @@
+# Todo
+
+Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
+
+The first three entries end the exceptions that `dev-method.json` declares; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
+
+## move-rules-to-topic-documents
+
+**Give each rule of logic-spec a Check line that names the check holding it, or says unchecked.**
+
+**Next:** 2026-12-21, when Norman chooses where the rules in force live
+
+The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Either the rules in force move into dev-method topic documents under `docs/rules/`, with the `decisions` module listed, or each row gains a Check sentence. Closing this entry removes the exception to `every-obligation-checked`.
+
+## verify-each-tree-once
+
+**Verify each tree once, and run only the documentation checks on a pull request that changes only Markdown.**
+
+**Next:** 2026-12-21
+
+`main` requires a branch to be up to date and merges by rebase, so the tree of a push to `main` is the tree its pull request's head already passed; the push still runs `verify` on both Node versions. A pull request that changes only `docs/` or top-level Markdown files runs the whole `npm run verify` and the mutation plan with Stryker's dry run (159 s of wall time on #72), where the documentation checks would do. The required checks must keep reporting on every pull request. Formal's build on a push to `main` publishes the Lean cache that pull requests read, so it stays. Closing this entry removes the exception to `verify-once`.
+
+## move-wfs-test-to-node
+
+**Compare the output of the Lean `wfs` executable in Node instead of bash.**
+
+**Next:** 2027-01-04
+
+`formal/scripts/test-wfs.sh` runs `wfs` on each `formal/test/*.json`, compares what it prints with the `.out` file beside it, and checks that malformed input fails. It is the one tool of the repository that is not TypeScript or JavaScript on Node (or Lean). The replacement proves that it behaves the same: the same `ok` and `FAIL` lines on the same inputs, and the same failure on malformed input. Closing this entry removes the exception to `one-language`.
+
+## annotate-equivalent-mutants
+
+**Record each runnable equivalent mutant by an annotation the mutation gate still runs, then list the mutation-testing module.**
+
+**Next:** 2026-12-21
+
+dev-method's mutation-testing module allows a reasoned `// Stryker disable next-line` comment only for a mutant that cannot run. At `982a17a`, `src/` holds 197 such comments whose reasons say the mutant is equivalent or unreachable: 58 for `BlockStatement`, whose mutant usually spans lines and cannot be written as a one-line precise annotation, and 139 for other mutators, whose mutants usually can. Every disable whose mutant a precise annotation (`// mutation-equivalent next-line`) can state becomes that annotation, which the gate and the full run then run and a test may refute; what is left is settled with the method's maintainer. Then `dev-method.json` lists `mutation-testing`.
+
+## cite-sections-by-heading
+
+**Cite a section of a document by a link to its heading, never by its number alone.**
+
+**Next:** when a section of `spec/` is added, removed or renumbered
+
+A section's number moves when a section is added above it, and a citation such as "core.md §5 item 14" then names another section without anything noticing. At `982a17a` the tree holds 484 `§` citations. The change that renumbers a section rewrites the citations of the sections it moves, as links to their headings.
+
+## check-bare-slug-citations
+
+**Check that every slug cited outside Markdown names a reading, a reproduction, a tension or a ledger row.**
+
+**Next:** 2026-12-21
+
+Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check's design is reviewed before it is written.
