@@ -7,6 +7,7 @@ authors:
     given-names: Ching-Chih
     orcid: "https://orcid.org/0009-0006-2183-5834"
 repository-code: "https://github.com/unbound-logic/logic-spec"
+doi: "10.5281/zenodo.24917491"
 keywords:
   - formal-specification
   - formal-verification
