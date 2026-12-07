@@ -4,7 +4,7 @@ import { BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { atom, equiv, flip, forall } from "../src/syntax.ts";
 
-// audit-top-boundary-kind (R28): ⊤_B keeps no handle registry, and a handle's kind there is the
+// audit-top-boundary-kind (repro-top-refinement-handle-kind): ⊤_B keeps no handle registry, and a handle's kind there is the
 // conservative reading: contingent when any declared boundary declares it contingent, structural
 // only when every boundary that admits it declares it structural (core.md §2 item 6). The reading
 // belongs to ⊤_B alone: each declared boundary keeps the kind it declares or inherits.
@@ -70,7 +70,7 @@ function test_a_handle_on_top_is_contingent_when_any_boundary_declares_it_contin
 }
 
 function test_m1_from_top_refuses_a_contingent_excision_in_either_declaration_order(): void {
-  // The bare tag excision of R28 is refused M1(ii) whichever boundary is declared first.
+  // The bare tag excision of repro-top-refinement-handle-kind is refused M1(ii) whichever boundary is declared first.
   assert.equal(refineFromTop(registry(true, "structural", "contingent")), "M1-contingent-excision");
   assert.equal(refineFromTop(registry(false, "structural", "contingent")), "M1-contingent-excision");
   // A criterion that names only handles no boundary declares contingent passes from ⊤_B.

@@ -13,9 +13,9 @@
  *
  * `namedRefineCases` holds the requests of the specification and of the audit rows on M1: the three
  * attempts of `spec/worked-examples.md` §2, Corollary (a) and (b) of MT-7, the bypasses of
- * `audit-m1-guard-bypasses` (R24: the template variable, an `≈_⊤` alias outside `Dom(B)`, `≈`
- * literals and quantifier constraints in M1(i)) and of `audit-top-boundary-kind` (R28, in both
- * declaration orders), and the kernel reproductions R40 to R43 of `audit-mt7-statement`.
+ * `audit-m1-guard-bypasses` (repro-m1-guard-bypasses: the template variable, an `≈_⊤` alias outside `Dom(B)`, `≈`
+ * literals and quantifier constraints in M1(i)) and of `audit-top-boundary-kind` (repro-top-refinement-handle-kind, in both
+ * declaration orders), and the kernel reproductions repro-refinement-stays-in-collision, repro-later-observe-collides, repro-derived-counterexample-vanishes and repro-refinement-keeps-counterexample of `audit-mt7-statement`.
  *
  * `randomRefineCase` draws a boundary `B` with the handles `h1` to `h4` of random kinds, sometimes
  * below a `C` that adds `c1`, the chain `B2 ⊑ B1 ⊑ B` keeping random subsets of `Dom(B)`, and `D`,
@@ -238,7 +238,7 @@ export function namedRefineCases(): RefineCase[] {
     obs("Swan", "+", un("FoundInLake7", "swan_402")),
     obs("Swan", "+", un("TaggedOnTuesday", "swan_402")),
   ];
-  // R28: `Catalog` declares swan_402 structural, `Swan` contingent, in either order.
+  // repro-top-refinement-handle-kind: `Catalog` declares swan_402 structural, `Swan` contingent, in either order.
   const topKind = (catalogFirst: boolean) => () => {
     const bs = new BoundarySystem();
     const catalog = () => bs.defineBoundary("Catalog", { nativeRelations: ["White"], handles: [{ id: "swan_402", criterion: "I_Catalog", kind: "structural" }] });
@@ -316,7 +316,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R24 (1): a contingent handle named like the template variable",
+      label: "repro-m1-guard-bypasses (1): a contingent handle named like the template variable",
       boundaries: swanSystem(["x"]),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -326,7 +326,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     ...(["contingent", "structural"] as const).map((kind) => ({
-      label: `R24 (2): an ≈_⊤ alias to a ${kind} handle outside Dom(Swan)`,
+      label: `repro-m1-guard-bypasses (2): an ≈_⊤ alias to a ${kind} handle outside Dom(Swan)`,
       boundaries: registry(kind),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -339,7 +339,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     })),
     {
-      label: "R24 (3a): ≈ literals reach the target",
+      label: "repro-m1-guard-bypasses (3a): ≈ literals reach the target",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -359,7 +359,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R24 (3b, 3c): quantifier constraints and a doubly negated conditional reach the target",
+      label: "repro-m1-guard-bypasses (3b, 3c): quantifier constraints and a doubly negated conditional reach the target",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -370,7 +370,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     ...[true, false].map((catalogFirst) => ({
-      label: `R28: a bare tag excision from ⊤_B, Catalog declared ${catalogFirst ? "before" : "after"} Swan`,
+      label: `repro-top-refinement-handle-kind: a bare tag excision from ⊤_B, Catalog declared ${catalogFirst ? "before" : "after"} Swan`,
       boundaries: topKind(catalogFirst),
       steps: [
         obs(TOP_BOUNDARY, "-", un("White", "swan_402")),
@@ -378,7 +378,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     })),
     {
-      label: "R40: a refinement in Collision stays in Collision",
+      label: "repro-refinement-stays-in-collision: a refinement in Collision stays in Collision",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "+", allWhite),
@@ -389,7 +389,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R41: Excluded, admitted, then Observe⁺ of the universal",
+      label: "repro-later-observe-collides: Excluded, admitted, then Observe⁺ of the universal",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),
@@ -400,7 +400,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R42: a derived counterexample, then an observation that quarantines its premise",
+      label: "repro-derived-counterexample-vanishes: a derived counterexample, then an observation that quarantines its premise",
       boundaries: swanSystem(),
       steps: [
         { kind: "incompatibility", boundary: "Swan", left: un("Black", "swan_402"), right: un("White", "swan_402") },
@@ -412,7 +412,7 @@ export function namedRefineCases(): RefineCase[] {
       ],
     },
     {
-      label: "R43: an admitted refinement that keeps the counterexample",
+      label: "repro-refinement-keeps-counterexample: an admitted refinement that keeps the counterexample",
       boundaries: swanSystem(),
       steps: [
         obs("Swan", "-", un("White", "swan_402")),

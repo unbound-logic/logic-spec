@@ -214,7 +214,7 @@ function test_mutual_recursion_curry_firewall_and_positive_systems(): void {
 }
 
 /**
- * R44 of docs/design-review.md (audit-mt2-statement, G1): a Liar through a reflection meets the
+ * repro-liar-through-reflection of docs/design-review.md (audit-mt2-statement, G1): a Liar through a reflection meets the
  * reflection clause of MT-2 (1) and meets (2), and only the level clause of (1), CORE-3's "level-
  * stratified across every referenced definition", refuses it.
  */
@@ -249,7 +249,7 @@ function test_level_cover_refuses_a_liar_through_a_reflection(): void {
 }
 
 /**
- * R45 of docs/design-review.md (audit-mt2-statement, Q3): the kernel flags every polarity flip on a
+ * repro-kernel-flags-every-flip of docs/design-review.md (audit-mt2-statement, Q3): the kernel flags every polarity flip on a
  * cycle, not only one that feeds a conditional or a negative position, and the domain constraint of
  * an existential as well as of a universal.
  */

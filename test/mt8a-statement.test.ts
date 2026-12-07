@@ -5,8 +5,8 @@ import { admitVerifiedDerivation, verifyDerivation, type DerivationResult, type 
 import { InquiryEngine } from "../src/engine.ts";
 import { and, atom, bottom, flip, implies, itemKey, or, refl } from "../src/syntax.ts";
 
-// audit-mt8a-statement (R49–R54): what MT-8a says about `UL-Minimal` and `UL-Intuitionistic`, read on
-// the kernel (metatheory.md MT-8a; core.md §4 item 13). R49–R54 are the reproductions R1–R6 of the
+// audit-mt8a-statement (repro-retract-state-all-live, repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-strong-negation-is-flip, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal): what MT-8a says about `UL-Minimal` and `UL-Intuitionistic`, read on
+// the kernel (metatheory.md MT-8a; core.md §4 item 13). repro-retract-state-all-live, repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-strong-negation-is-flip, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal are the reproductions R1–R6 of the
 // review of MT-8a, under which names `ULFormal.ND.Examples` and `test/formal/lean-pi.ts` evaluate them.
 
 const S = atom("S");
@@ -49,7 +49,7 @@ const exFalso: ProofNode = {
 };
 
 function test_mt8a_part_one_holds_whatever_the_history(): void {
-  // R49: a state with a Retract, which UL-Minimal's closure conditions forbid, still has No-Gluts,
+  // repro-retract-state-all-live: a state with a Retract, which UL-Minimal's closure conditions forbid, still has No-Gluts,
   // and in it every present record is Live, the Scoped Cut conclusion +Q among them.
   const b = boundaries("B");
   const e = new InquiryEngine(b);
@@ -81,7 +81,7 @@ function test_mt8a_part_one_holds_whatever_the_history(): void {
 }
 
 function test_mt8a_cut_needs_a_known_overlap(): void {
-  // R50: under No-Gluts every ground is Live, yet a Cut across disjoint boundaries, or across
+  // repro-cut-needs-known-overlap: under No-Gluts every ground is Live, yet a Cut across disjoint boundaries, or across
   // boundaries whose overlap is unknown, is refused; across a declared meet it is accepted.
   const b = boundaries("L", "M", "N", "K");
   b.declareDisjoint("L", "M");
@@ -104,7 +104,7 @@ function test_mt8a_cut_needs_a_known_overlap(): void {
 }
 
 function test_mt8a_reflection_decides_excluded_middle(): void {
-  // R51: refl-intro decides a reflection, so UL-Minimal derives R ∨ ~R and ((R → ⊥) → ⊥) → R for a
+  // repro-refl-intro-excluded-middle: refl-intro decides a reflection, so UL-Minimal derives R ∨ ~R and ((R → ⊥) → ⊥) → R for a
   // reflection R; and P ∨ ~P from a Live ground +P, which names P.
   const e = new InquiryEngine(boundaries("B"), { monotoneOnly: true });
   e.observePositive("B", S, "w_s");
@@ -148,7 +148,7 @@ function test_mt8a_reflection_decides_excluded_middle(): void {
 }
 
 function test_mt8a_strong_negation_is_a_polarity_flip(): void {
-  // R52: ~ flips the polarity of a judgment and has no rule for the exclusion of a compound; that
+  // repro-strong-negation-is-flip: ~ flips the polarity of a judgment and has no rule for the exclusion of a compound; that
   // exclusion reaches the checker only as a Live ground of Π(Σ).
   const e = new InquiryEngine(boundaries("B"), { monotoneOnly: true });
   e.observePositive("B", S, "w_s");
@@ -174,7 +174,7 @@ function test_mt8a_strong_negation_is_a_polarity_flip(): void {
 }
 
 function test_mt8a_closed_bottom_under_no_gluts(): void {
-  // R53: with only +((S → S) → ⊥) observed, No-Gluts holds and no +⊥ record is present, yet
+  // repro-closed-bottom-under-no-gluts: with only +((S → S) → ⊥) observed, No-Gluts holds and no +⊥ record is present, yet
   // UL-Minimal derives a closed B ⊩⁺ ⊥, and UL-Intuitionistic applies ⊥E to it. Neither is admitted.
   const e = new InquiryEngine(boundaries("B"), { monotoneOnly: true });
   e.observePositive("B", implies(implies(S, S), BOT), "w_k");
@@ -196,7 +196,7 @@ function test_mt8a_closed_bottom_under_no_gluts(): void {
 }
 
 function test_ul_minimal_is_not_closed_under_admission(): void {
-  // R53, second part: a theorem that UL-Minimal admits can collide with an observation, after which
+  // repro-closed-bottom-under-no-gluts, second part: a theorem that UL-Minimal admits can collide with an observation, after which
   // the state no longer meets UL-Minimal's closure conditions.
   const e = new InquiryEngine(boundaries("B"), { monotoneOnly: true });
   e.observeNegative("B", implies(S, S), "w_n");
@@ -207,7 +207,7 @@ function test_ul_minimal_is_not_closed_under_admission(): void {
 }
 
 function test_mt8a_ex_falso_separates_minimal_from_intuitionistic(): void {
-  // R54: on a state where no ground names MoonIsCheese, ⊥ → MoonIsCheese is refused without ⊥E and
+  // repro-ex-falso-separates-minimal: on a state where no ground names MoonIsCheese, ⊥ → MoonIsCheese is refused without ⊥E and
   // accepted with it, and never admitted.
   const e = new InquiryEngine(boundaries("B"), { monotoneOnly: true });
   assert.equal(verdict(verifyDerivation(e, exFalso, "UL-Minimal")), "ex-falso-disallowed");
@@ -216,10 +216,10 @@ function test_mt8a_ex_falso_separates_minimal_from_intuitionistic(): void {
   assert.equal(verdict(admitVerifiedDerivation(e, exFalso, "t_efq", "UL-Intuitionistic")), "mode-only-rule");
 }
 
-test("MT-8a part 1 holds whatever the history (R49)", test_mt8a_part_one_holds_whatever_the_history);
-test("MT-8a: a Cut needs a known overlap (R50)", test_mt8a_cut_needs_a_known_overlap);
-test("MT-8a: a reflection decides excluded middle (R51)", test_mt8a_reflection_decides_excluded_middle);
-test("MT-8a: strong negation is a polarity flip (R52)", test_mt8a_strong_negation_is_a_polarity_flip);
-test("MT-8a: a closed ⊥ under No-Gluts (R53)", test_mt8a_closed_bottom_under_no_gluts);
-test("UL-Minimal is not closed under admission (R53)", test_ul_minimal_is_not_closed_under_admission);
-test("MT-8a: ⊥E separates UL-Minimal from UL-Intuitionistic (R54)", test_mt8a_ex_falso_separates_minimal_from_intuitionistic);
+test("MT-8a part 1 holds whatever the history (repro-retract-state-all-live)", test_mt8a_part_one_holds_whatever_the_history);
+test("MT-8a: a Cut needs a known overlap (repro-cut-needs-known-overlap)", test_mt8a_cut_needs_a_known_overlap);
+test("MT-8a: a reflection decides excluded middle (repro-refl-intro-excluded-middle)", test_mt8a_reflection_decides_excluded_middle);
+test("MT-8a: strong negation is a polarity flip (repro-strong-negation-is-flip)", test_mt8a_strong_negation_is_a_polarity_flip);
+test("MT-8a: a closed ⊥ under No-Gluts (repro-closed-bottom-under-no-gluts)", test_mt8a_closed_bottom_under_no_gluts);
+test("UL-Minimal is not closed under admission (repro-closed-bottom-under-no-gluts)", test_ul_minimal_is_not_closed_under_admission);
+test("MT-8a: ⊥E separates UL-Minimal from UL-Intuitionistic (repro-ex-falso-separates-minimal)", test_mt8a_ex_falso_separates_minimal_from_intuitionistic);

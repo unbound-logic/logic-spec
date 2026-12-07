@@ -6,7 +6,7 @@ import { InquiryEngine } from "../src/engine.ts";
 import { atom, forall, implies, ref, refl, reflStatus } from "../src/syntax.ts";
 
 function test_reflection_values_and_formal_layer_syntax(): void {
-  // audit-reflection-authority-flattening (R13): a stage-indexed reflection takes + for a Live
+  // audit-reflection-authority-flattening (repro-undetermined-reflection-excluded): a stage-indexed reflection takes + for a Live
   // record, - for a Quarantined or absent one, and no value for an Undetermined one.
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -46,7 +46,7 @@ function test_reflection_values_and_formal_layer_syntax(): void {
   const stagelessIntro = verifyDerivation(e, { kind: "refl-intro", boundary: "B", reflItem: stageless });
   assert.equal(stagelessIntro.ok, false);
 
-  // audit-formal-layer-observed-values (R47): they have no value of their own. Evaluation reads no
+  // audit-formal-layer-observed-values (repro-stageless-reflection-status): they have no value of their own. Evaluation reads no
   // stage for a stage-less reflection and no definition for a reference, so a record of Σ gives
   // either its status, as it does any other item.
   e.observePositive("B", stageless, "ws");

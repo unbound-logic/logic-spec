@@ -906,7 +906,7 @@ test(
 );
 
 function test_oracle_registered_common_sub_boundary_collides_instead(): void {
-  // Defining LabField below both makes the overlap known (audit reproduction R3): heredity
+  // Defining LabField below both makes the overlap known (audit reproduction repro-unregistered-meet-as-disjoint): heredity
   // brings +P and -P together on LabField, which collides and obstructs both broad grounds.
   const bs = labAndField();
   bs.defineBoundary("LabField", { parents: ["Lab", "Field"] });
@@ -1148,7 +1148,7 @@ function twoCellCover(): BoundarySystem {
 }
 
 function test_oracle_invalid_cover_is_order_independent(): void {
-  // Audit reproduction R2: B3 ⊑ B is declared disjoint from both cells of {C1, C2} ▷ B, so the
+  // Audit reproduction repro-cover-survives-disjoint-boundary: B3 ⊑ B is declared disjoint from both cells of {C1, C2} ▷ B, so the
   // cover is invalid (Axioms 3 and 5 together) and witnesses nothing, whichever came first.
   const addB3 = (bs: BoundarySystem): void => {
     bs.defineBoundary("B3", { parents: ["B"] });
@@ -1273,7 +1273,7 @@ function test_oracle_unverified_cover_witnesses_nothing(): void {
   assert.deepEqual(m.revisionObligations, []);
   assert.deepEqual(m.overlapObligations, []);
 
-  // Audit reproduction R5: -P and -Q on B3. Querying P ∨ Q no longer grounds it on B, so the
+  // Audit reproduction repro-unverified-cover-no-gluts: -P and -Q on B3. Querying P ∨ Q no longer grounds it on B, so the
   // exclusion of the disjunction that B3 (and B4 below it) derives from -P and -Q meets no
   // inherited +(P ∨ Q), and nothing collides with or without the query.
   const r5 = [
@@ -1861,7 +1861,7 @@ test(
 );
 
 /**
- * Queries are evaluated above Σ (reading-queries-above-sigma; core.md §5 item 14, Atoms). R32 without its theorem, which
+ * Queries are evaluated above Σ (reading-queries-above-sigma; core.md §5 item 14, Atoms). repro-query-changes-sigma-slot without its theorem, which
  * the oracle omits (reading-no-theorem-reflection-values): X admits only b and is closed, and +P(b), +(P(b) → Q(b)) and -Q(b) are
  * observed. Querying ∀(x : X ⊓ [~Q(x)]) ~P(x) would close a negative cycle through (X, P(b)): the
  * vacuous branch of ∀ generic needs Live -~Q(b), which +Q(b) from Live +P(b) gives, ∀E needs Live

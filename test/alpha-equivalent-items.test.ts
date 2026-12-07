@@ -175,7 +175,7 @@ function test_capture_renaming_changes_no_item(): void {
 }
 
 function test_alpha_variant_observations_collide(): void {
-  // R20: opposite observations of two spellings of one item collide.
+  // repro-bound-renaming-hides-conflict: opposite observations of two spellings of one item collide.
   const fx = forall("x", "D", p("x"));
   const fy = forall("y", "D", p("y"));
   const e = engineOver();

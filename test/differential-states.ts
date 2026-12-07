@@ -135,7 +135,7 @@ export type Profile = {
   readonly cycles?: readonly [number, number];
   /**
    * The probability that a state also plants a query that would close a negative cycle through the
-   * slots of Σ unless queries are evaluated above Σ (audit-query-conservativity-cycles): R32's
+   * slots of Σ unless queries are evaluated above Σ (audit-query-conservativity-cycles): repro-query-changes-sigma-slot's
    * shape without its theorem. It is drawn after everything else, so a state that does not plant it
    * is the state drawn without it.
    */
@@ -593,7 +593,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     queries.push(respelled(rng.pick(observations).item, profile.variables, rng));
   }
 
-  // R32 without its theorem (audit-query-conservativity-cycles): on a boundary S with a handle w,
+  // repro-query-changes-sigma-slot without its theorem (audit-query-conservativity-cycles): on a boundary S with a handle w,
   // +P(w), +(P(w) → Q(w)) and -Q(w), +Q(v) at every other handle v of Dom(S), the closure of S, and
   // the query ∀(x : S ⊓ [~Q(x)]) ~P(x). Live +P(w) grounds +Q(w), so ~Q(w) is excluded and the
   // universal holds vacuously at w and through +Q(v) at each v; ∀E at w then needs ~Q(w) grounded,

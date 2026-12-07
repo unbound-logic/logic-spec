@@ -4,7 +4,7 @@ import { BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { atom, equiv, exists, flip, forall } from "../src/syntax.ts";
 
-// audit-constraint-foreign-handles (R29): an incompatibility and a structural collapse name only
+// audit-constraint-foreign-handles (repro-constraint-foreign-handles): an incompatibility and a structural collapse name only
 // handles of Dom(⊤_B) (core.md §2 item 7), the many-sorted rule that observations follow on Dom(B)
 // and recorded theorems on Dom(⊤_B). A constraint that names a handle outside every domain is
 // refused and leaves Σ as it was.

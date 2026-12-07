@@ -30,7 +30,7 @@
  * does.
  *
  * Queries are evaluated above Σ (item 14, Atoms; audit-query-conservativity-cycles). The states of
- * the undetermined suite that plant R32's shape without its theorem, and the ten states of v0.6.0's
+ * the undetermined suite that plant repro-query-changes-sigma-slot's shape without its theorem, and the ten states of v0.6.0's
  * generator that broke query conservativity (QUERY_CONSERVATIVITY_SEEDS), hold a query that closes a
  * negative cycle through Σ when the program is one stratum, so a Lean evaluator left unstratified
  * would disagree with the kernel and the oracle there. The script fails unless some planted state
@@ -100,8 +100,8 @@
  * The refinement suite compares the `M1 + M2` check of formal/ULFormal/Pi/Refine.lean
  * (`m1m2Refusal`) with the kernel's `refineBoundary`, against the kernel alone, on the cases of
  * test/random-refinements.ts: the named requests of the specification and of the audit rows on M1
- * (the attempts of spec/worked-examples.md §2, Corollary (a) and (b) of MT-7, R24, R28 in both
- * declaration orders, and R40 to R43 of audit-mt7-statement), and random cases, each a sequence of
+ * (the attempts of spec/worked-examples.md §2, Corollary (a) and (b) of MT-7, repro-m1-guard-bypasses and repro-top-refinement-handle-kind in both
+ * declaration orders, and repro-refinement-stays-in-collision, repro-later-observe-collides, repro-derived-counterexample-vanishes and repro-refinement-keeps-counterexample of audit-mt7-statement), and random cases, each a sequence of
  * observations, retractions, incompatibilities and two to four requests. Before each request, Σ goes
  * to `pieval` in refinement mode with the refinements admitted so far, the kinds of handles
  * (`BoundaryAlgebra.contingent`) and the request. Then
@@ -142,7 +142,7 @@
  * state, accepted or refused (its `onAttempt` hook); one mutation of each accepted one that is not a
  * bare live-ground (the polarity of a ground, another boundary, a reused assumption identifier, a
  * dropped constraint proof, a cell outside the cover, ex falso on it, a reflection on a stage not yet
- * reached, a variable that is a handle of Σ); the reproductions R1 to R6 of the review of MT-8a; and an
+ * reached, a variable that is a handle of Σ); the reproductions repro-retract-state-all-live, repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-strong-negation-is-flip, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal of the review of MT-8a; and an
  * open assumption.
  * In each of the three modes Lean's verdict must be the kernel's: the same refusal, or the same
  * boundary, polarity and item (as an α-class) with the same base identifiers, grounds and covers (as
@@ -1754,7 +1754,7 @@ function compareDerivations(exe: string, cases: readonly DerivationCase[], tally
 }
 
 /**
- * The reproductions R1 to R6 of the review of MT-8a: each derivation on a state of its own, and the admissions it reports.
+ * The reproductions repro-retract-state-all-live, repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-strong-negation-is-flip, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal of the review of MT-8a: each derivation on a state of its own, and the admissions it reports.
  * Then an open assumption, the one way an assumption concludes a derivation.
  */
 function mt8aCases(): { readonly label: string; readonly build: () => InquiryEngine; readonly proof: ProofNode; readonly admit?: DeductionMode }[] {
@@ -1824,22 +1824,22 @@ function mt8aCases(): { readonly label: string; readonly build: () => InquiryEng
   const r6 = (): InquiryEngine => new InquiryEngine(world("B"), { monotoneOnly: true });
   const efq: ProofNode = { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: bot, body: { kind: "ex-falso-bottom", bottomProof: { kind: "assume", assumptionId: "a", boundary: "B" }, target: z } };
   return [
-    { label: "R1 a Live ground of a state that is not monotone", build: r1, proof: { kind: "live-ground", boundary: "B", polarity: "+", item: q } },
-    { label: "R2 Cut across disjoint L, M", build: r2, proof: cut("M") },
-    { label: "R2 Cut across L, N of unknown overlap", build: r2, proof: cut("N") },
-    { label: "R3 R ∨ ~R, R decided -", build: r3(false), proof: { kind: "or-intro", side: "right", other: rNo, witness: { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: rNo } } } },
-    { label: "R3 R ∨ ~R, R decided +", build: r3(false), proof: { kind: "or-intro", side: "left", other: flip(rYes), witness: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
-    { label: "R3 ((R → ⊥) → ⊥) → R", build: r3(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: implies(implies(rYes, bot), bot), body: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
-    { label: "R3 P ∨ ~P from a Live +P", build: r3(true), proof: { kind: "or-intro", side: "left", other: flip(p), witness: { kind: "live-ground", boundary: "B", polarity: "+", item: p } } },
-    { label: "R4 ~P → ~P", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "flip-elim", inner: assumeH } } } },
-    { label: "R4 ~P → ~(P ∧ Q) attempt", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "and-elim", side: "left", pair: { kind: "flip-elim", inner: assumeH } } } } },
-    { label: "R4 ~(P ∧ Q) from -(P ∧ Q)", build: r4(true), proof: { kind: "flip-intro", inner: { kind: "live-ground", boundary: "B", polarity: "-", item: and(p, q) } } },
-    { label: "R5 closed +⊥", build: r5, proof: closedBot, admit: "UL-Minimal" },
-    { label: "R5 ⊥E on the closed +⊥", build: r5, proof: boom, admit: "UL-Intuitionistic" },
-    { label: "R5 +(S → S) beside -(S → S)", build: r5b(false), proof: taut, admit: "UL-Minimal" },
-    { label: "R5 after admitting +(S → S)", build: r5b(true), proof: taut },
-    { label: "R6 ⊥ → Z by ⊥E", build: r6, proof: efq, admit: "UL-Intuitionistic" },
-    { label: "R6 ⊥ → Z in UL-Minimal", build: r6, proof: efq, admit: "UL-Minimal" },
+    { label: "repro-retract-state-all-live a Live ground of a state that is not monotone", build: r1, proof: { kind: "live-ground", boundary: "B", polarity: "+", item: q } },
+    { label: "repro-cut-needs-known-overlap Cut across disjoint L, M", build: r2, proof: cut("M") },
+    { label: "repro-cut-needs-known-overlap Cut across L, N of unknown overlap", build: r2, proof: cut("N") },
+    { label: "repro-refl-intro-excluded-middle R ∨ ~R, R decided -", build: r3(false), proof: { kind: "or-intro", side: "right", other: rNo, witness: { kind: "flip-intro", inner: { kind: "refl-intro", boundary: "B", reflItem: rNo } } } },
+    { label: "repro-refl-intro-excluded-middle R ∨ ~R, R decided +", build: r3(false), proof: { kind: "or-intro", side: "left", other: flip(rYes), witness: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
+    { label: "repro-refl-intro-excluded-middle ((R → ⊥) → ⊥) → R", build: r3(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: implies(implies(rYes, bot), bot), body: { kind: "refl-intro", boundary: "B", reflItem: rYes } } },
+    { label: "repro-refl-intro-excluded-middle P ∨ ~P from a Live +P", build: r3(true), proof: { kind: "or-intro", side: "left", other: flip(p), witness: { kind: "live-ground", boundary: "B", polarity: "+", item: p } } },
+    { label: "repro-strong-negation-is-flip ~P → ~P", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "flip-elim", inner: assumeH } } } },
+    { label: "repro-strong-negation-is-flip ~P → ~(P ∧ Q) attempt", build: r4(false), proof: { kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent: flip(p), body: { kind: "flip-intro", inner: { kind: "and-elim", side: "left", pair: { kind: "flip-elim", inner: assumeH } } } } },
+    { label: "repro-strong-negation-is-flip ~(P ∧ Q) from -(P ∧ Q)", build: r4(true), proof: { kind: "flip-intro", inner: { kind: "live-ground", boundary: "B", polarity: "-", item: and(p, q) } } },
+    { label: "repro-closed-bottom-under-no-gluts closed +⊥", build: r5, proof: closedBot, admit: "UL-Minimal" },
+    { label: "repro-closed-bottom-under-no-gluts ⊥E on the closed +⊥", build: r5, proof: boom, admit: "UL-Intuitionistic" },
+    { label: "repro-closed-bottom-under-no-gluts +(S → S) beside -(S → S)", build: r5b(false), proof: taut, admit: "UL-Minimal" },
+    { label: "repro-closed-bottom-under-no-gluts after admitting +(S → S)", build: r5b(true), proof: taut },
+    { label: "repro-ex-falso-separates-minimal ⊥ → Z by ⊥E", build: r6, proof: efq, admit: "UL-Intuitionistic" },
+    { label: "repro-ex-falso-separates-minimal ⊥ → Z in UL-Minimal", build: r6, proof: efq, admit: "UL-Minimal" },
     { label: "an open assumption", build: r6, proof: assumeH },
   ];
 }
@@ -2057,7 +2057,7 @@ function main(): void {
   const dvSkipped = [...dv.skipped].map(([reason, k]) => `${k} ${reason}`);
   console.log(
     `lean-pi: derivations: the checker model gives the kernel's verdict in the three modes on ${dv.candidates} candidates of ${dv.states} states, ` +
-      `${dv.mutations} mutations and ${dv.fixed} fixed cases (R1–R6, an open assumption): ${dv.verdicts} verdicts (refusals: ${refusals.join(", ")}), and admits as it does ${dv.admissions} times; ` +
+      `${dv.mutations} mutations and ${dv.fixed} fixed cases (repro-retract-state-all-live, repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-strong-negation-is-flip, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal, an open assumption): ${dv.verdicts} verdicts (refusals: ${refusals.join(", ")}), and admits as it does ${dv.admissions} times; ` +
       `skipped: ${dvSkipped.length === 0 ? "none" : dvSkipped.join(", ")}`,
   );
 }
