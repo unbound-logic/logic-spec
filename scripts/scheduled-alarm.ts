@@ -59,7 +59,7 @@ export interface Unconfirmed extends Mutant {
 }
 
 /** How a rerun of a kill that rests on elapsed time alone can end, as summary.json counts them. */
-export const RERUN_OUTCOMES = ["assertion", "time", "survived", "timeouts", "errors", "unconfirmed"] as const;
+export const RERUN_OUTCOMES = ["assertion", "heap", "time", "survived", "timeouts", "errors", "unconfirmed"] as const;
 
 /** The reruns of a run: their scale and each shard's limit, how many ran and how each ended, and the kills past a limit. */
 export interface Confirmation extends Readonly<Record<(typeof RERUN_OUTCOMES)[number], number>> {
@@ -84,6 +84,8 @@ export interface Summary {
   readonly timeouts: readonly Mutant[];
   readonly refuted: readonly Refuted[];
   readonly unconfirmed: readonly Unconfirmed[];
+  /** The kills of the first pass that stopped on an exhausted heap, counted as caught. */
+  readonly heap: number;
   readonly confirmation: Confirmation;
   readonly statusDigest: string | null;
 }
@@ -159,6 +161,7 @@ export function parseSummary(text: string): Read<Summary> {
   ];
   const listWhy = lists.find((why) => why !== undefined);
   if (listWhy !== undefined) return fail(listWhy);
+  if (!isCount(value["heap"])) return fail("heap is not a whole number from 0");
   const confirmation = value["confirmation"];
   if (!isObject(confirmation)) return fail("confirmation is not an object");
   if (!isScaleOrNull(confirmation["scale"])) return fail("confirmation.scale is neither a number above 0 nor null");

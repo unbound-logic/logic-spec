@@ -7,21 +7,25 @@
 // mutant that a test catches, or that times out, fails the report, since the comment's reason then
 // does not hold. A mutant Stryker reports Killed counts as killed when the stop verdict its test
 // command printed (scripts/mutation/run-tests.mjs) says a failure that counts as evidence stopped
-// it. A kill on a time bound, or on a failure that counts as neither, rests on elapsed time alone:
+// it, or that its test file's process exhausted its capped heap, which no runner's speed brings
+// about; those heap kills are listed apart for review. A kill on a time bound, or on a failure that
+// counts as neither, rests on elapsed time alone:
 // its shard reran it right after its own run, with four times the room, in a run that placed only
 // such kills (scripts/mutation/lib.mjs, "confirmation"). The report recomputes each shard's
 // selection, checks that the rerun's report holds exactly the selected mutants and the extras
 // placed with them, and takes each selected mutant's outcome from it by a closed table (`outcome`
-// below): a failure that counts as evidence, or a second stop on time after a first, counts as
-// caught; a rerun that survives makes a survivor, and one that times out a Timeout; any other
-// rerun, a kill past the shard's limit and a kill without a verdict leave the mutant Unconfirmed,
-// which fails the report, since the run then cannot say whether a test catches it. A diff run lists
+// below): a failure that counts as evidence, an exhausted heap, or a second stop on time after a
+// first, counts as caught; a rerun that survives makes a survivor, and one that times out a
+// Timeout; any other rerun, a kill past the shard's limit and a kill without a verdict leave the
+// mutant Unconfirmed, which fails the report, since the run then cannot say whether a test catches
+// it. A diff run lists
 // each unexplained survivor and each Timeout, which the release rule needs at none. The score is
 // reported, not a gate: survivors and timeouts never fail the job; a shard that failed, a report
 // that does not match the plan, or an unconfirmed kill does. With --gate, the report is the diff
 // gate of a pull request (.github/workflows/mutation-gate.yml): it also fails when the scope holds
 // an unexplained survivor or a Timeout, and lists them beside the mutants of the scope that a
-// comment ignores, with each comment's reason. Every run lists the kills that time alone confirmed.
+// comment ignores, with each comment's reason. Every run lists the kills that time alone confirmed,
+// and those an exhausted heap stopped.
 // Rules: `mutation-triage-and-sharding` and `governance-pr-flow` in docs/design-review.md.
 //
 //   node scripts/mutation/report.mjs --plan DIR --reports DIR --out DIR
@@ -65,8 +69,9 @@
 //   refuted      each mutant a precise equivalence comment names that a test caught or that timed
 //                out, with the comment's place
 //   unconfirmed  each Unconfirmed mutant, with `why` it stays so
-//   confirmation the reruns: { scale, limit, rerun, assertion, time, survived, timeouts, errors,
-//                unconfirmed, over }: the rerun's scale (null when the plan did not record it) and
+//   heap         the kills of the first pass that stopped on an exhausted heap, caught at once
+//   confirmation the reruns: { scale, limit, rerun, assertion, heap, time, survived, timeouts,
+//                errors, unconfirmed, over }: the rerun's scale (null when the plan did not record it) and
 //                each shard's limit; the kills rerun and, summing to them, how each rerun ended; and
 //                the kills past a shard's limit, which were not rerun
 //   statusDigest the SHA-256, in hex, of the sorted lines `<mutant key>\t<status>` of the planned
@@ -79,6 +84,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
+  CAUGHT_KINDS,
   CONFIRM_FACTOR,
   CONFIRM_LIMIT,
   EQUIVALENT_REASON_PREFIX,
@@ -121,10 +127,10 @@ fs.mkdirSync(out, { recursive: true });
 const lines = [args.gate ? "## Kernel mutation gate" : "## Kernel mutation report", ""];
 // The kinds of stop stops.json counts, and the outcomes of a rerun it counts.
 const kinds = [...STOP_KINDS, "no-verdict"];
-const RERUN_OUTCOMES = ["assertion", "time", "survived", "timeouts", "errors", "unconfirmed"];
+const RERUN_OUTCOMES = ["assertion", "heap", "time", "survived", "timeouts", "errors", "unconfirmed"];
 const noReruns = () => ({ rerun: 0, ...Object.fromEntries(RERUN_OUTCOMES.map((k) => [k, 0])), over: 0 });
 // stops.json, which every run writes: empty until the plan's mutants are judged.
-let stops = { kinds, all: Object.fromEntries(kinds.map((k) => [k, 0])), shards: [], rerunShards: [], reruns: [], unconfirmed: [], margins: [] };
+let stops = { kinds, all: Object.fromEntries(kinds.map((k) => [k, 0])), shards: [], rerunShards: [], reruns: [], unconfirmed: [], heapKills: [], margins: [] };
 // summary.json, which every run writes: filled in as the run is judged, and with no mutant until then.
 const summary = {
   format: 2,
@@ -141,6 +147,7 @@ const summary = {
   timeouts: [],
   refuted: [],
   unconfirmed: [],
+  heap: 0,
   confirmation: { scale: null, limit: CONFIRM_LIMIT, ...noReruns() },
   statusDigest: null,
 };
@@ -185,6 +192,7 @@ const finish = () => {
     unconfirmed: summary.unconfirmed.length,
     rerun: summary.confirmation.rerun,
     confirmedTime: summary.confirmation.time,
+    heapKills: summary.heap + summary.confirmation.heap,
     statusDigest: summary.statusDigest,
   };
   console.error(`summary.json: ${JSON.stringify(digest)}`);
@@ -299,15 +307,16 @@ for (let k = 0; k < plan.shards; k += 1) {
 const describe = (m) => `${m.file}:${m.sl}:${m.sc + 1} ${m.mutator} → ${String(m.replacement).replace(/\s+/g, " ").slice(0, 160)}`;
 const output = (r) => JSON.stringify(String(r.reason ?? "").slice(-300));
 const ran = new Map(results.map((m) => [`${mutantKey(m)} in shard ${m.shard}`, m]));
-// The first pass: a Killed mutant is killed on an `assertion` verdict, the one stop that shows a
-// test told it apart; any other kill is Unconfirmed until its rerun, with its stop, and one
-// without a verdict is a problem, which no rerun repairs.
+// The first pass: a Killed mutant is killed on an `assertion` verdict, a stop that shows a test told
+// it apart, or on a `heap` verdict, an exhausted heap that the mutant's own allocation brought
+// about; any other kill is Unconfirmed until its rerun, with its stop, and one without a verdict is
+// a problem, which no rerun repairs.
 const judged = (p) => {
   const r = ran.get(`${mutantKey(p)} in shard ${p.shard}`);
   const m = { ...p, status: r?.status ?? "Pending" };
   if (m.status !== "Killed") return m;
   const stop = parseStopVerdict(r.reason);
-  if (stop.kind === "assertion") return { ...m, stop };
+  if (CAUGHT_KINDS.includes(stop.kind)) return { ...m, stop };
   if (!stop.problem) return { ...m, status: "Unconfirmed", stop };
   problems.push(`${describe(m)} in shard ${m.shard} is Killed, but its test command left ${stop.problem}: run-tests did not stop as designed, so the kill is not counted. Its output ends: ${output(r)}`);
   return { ...m, status: "Unconfirmed", stop: { kind: "no-verdict", file: null, test: null, problem: stop.problem }, why: `its test command left ${stop.problem}` };
@@ -318,15 +327,31 @@ const CARRIED = ["Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeEr
 /**
  * The closed table of a mutant's outcome after its shard's rerun, from its first-pass stop and the
  * rerun's result. A mutant its shard did not select is as the first pass judged it, unless it is a
- * kill past the shard's limit, which stays Unconfirmed. A selected one:
+ * kill past the shard's limit, which stays Unconfirmed. A selected one, whose first stop is one of
+ * RERUN_KINDS:
  *   rerun Killed on `assertion`                        Killed, confirmed by a failure
+ *   rerun Killed on `heap`                             Killed, confirmed by an exhausted heap
  *   rerun Killed on a time bound, after one             Killed, confirmed by time
  *   rerun Killed on a time bound, after `unclassified`  Unconfirmed: one stop on time is not two
  *   rerun Killed `unclassified`                         Unconfirmed
  *   rerun Killed without a verdict                      Unconfirmed, and a problem of its own
  *   rerun Survived, NoCoverage, Timeout or in error     that status
  *   any other status, or no rerun result                Unconfirmed
+ * A rerun Killed with a verdict takes its row from RERUN_ROWS, which holds one for each kind of
+ * STOP_KINDS: a kind without one stops the report before it judges anything.
  */
+const RERUN_ROWS = {
+  assertion: () => ({ status: "Killed", confirmed: "assertion" }),
+  heap: () => ({ status: "Killed", confirmed: "heap" }),
+  "test-time": (first) => afterTime(first, "test-time"),
+  "file-time": (first) => afterTime(first, "file-time"),
+  unclassified: (first) => ({ status: "Unconfirmed", why: first === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${first}` }),
+};
+/** A rerun's stop on a time bound: a second after a first confirms; after `unclassified`, it is one. */
+const afterTime = (first, kind) =>
+  TIME_KINDS.includes(first) ? { status: "Killed", confirmed: "time" } : { status: "Unconfirmed", why: `stopped ${first}, then on ${kind} in the rerun: one stop on time is not two` };
+const rowless = STOP_KINDS.filter((k) => typeof RERUN_ROWS[k] !== "function");
+if (rowless.length > 0 || Object.keys(RERUN_ROWS).length !== STOP_KINDS.length) throw new Error(`the rerun's table has no row for ${JSON.stringify(rowless)}, or a row for no kind`);
 const outcome = (m) => {
   const key = mutantKey(m);
   if (pastLimit.has(key)) return { ...m, status: "Unconfirmed", over: true, why: `not rerun: past its shard's limit of ${CONFIRM_LIMIT} reruns` };
@@ -337,10 +362,7 @@ const outcome = (m) => {
   const at = { ...m, rerun };
   if (r.status === "Killed") {
     const s = rerun.stop;
-    if (s.kind === "assertion") return { ...at, status: "Killed", confirmed: "assertion" };
-    if (TIME_KINDS.includes(s.kind) && TIME_KINDS.includes(m.stop.kind)) return { ...at, status: "Killed", confirmed: "time" };
-    if (TIME_KINDS.includes(s.kind)) return { ...at, status: "Unconfirmed", why: `stopped unclassified, then on ${s.kind} in the rerun: one stop on time is not two` };
-    if (s.kind === "unclassified") return { ...at, status: "Unconfirmed", why: m.stop.kind === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${m.stop.kind}` };
+    if (!s.problem) return { ...at, ...RERUN_ROWS[s.kind](m.stop.kind) };
     problems.push(`${describe(m)} in shard ${m.shard} is Killed in its rerun, but its test command left ${s.problem}: run-tests did not stop as designed. Its output ends: ${output(r)}`);
     return { ...at, rerun: { ...rerun, stop: { kind: "no-verdict", file: null, test: null, problem: s.problem } }, status: "Unconfirmed", why: `the rerun left ${s.problem}` };
   }
@@ -360,7 +382,7 @@ const outcomes = plan.mutants.map((p) => {
   if (!named) return m;
   if (m.status === "Survived" || m.status === "NoCoverage") return { ...m, status: "Ignored", reason: `${EQUIVALENT_REASON_PREFIX}${named.reason}`, equivalent: true };
   if (m.status === "Killed" || m.status === "Timeout") {
-    problems.push(`${describe(m)} is named by the precise equivalence comment at ${named.comment}, and the run reports it ${m.status}${m.confirmed === "time" ? ", by time confirmed in its rerun" : ""}: the comment's reason does not hold`);
+    problems.push(`${describe(m)} is named by the precise equivalence comment at ${named.comment}, and the run reports it ${m.status}${m.confirmed === "time" ? ", by time confirmed in its rerun" : m.confirmed === "heap" || m.stop?.kind === "heap" ? ", by an exhausted heap" : ""}: the comment's reason does not hold`);
     summary.refuted.push({ ...entry(m), comment: named.comment });
   }
   return { ...m, comment: named.comment };
@@ -368,7 +390,7 @@ const outcomes = plan.mutants.map((p) => {
 const unconfirmed = outcomes.filter((m) => m.status === "Unconfirmed");
 if (unconfirmed.length > 0) {
   problems.push(
-    `${unconfirmed.length} kill(s) stay unconfirmed: Stryker reports them Killed, but neither a failure that counts as evidence nor a second stop on time shows that a test catches them, so the run cannot say whether one does; each is listed with the reason under "Unconfirmed kills"`,
+    `${unconfirmed.length} kill(s) stay unconfirmed: Stryker reports them Killed, but neither a failure that counts as evidence, nor an exhausted heap, nor a second stop on time shows that a test catches them, so the run cannot say whether one does; each is listed with the reason under "Unconfirmed kills"`,
   );
 }
 const equivalentCount = outcomes.filter((m) => m.equivalent).length;
@@ -387,7 +409,7 @@ lines.push(
   ...files.map((f) => row(f, [...outcomes, ...ignored].filter((m) => m.file === f))),
   row("**All**", [...outcomes, ...ignored]),
   "",
-  "The columns count each mutant's outcome after its shard's rerun. Stryker score counts as Stryker does, every mutant counted Killed or Unconfirmed and every Timeout as caught, but after the rerun, so a kill that survived its rerun counts against it. Killed only counts only Killed: the mutants whose test command stopped on a failure that counts as evidence, its `assertion` stop verdict, in the first pass or the rerun, and those that stopped on a time bound in both. Unconfirmed counts the other kills, which the rerun did not confirm, and which fail the run; like a Timeout, a mutant whose tests ran past the timeout, such a mutant is not shown to be caught. Unexplained is Survived plus NoCoverage, a mutant that survived its rerun included. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
+  "The columns count each mutant's outcome after its shard's rerun. Stryker score counts as Stryker does, every mutant counted Killed or Unconfirmed and every Timeout as caught, but after the rerun, so a kill that survived its rerun counts against it. Killed only counts only Killed: the mutants whose test command stopped on a failure that counts as evidence, its `assertion` stop verdict, or on an exhausted heap, its `heap` verdict, in the first pass or the rerun, and those that stopped on a time bound in both. Unconfirmed counts the other kills, which the rerun did not confirm, and which fail the run; like a Timeout, a mutant whose tests ran past the timeout, such a mutant is not shown to be caught. Unexplained is Survived plus NoCoverage, a mutant that survived its rerun included. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
   "",
   `Ignored counts the mutants a Stryker disable comment ignores and the ${equivalentCount} mutant(s) that a precise equivalence comment (\`// mutation-equivalent next-line\`) names and that survived. Stryker itself runs the latter and reports them as Survived, so its own score counts them against the tests; this table counts them as Ignored, with the comment's reason, and neither score here counts them. The run fails when a test catches one of them, its rerun confirms a stop on time, or one times out, since the comment's reason then does not hold. One that is Unconfirmed is neither: it is listed with its comment, not counted as Ignored.`,
   "",
@@ -400,12 +422,12 @@ const stopRow = (name, counts) => `| ${name} | ${kinds.map((k) => counts[k]).joi
 lines.push(
   "### Kills by stop verdict",
   "",
-  "| Shard | assertion | test-time | file-time | unclassified | no verdict |",
-  "| ---: | ---: | ---: | ---: | ---: | ---: |",
+  `| Shard | ${kinds.map((k) => (k === "no-verdict" ? "no verdict" : k)).join(" | ")} |`,
+  `| ---: | ${kinds.map(() => "---:").join(" | ")} |`,
   ...shardStops.map((s) => stopRow(s.shard, s)),
   stopRow("**All**", byKind(killed)),
   "",
-  "Each mutant Stryker reports Killed in its shard's first pass, by why its test command stopped (scripts/mutation/run-tests.mjs): `assertion`, a failure that counts as evidence before any time bound, which counts as caught at once; `test-time` and `file-time`, the test or file bound, which a slow runner reaches as surely as a loop; `unclassified`, a failure that counts as neither; `no verdict`, a test command that stated none, which fails the run. Those stopped on a bound or unclassified are rerun, below. merged.json, which Stryker's report viewer reads, keeps the first pass's own statuses, so it shows each of these mutants as `Killed`; stops.json holds their verdicts and reruns.",
+  "Each mutant Stryker reports Killed in its shard's first pass, by why its test command stopped (scripts/mutation/run-tests.mjs): `assertion`, a failure that counts as evidence before any time bound, which counts as caught at once; `heap`, the test file's process exhausted its heap, capped at the same size in every run, which counts as caught at once too and is listed below; `test-time` and `file-time`, the test or file bound, which a slow runner reaches as surely as a loop; `unclassified`, a failure that counts as neither; `no verdict`, a test command that stated none, which fails the run. Those stopped on a bound or unclassified are rerun, below. merged.json, which Stryker's report viewer reads, keeps the first pass's own statuses, so it shows each of these mutants as `Killed`; stops.json holds their verdicts and reruns.",
   "",
 );
 // How each rerun ended, by shard: the outcomes of the mutants selected, and the kills past the limit.
@@ -432,16 +454,16 @@ const countReruns = (list) => {
 const reran = outcomes.filter(inRerun);
 const rerunShards = Array.from({ length: plan.shards }, (_, k) => ({ shard: k, ...countReruns(reran.filter((m) => m.shard === k)) }));
 const rerunAll = countReruns(reran);
-const rerunRow = (name, c) => `| ${name} | ${c.rerun} | ${c.assertion} | ${c.time} | ${c.survived} | ${c.timeouts} | ${c.errors} | ${c.unconfirmed} | ${c.over} |`;
+const rerunRow = (name, c) => `| ${name} | ${c.rerun} | ${c.assertion} | ${c.heap} | ${c.time} | ${c.survived} | ${c.timeouts} | ${c.errors} | ${c.unconfirmed} | ${c.over} |`;
 lines.push(
   "### Reruns of the kills that rest on elapsed time alone",
   "",
-  "| Shard | Rerun | assertion | time | survived | Timeout | errors | unconfirmed | past the limit |",
-  "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+  "| Shard | Rerun | assertion | heap | time | survived | Timeout | errors | unconfirmed | past the limit |",
+  "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
   ...rerunShards.map((c) => rerunRow(c.shard, c)),
   rerunRow("**All**", rerunAll),
   "",
-  `Right after its own Stryker run, each shard reran the kills of its first pass that stopped on a time bound or unclassified, at most ${CONFIRM_LIMIT}, in a Stryker run that placed only them, with run-tests' bounds and Stryker's timeout ${CONFIRM_FACTOR} times wider${summary.confirmation.scale === null ? "" : `, at scale ${summary.confirmation.scale}`}: \`assertion\`, a failure that counts as evidence, and \`time\`, a second stop on a time bound after a first, count as caught; a mutant that survived the rerun is a survivor, one that timed out a Timeout, and one in error is counted so. The rest, \`unconfirmed\` and those past the limit, which were not rerun, stay Unconfirmed and fail the run.`,
+  `Right after its own Stryker run, each shard reran the kills of its first pass that stopped on a time bound or unclassified, at most ${CONFIRM_LIMIT}, in a Stryker run that placed only them, with run-tests' bounds and Stryker's timeout ${CONFIRM_FACTOR} times wider${summary.confirmation.scale === null ? "" : `, at scale ${summary.confirmation.scale}`}: \`assertion\`, a failure that counts as evidence, \`heap\`, an exhausted heap, and \`time\`, a second stop on a time bound after a first, count as caught; a mutant that survived the rerun is a survivor, one that timed out a Timeout, and one in error is counted so. The rest, \`unconfirmed\` and those past the limit, which were not rerun, stay Unconfirmed and fail the run.`,
   "",
 );
 // How close each Stryker run came to its bounds, from the records its test command left
@@ -492,7 +514,7 @@ lines.push(
     args.gate ? "This run is a gate: it fails unless all three are 0." : "Before a v* tag, a diff run since the previous tag and a full run on the commit to be tagged must each report all three at 0 (mutation-triage-and-sharding in docs/design-review.md)."
   }`,
   "",
-  "An unconfirmed kill fails the run, whether or not a precise equivalence comment names it: its first pass stopped without a failure that counts as evidence, and its rerun neither showed one nor stopped on time a second time, or did not run, so the run cannot say whether a test catches it.",
+  "An unconfirmed kill fails the run, whether or not a precise equivalence comment names it: its first pass stopped without a failure that counts as evidence, and its rerun neither showed one, nor exhausted its heap, nor stopped on time a second time, or did not run, so the run cannot say whether a test catches it.",
   "",
 );
 if (args.gate) {
@@ -506,6 +528,7 @@ summary.outcomes = all;
 summary.unexplained = survivors.map(entry);
 summary.timeouts = timeouts.map(entry);
 summary.unconfirmed = unconfirmed.map((m) => ({ ...entry(m), why: m.why ?? "not rerun" }));
+summary.heap = outcomes.filter((m) => m.stop?.kind === "heap").length;
 summary.confirmation = { ...summary.confirmation, ...rerunAll };
 summary.statusDigest = statusDigest(outcomes);
 fs.writeFileSync(
@@ -540,6 +563,12 @@ const namedAt = (m) => (m.comment ? `; named at ${m.comment}` : "");
 const timeKills = outcomes.filter((m) => m.confirmed === "time");
 lines.push(`### Kills confirmed by time alone${inScope}`, "");
 lines.push(...listedUpTo100(timeKills, (m) => `${describe(m)}  [${stopText(m.stop)}; then ${stopText(m.rerun.stop)} in the rerun; shard ${m.shard}${namedAt(m)}]`), "");
+// The kills an exhausted heap stopped, in the first pass or the rerun: counted as caught, and listed
+// for review, since a mutant that only holds more memory than its original would be among them.
+const heapKills = outcomes.filter((m) => m.stop?.kind === "heap" || m.confirmed === "heap");
+const heapLine = (m) => `${describe(m)}  [${m.confirmed === "heap" ? `${stopText(m.stop)}; then ${stopText(m.rerun.stop)} in the rerun` : stopText(m.stop)}; shard ${m.shard}${namedAt(m)}]`;
+lines.push(`### Kills by an exhausted heap${inScope}`, "");
+lines.push(...listedUpTo100(heapKills, heapLine), "");
 lines.push(`### Unconfirmed kills${inScope}, which fail the run`, "");
 const unconfirmedLine = (m) => `${describe(m)}  [${stopText(m.stop)}; ${m.why ?? "not rerun"}; shard ${m.shard}${namedAt(m)}]`;
 lines.push(...listedUpTo100(unconfirmed, unconfirmedLine), "");
@@ -571,6 +600,7 @@ stops = {
     problem: m.stop.problem ?? null,
     why: m.why ?? "not rerun",
   })),
+  heapKills: heapKills.map((m) => ({ mutant: describe(m), key: mutantKey(m), shard: m.shard, pass: m.confirmed === "heap" ? "rerun" : "first", file: (m.confirmed === "heap" ? m.rerun.stop : m.stop).file })),
   margins: marginRows,
 };
 

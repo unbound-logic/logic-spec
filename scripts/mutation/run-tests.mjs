@@ -30,17 +30,20 @@
 // that a mutant that allocates without end exhausts its own heap within seconds rather than the
 // runner's memory (lib.mjs, "heap cap"). The dry run that records also measures each file's peak
 // with a third reporter (heap-reporter.mjs), writes it to the record, and refuses a file whose peak
-// passes the cap over HEAP_ROOM, or whose peak it cannot read.
+// passes the cap over HEAP_ROOM, or whose peak it cannot read. Each file's stderr goes to a file
+// beside its records and, once the file ends, on to the command's own stderr, so that Stryker keeps
+// it: a process that ended by SIGABRT with V8's line for a full heap at the end of that stderr
+// stopped on its heap, the `heap` verdict (lib.mjs, `heapExhausted`).
 //
 // A stop on a bound shows only that time ran out, which a slow runner gives a mutant that no test
 // catches as readily as a loop does. So the command says why it stopped: a reporter beside `spec`
 // (stop-reporter.mjs) records each failure of a file, and when a file fails, the last line the
 // command writes to stdout is the verdict `mutation-stop: <kind> <file> <test>`
 // (scripts/mutation/lib.mjs), whose kind says whether a failure that counts as evidence came before
-// any bound. Stryker keeps the command's stdout and stderr, interleaved, as the mutant's
-// statusReason; the report reads exactly one verdict line anywhere in it, and counts a Killed
-// mutant as caught only on an `assertion` verdict. The command prints a verdict exactly when it
-// stops at a test file. It exits 2 without one on a configuration it refuses, which fails
+// any bound. Stryker keeps the command's stdout and stderr, interleaved (each file's stderr once
+// the file ends), as the mutant's statusReason; the report reads exactly one verdict line anywhere
+// in it, and counts a Killed mutant as caught at once only on an `assertion` or a `heap` verdict.
+// The command prints a verdict exactly when it stops at a test file. It exits 2 without one on a configuration it refuses, which fails
 // Stryker's dry run and the plan job's baseline: a Node major other than those the failure records
 // were measured on (MEASURED_NODE_MAJORS), or one without --test-isolation (under process isolation
 // a killed file reads as a failed test), a test file whose path a verdict cannot hold, an invalid
@@ -63,6 +66,7 @@ import {
   HEAP_CAP_MB,
   HEAP_PEAK_LIMIT,
   HEAP_ROOM,
+  HEAP_TAIL_BYTES,
   MAX_BOUND_SCALE,
   MEASURED_NODE_MAJORS,
   MIN_START_MS,
@@ -74,10 +78,12 @@ import {
   formatDryRun,
   formatRatio,
   formatStopVerdict,
+  heapExhausted,
   mib,
   parseBoundScale,
   parseDryRun,
   parseHeapPeak,
+  wholeLines,
   RATIO_FILE_ENV,
   parseRecords,
   readTimeouts,
@@ -113,6 +119,38 @@ function readText(file) {
     return fs.readFileSync(file, "utf8");
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Writes a file on to this process's stderr, a chunk at a time, and returns the whole lines of its
+ * last `tail` bytes as text (lib.mjs, wholeLines); "" when it cannot be read. src/ writes nothing to
+ * stdout or stderr, so a test file's stderr holds what its tests, the test runner and V8 write,
+ * which stays small; should src/ ever write there, a mutant could fill it, and this should then
+ * pass on only a bounded tail.
+ */
+function passOn(file, tail) {
+  let fd;
+  try {
+    fd = fs.openSync(file, "r");
+  } catch {
+    return "";
+  }
+  try {
+    const chunk = Buffer.alloc(1 << 20);
+    // One byte more than the tail, which shows whether the tail begins a line.
+    let last = Buffer.alloc(0);
+    let total = 0;
+    for (let n; (n = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0; ) {
+      const piece = Buffer.from(chunk.subarray(0, n));
+      process.stderr.write(piece);
+      total += n;
+      last = Buffer.concat([last, piece]);
+      if (last.length > tail + 1) last = last.subarray(last.length - tail - 1);
+    }
+    return wholeLines(last, total);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -217,12 +255,26 @@ function main() {
     const records = path.join(dir, `${n}.jsonl`);
     const fileStart = process.hrtime.bigint();
     const peakFile = path.join(dir, `${n}.heap.jsonl`);
+    const errFile = path.join(dir, `${n}.stderr`);
     const args = [`--max-old-space-size=${HEAP_CAP_MB}`, "--test", `--test-timeout=${bounds.testMs}`, "--test-isolation=none"];
     args.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${reporter}`, `--test-reporter-destination=${records}`);
     if (recording) args.push(`--test-reporter=${heapReporter}`, `--test-reporter-destination=${peakFile}`);
     args.push(file);
-    const result = spawnSync(process.execPath, args, { stdio: "inherit", env, timeout: fileMs, killSignal: "SIGKILL" });
+    // The file's stderr goes to a file, which no pipe's buffer limits, and on to ours once it ends.
+    let errFd;
+    try {
+      errFd = fs.openSync(errFile, "w");
+    } catch (error) {
+      removeQuietly(dir);
+      note();
+      console.error(`run-tests: ${file} could not run: its stderr could not be opened: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    const result = spawnSync(process.execPath, args, { stdio: ["inherit", "inherit", errFd], env, timeout: fileMs, killSignal: "SIGKILL" });
+    fs.closeSync(errFd);
     const took = since(fileStart);
+    const stderrTail = passOn(errFile, HEAP_TAIL_BYTES);
     measured.set(file, Math.round(took));
     if (times) fs.appendFileSync(times, `${(took / 1000).toFixed(1).padStart(7)} s  ${file}\n`);
     const killed = result.error?.code === "ETIMEDOUT";
@@ -251,7 +303,9 @@ function main() {
       continue;
     }
     if (killed) console.error(`✖ ${file} stopped after ${fileMs / 1000} s${fileMs < bounds.fileMs ? ", at the command's deadline" : ""}: a test did not return`);
-    const stop = classifyStop(readRecords(records), { killed, file });
+    const heap = heapExhausted({ signal: result.signal, killed, stderrTail });
+    if (heap) console.error(`✖ ${file} aborted on its heap, capped at ${HEAP_CAP_MB} MiB: a test did not stop allocating`);
+    const stop = classifyStop(readRecords(records), { killed, heap, file });
     removeQuietly(dir);
     note();
     process.stdout.write(`\n${formatStopVerdict(stop)}\n`);
