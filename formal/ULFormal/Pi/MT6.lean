@@ -9,7 +9,7 @@ import ULFormal.Pi.Cover
   `Withdraw(c)` (item 7). Lean's `State` carries no identifiers, so they name the observation or the
   constraint by its position; a position past the end names nothing and leaves the state as it was,
   as the kernel's `retract` of an unknown identifier does. A retracted observation and a withdrawn
-  incompatibility or collapse leave their items in `history`, so they stay tracked (A23, A38).
+  incompatibility or collapse leave their items in `history`, so they stay tracked (reading-past-transition-items and reading-withdrawn-constraints).
   `BoundaryAlgebra.covers` holds the witnessed covers, so `Withdraw` of a cover keeps a sub-family
   of them (`Constraint.covers`): the witnessed covers are the valid registered covers closed under
   Axioms 2–4 of item 5, each judged against the boundaries alone, so a smaller registry witnesses
@@ -53,7 +53,7 @@ variable {N : Type}
 /-! ## The transitions -/
 
 /-- `Retract(g)` for the base observation at position `i` of `G±`: it no longer supplies a Base
-record, and its item joins the items of past transitions, so it stays tracked (A23). -/
+record, and its item joins the items of past transitions, so it stays tracked (reading-past-transition-items). -/
 def State.retract (σ : State N) (i : Nat) : State N :=
   { σ with
     observations := σ.observations.eraseIdx i
@@ -70,7 +70,7 @@ inductive Constraint (N : Type) where
   | covers (keep : N → List N → Bool)
 
 /-- `Withdraw(c)`: the constraint is no longer in force; the items an incompatibility or a collapse
-names join the items of past transitions, and a closure or a cover names none (A38). -/
+names join the items of past transitions, and a closure or a cover names none (reading-withdrawn-constraints). -/
 def State.withdraw (σ : State N) : Constraint N → State N
   | .incompatibility i =>
     { σ with

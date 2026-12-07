@@ -17,39 +17,39 @@
  *   - Theorem: the state description carries no recorded theorems, so the row never fires.
  *   - The reflection value of the Structural row (item 3): reflection items receive no
  *     structural value; they take part only in the rules that apply to every item
- *     (Base, downward heredity, Cover-Gluing, and as components of compounds) (A15).
+ *     (Base, downward heredity, Cover-Gluing, and as components of compounds) (reading-no-theorem-reflection-values).
  *
  * The readings this oracle chose where item 14 was ambiguous are recorded in
  * test/oracle/AMBIGUITIES.md; comments below cite those entries as "A<n>". The maintainer
- * ratified them, amending A3, A6 and A13 and the reporting rule (G4b), in the item 14 of
+ * ratified them, amending reading-polarity-flips-in-universe, reading-congruence-rule-rewrite and reading-forall-generic-empty-domains and the reporting rule (G4b), in the item 14 of
  * main commit 7b36043. The oracle follows item 14 as of main commit 9c0fd4d, which also
- * tracks ⊥ and the items of past transitions (A22, A23), and items 4 and 14 as of main commit
+ * tracks ⊥ and the items of past transitions (reading-bottom-always-tracked and reading-past-transition-items), and items 4 and 14 as of main commit
  * 5a385ce, which make overlap three-valued: Scoped Cut needs a known overlap, and opposite
- * records across an unknown overlap carry an OverlapUnknown obligation (A26–A32). It follows
+ * records across an unknown overlap carry an OverlapUnknown obligation (reading-overlap-from-meet-status, reading-scoped-cut-reads-overlap, reading-overlap-unknown-shape, reading-overlap-unknown-records, reading-top-overlap-always-known, reading-ambiguous-meet-error and reading-unknown-overlap-pullbacks). It follows
  * items 5, 7 and 14 as amended in main commits fde28ec and a7377cf (main at c658e38): it judges
  * every registered cover valid, invalid or unverified, reports the obligations of the last two,
  * computes the witnessed covers as the registered covers that are not invalid closed under
  * Axioms 2–4, with a cell of unknown overlap blocking a base change, and reads Withdraw as
- * leaving a constraint out of the state while its items stay tracked (A33–A38). Since main
+ * leaving a constraint out of the state while its items stay tracked (reading-registered-cover-judgement, reading-cover-revision-obligation, reading-ambiguous-meet-stops-covers, reading-minimal-witnessed-covers, reading-invalid-derived-cover and reading-withdrawn-constraints). Since main
  * commit fe2b5cf (main at 826deb0), a derived cover is judged by the same rule and is not derived
- * when it is invalid (A37). Item 4 as amended in b5d5c5c makes a registered meet the greatest
+ * when it is invalid (reading-invalid-derived-cover). Item 4 as amended in b5d5c5c makes a registered meet the greatest
  * lower bound of its pair; the oracle reads the inferred refinements through refines and
- * meetStatus, so its code is unchanged by it (A26, A39). Items 5 and 14 as amended in e869e9b
+ * meetStatus, so its code is unchanged by it (reading-overlap-from-meet-status and reading-meet-is-greatest-lower-bound). Items 5 and 14 as amended in e869e9b
  * (branch b1-unverified above main at 306a2ff) make an unverified cover witness nothing, so the
- * closure starts from the valid registered covers only (A33, A36, A37), and let an ambiguous meet
+ * closure starts from the valid registered covers only (reading-registered-cover-judgement, reading-minimal-witnessed-covers and reading-invalid-derived-cover), and let an ambiguous meet
  * stop Scoped Cut only for an instance whose Live premises are true in the least model of the
- * program read with every obs atom false and the instances over ambiguous pairs left out (A31,
- * A40). Items 6 and 7 as amended for audit-top-domain-quantifiers make Dom(⊤_B) the union of the
+ * program read with every obs atom false and the instances over ambiguous pairs left out (reading-ambiguous-meet-error,
+ * reading-cut-needs-ambiguous-meet). Items 6 and 7 as amended for audit-top-domain-quantifiers make Dom(⊤_B) the union of the
  * declared domains, which handlesOf returns, and let a closure gate enumeration only while Dom(D)
- * keeps the handle set it witnessed; the caller passes only the closures in force (A14, A25, A42).
+ * keeps the handle set it witnessed; the caller passes only the closures in force (reading-closures-currently-valid, reading-domain-from-boundary-system and reading-top-domain-and-closures).
  * Item 2 as amended for audit-alpha-equivalent-items takes items up to the renaming of bound handle
  * variables: the oracle reads an item through alphaKey, part of the item syntax it imports, and
- * shows each class by the spelling with the least itemKey (A43). Item 14 as amended for
+ * shows each class by the spelling with the least itemKey (reading-alpha-equivalent-items). Item 14 as amended for
  * audit-query-conservativity-cycles evaluates queries above Σ: an instance whose conclusion lies in
- * U(Σ, ∅) exists only when all its premises do (A44). Item 14 as amended for
+ * U(Σ, ∅) exists only when all its premises do (reading-queries-above-sigma). Item 14 as amended for
  * audit-query-undeclared-boundary-divergence refuses an evaluation whose Q has a member naming a
  * boundary outside 𝔅(Σ) other than ⊥_B at any depth, reflections and their judgments included
- * (A16).
+ * (reading-invalid-states-rejected).
  */
 
 import { BOT_BOUNDARY, type BoundarySystem, type MeetStatus } from "../../src/boundary.ts";
@@ -98,7 +98,7 @@ export type PiCollapse = {
  * Explicit description of an inquiry state Σ and a query set Q. It lists what is in force: the
  * observations in G± and the constraints of C_B that are registered and not withdrawn (item 7,
  * Withdraw; item 14, Constraints). The covers in force are the boundary system's
- * registeredCovers(), from which Withdraw removes a cover by its identifier (A38).
+ * registeredCovers(), from which Withdraw removes a cover by its identifier (reading-withdrawn-constraints).
  */
 export type PiState = {
   readonly boundaries: BoundarySystem;
@@ -113,8 +113,8 @@ export type PiState = {
   readonly queries?: readonly Item[];
   /**
    * Items named by past transitions of Σ that are no longer in force: the item of a retracted
-   * observation (A23), both sides of a withdrawn incompatibility A ⊥_B C, and both A and A → ⊥
-   * of a withdrawn collapse of A (A38). They are tracked, so they and their closure belong to
+   * observation (reading-past-transition-items), both sides of a withdrawn incompatibility A ⊥_B C, and both A and A → ⊥
+   * of a withdrawn collapse of A (reading-withdrawn-constraints). They are tracked, so they and their closure belong to
    * U(Σ, Q), but they supply no record and no constraint. The oracle derives nothing from
    * them, so the caller lists every item. A withdrawn cover or closure names boundaries, not
    * items, and adds none.
@@ -145,7 +145,7 @@ export type PiRow = {
  * OverlapUnknown(B₁, B₂, A) (item 14, Reporting): the overlap of `left` and `right` is unknown
  * (item 4), and one of them holds a present +A record while the other holds a present -A
  * record. Each unordered pair is reported once per item, with `left` listed before `right` in
- * PiModel.boundaries (A28).
+ * PiModel.boundaries (reading-overlap-unknown-shape).
  */
 export type PiOverlapObligation = {
   readonly left: string;
@@ -154,7 +154,7 @@ export type PiOverlapObligation = {
 };
 
 /**
- * The revision obligation item 5 attaches to an invalid or unverified registered cover (A34). It
+ * The revision obligation item 5 attaches to an invalid or unverified registered cover (reading-cover-revision-obligation). It
  * names the cover and the sub-boundaries B' ⊑ target that its validity rests on; settling their
  * overlaps or withdrawing the cover discharges it.
  */
@@ -173,7 +173,7 @@ export type PiCoverObligation = {
   readonly subBoundaries: readonly string[];
 };
 
-/** A witnessed cover {cells} ▷ boundary that no witnessed cover of boundary with fewer cells contains (A36). */
+/** A witnessed cover {cells} ▷ boundary that no witnessed cover of boundary with fewer cells contains (reading-minimal-witnessed-covers). */
 export type PiWitnessedCover = {
   readonly boundary: string;
   /** In the order of PiModel.boundaries. */
@@ -190,19 +190,19 @@ export type PiModel = {
   readonly revisionObligations: readonly { readonly boundary: string; readonly item: Item }[];
   /**
    * The OverlapUnknown obligations, sorted by `left`, then `right` (both in the order of
-   * `boundaries`), then the item's place in `universe` (A28, A29). They are separate from the
+   * `boundaries`), then the item's place in `universe` (reading-overlap-unknown-shape and reading-overlap-unknown-records). They are separate from the
    * Rev(B, A) obligations and change no local status.
    */
   readonly overlapObligations: readonly PiOverlapObligation[];
   /**
    * The ⊆-minimal witnessed covers of every boundary of 𝔅(Σ), the identity covers {B} included,
-   * sorted by boundary, then by cells (A36). They give every cover rule instance of Π(Σ); a
+   * sorted by boundary, then by cells (reading-minimal-witnessed-covers). They give every cover rule instance of Π(Σ); a
    * witnessed cover not listed is a superset of a listed cover of the same boundary.
    */
   readonly witnessedCovers: readonly PiWitnessedCover[];
   /**
    * One obligation for every invalid or unverified registered cover, in registration order
-   * (A34). Separate from the Rev(B, A) and OverlapUnknown obligations; changes no local status.
+   * (reading-cover-revision-obligation). Separate from the Rev(B, A) and OverlapUnknown obligations; changes no local status.
    */
   readonly coverObligations: readonly PiCoverObligation[];
   /** Number of applications of the Gelfond–Lifschitz-style operator Γ. */
@@ -260,7 +260,7 @@ const POLARITIES: readonly Polarity[] = ["+", "-"];
 
 /**
  * Bound on the witnessed covers of one state, minimal or not. It is not semantics: past it the
- * oracle reports an error instead of a truncated closure (item 14, Role; A36).
+ * oracle reports an error instead of a truncated closure (item 14, Role; reading-minimal-witnessed-covers).
  */
 const MAX_WITNESSED_COVERS = 20_000;
 
@@ -274,7 +274,7 @@ function opposite(p: Polarity): Polarity {
 /**
  * The key of a row (boundary, item): its JSON, which keeps any two rows apart whatever characters
  * the boundary's name holds (audit-composite-key-collision), with the item read through alphaKey,
- * so every spelling of its bound variables names the same row (A43).
+ * so every spelling of its bound variables names the same row (reading-alpha-equivalent-items).
  */
 function rowKey(boundary: string, item: Item): string {
   return JSON.stringify([boundary, alphaKey(item)]);
@@ -284,7 +284,7 @@ function rowKey(boundary: string, item: Item): string {
  * The first boundary that `item` names outside `declared`, at any depth, if any: the subscript of
  * an `≈`, the domain of a quantifier, the boundary of a reflection, and every boundary that the
  * items below them name, the domain constraint of a quantifier and the item of a reflection's
- * judgment included (A16).
+ * judgment included (reading-invalid-states-rejected).
  */
 export function undeclaredBoundaryIn(item: Item, declared: ReadonlySet<string>): string | undefined {
   const first = (...names: (string | undefined)[]): string | undefined =>
@@ -323,7 +323,7 @@ export function undeclaredBoundaryIn(item: Item, declared: ReadonlySet<string>):
  * U(Σ, Q): the tracked and queried items, closed under direct sub-items, quantifier
  * instances A(w) and δ(w) for w ∈ Dom(D), and congruence rewrites at one position by the
  * handles of the boundaries in 𝔅(Σ). A polarity flip belongs to U(Σ, Q) whenever it arises
- * this way (A3, as amended by item 14); U(Σ, Q) is never closed under prefixing `~`.
+ * this way (reading-polarity-flips-in-universe, as amended by item 14); U(Σ, Q) is never closed under prefixing `~`.
  */
 export function buildUniverse(
   bs: BoundarySystem,
@@ -331,7 +331,7 @@ export function buildUniverse(
   tracked: readonly Item[],
   queries: readonly Item[],
 ): Item[] {
-  // A5: rewrites use the handles of every boundary in 𝔅(Σ).
+  // reading-universe-congruence-rewrites: rewrites use the handles of every boundary in 𝔅(Σ).
   const handles = [
     ...new Set(boundaries.flatMap((b) => bs.handlesOf(b).map((h) => h.id))),
   ].sort();
@@ -369,8 +369,8 @@ export function buildUniverse(
         break;
       case "forall":
       case "exists": {
-        // A4: a quantifier's sub-items are its instances; the open body is not an item.
-        // A25: Dom(D) is whatever the boundary system admits.
+        // reading-direct-sub-items: a quantifier's sub-items are its instances; the open body is not an item.
+        // reading-domain-from-boundary-system: Dom(D) is whatever the boundary system admits.
         const constraint = item.domainConstraint;
         for (const h of bs.handlesOf(item.domain)) {
           add(substituteHandle(item.body, item.variable, h.id));
@@ -381,7 +381,7 @@ export function buildUniverse(
         break;
       }
       case "atom":
-        // A5: position-wise rewrites, iterated through the worklist.
+        // reading-universe-congruence-rewrites: position-wise rewrites, iterated through the worklist.
         item.roles.forEach((_, position) => {
           for (const u of handles) {
             add(
@@ -402,11 +402,11 @@ export function buildUniverse(
       case "bottom":
       case "refl":
       case "ref":
-        // A4: reflection and named references have no direct sub-items here.
+        // reading-direct-sub-items: reflection and named references have no direct sub-items here.
         break;
     }
   }
-  // A43: items that differ only in the names of their bound variables are one item. The closure
+  // reading-alpha-equivalent-items: items that differ only in the names of their bound variables are one item. The closure
   // keeps and expands every spelling it meets, so it reaches the same spellings in any order, and
   // each class is shown by the spelling whose itemKey is least in code-unit order.
   const classes = new Map<string, Item>();
@@ -447,7 +447,7 @@ export function evaluatePi(state: PiState): PiModel {
   const queries = state.queries ?? [];
   const closedDomains = new Set(state.closedDomains ?? []);
 
-  // ---------------------------------------------------------------- 𝔅(Σ) (A1)
+  // ---------------------------------------------------------------- 𝔅(Σ) (reading-top-in-boundary-set)
   const boundaries = [...bs.nonEmptyBoundaries()];
   const nb = boundaries.length;
   const bIndex = new Map(boundaries.map((b, i) => [b, i] as const));
@@ -469,7 +469,7 @@ export function evaluatePi(state: PiState): PiModel {
   for (const o of state.observations) {
     boundaryIndex(o.boundary, "observation boundary");
     if (o.polarity === "+" && o.item.kind === "bottom") {
-      // A16: item 12 requires ⊥ ∉ G⁺; such a state is not a valid Σ.
+      // reading-invalid-states-rejected: item 12 requires ⊥ ∉ G⁺; such a state is not a valid Σ.
       throw new Error("Π(Σ) oracle: item 12 requires ⊥ ∉ G⁺ on every non-empty boundary.");
     }
   }
@@ -480,21 +480,21 @@ export function evaluatePi(state: PiState): PiModel {
     boundaryIndex(c.boundary, "collapse boundary");
   }
   for (const d of closedDomains) {
-    // A14: a listed closure is taken as valid for the current Dom(D).
+    // reading-closures-currently-valid: a listed closure is taken as valid for the current Dom(D).
     bs.handlesOf(d); // throws on an undeclared boundary
   }
 
-  // ---------------------------------------------------------------- U(Σ, Q) (A2–A5)
+  // ---------------------------------------------------------------- U(Σ, Q) (reading-tracked-items, reading-polarity-flips-in-universe, reading-direct-sub-items and reading-universe-congruence-rewrites)
   const tracked: Item[] = [
     ...state.observations.map((o) => o.item),
     ...incompatibilities.flatMap((c) => [c.left, c.right]),
     ...collapses.flatMap((c) => [c.item, implies(c.item, bottom())]),
-    // A23: items of past transitions stay tracked after a retraction.
+    // reading-past-transition-items: items of past transitions stay tracked after a retraction.
     ...(state.historyItems ?? []),
-    // A22: ⊥ is always tracked.
+    // reading-bottom-always-tracked: ⊥ is always tracked.
     bottom(),
   ];
-  // A16: an item of Σ or of Q that names a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, has
+  // reading-invalid-states-rejected: an item of Σ or of Q that names a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, has
   // no domain to take instances from and no boundary to carry a record, and the evaluation is
   // refused (item 14, Universe).
   const declared = new Set([...boundaries, BOT_BOUNDARY]);
@@ -508,10 +508,10 @@ export function evaluatePi(state: PiState): PiModel {
   }
   const universe = buildUniverse(bs, boundaries, tracked, queries);
   const nu = universe.length;
-  // A43: an item is read through alphaKey, so every spelling of its bound variables finds its row.
+  // reading-alpha-equivalent-items: an item is read through alphaKey, so every spelling of its bound variables finds its row.
   const uIndex = new Map(universe.map((item, i) => [alphaKey(item), i] as const));
   const idx = (item: Item): number | undefined => uIndex.get(alphaKey(item));
-  // A44: queries are evaluated above Σ. An instance whose conclusion lies in U(Σ, ∅) exists only
+  // reading-queries-above-sigma: queries are evaluated above Σ. An instance whose conclusion lies in U(Σ, ∅) exists only
   // when all its premises do, so the rows of U(Σ, ∅) are marked once.
   const lowerKeys = new Set(buildUniverse(bs, boundaries, tracked, []).map(alphaKey));
   const isLower = (a: number | undefined): boolean =>
@@ -543,9 +543,9 @@ export function evaluatePi(state: PiState): PiModel {
     return subs;
   };
 
-  // A26: overlap is three-valued (item 4) and read from BoundarySystem.meetStatus. The oracle
+  // reading-overlap-from-meet-status: overlap is three-valued (item 4) and read from BoundarySystem.meetStatus. The oracle
   // never calls `meet`, which gives ⊥_B for an unknown overlap as well as for disjointness.
-  // A31: an ambiguous meet (several maximal common sub-boundaries) is an error, raised only
+  // reading-ambiguous-meet-error: an ambiguous meet (several maximal common sub-boundaries) is an error, raised only
   // where item 14's Role says a rule instance, a cover or the reporting needs that pair's status.
   type PairMeet =
     | { readonly kind: "overlap"; readonly meet: number }
@@ -575,7 +575,7 @@ export function evaluatePi(state: PiState): PiModel {
     meetCache.set(key, result);
     return result;
   };
-  /** The status of a pair that `purpose` needs; an ambiguous meet stops the oracle (A11, A31). */
+  /** The status of a pair that `purpose` needs; an ambiguous meet stops the oracle (reading-known-overlaps-are-meets and reading-ambiguous-meet-error). */
   const neededMeet = (b1: number, b2: number, purpose: string): PairMeet => {
     const result = pairMeet(b1, b2);
     if (result.kind === "ambiguous") {
@@ -588,11 +588,11 @@ export function evaluatePi(state: PiState): PiModel {
 
   // ---------------------------------------------------------------- witnessed covers (item 5)
   // Item 5 as amended in a7377cf, fe2b5cf and e869e9b: every registered cover is judged against
-  // the current boundaries (A33), an invalid or unverified one witnesses nothing, and the witnessed
+  // the current boundaries (reading-registered-cover-judgement), an invalid or unverified one witnesses nothing, and the witnessed
   // covers are the valid registered covers, closed under Axioms 2–4, where a derived cover is
-  // judged by the same rule and is not derived when it is invalid (A36, A37). The oracle computes
-  // this itself from BoundarySystem.registeredCovers() and meetStatus (A26); it never calls the
-  // boundary system's own cover closure or validity check (A10 as superseded).
+  // judged by the same rule and is not derived when it is invalid (reading-minimal-witnessed-covers and reading-invalid-derived-cover). The oracle computes
+  // this itself from BoundarySystem.registeredCovers() and meetStatus (reading-overlap-from-meet-status); it never calls the
+  // boundary system's own cover closure or validity check (reading-witnessed-covers as superseded).
   const byIndex = (x: number, y: number): number => x - y;
   const describeCover = (target: number, cells: readonly number[]): string =>
     `{${cells.map(boundaryName).join(", ")}} ▷ ${boundaryName(target)}`;
@@ -603,10 +603,10 @@ export function evaluatePi(state: PiState): PiModel {
     readonly undecided?: { readonly sub: number; readonly cell: number; readonly reason: string };
   };
   /**
-   * Item 5's validity rule for the family `cells` covering `target` (A33). B' ⊑ target ranges over
+   * Item 5's validity rule for the family `cells` covering `target` (reading-registered-cover-judgement). B' ⊑ target ranges over
    * 𝔅(Σ), target included. B' refutes the family when it is disjoint from every cell (so the empty
    * family is refuted by target itself), and leaves it unsettled when it is known to overlap no
-   * cell and has an unknown overlap with one. A35: a B' with no known overlap and an ambiguous
+   * cell and has an unknown overlap with one. reading-ambiguous-meet-stops-covers: a B' with no known overlap and an ambiguous
    * meet with a cell is undecided; it is never disjoint from that cell, so it never refutes.
    */
   const judgeCover = (target: number, cells: readonly number[]): CoverJudgement => {
@@ -647,20 +647,20 @@ export function evaluatePi(state: PiState): PiModel {
   const seeds: { readonly target: number; readonly cells: readonly number[] }[] = [];
   for (const cover of bs.registeredCovers()) {
     if (cover.target === BOT_BOUNDARY) {
-      // A33: ⊥_B has no row and no non-empty sub-boundary to judge a cover of it by.
+      // reading-registered-cover-judgement: ⊥_B has no row and no non-empty sub-boundary to judge a cover of it by.
       continue;
     }
     const target = boundaryIndex(cover.target, `target of cover "${cover.id}"`);
     const cellSet = new Set<number>();
     for (const cell of cover.cells) {
       if (cell === BOT_BOUNDARY) {
-        // A33: a ⊥_B cell is disjoint from every boundary, and ∅ ▷ ⊥_B (Axiom 2) lets
+        // reading-registered-cover-judgement: a ⊥_B cell is disjoint from every boundary, and ∅ ▷ ⊥_B (Axiom 2) lets
         // Transitivity drop it, so it is judged as disjoint and left out of the witnessed cover.
         continue;
       }
       const c = boundaryIndex(cell, `cell of cover "${cover.id}"`);
       if (!isSub(c, target)) {
-        // A16: Axiom 1 (Refinement) is a registration condition; such a state is not a valid Σ.
+        // reading-invalid-states-rejected: Axiom 1 (Refinement) is a registration condition; such a state is not a valid Σ.
         throw new Error(
           `Π(Σ) oracle: the registered cover "${cover.id}" breaks Axiom 1 of item 5: "${cell}" does not refine "${cover.target}".`,
         );
@@ -670,7 +670,7 @@ export function evaluatePi(state: PiState): PiModel {
     const cells = [...cellSet].sort(byIndex);
     const { refuting, unsettled, undecided } = judgeCover(target, cells);
 
-    // A34: one obligation per invalid or unverified registered cover, naming it and the
+    // reading-cover-revision-obligation: one obligation per invalid or unverified registered cover, naming it and the
     // sub-boundaries its validity rests on.
     const registered = { id: cover.id, target: cover.target, cells: [...cover.cells] };
     if (refuting.length > 0) {
@@ -682,7 +682,7 @@ export function evaluatePi(state: PiState): PiModel {
       continue; // an invalid cover witnesses nothing, and no cover is derived from it
     }
     if (undecided !== undefined) {
-      // A35: the obligation tells an unverified cover from a valid one, and B' decides it.
+      // reading-ambiguous-meet-stops-covers: the obligation tells an unverified cover from a valid one, and B' decides it.
       throw new Error(
         `Π(Σ) oracle: judging the cover "${cover.id}" (item 5) needs the meet of "${boundaryName(undecided.sub)}" and "${boundaryName(undecided.cell)}", which is ambiguous (${undecided.reason}).`,
       );
@@ -694,13 +694,13 @@ export function evaluatePi(state: PiState): PiModel {
         subBoundaries: unsettled.map(boundaryName),
       });
       // e869e9b (audit-unverified-cover-authority): an unverified cover witnesses nothing either,
-      // and seeds no derived cover, while it keeps its obligation (A33, A36).
+      // and seeds no derived cover, while it keeps its obligation (reading-registered-cover-judgement and reading-minimal-witnessed-covers).
       continue;
     }
     seeds.push({ target, cells }); // only valid registered covers seed the closure
   }
 
-  // A36: the closure is computed in full, from the valid registered covers and the identity
+  // reading-minimal-witnessed-covers: the closure is computed in full, from the valid registered covers and the identity
   // covers. It keeps every witnessed cover, minimal or not, as item 5 defines the closure, and only
   // the rule instances and PiModel.witnessedCovers use the minimal ones. Each cover records the
   // pass that admitted it, so every combination of Axiom 4 is formed once (semi-naive evaluation).
@@ -738,11 +738,11 @@ export function evaluatePi(state: PiState): PiModel {
     admit(target, cells);
   }
   /**
-   * A37: a derived cover, from Transitivity or a base change, joins the closure unless item 5's
+   * reading-invalid-derived-cover: a derived cover, from Transitivity or a base change, joins the closure unless item 5's
    * rule judges it invalid, whatever its source. Since e869e9b every source is valid, and item 5
    * states that covers derived from valid registered covers are valid, so the check should never
-   * reject one; the oracle keeps it rather than rely on that sentence (A37, A39).
-   * Admission never needs an ambiguous meet, since an ambiguous pair never refutes (A35).
+   * reject one; the oracle keeps it rather than rely on that sentence (reading-invalid-derived-cover and reading-meet-is-greatest-lower-bound).
+   * Admission never needs an ambiguous meet, since an ambiguous pair never refutes (reading-ambiguous-meet-stops-covers).
    */
   const admitDerived = (target: number, cells: readonly number[]): boolean => {
     if (coversAt(target).has(coverKey(cells))) {
@@ -833,13 +833,13 @@ export function evaluatePi(state: PiState): PiModel {
             continue;
           }
           if (ambiguous !== undefined) {
-            // A35: the base change of a witnessed cover is part of the closure and needs this meet.
+            // reading-ambiguous-meet-stops-covers: the base change of a witnessed cover is part of the closure and needs this meet.
             throw new Error(
               `Π(Σ) oracle: the base change of ${describeCover(b, cells)} to ${boundaryName(sub)} (item 5, Axiom 3) needs the meet of "${boundaryName(ambiguous.cell)}" and "${boundaryName(sub)}", which is ambiguous (${ambiguous.reason}).`,
             );
           }
           if (meets.size === 0) {
-            // A37: B' would be disjoint from every cell, so the cover would be invalid; no witnessed
+            // reading-invalid-derived-cover: B' would be disjoint from every cell, so the cover would be invalid; no witnessed
             // cover is, so item 5's "no base change is empty" holds and this cannot happen.
             throw new Error(
               `Π(Σ) oracle: internal error, the witnessed cover ${describeCover(b, cells)} has an empty base change to ${boundaryName(sub)}.`,
@@ -875,7 +875,7 @@ export function evaluatePi(state: PiState): PiModel {
     }
     return x.length - y.length;
   };
-  // A36: a cover rule instance over a witnessed cover that contains a smaller witnessed cover of
+  // reading-minimal-witnessed-covers: a cover rule instance over a witnessed cover that contains a smaller witnessed cover of
   // the same boundary has more premises than the smaller one's and never changes the model, so the
   // program uses the minimal witnessed covers. No minimal cover other than {B} holds B itself.
   const coversOf = allB.map((b) => {
@@ -919,11 +919,11 @@ export function evaluatePi(state: PiState): PiModel {
    */
   const emit = (b: number, p: Polarity, a: number | undefined, reqs: readonly Req[]): void => {
     if (a === undefined) {
-      return; // A17: the conclusion is outside U(Σ, Q), so the instance has no atom
+      return; // reading-atoms-only-for-universe: the conclusion is outside U(Σ, Q), so the instance has no atom
     }
     const usable: Alt[][] = [];
     for (const req of reqs) {
-      // A17: a premise outside U(Σ, Q) has no atom and can never hold. A44: an alternative that
+      // reading-atoms-only-for-universe: a premise outside U(Σ, Q) has no atom and can never hold. reading-queries-above-sigma: an alternative that
       // concludes over U(Σ, ∅) from a premise outside it is no instance either.
       const alts = req.filter(
         (alt) => alt.every((pr) => pr.a !== undefined) && (!isLower(a) || alt.every((pr) => isLower(pr.a))),
@@ -973,7 +973,7 @@ export function evaluatePi(state: PiState): PiModel {
       emit(b, "-", bottomIdx, []);
     }
   }
-  // Structural: (B, +, A → ⊥) and (B, -, A) when B ⊓ [A] = ⊥_B in C_B (A8).
+  // Structural: (B, +, A → ⊥) and (B, -, A) when B ⊓ [A] = ⊥_B in C_B (reading-collapse-on-its-boundary).
   for (const c of collapses) {
     const b = boundaryIndex(c.boundary, "collapse boundary");
     emit(b, "+", idx(implies(c.item, bottom())), []);
@@ -1054,7 +1054,7 @@ export function evaluatePi(state: PiState): PiModel {
         const left = idx(item.left);
         const right = idx(item.right);
         for (const b of allB) {
-          // ∨ by cover, including the identity cover {B} (A10).
+          // ∨ by cover, including the identity cover {B} (reading-witnessed-covers).
           for (const cells of coversOf[b] ?? []) {
             emit(
               b,
@@ -1066,7 +1066,7 @@ export function evaluatePi(state: PiState): PiModel {
           // ∨ exclusion
           emit(b, "-", a, each(R(b, "-", left), R(b, "-", right)));
         }
-        // ∨E for every E with A → E and C → E in U(Σ, Q) (A20).
+        // ∨E for every E with A → E and C → E in U(Σ, Q) (reading-or-elim-range).
         const fromLeft = implicationsByAntecedent.get(alphaKey(item.left));
         const fromRight = implicationsByAntecedent.get(alphaKey(item.right));
         if (fromLeft !== undefined && fromRight !== undefined) {
@@ -1087,16 +1087,16 @@ export function evaluatePi(state: PiState): PiModel {
         const antecedent = idx(item.antecedent);
         const consequent = idx(item.consequent);
         // Scoped Cut: (B₁ ⊓ B₂, +, C) from Live (B₁, +, A), Live (B₂, +, A → C), only when B₁
-        // and B₂ are known to overlap; a disjoint or unknown overlap licenses nothing (A26, A27).
+        // and B₂ are known to overlap; a disjoint or unknown overlap licenses nothing (reading-overlap-from-meet-status and reading-scoped-cut-reads-overlap).
         // An instance over an ambiguous pair has no conclusion boundary; it is left out of the
-        // program and checked once the program is built (A31, A40).
+        // program and checked once the program is built (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet).
         for (const b1 of allB) {
           for (const b2 of allB) {
             const m = pairMeet(b1, b2);
             if (m.kind === "overlap") {
               emit(m.meet, "+", consequent, each(L(b1, "+", antecedent), L(b2, "+", a)));
             } else if (m.kind === "ambiguous" && antecedent !== undefined && (!isLower(consequent) || isLower(a))) {
-              // A44: an instance that would conclude over U(Σ, ∅) from a queried conditional does
+              // reading-queries-above-sigma: an instance that would conclude over U(Σ, ∅) from a queried conditional does
               // not exist, so only the others can need the meet.
               ambiguousCuts.push({ b1, b2, antecedent, implication: a, reason: m.reason });
             }
@@ -1115,7 +1115,7 @@ export function evaluatePi(state: PiState): PiModel {
       case "forall":
       case "exists": {
         const constraint = item.domainConstraint;
-        // Dom(⊤_B) is the union of the declared domains (A42).
+        // Dom(⊤_B) is the union of the declared domains (reading-top-domain-and-closures).
         const instances = bs.handlesOf(item.domain).map((h) => ({
           body: idx(substituteHandle(item.body, item.variable, h.id)),
           delta:
@@ -1123,8 +1123,8 @@ export function evaluatePi(state: PiState): PiModel {
               ? idx(substituteHandle(constraint, item.variable, h.id))
               : undefined,
         }));
-        // A13 as amended: enumeration needs CloseDomain(D) and D ≠ ⊥_B; a closure listed for
-        // ⊥_B is accepted and grounds nothing (A24).
+        // reading-forall-generic-empty-domains as amended: enumeration needs CloseDomain(D) and D ≠ ⊥_B; a closure listed for
+        // ⊥_B is accepted and grounds nothing (reading-bottom-closure-ignored).
         const closed = closedDomains.has(item.domain) && item.domain !== BOT_BOUNDARY;
         for (const b of allB) {
           const plusDelta = (delta: number | undefined): Prem[] =>
@@ -1136,7 +1136,7 @@ export function evaluatePi(state: PiState): PiModel {
               // ∀ counterexample
               emit(b, "-", a, each(R(b, "-", body), ...plusDelta(delta)));
             }
-            // ∀ generic (A13): vacuous on an empty Dom(D) of a closed D ≠ ⊥_B.
+            // ∀ generic (reading-forall-generic-empty-domains): vacuous on an empty Dom(D) of a closed D ≠ ⊥_B.
             if (closed) {
               emit(
                 b,
@@ -1154,7 +1154,7 @@ export function evaluatePi(state: PiState): PiModel {
               // ∃I
               emit(b, "+", a, each(L(b, "+", body), ...plusDelta(delta)));
             }
-            // ∃ exclusion (A12): per handle, record (B, -, A(w)) or Live (B, -, δ(w)).
+            // ∃ exclusion (reading-exists-exclusion-handles): per handle, record (B, -, A(w)) or Live (B, -, δ(w)).
             if (closed) {
               emit(
                 b,
@@ -1180,7 +1180,7 @@ export function evaluatePi(state: PiState): PiModel {
     }
   });
 
-  // Incompatibility: A ⊥_B C in C_B, at every B' ⊑ B (A19).
+  // Incompatibility: A ⊥_B C in C_B, at every B' ⊑ B (reading-incompatibility-sub-boundaries).
   for (const c of incompatibilities) {
     const left = idx(c.left);
     const right = idx(c.right);
@@ -1200,7 +1200,7 @@ export function evaluatePi(state: PiState): PiModel {
   }
   for (const { item, a } of equivs) {
     const d = item.boundary;
-    // Structural: (B, +, t ≈_B t) for t ∈ Dom(B) (A9).
+    // Structural: (B, +, t ≈_B t) for t ∈ Dom(B) (reading-structural-reflexivity).
     const dIndex = bIndex.get(d);
     if (item.left === item.right && dIndex !== undefined && bs.isAdmissibleHandle(d, item.left)) {
       emit(dIndex, "+", a, []);
@@ -1218,7 +1218,7 @@ export function evaluatePi(state: PiState): PiModel {
       }
     }
     // Congruence: (B, p, R') from Live (B, +, t ≈_D u), Live (B, p, R), where R' replaces one
-    // occurrence of t in R by u, R a relational atom native to D, B ⊑ D (A6 as amended, A7).
+    // occurrence of t in R by u, R a relational atom native to D, B ⊑ D (reading-congruence-rule-rewrite as amended, reading-congruence-relational-atoms).
     if (item.left === item.right) {
       continue;
     }
@@ -1249,7 +1249,7 @@ export function evaluatePi(state: PiState): PiModel {
   }
 
   // Cover-Gluing: (B, p, A) from Live (Bᵢ, p, A) for every cell, {Bᵢ} ▷ B other than {B}. A
-  // minimal cover other than {B} never holds B itself (A36).
+  // minimal cover other than {B} never holds B itself (reading-minimal-witnessed-covers).
   for (const b of allB) {
     for (const cells of coversOf[b] ?? []) {
       if (cells.length === 1 && cells[0] === b) {
@@ -1321,7 +1321,7 @@ export function evaluatePi(state: PiState): PiModel {
     for (let s = 0; s < nS; s++) {
       coll[s] = truth[recAtom("+", s)] === 1 && truth[recAtom("-", s)] === 1 ? 1 : 0;
     }
-    // obs(B, A) ← coll(B', A) for every B' ⊑ B, B itself included (A18).
+    // obs(B, A) ← coll(B', A) for every B' ⊑ B, B itself included (reading-obstruction-includes-self).
     const obs = new Uint8Array(nS);
     for (const b of allB) {
       for (const sub of subsOf[b] ?? []) {
@@ -1348,7 +1348,7 @@ export function evaluatePi(state: PiState): PiModel {
   let over = gamma(under.obs);
   let rounds = 1;
 
-  // A31, A40 (item 14, Role, as amended in e869e9b): a Scoped Cut instance over an ambiguous pair
+  // reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet (item 14, Role, as amended in e869e9b): a Scoped Cut instance over an ambiguous pair
   // needs the meet when its Live premises are true in the least model of the program read with
   // every obs atom false and with the instances over ambiguous pairs left out. Γ(∅) is that model:
   // the program built above holds no such instance, and under ∅ every `not obs` holds. Every atom
@@ -1387,7 +1387,7 @@ export function evaluatePi(state: PiState): PiModel {
   // ---------------------------------------------------------------- reporting
   const truthOf = (u: Uint8Array, o: Uint8Array, i: number): Truth =>
     u[i] === 1 ? "true" : o[i] === 1 ? "undefined" : "false";
-  // A21: an absent record has no authority.
+  // reading-absent-record-authority: an absent record has no authority.
   const authorityOf = (present: boolean, live: Truth): Authority | null =>
     !present ? null : live === "true" ? "Live" : live === "undefined" ? "Undetermined" : "Quarantined";
 
@@ -1441,7 +1441,7 @@ export function evaluatePi(state: PiState): PiModel {
     });
   }
 
-  // OverlapUnknown (A28–A31): for each unordered pair of distinct boundaries whose overlap is
+  // OverlapUnknown (reading-overlap-unknown-shape, reading-overlap-unknown-records, reading-top-overlap-always-known and reading-ambiguous-meet-error): for each unordered pair of distinct boundaries whose overlap is
   // unknown, every item with a present +A record on one and a present -A record on the other.
   // Presence is G4b's (rec true); authority and the record's origin do not matter.
   const isPresent = (b: number, p: Polarity, a: number): boolean =>

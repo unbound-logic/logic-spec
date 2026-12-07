@@ -20,15 +20,15 @@ for every instance of a rule with conclusion (B, p, A), record premises R and Li
 Each rule of item 14's table becomes a list of instances (`Inst`): a conclusion and a list of
 requirements, each met by any one of its alternatives, an alternative being a conjunction of
 premises. A requirement with several alternatives (`∨` by cover, `∀` generic and `∃` exclusion over
-a constrained domain) stands for one instance per choice (A12), which `choices` spells out: the
+a constrained domain) stands for one instance per choice (reading-exists-exclusion-handles), which `choices` spells out: the
 program has no atom besides the four kinds above. An instance whose conclusion lies outside
-`𝔅(Σ) × U(Σ, Q)` does not exist, and an alternative with a premise outside it never holds (A17);
+`𝔅(Σ) × U(Σ, Q)` does not exist, and an alternative with a premise outside it never holds (reading-atoms-only-for-universe);
 `instRules` drops both, so every atom of `pi σ Q` lies in `𝔅(Σ) × U(Σ, Q)`. The instances follow
 the clean-room oracle's reading of item 14 (`test/oracle/pi-sigma.ts`, `evaluatePi`), with the
 choices of `test/oracle/AMBIGUITIES.md` cited where they apply. The oracle implements no theorem
-value (A15); the Theorem row (`thmInsts`) follows the kernel (`src/engine.ts`, `evaluatePi`).
+value (reading-no-theorem-reflection-values); the Theorem row (`thmInsts`) follows the kernel (`src/engine.ts`, `evaluatePi`).
 
-Queries are evaluated above `Σ` (item 14, Atoms; A44): an instance whose conclusion lies in
+Queries are evaluated above `Σ` (item 14, Atoms; reading-queries-above-sigma): an instance whose conclusion lies in
 `U(Σ, ∅)` takes every premise from `U(Σ, ∅)`, and one with a premise outside it does not exist.
 `piOn₂ σ U₀ U` is `Π(Σ)` over `U` with the lower stratum `U₀` (`instRules₂`), and
 `pi σ Q = piOn₂ σ (univ σ []) (univ σ Q)`; with `Q = []` the strata coincide and `pi σ []` is
@@ -36,9 +36,9 @@ Queries are evaluated above `Σ` (item 14, Atoms; A44): an instance whose conclu
 
 `pi` is total and leaves out the Scoped Cut instances over pairs whose meet is ambiguous, as item 14
 (Role) does when it asks whether such an instance can fire. `evalPi` is the checked entry point: it
-rejects a state that is not a valid `Σ` (A16), a universe `U(Σ, ∅)` or `U(Σ, Q)` that did not close
+rejects a state that is not a valid `Σ` (reading-invalid-states-rejected), a universe `U(Σ, ∅)` or `U(Σ, Q)` that did not close
 within its fuel, and a Scoped Cut instance over an ambiguous pair whose `Live` premises are both
-true in `Γ(∅)`, the least model of the program read with every `obs` atom false (A31, A40), unless
+true in `Γ(∅)`, the least model of the program read with every `obs` atom false (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet), unless
 the instance is one the stratification removes (`ambiguousCuts`); otherwise it returns `pi σ Q`.
 -/
 
@@ -115,7 +115,7 @@ def Inst.liveRule (i : Inst N) (ps : List (Prem N)) : Rule (PiAtom N) :=
   ⟨.live i.b i.p i.a, ps.map Prem.liveAtom, [.obs i.b i.a]⟩
 
 /-- The requirements of an instance with their alternatives reduced to those whose premises all lie
-in `𝔅(Σ) × U(Σ, Q)` (A17). -/
+in `𝔅(Σ) × U(Σ, Q)` (reading-atoms-only-for-universe). -/
 def Inst.usable (Bs : List N) (U : List (Item N)) (i : Inst N) : List (List (List (Prem N))) :=
   i.reqs.map fun alts => alts.filter fun alt => alt.all (Prem.inRange Bs U)
 
@@ -152,7 +152,7 @@ def baseInsts (σ : State N) : List (Inst N) :=
   σ.observations.map fun o => ⟨o.b, o.p, o.item.canon, []⟩
 
 /-- Structural: `(B, -, ⊥)` on every boundary; `(B, +, A → ⊥)` and `(B, -, A)` for a collapse
-`B ⊓ [A] = ⊥_B`, on that `B` only (A8). Structural reflexivity is with the `≈` rules, and
+`B ⊓ [A] = ⊥_B`, on that `B` only (reading-collapse-on-its-boundary). Structural reflexivity is with the `≈` rules, and
 reflection values are `reflInsts`. -/
 def structuralInsts (σ : State N) : List (Inst N) :=
   σ.alg.bounds.map (fun b => ⟨b, .neg, .bot, []⟩) ++
@@ -167,7 +167,7 @@ def heredityInsts (A : BoundaryAlgebra N) (U : List (Item N)) : List (Inst N) :=
     else U.flatMap fun a => pols.map fun p => ⟨b', p, a, each [R b p a]⟩
 
 /-- The instances of `∨E` for `A ∨ C`: `(B, +, E)` for every `E` with `A → E` and `C → E` in
-`U(Σ, Q)` (A20). -/
+`U(Σ, Q)` (reading-or-elim-range). -/
 def orElimInsts (Bs : List N) (U : List (Item N)) (x y : Item N) : List (Inst N) :=
   let es := U.filterMap fun i =>
     match i with
@@ -177,8 +177,8 @@ def orElimInsts (Bs : List N) (U : List (Item N)) (x y : Item N) : List (Inst N)
     Bs.map fun b => ⟨b, .pos, e, each [L b .pos (.or x y), L b .pos (.imp x e), L b .pos (.imp y e)]⟩
 
 /-- Scoped Cut for `A → C`: `(B₁ ⊓ B₂, +, C)` from `Live (B₁, +, A)` and `Live (B₂, +, A → C)`
-when `B₁` and `B₂` are known to overlap; a disjoint or unknown overlap licenses nothing (A26, A27),
-and an ambiguous one is set aside for `evalPi` (A31, A40). -/
+when `B₁` and `B₂` are known to overlap; a disjoint or unknown overlap licenses nothing (reading-overlap-from-meet-status and reading-scoped-cut-reads-overlap),
+and an ambiguous one is set aside for `evalPi` (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet). -/
 def cutInsts (A : BoundaryAlgebra N) (x c : Item N) : List (Inst N) :=
   A.bounds.flatMap fun b1 => A.bounds.flatMap fun b2 =>
     match A.meet b1 b2 with
@@ -187,7 +187,7 @@ def cutInsts (A : BoundaryAlgebra N) (x c : Item N) : List (Inst N) :=
 
 /-- `∀E`, `∀` counterexample and `∀` generic, or `∃I` and `∃` exclusion, on boundary `b` for the
 quantifier `a` whose instances are `ws`, each an instance of the body with the instance of the
-constraint if there is one. The enumerative rules need `CloseDomain(D)` with `D ≠ ⊥_B` (A13, A24);
+constraint if there is one. The enumerative rules need `CloseDomain(D)` with `D ≠ ⊥_B` (reading-forall-generic-empty-domains and reading-bottom-closure-ignored);
 over an empty `Dom(D)` they have no requirement. -/
 def quantInsts (b : N) (a : Item N) (k : QKind) (closed : Bool)
     (ws : List (Item N × Option (Item N))) : List (Inst N) :=
@@ -252,15 +252,15 @@ def shapeInsts (σ : State N) (U : List (Item N)) (a : Item N) : List (Inst N) :
   | _ => []
 
 /-- Incompatibility: `(B', -, C)` from `Live (B', +, A)` and `(B', -, A)` from `Live (B', +, C)`
-for `A ⊥_B C` and every `B' ⊑ B` (A19). -/
+for `A ⊥_B C` and every `B' ⊑ B` (reading-incompatibility-sub-boundaries). -/
 def incompInsts (σ : State N) : List (Inst N) :=
   σ.incompatibilities.flatMap fun c => (σ.alg.subs c.b).flatMap fun b' =>
     [⟨b', .neg, c.right.canon, each [L b' .pos c.left.canon]⟩,
       ⟨b', .neg, c.left.canon, each [L b' .pos c.right.canon]⟩]
 
 /-- Congruence for `t ≈_D u` with `t ≠ u`: `(B, p, R')` from `Live (B, +, t ≈_D u)` and
-`Live (B, p, R)`, for every relational atom `R` of `U(Σ, Q)` of a relation native to `D` (A7),
-every `R'` that replaces one occurrence of `t` in `R` by `u` (A6), and every `B ⊑ D`. -/
+`Live (B, p, R)`, for every relational atom `R` of `U(Σ, Q)` of a relation native to `D` (reading-congruence-relational-atoms),
+every `R'` that replaces one occurrence of `t` in `R` by `u` (reading-congruence-rule-rewrite), and every `B ⊑ D`. -/
 def congruenceInsts (A : BoundaryAlgebra N) (U : List (Item N)) (d : N) (l r : Term N) :
     List (Inst N) :=
   U.flatMap fun i =>
@@ -274,7 +274,7 @@ def congruenceInsts (A : BoundaryAlgebra N) (U : List (Item N)) (d : N) (l r : T
     | _ => []
 
 /-- The `≈` rules for an item `t ≈_D u` of `U(Σ, Q)`: structural reflexivity `(D, +, t ≈_D t)` for
-`t ∈ Dom(D)` on `D` itself (A9), symmetry, transitivity with every `u ≈_D v` of `U(Σ, Q)`, and
+`t ∈ Dom(D)` on `D` itself (reading-structural-reflexivity), symmetry, transitivity with every `u ≈_D v` of `U(Σ, Q)`, and
 congruence. -/
 def equivInsts (A : BoundaryAlgebra N) (U : List (Item N)) : Item N → List (Inst N)
   | .equiv d l r =>
@@ -297,7 +297,7 @@ def equivInsts (A : BoundaryAlgebra N) (U : List (Item N)) : Item N → List (In
   | _ => []
 
 /-- Cover-Gluing: `(B, p, A)` from `Live (Bᵢ, p, A)` for every cell of a minimal witnessed cover
-`{Bᵢ} ▷ B` other than `{B}` (A36). -/
+`{Bᵢ} ▷ B` other than `{B}` (reading-minimal-witnessed-covers). -/
 def gluingInsts (A : BoundaryAlgebra N) (U : List (Item N)) : List (Inst N) :=
   A.bounds.flatMap fun b => (A.minimalCovers b).flatMap fun cells =>
     bif decide (cells = [b]) then []
@@ -421,7 +421,7 @@ def ambiguousCuts (A : BoundaryAlgebra N) (U₀ U : List (Item N)) : List (Ambig
 inductive PiError (N : Type) where
   /-- An observation on a boundary outside `𝔅(Σ)`. -/
   | observationBoundary (b : N)
-  /-- `+⊥` observed, which item 12 excludes (A16). -/
+  /-- `+⊥` observed, which item 12 excludes (reading-invalid-states-rejected). -/
   | positiveBottom (b : N)
   | incompatibilityBoundary (b : N)
   | collapseBoundary (b : N)
@@ -436,16 +436,16 @@ inductive PiError (N : Type) where
   /-- A recorded theorem one of whose premises lies on a boundary that no boundary move of the proof
   checker reaches from the theorem's boundary through the covers it names
   (`RecordedTheorem.chained`): no derivation the checker admits gives it, so the state is not a
-  valid `Σ` (A16). -/
+  valid `Σ` (reading-invalid-states-rejected). -/
   | unchainedTheorem (b : N)
   /-- A cover the provider lists among the ⊆-minimal witnessed covers of a boundary of `𝔅(Σ)`
   (`BoundaryAlgebra.covers`) that item 5's judgment (`BoundaryAlgebra.witnessed`) does not take as
-  witnessed: the two describe no one valid `Σ` (A16). -/
+  witnessed: the two describe no one valid `Σ` (reading-invalid-states-rejected). -/
   | unwitnessedCover (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)
   /-- An item of `Σ` or `Q` names, at any depth, a boundary not declared in `Σ` (item 14,
-  Universe; A16). -/
+  Universe; reading-invalid-states-rejected). -/
   | itemBoundary (d : N)
   /-- An item of `Σ` or `Q` with a variable not bound by an enclosing quantifier. -/
   | notLocallyClosed (a : Item N)
@@ -453,10 +453,10 @@ inductive PiError (N : Type) where
   | notConverged
   /-- Two boundaries of `𝔅(Σ)` are known to overlap at a meet outside `𝔅(Σ)`. Item 4 makes the
   meet of a known overlap one of the pair, a registered meet or the one maximal common
-  sub-boundary, a declared boundary other than `⊥_B` and so a member of `𝔅(Σ)` (A1, A26): the
-  algebra describes no valid `Σ` (A16). -/
+  sub-boundary, a declared boundary other than `⊥_B` and so a member of `𝔅(Σ)` (reading-top-in-boundary-set and reading-overlap-from-meet-status): the
+  algebra describes no valid `Σ` (reading-invalid-states-rejected). -/
   | meetOutside (b1 b2 m : N)
-  /-- Scoped Cut instances that need an ambiguous meet (A31, A40): every instance over an ambiguous
+  /-- Scoped Cut instances that need an ambiguous meet (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet): every instance over an ambiguous
   pair whose `Live` premises are both true in `Γ(∅)`. -/
   | ambiguousMeet (cuts : List (AmbiguousCut N))
   deriving Repr
@@ -489,8 +489,8 @@ def RecordedTheorem.check (A : BoundaryAlgebra N) (t : RecordedTheorem N) : Opti
     | some d => some (.theoremCoverBoundary d)
     | none => bif t.chained A then none else some (.unchainedTheorem t.b)
 
-/-- Rejects a state that is not a valid `Σ` (A16), has an item that is not closed, or has an item
-that names a boundary not declared in `Σ` (item 14, Universe; A16). A recorded theorem is checked as
+/-- Rejects a state that is not a valid `Σ` (reading-invalid-states-rejected), has an item that is not closed, or has an item
+that names a boundary not declared in `Σ` (item 14, Universe; reading-invalid-states-rejected). A recorded theorem is checked as
 the kernel's `recordTheorem` checks it, and its premises are reached as the proof checker reaches
 them (`RecordedTheorem.check`); its item and the items of its grounds are tracked, and checked with the
 other tracked items. Every cover the provider lists is judged witnessed (`unwitnessedCover`). -/
@@ -540,7 +540,7 @@ def checkPi (σ : State N) (Q : List (Item N)) (U₀ U : List (Item N)) (P : Pro
 boundary not declared in `Σ`, for a known overlap of two boundaries of
 `𝔅(Σ)` at a meet outside it, for a universe `U(Σ, Q)` or a lower stratum `U(Σ, ∅)` that did not
 close within its fuel, or for the Scoped Cut instances over ambiguous pairs whose `Live` premises
-are both true in `Γ(∅)` (item 14, Role; A31, A40); otherwise `pi σ Q` (`evalPi_ok`).
+are both true in `Γ(∅)` (item 14, Role; reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet); otherwise `pi σ Q` (`evalPi_ok`).
 
 Item 14 names three other places that need a meet: the reporting of `OverlapUnknown`, the
 judgment of a registered cover, and a base change. None is part of `Π(Σ)`: the covers stand behind

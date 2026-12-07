@@ -241,7 +241,7 @@ function test_each_item_is_shown_by_its_least_spelling(): void {
 }
 
 function test_the_oracle_takes_items_up_to_the_renaming_of_bound_variables(): void {
-  // A43: the oracle reads items through alphaKey and shows each by its least spelling.
+  // reading-alpha-equivalent-items: the oracle reads items through alphaKey and shows each by its least spelling.
   const fx = forall("x", "D", p("x"));
   const fy = forall("y", "D", p("y"));
   const fz = forall("z", "D", p("z"));

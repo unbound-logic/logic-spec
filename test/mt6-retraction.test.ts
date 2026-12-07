@@ -10,7 +10,7 @@
  * read before and after three transitions: `Retract(gn)`, `Retract` of another observation, and
  * `Withdraw` of an incompatibility when there is one. The oracle's ground program gives the
  * well-founded model and `Π⁺`; the states hold no recorded theorem, so the oracle reads them as the
- * kernel does (A15 of test/oracle/AMBIGUITIES.md), and the kernel is checked against it on every slot.
+ * kernel does (reading-no-theorem-reflection-values of test/oracle/AMBIGUITIES.md), and the kernel is checked against it on every slot.
  *
  * R35, R36 and R37 (Audit Reproductions in docs/design-review.md) are the states that refuted the
  * earlier, unconditional wording of (1) and (2); their tests show that the restated premise fails
@@ -298,7 +298,7 @@ function derivableInRelaxation(state: PiState, boundary: string, polarity: "+" |
  * R35: `(X, P(b))` collides between `+P(b) [wp]` and `-P(b) [wn]`, each with its base observation as
  * its only ground, and `Retract(wn)` leaves it in `Collision`. The premise of (2) fails: through the
  * tracked universal `∀(x : X ⊓ [~Q(x)]) ~P(x)`, `-P(b)` stays derivable in `Π⁺` after the retraction.
- * The oracle omits recorded theorems (A15), so `+(P(b) → Q(b))` stands for the theorem `+Q(b)`
+ * The oracle omits recorded theorems (reading-no-theorem-reflection-values), so `+(P(b) → Q(b))` stands for the theorem `+Q(b)`
  * grounded on `+P(b)`; the kernel reads that state as it reads R35.
  */
 function test_mt6_r35_premise_fails_through_a_tracked_universal(): void {
@@ -380,7 +380,7 @@ function test_mt6_r36_premise_fails_for_a_symmetric_incompatibility(): void {
  * excludes `A`. Restated (1) holds: `-A` is derivable in `Π⁺` before the retraction, from `+C`, and
  * the slot is not `Open` because `-A` is derivable in `Π⁺` after it, the exception (1) names. The
  * theorem only adds rules, so `Π⁺` before it derives at least what it derives without the theorem,
- * which is the state the oracle reads (A15).
+ * which is the state the oracle reads (reading-no-theorem-reflection-values).
  */
 function test_mt6_r37_a_retraction_reveals_an_exclusion_the_relaxation_derives(): void {
   const A = atom("A");

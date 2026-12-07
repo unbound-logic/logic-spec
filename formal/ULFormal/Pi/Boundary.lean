@@ -5,11 +5,11 @@ import ULFormal.Pi.Item
 
 `Π(Σ)` reads the boundaries of `Σ` only through the questions below (`formal-lean-sealing`, rule
 (iv)), and the clean-room oracle reads the same facts from the boundary system rather than
-re-deriving them: `𝔅(Σ)`, which includes `⊤_B` (A1); refinement `⊑`, reflexive (A18) and including
-the inferred refinement below a registered meet (A39); the three-valued overlap of item 4 with the
-meet of a known overlap, or an ambiguous meet (A26, A31); `Dom(D)`, with `Dom(⊤_B)` the union of the
-declared domains (A25, A42); the native relations of a boundary (A7); the witnessed covers of
-item 5, whose closure and validity (A33–A37) stay behind the interface; and item 5's judgment of
+re-deriving them: `𝔅(Σ)`, which includes `⊤_B` (reading-top-in-boundary-set); refinement `⊑`, reflexive (reading-obstruction-includes-self) and including
+the inferred refinement below a registered meet (reading-meet-is-greatest-lower-bound); the three-valued overlap of item 4 with the
+meet of a known overlap, or an ambiguous meet (reading-overlap-from-meet-status and reading-ambiguous-meet-error); `Dom(D)`, with `Dom(⊤_B)` the union of the
+declared domains (reading-domain-from-boundary-system and reading-top-domain-and-closures); the native relations of a boundary (reading-congruence-relational-atoms); the witnessed covers of
+item 5, whose closure and validity (reading-registered-cover-judgement, reading-cover-revision-obligation, reading-ambiguous-meet-stops-covers, reading-minimal-witnessed-covers and reading-invalid-derived-cover) stay behind the interface; and item 5's judgment of
 whether a given family of cells is a witnessed cover of a boundary, which a recorded theorem's
 side condition asks of the covers its derivation used (the kernel's `isWitnessedCover`); and the
 kind of a handle in a boundary, which only the admission check of `RefineBoundary` reads
@@ -35,19 +35,19 @@ inductive MeetStatus (N : Type) where
 
 /-- What `Π(Σ)` asks of the boundary system of `Σ`. -/
 structure BoundaryAlgebra (N : Type) where
-  /-- `𝔅(Σ)`: the non-empty boundaries declared in `Σ`, `⊤_B` included (A1). -/
+  /-- `𝔅(Σ)`: the non-empty boundaries declared in `Σ`, `⊤_B` included (reading-top-in-boundary-set). -/
   bounds : List N
   /-- `⊥_B`. -/
   bot : N
-  /-- Whether a name is a boundary declared in `Σ`, empty or not (A16). -/
+  /-- Whether a name is a boundary declared in `Σ`, empty or not (reading-invalid-states-rejected). -/
   declared : N → Bool
-  /-- `refines b' b` is `b' ⊑ b`; reflexive (A18). -/
+  /-- `refines b' b` is `b' ⊑ b`; reflexive (reading-obstruction-includes-self). -/
   refines : N → N → Bool
-  /-- The overlap of two boundaries (A26). -/
+  /-- The overlap of two boundaries (reading-overlap-from-meet-status). -/
   meet : N → N → MeetStatus N
-  /-- `Dom(D)` (A25, A42). -/
+  /-- `Dom(D)` (reading-domain-from-boundary-system and reading-top-domain-and-closures). -/
   handles : N → List N
-  /-- `native d rel`: the relation `rel` is native to `d` (A7). -/
+  /-- `native d rel`: the relation `rel` is native to `d` (reading-congruence-relational-atoms). -/
   native : N → N → Bool
   /-- The witnessed covers of a boundary (item 5), each a list of cells. -/
   covers : N → List (List N)
@@ -66,12 +66,12 @@ def BoundaryAlgebra.subs (A : BoundaryAlgebra N) (b : N) : List N :=
   A.bounds.filter fun b' => A.refines b' b
 
 /-- The handles of the boundaries of `𝔅(Σ)`, by which congruence rewrites replace a position
-(A5). -/
+(reading-universe-congruence-rewrites). -/
 def BoundaryAlgebra.allHandles (A : BoundaryAlgebra N) : List N :=
   dedupB (A.bounds.flatMap A.handles)
 
 /-- The witnessed covers of `b` that contain no smaller witnessed cover of `b`, with the identity
-cover `{b}` among the witnessed covers (A10, A36): the covers whose rule instances `Π(Σ)` holds. -/
+cover `{b}` among the witnessed covers (reading-witnessed-covers and reading-minimal-witnessed-covers): the covers whose rule instances `Π(Σ)` holds. -/
 def BoundaryAlgebra.minimalCovers (A : BoundaryAlgebra N) (b : N) : List (List N) :=
   let all := bif memB [b] (A.covers b) then A.covers b else [b] :: A.covers b
   all.filter fun cells =>

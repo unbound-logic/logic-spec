@@ -18,7 +18,7 @@ state `σ` and query list `Q`.
   twin (`piOn_record_of_live`), the structural `rec(B, -, ⊥)` is true, so `coll(B, ⊥)` and
   `obs(B, ⊥)` are true, and every rule for `live(B, +, ⊥)` has the literal `not obs(B, ⊥)`. The
   theorem holds for every state; it does not need base admissibility (`⊥ ∉ G⁺`), only that `⊑` is
-  reflexive on `𝔅(Σ)` (A18), which `BoundaryAlgebra` does not state and the theorem takes as a
+  reflexive on `𝔅(Σ)` (reading-obstruction-includes-self), which `BoundaryAlgebra` does not state and the theorem takes as a
   hypothesis. `pi_live_no_opposite` is the general form: a true `live(B, p, A)` has no true opposite
   record `rec(B, p̄, A)`.
 
@@ -159,7 +159,7 @@ theorem pi_live_no_opposite {σ : State N} {Q : List (Item N)} {M : Interp (PiAt
 
 /-- **MT-3 (2), non-witnessing of `⊥`**, for every stratified program: `live(B, +, ⊥)` is never true
 in the well-founded model, whichever rule would produce it. The one hypothesis is that `⊑` is
-reflexive on `𝔅(Σ)` (A18). -/
+reflexive on `𝔅(Σ)` (reading-obstruction-includes-self). -/
 theorem piOn₂_mt3_bot_not_live {σ : State N} {U₀ U : List (Item N)} {M : Interp (PiAtom N)}
     (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (piOn₂ σ U₀ U) M) (b : N) :
     ¬ M.tru (.live b .pos .bot) := by
@@ -181,7 +181,7 @@ theorem piOn₂_mt3_bot_not_live {σ : State N} {U₀ U : List (Item N)} {M : In
 /-- **MT-3 (2) for `Π(Σ)`, non-witnessing of `⊥`.** No boundary holds a `Live` positive witness of
 `⊥`: `live(B, +, ⊥)` is never true in the well-founded model, whichever rule would produce it. Every
 state is covered, base admissibility (`⊥ ∉ G⁺`) included or not; the one hypothesis is that `⊑` is
-reflexive on `𝔅(Σ)` (A18). -/
+reflexive on `𝔅(Σ)` (reading-obstruction-includes-self). -/
 theorem pi_mt3_bot_not_live {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hrefl : ∀ b ∈ σ.alg.bounds, σ.alg.refines b b = true) (hM : IsWFM (pi σ Q) M) (b : N) :
     ¬ M.tru (.live b .pos .bot) :=

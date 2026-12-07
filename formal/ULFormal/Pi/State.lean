@@ -6,10 +6,10 @@ import ULFormal.Pi.Boundary
 The parts of `Σ` that `Π(Σ)` reads besides its boundaries, as the clean-room oracle's state
 description holds them (`test/oracle/pi-sigma.ts`, `PiState`): the base observations in force, the
 incompatibilities and structural collapses in force, the domains whose closure is in force (taken
-as valid for the current `Dom(D)`, A14, A42), and the items of past transitions no longer in force,
-such as retracted observations and withdrawn constraints (A23, A38); and the recorded theorems of
+as valid for the current `Dom(D)`, reading-closures-currently-valid and reading-top-domain-and-closures), and the items of past transitions no longer in force,
+such as retracted observations and withdrawn constraints (reading-past-transition-items and reading-withdrawn-constraints); and the recorded theorems of
 item 14's Theorem row as the kernel holds them (`src/engine.ts`, `RecordedTheorem`), and the
-values of its stage-indexed reflections, both of which the oracle does not model (A15). It also
+values of its stage-indexed reflections, both of which the oracle does not model (reading-no-theorem-reflection-values). It also
 keeps the admitted refinements (`RecordedRefinement` in the kernel), which `Π(Σ)` does not read
 and against which later evidence records revision obligations (item 7, M1(iv)).
 -/
@@ -82,10 +82,10 @@ structure State (N : Type) where
   observations : List (Observation N)
   incompatibilities : List (Incompatibility N)
   collapses : List (Collapse N)
-  /-- The domains `D` with `CloseDomain(D)` in `C_B` (A14, A42). -/
+  /-- The domains `D` with `CloseDomain(D)` in `C_B` (reading-closures-currently-valid and reading-top-domain-and-closures). -/
   closed : List N
   /-- The items that past transitions track besides those in force: the items of retracted
-  observations and withdrawn constraints (A23, A38), and the universal and the criterion instances
+  observations and withdrawn constraints (reading-past-transition-items and reading-withdrawn-constraints), and the universal and the criterion instances
   of an admitted refinement (`State.refine`). -/
   history : List (Item N)
   /-- The recorded theorems of item 14's Theorem row, in force or not. -/
@@ -109,8 +109,8 @@ transition's once it is retracted. -/
 def RecordedTheorem.items (t : RecordedTheorem N) : List (Item N) := t.item :: t.grounds.map (·.item)
 
 /-- The items tracked by `Σ` (item 14, Universe): the item of every observation, both sides of
-every incompatibility, `A` and `A → ⊥` of every collapse (A2), the items of past transitions
-(A23, A38), `⊥` (A22), and the items of every recorded theorem. -/
+every incompatibility, `A` and `A → ⊥` of every collapse (reading-tracked-items), the items of past transitions
+(reading-past-transition-items and reading-withdrawn-constraints), `⊥` (reading-bottom-always-tracked), and the items of every recorded theorem. -/
 def State.tracked (σ : State N) : List (Item N) :=
   σ.observations.map (·.item) ++
     σ.incompatibilities.flatMap (fun c => [c.left, c.right]) ++

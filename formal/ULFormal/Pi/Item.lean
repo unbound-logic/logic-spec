@@ -57,7 +57,7 @@ inductive Judgment (N : Type) where
   | status (s : N)
   deriving DecidableEq, Repr
 
-/-- An item of G3. `refl` and `ref` take part in `Π(Σ)` only as whole items (A4, A15); the target
+/-- An item of G3. `refl` and `ref` take part in `Π(Σ)` only as whole items (reading-direct-sub-items and reading-no-theorem-reflection-values); the target
 of a reflection is kept so that a quantifier instance reaches the handles inside it. -/
 inductive Item (N : Type) where
   /-- A relational atom `R(r₁: t₁, …)`, nullary when it has no roles. -/
@@ -190,14 +190,14 @@ section Rewrites
 variable [DecidableEq N]
 
 /-- Every role list obtained by putting a handle of `H` at one position (item 14, Universe: the
-congruence rewrites of a relational atom, A5). -/
+congruence rewrites of a relational atom, reading-universe-congruence-rewrites). -/
 def positionRewrites (H : List N) : List (N × Term N) → List (List (N × Term N))
   | [] => []
   | x :: rest =>
     H.map (fun u => (x.1, .fvar u) :: rest) ++ (positionRewrites H rest).map (x :: ·)
 
 /-- Every role list obtained by replacing one occurrence of `t` with `u` (item 14, Congruence:
-"`R'` replaces one occurrence of `t` in `R` by `u`", A6). -/
+"`R'` replaces one occurrence of `t` in `R` by `u`", reading-congruence-rule-rewrite). -/
 def oneReplacements (t u : Term N) : List (N × Term N) → List (List (N × Term N))
   | [] => []
   | x :: rest =>

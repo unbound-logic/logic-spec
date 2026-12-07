@@ -25,7 +25,7 @@
  * the names of their bound variables are one Lean item (`audit-alpha-equivalent-items`); each
  * oracle row is matched to the Lean item of its α-class, under a key that sorts every atom's roles
  * itself and so does not depend on how either side orders them. The oracle and the kernel identify
- * α-equivalent items (A43), so a class has one row, named by one of its members. The states of
+ * α-equivalent items (reading-alpha-equivalent-items), so a class has one row, named by one of its members. The states of
  * ALPHA_SUITE name two members of one α-class, and the script fails unless some compared state
  * does.
  *
@@ -42,9 +42,9 @@
  * must report the error `itemBoundary` for it, naming the same boundary.
  *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the
- * kernel's boundary system: 𝔅(Σ) (A1), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
- * or ambiguous (A26, A31), Dom of every declared boundary (A25, A42), the native relations of the
- * relations the items name (A7), and the witnessed covers. The covers are the oracle's ⊆-minimal
+ * kernel's boundary system: 𝔅(Σ) (reading-top-in-boundary-set), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
+ * or ambiguous (reading-overlap-from-meet-status and reading-ambiguous-meet-error), Dom of every declared boundary (reading-domain-from-boundary-system and reading-top-domain-and-closures), the native relations of the
+ * relations the items name (reading-congruence-relational-atoms), and the witnessed covers. The covers are the oracle's ⊆-minimal
  * witnessed covers (PiModel.witnessedCovers): judging covers, and the meets that judgment and base
  * changes need, stay behind the interface (formal-lean-sealing). Where the oracle stops at an
  * ambiguous meet before it reports its covers, the kernel's witnessed covers stand in; on every
@@ -52,7 +52,7 @@
  * witnessed, as the kernel gives it (`isWitnessedCover`); `evalPi` refuses a cover not judged witnessed
  * (`unwitnessedCover`), the condition the Lean MT-4 (3) takes as `CoversWitnessed`.
  *
- * A state that needs an ambiguous meet is an error in the kernel and the oracle (A31). By where the
+ * A state that needs an ambiguous meet is an error in the kernel and the oracle (reading-ambiguous-meet-error). By where the
  * oracle meets it:
  *
  * - a Scoped Cut instance: Lean must report the same error, naming the same pair among the Scoped
@@ -67,7 +67,7 @@
  * compared, no undefined atom, fewer than half of the undetermined suite's compared states with an
  * undefined atom, or no ambiguous Scoped Cut matched.
  *
- * The states of these suites hold no recorded theorem, as the oracle reads none (A15). The theorem
+ * The states of these suites hold no recorded theorem, as the oracle reads none (reading-no-theorem-reflection-values). The theorem
  * suite compares Lean with the kernel alone on states that hold them (test/random-derivations.ts):
  * random base observations on boundaries whose overlaps are all known, derivations built from every
  * rule kind of UL-Core and admitted by the proof checker (`admitVerifiedDerivation`), and then
@@ -396,7 +396,7 @@ function stateItems(state: RandomState): Item[] {
   ];
 }
 
-/** The overlap of a pair as the kernel reports it, an ambiguous meet included (A26, A31). */
+/** The overlap of a pair as the kernel reports it, an ambiguous meet included (reading-overlap-from-meet-status and reading-ambiguous-meet-error). */
 function meetOf(bs: BoundarySystem, b1: string, b2: string): Record<string, string> {
   try {
     const status = bs.meetStatus(b1, b2);

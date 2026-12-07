@@ -15,7 +15,7 @@ Small inquiry states, evaluated by `decide` as in `ULFormal.Pi.Examples`, each o
   `+(P ∨ C)` on `3`, where neither is recorded either (`nonvacuous_base_change`).
 * `glued`, over `coveredPair` of `ULFormal.Pi.ExamplesMT9b`: `+P` on cell `1`, `+C` on cell `2`,
   and `+(P → E)` and `+(C → E)` on `⊤_B`, with `P ∨ C` among the items of past transitions (a
-  retracted observation, A23), so that `P ∨ C` lies in `U(Σ, ∅)` with `E`. `∨E` makes `E` `Live` on
+  retracted observation, reading-past-transition-items), so that `P ∨ C` lies in `U(Σ, ∅)` with `E`. `∨E` makes `E` `Live` on
   `⊤_B` and on both cells (`nonvacuous_or_elim`), and Cover-Gluing over the cells fires
   (`nonvacuous_gluing`). Without that item, `P ∨ C` is only queried, the `∨E` instance on `⊤_B`
   is not in the stratified program, and `E` is still `Live` there through Scoped Cut on the cells

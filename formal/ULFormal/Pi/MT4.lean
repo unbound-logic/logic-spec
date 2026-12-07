@@ -11,7 +11,7 @@ import ULFormal.Pi.Members
 they use as hypotheses, each stated over `𝔅(Σ)` so that a concrete algebra can be checked to meet
 it by evaluation:
 
-* `ReflOn`: `⊑` is reflexive on `𝔅(Σ)` (A18);
+* `ReflOn`: `⊑` is reflexive on `𝔅(Σ)` (reading-obstruction-includes-self);
 * `TransOn`: `⊑` is transitive on `𝔅(Σ)`;
 * `MeetBelow`: the meet of two boundaries of `𝔅(Σ)` known to overlap refines both (item 4);
 * `DisjointBelow`: no boundary of `𝔅(Σ)` refines two disjoint boundaries of `𝔅(Σ)` (item 4);
@@ -70,7 +70,7 @@ variable {N : Type} [DecidableEq N]
 
 namespace BoundaryAlgebra
 
-/-- `⊑` is reflexive on `𝔅(Σ)` (A18). -/
+/-- `⊑` is reflexive on `𝔅(Σ)` (reading-obstruction-includes-self). -/
 def ReflOn (A : BoundaryAlgebra N) : Prop := ∀ b ∈ A.bounds, A.refines b b = true
 
 /-- `⊑` is transitive on `𝔅(Σ)`. -/
@@ -333,7 +333,7 @@ end Disjoint
 /-! ## Part 3 -/
 
 /-- `bn` has no sub-boundary in `𝔅(Σ)` at or below `b₂`. `𝔅(Σ)` holds the non-empty boundaries
-(A1), so `⊥_B` does not make the condition empty. -/
+(reading-top-in-boundary-set), so `⊥_B` does not make the condition empty. -/
 def BoundaryAlgebra.Clear (A : BoundaryAlgebra N) (b₂ bn : N) : Prop :=
   ∀ c ∈ A.bounds, A.refines c bn = true → A.refines c b₂ = true → False
 
