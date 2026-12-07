@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this specification, please cite it using the metadata from this file."
+title: "logic-spec: the UL-Core specification"
+abstract: "Living specification of UL-Core, an inquiry-driven logic system: the normative spec, its metatheory proved in Lean 4, a reference TypeScript kernel and a clean-room oracle."
+authors:
+  - family-names: Hsu
+    given-names: Ching-Chih
+    orcid: "https://orcid.org/0009-0006-2183-5834"
+repository-code: "https://github.com/unbound-logic/logic-spec"
+keywords:
+  - formal-specification
+  - formal-verification
+  - intuitionistic-logic
+  - lean4
+  - logic
+  - well-founded-semantics
