@@ -89,6 +89,13 @@ env:
   # four vCPUs, and each mutant's tests run one file at a time (scripts/mutation/run-tests.mjs).
   CONCURRENCY: 4
 
+# Each step that runs tests turns core dumps off first, with `ulimit -c 0`, a limit that every
+# process it starts inherits: Stryker, its command runner, run-tests and each test file's process.
+# An abort, such as V8's on a full heap (scripts/mutation/run-tests.mjs), would otherwise dump the
+# whole process, over a GiB at the heap cap, into its working directory, Stryker's sandbox, or to
+# the system's crash handler, which is told the limit and which on GitHub's runners took about six
+# seconds a stop (verify run 47843239841). scripts/mutation/bounds.test.mjs holds each such step
+# to it.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -117,8 +124,9 @@ jobs:
         # slowest file and test with four at once are set against the floors of the bounds that fail
         # a file or a test that runs too long (scripts/mutation/run-tests.mjs), with a warning when
         # either has less than twice its time to spare; above the floors, each shard's bounds follow
-        # its own dry run.
+        # its own dry run. Core dumps are off, as the note before the jobs says.
         run: |
+          ulimit -c 0
           node scripts/mutation/run-tests.mjs --times="$RUNNER_TEMP/times.txt"
           start=$(date +%s%N)
           pids=()
@@ -155,8 +163,10 @@ jobs:
         # shard does before its first mutant, and runs no mutant. It runs whatever the scope holds,
         # so a change that leaves Stryker unable to start, such as a dependency update, fails the
         # run of its own pull request rather than that of the next pull request that changes src/.
-        # The tests passed without Stryker above, so a failure here is Stryker's own.
+        # The tests passed without Stryker above, so a failure here is Stryker's own. Core dumps are
+        # off, as the note before the jobs says.
         run: |
+          ulimit -c 0
           start=$(date +%s)
           if npx stryker run --dryRunOnly --concurrency "$CONCURRENCY"; then
             echo "stryker=started" >> "$GITHUB_OUTPUT"
@@ -220,8 +230,10 @@ jobs:
         # within them and was dealt to other shards (scripts/mutation/shard-ignorer.mjs). The test
         # command records each file's time in Stryker's dry run and bounds each file of a mutant run
         # by it, under a deadline that falls before Stryker's timeout, which is given the settings
-        # the deadline assumes (scripts/mutation/run-tests.mjs --limits).
+        # the deadline assumes (scripts/mutation/run-tests.mjs --limits). Core dumps are off, as the
+        # note before the jobs says.
         run: |
+          ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           export MUTATION_SHARD_FILE="$RUNNER_TEMP/plan/shard-$SHARD.json"
           export MUTATION_DRY_RUN_FILE="$RUNNER_TEMP/dry-run.json"
@@ -242,8 +254,10 @@ jobs:
         # own dry run setting each file's bound; named mutants go first, at most 64 a shard
         # (scripts/mutation/confirm.mjs). The report takes their outcomes from this run. The plan's
         # rerun scale is refused unless it is a number, so that a missing one never runs the rerun at
-        # scale 1, the scale run-tests takes when none is given.
+        # scale 1, the scale run-tests takes when none is given. Core dumps are off, as the note
+        # before the jobs says.
         run: |
+          ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           case "$CONFIRM_SCALE" in ''|*[!0-9.]*) echo "::error::the plan gave no rerun scale that is a number: '$CONFIRM_SCALE'"; exit 1 ;; esac
           confirm="$RUNNER_TEMP/confirm"

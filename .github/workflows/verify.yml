@@ -36,7 +36,12 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm run verify
+      # Core dumps are off for every process the checks start: the tests of the mutation test command
+      # make test files abort, and on GitHub's runners each core dump took about six seconds
+      # (.github/workflows/mutation.yml, the note before its jobs).
+      - run: |
+          ulimit -c 0
+          npm run verify
       # A v* tag also needs every open ledger row that targets it or an earlier release closed
       # (governance-release-blockers in docs/design-review.md), so a blocker turns the tag's run red.
       - if: startsWith(github.ref, 'refs/tags/v')

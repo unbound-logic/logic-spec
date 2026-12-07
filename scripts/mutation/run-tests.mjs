@@ -233,6 +233,9 @@ function main() {
   delete env.NODE_TEST_CONTEXT;
   const reporter = new URL("./stop-reporter.mjs", import.meta.url).href;
   const heapReporter = new URL("./heap-reporter.mjs", import.meta.url).href;
+  // Each file's process inherits this process's core dump limit, which every workflow step that runs
+  // tests sets to 0 first (.github/workflows/mutation.yml says why), so an abort, such as V8's on a
+  // full heap, writes no core dump there.
   // Stryker runs its mutants at once in one sandbox, so each run keeps its records apart.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-stop-"));
   // The dry run that records: it bounds the files at a scale of at least 4 and measures their heap.
