@@ -18,7 +18,9 @@
 // and 30 s a file and timeoutFactor read from stryker.config.json. A command deadline, Stryker's
 // timeout for that dry run less 5 s, caps every file, so that a loop stops here, never at Stryker's
 // own timeout (lib.mjs, "time bounds"). A mutant run without a record, as by hand, takes the floors.
-// A mutant run whose record is missing or does not match the test files is refused, as below.
+// A mutant run whose record is missing or does not match the test files is refused, as below. When
+// MUTATION_RATIO_FILE names a file too, each mutant run appends how close it came to its bounds, the
+// shard's margins, which the report tabulates (lib.mjs, "margins").
 //
 // A stop on a bound shows only that time ran out, which a slow runner gives a mutant that no test
 // catches as readily as a loop does. So the command says why it stopped: a reporter beside `spec`
@@ -56,9 +58,11 @@ import {
   commandDeadline,
   fileBounds,
   formatDryRun,
+  formatRatio,
   formatStopVerdict,
   parseBoundScale,
   parseDryRun,
+  RATIO_FILE_ENV,
   parseRecords,
   readTimeouts,
   removeQuietly,
@@ -144,6 +148,18 @@ function main() {
   }
   const deadline = dry === undefined ? Infinity : commandDeadline(stryker, dry.total);
   const measured = new Map();
+  const passed = new Map();
+  // A mutant run with a record appends how close it came to its bounds; a failed append warns, and
+  // changes neither the verdict nor the exit.
+  const ratioFile = process.env[RATIO_FILE_ENV] || undefined;
+  const note = () => {
+    if (!ratioFile || dry === undefined) return;
+    try {
+      fs.appendFileSync(ratioFile, formatRatio(passed, dry, since(start)));
+    } catch (error) {
+      console.error(`warning: could not append to the ratio record ${ratioFile}: ${error.message}`);
+    }
+  };
 
   const times = process.argv.find((a) => a.startsWith("--times="))?.slice("--times=".length);
   if (times) fs.writeFileSync(times, "");
@@ -161,6 +177,7 @@ function main() {
     if (left < MIN_START_MS) {
       // Too little time is left to start the file: the deadline stops it unstarted.
       removeQuietly(dir);
+      note();
       console.error(`✖ ${file} not started: ${Math.max(left, 0)} ms were left before the command's deadline`);
       process.stdout.write(`\n${formatStopVerdict(classifyStop([], { killed: true, file }))}\n`);
       process.exitCode = 1;
@@ -179,24 +196,30 @@ function main() {
     if (result.error && !killed) {
       // The file never ran, so nothing stopped it: no verdict.
       removeQuietly(dir);
+      note();
       console.error(`run-tests: ${file} could not run: ${result.error.message}`);
       process.exitCode = 1;
       return;
     }
-    if (!killed && result.status === 0) continue;
+    if (!killed && result.status === 0) {
+      passed.set(file, took);
+      continue;
+    }
     if (killed) console.error(`✖ ${file} stopped after ${fileMs / 1000} s${fileMs < bounds.fileMs ? ", at the command's deadline" : ""}: a test did not return`);
     const stop = classifyStop(readRecords(records), { killed, file });
     removeQuietly(dir);
+    note();
     process.stdout.write(`\n${formatStopVerdict(stop)}\n`);
     process.exitCode = 1;
     return;
   }
   removeQuietly(dir);
+  note();
   if (recordFile && !mutant) {
     // The dry run passed: its record, written whole or not at all, bounds the mutant runs.
     try {
       const partial = `${recordFile}.${process.pid}.tmp`;
-      fs.writeFileSync(partial, formatDryRun(measured, Math.round(since(start))));
+      fs.writeFileSync(partial, formatDryRun(measured, Math.round(since(start)), { factor: timeouts.factor, scale }));
       fs.renameSync(partial, recordFile);
     } catch (error) {
       return refuse(`the dry run passed, but its record ${recordFile} could not be written: ${error.message}`);
