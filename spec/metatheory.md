@@ -1,13 +1,13 @@
 ---
 title: UL-Core Formal Metatheory & Open Proof-Theoretic Boundaries
-version: 1.0.0
+version: 1.0.1
 status: active
 date: 2026-12-07
 ---
 
 # Formal Metatheory & Open Proof-Theoretic Boundaries (`UL-Core`)
 
-This document formalizes the metatheoretic invariants of [core.md](core.md) (`v1.0.0`) and [worked-examples.md](worked-examples.md), and labels each result on the claim status ladder of [AGENTS.md](../AGENTS.md) §2 item 5: a `Tested` result is exercised by bound tests but not proved, a `Decided` result is ratified but not yet met by the reference kernel, and an `Exploratory` result is open.
+This document formalizes the metatheoretic invariants of [core.md](core.md) (`v1.0.1`) and [worked-examples.md](worked-examples.md), and labels each result on the claim status ladder of [AGENTS.md](../AGENTS.md) §2 item 5: a `Tested` result is exercised by bound tests but not proved, a `Decided` result is ratified but not yet met by the reference kernel, and an `Exploratory` result is open.
 
 MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, the same day, approved its revision for the closure conditions of [`audit-universal-existential-import`](../docs/design-review.md#audit-universal-existential-import). MT-1 is `Proved` by Lean theorems that the maintainer reviewed on 2026-11-29, MT-3, MT-4, MT-5 and MT-9b by Lean theorems reviewed on 2026-11-30, MT-6 by Lean theorems reviewed on 2026-12-05, MT-8b by Lean theorems reviewed on 2026-12-06, MT-7 by Lean theorems reviewed on 2026-12-06, MT-2 by Lean theorems reviewed on 2026-12-06, and MT-8a by Lean theorems reviewed on 2026-12-06, under the rule of [`formal-lean-sealing`](../docs/design-review.md#formal-lean-sealing) (*Claim labels*). Every result is therefore `Proved`; a proof sketch that a result keeps beside its `Proof:` explains the proof and is not part of it.
 
