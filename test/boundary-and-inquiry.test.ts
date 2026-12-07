@@ -34,7 +34,7 @@ function test_registered_meet_is_the_greatest_lower_bound(): void {
 
   // A boundary defined below both members of a pair lies below their registered meet, so Bpp
   // cannot be declared disjoint from M, and the base change {M} ▷ Bp of the valid cover
-  // {C1, C2} ▷ B stays valid (clean-room oracle reading A39).
+  // {C1, C2} ▷ B stays valid (clean-room oracle reading reading-meet-is-greatest-lower-bound).
   const b = new BoundarySystem();
   b.defineBoundary("B");
   b.defineBoundary("C1", { parents: ["B"] });

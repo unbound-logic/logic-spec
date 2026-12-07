@@ -91,7 +91,7 @@ function revisionKeys(model: PiModel): string[] {
   return model.revisionObligations.map((r) => `${r.boundary} ${itemKey(r.item)}`).sort();
 }
 
-/** The OverlapUnknown obligations in the model's own order (A28). */
+/** The OverlapUnknown obligations in the model's own order (reading-overlap-unknown-shape). */
 function overlapKeys(model: PiModel): string[] {
   return model.overlapObligations.map((o) => `${o.left} ${o.right} ${itemKey(o.item)}`);
 }
@@ -117,7 +117,7 @@ function test_oracle_single_observation(): void {
   const m = evaluatePi({ boundaries: bs, observations: [{ boundary: "B", polarity: "+", item: P }] });
 
   assert.deepEqual(m.boundaries, [TOP_BOUNDARY, "B"]);
-  // ⊥ is always tracked (A22).
+  // ⊥ is always tracked (reading-bottom-always-tracked).
   assert.deepEqual(m.universe.map(itemKey).sort(), [itemKey(P), itemKey(bottom())].sort());
   expectRow(m, "B", P, { ...GROUNDED_LIVE, obs: "false" });
   // Heredity runs downward only, so the broader ⊤_B holds no record.
@@ -605,7 +605,7 @@ function test_oracle_structural_collapse(): void {
 test("test_oracle_structural_collapse", test_oracle_structural_collapse);
 
 function test_oracle_nested_polarity_flips_belong_to_universe(): void {
-  // A3 as amended by item 14: a flip belongs to U(Σ, Q) whenever it arises as a sub-item or a
+  // reading-polarity-flips-in-universe as amended by item 14: a flip belongs to U(Σ, Q) whenever it arises as a sub-item or a
   // quantifier instance; U(Σ, Q) is only not closed under prefixing `~`.
   const singleBoundary = (): BoundarySystem => {
     const system = new BoundarySystem();
@@ -692,7 +692,7 @@ test(
 );
 
 function test_oracle_congruence_rewrites_one_occurrence_at_a_time(): void {
-  // A6 as amended by item 14: from R(a, a) and a ≈_D b, congruence rewrites one occurrence,
+  // reading-congruence-rule-rewrite as amended by item 14: from R(a, a) and a ≈_D b, congruence rewrites one occurrence,
   // giving R(a, b) and R(b, a); rewriting again gives R(b, b).
   const bs = new BoundarySystem();
   bs.defineBoundary("D", { handles: [handle("a"), handle("b")], nativeRelations: ["R"] });
@@ -720,7 +720,7 @@ test(
 );
 
 function test_oracle_vacuous_grounding_requires_non_bottom_domain(): void {
-  // A13 as amended by item 14: ∀ generic and the ∃ exclusion need CloseDomain(D) and D ≠ ⊥_B.
+  // reading-forall-generic-empty-domains as amended by item 14: ∀ generic and the ∃ exclusion need CloseDomain(D) and D ≠ ⊥_B.
   const bs = new BoundarySystem();
   bs.defineBoundary("E0", { handles: [] });
   const emptyUniversal = forall("x", "E0", unary("P", "x"));
@@ -749,7 +749,7 @@ test(
 );
 
 function test_oracle_retracted_observation_keeps_its_item(): void {
-  // A23: the observation +(P ∧ R) on B was retracted; its item is passed as a history item.
+  // reading-past-transition-items: the observation +(P ∧ R) on B was retracted; its item is passed as a history item.
   // It stays tracked, so it and its sub-items belong to U(Σ, Q), but it supplies no record.
   const R = atom("R");
   const retracted = and(P, R);
@@ -792,7 +792,7 @@ function test_oracle_retracted_observation_keeps_its_item(): void {
 test("test_oracle_retracted_observation_keeps_its_item", test_oracle_retracted_observation_keeps_its_item);
 
 function test_oracle_bottom_is_always_tracked(): void {
-  // A22: ⊥ belongs to U(Σ, Q) in every state, with its structural exclusion on every boundary.
+  // reading-bottom-always-tracked: ⊥ belongs to U(Σ, Q) in every state, with its structural exclusion on every boundary.
   const bs = new BoundarySystem();
   bs.defineBoundary("B");
   const m = evaluatePi({ boundaries: bs, observations: [{ boundary: "B", polarity: "+", item: P }] });
@@ -821,7 +821,7 @@ function labAndField(): BoundarySystem {
   return bs;
 }
 
-/** The error of a Scoped Cut instance from Live (Lab, +, A) and Live (Field, +, A → C) over an ambiguous pair (A40). */
+/** The error of a Scoped Cut instance from Live (Lab, +, A) and Live (Field, +, A → C) over an ambiguous pair (reading-cut-needs-ambiguous-meet). */
 const AMBIGUOUS_LAB_FIELD_CUT =
   /Scoped Cut from Live \(Lab, \+, A\(\)\) and Live \(Field, \+, \(A\(\) → C\(\)\)\) needs the meet of "Lab" and "Field", which is ambiguous/;
 
@@ -862,7 +862,7 @@ test("test_oracle_scoped_cut_needs_known_overlap", test_oracle_scoped_cut_needs_
 function test_oracle_unknown_overlap_records_obligation_without_collision(): void {
   // -P on Lab and +P on Field: no boundary holds both records, so nothing collides, both records
   // stay Live, and the conflict is reported as OverlapUnknown(Lab, Field, P). Lab precedes Field
-  // in 𝔅(Σ), so it is the left boundary although it holds the exclusion (A28).
+  // in 𝔅(Σ), so it is the left boundary although it holds the exclusion (reading-overlap-unknown-shape).
   const m = evaluatePi({
     boundaries: labAndField(),
     observations: [
@@ -955,7 +955,7 @@ test(
 );
 
 function test_oracle_overlap_obligations_follow_present_records(): void {
-  // A29, A30. -P on ⊤_B and +P on Lab, with Lab1 ⊑ Lab declared after Field. Heredity puts -P
+  // reading-overlap-unknown-records and reading-top-overlap-always-known. -P on ⊤_B and +P on Lab, with Lab1 ⊑ Lab declared after Field. Heredity puts -P
   // on every boundary and +P on Lab1, so Lab and Lab1 collide and every record of P is
   // Quarantined. ⊤_B is known to overlap every boundary, so its -P raises no obligation; the
   // unknown pairs (Lab, Field) and (Field, Lab1) each do, through inherited and quarantined
@@ -1015,7 +1015,7 @@ test(
 );
 
 function test_oracle_ambiguous_meet_is_an_error_where_needed(): void {
-  // A11, A31, A40. M1 and M2 are two maximal common sub-boundaries of Lab and Field, so their meet
+  // reading-known-overlaps-are-meets, reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet. M1 and M2 are two maximal common sub-boundaries of Lab and Field, so their meet
   // is ambiguous until a meet is registered.
   const ambiguous = (): BoundarySystem => {
     const bs = labAndField();
@@ -1104,7 +1104,7 @@ function test_oracle_ambiguous_meet_is_an_error_where_needed(): void {
   // Registering the meet removes the ambiguity: the conflict collides on M, M1 and M2, and the
   // known overlap of Lab and Field raises no obligation. The registered meet is the greatest lower
   // bound (item 4 as amended in b5d5c5c), so M1 and M2 refine M: M1–M and M2–M are known
-  // overlaps, and only M1 and M2, each holding both records, carry an obligation (A29, A31).
+  // overlaps, and only M1 and M2, each holding both records, carry an obligation (reading-overlap-unknown-records and reading-ambiguous-meet-error).
   const resolvedSystem = ambiguous();
   resolvedSystem.defineBoundary("M", { parents: ["Lab", "Field"] });
   resolvedSystem.defineMeet("Lab", "Field", "M");
@@ -1122,7 +1122,7 @@ test("test_oracle_ambiguous_meet_is_an_error_where_needed", test_oracle_ambiguou
 
 // ---------------------------------------------------------------------------------------------
 // Cover validity, witnessed covers and Withdraw (items 5, 7 and 14 as amended in main commits
-// fde28ec and a7377cf). The oracle judges every registered cover itself (A33–A38).
+// fde28ec and a7377cf). The oracle judges every registered cover itself (reading-registered-cover-judgement, reading-cover-revision-obligation, reading-ambiguous-meet-stops-covers, reading-minimal-witnessed-covers, reading-invalid-derived-cover and reading-withdrawn-constraints).
 
 /** Every witnessed cover of the model as "boundary: {cells}", sorted. */
 function coverKeys(model: PiModel): string[] {
@@ -1229,7 +1229,7 @@ function test_oracle_unverified_cover_witnesses_nothing(): void {
   // of unknown overlap with C2. None is known to overlap a cell and none is disjoint from both,
   // so the cover is unverified and owes an obligation naming the three. Since e869e9b
   // (audit-unverified-cover-authority) it witnesses nothing: no ∨ by cover, no Cover-Gluing and no
-  // derived cover, while the obligation stays (A33, A36).
+  // derived cover, while the obligation stays (reading-registered-cover-judgement and reading-minimal-witnessed-covers).
   const bs = twoCellCover();
   bs.registerCover("B", ["C1", "C2"], "cover-B");
   bs.defineBoundary("B3", { parents: ["B"] });
@@ -1415,7 +1415,7 @@ function expectMixedDisjunctsGlued(m: PiModel): void {
 }
 
 function test_oracle_cover_closure_composes_covers(): void {
-  // A36. {C1, C2} ▷ B and {D1, D2} ▷ C1 are valid, and Transitivity composes them into
+  // reading-minimal-witnessed-covers. {C1, C2} ▷ B and {D1, D2} ▷ C1 are valid, and Transitivity composes them into
   // {D1, D2, C2} ▷ B. Under MIXED_DISJUNCTS only that composite gives B a record of A ∨ C. With
   // every witnessed cover valid, a collision that obstructs C1 for an item also obstructs one of
   // C1's cells for it, so a composite that matters needs the cells' premises (A, C) to differ from
@@ -1445,7 +1445,7 @@ function test_oracle_cover_closure_composes_covers(): void {
 test("test_oracle_cover_closure_composes_covers", test_oracle_cover_closure_composes_covers);
 
 function test_oracle_unverified_cover_derives_nothing(): void {
-  // A37's state. {C1, C2} ▷ B is unverified (X ⊑ B is disjoint from C2 and of unknown overlap
+  // reading-invalid-derived-cover's state. {C1, C2} ▷ B is unverified (X ⊑ B is disjoint from C2 and of unknown overlap
   // with C1) and {D1} ▷ C1 is valid. While an unverified cover witnessed, Transitivity formed
   // {D1, C2} ▷ B, which X refutes, and item 5's rule kept it out of the closure. Since e869e9b the
   // unverified cover seeds nothing, so no composite is formed at all, and B keeps only its
@@ -1495,7 +1495,7 @@ function test_oracle_unverified_cover_derives_nothing(): void {
 test("test_oracle_unverified_cover_derives_nothing", test_oracle_unverified_cover_derives_nothing);
 
 function test_oracle_valid_superset_of_an_unverified_cover_witnesses(): void {
-  // A36. X ⊑ Y ⊑ B, X declared disjoint from C2 and from D1 ⊑ C1. {C1, C2} ▷ B is unverified (Y
+  // reading-minimal-witnessed-covers. X ⊑ Y ⊑ B, X declared disjoint from C2 and from D1 ⊑ C1. {C1, C2} ▷ B is unverified (Y
   // and X leave it unsettled), while {C1, C2, Y} ▷ B, which contains it, is valid: every
   // sub-boundary of B lies below or above a cell. Only the valid cover seeds the closure. It
   // composes with {D1} ▷ C1 into {D1, C2, Y} ▷ B, valid because X ⊑ Y, while the unverified cover
@@ -1543,7 +1543,7 @@ test(
 );
 
 function test_oracle_derived_cover_composes_with_registered_covers(): void {
-  // A36. C1 ⊑ B also lies below H, which {G1, G2} covers (G1, G2 ⊑ H declared disjoint); C1 meets
+  // reading-minimal-witnessed-covers. C1 ⊑ B also lies below H, which {G1, G2} covers (G1, G2 ⊑ H declared disjoint); C1 meets
   // G1 in D1 and G2 in D2. That cover is valid, and its base change to C1 is {D1, D2} ▷ C1.
   // Transitivity then composes the registered {C1, C2} ▷ B with that derived cover into
   // {D1, D2, C2} ▷ B. B is not below H, so only a combination of a cover from the seeds with one
@@ -1583,7 +1583,7 @@ test(
 );
 
 function test_oracle_base_change_through_a_registered_meet(): void {
-  // A39 as ruled. {C1, C2} ▷ B is valid. Bp ⊑ B is disjoint from C2, and its meet with C1 is
+  // reading-meet-is-greatest-lower-bound as ruled. {C1, C2} ▷ B is valid. Bp ⊑ B is disjoint from C2, and its meet with C1 is
   // registered as M; Bpp ⊑ Bp meets C1 in N. A registered meet is the greatest lower bound of its
   // pair (item 4 as amended in b5d5c5c), and N refines both Bp and C1, so N ⊑ M: Bpp and M share
   // N and are known to overlap. The base change {C1 ⊓ Bp} = {M} ▷ Bp is valid and witnessed, and
@@ -1600,7 +1600,7 @@ function test_oracle_base_change_through_a_registered_meet(): void {
     return bs;
   };
   const bs = system();
-  // The oracle reads the inferred refinement through the boundary system's base query (A26).
+  // The oracle reads the inferred refinement through the boundary system's base query (reading-overlap-from-meet-status).
   assert.equal(bs.refines("N", "M"), true);
   // +R on M and -R on Bpp meet on N, which lies below both, instead of facing each other across an
   // unknown overlap: N collides, obstructing M and Bpp, and no pair has an unknown overlap.
@@ -1652,14 +1652,14 @@ function test_oracle_base_change_through_a_registered_meet(): void {
   assert.deepEqual(m.overlapObligations, []);
 
   // At 1fcab3b the registry accepted declaring Bpp disjoint from M, which refuted {M} ▷ Bp; Bpp
-  // and M now share N, so that declaration is refused and the state of the original A39 cannot
+  // and M now share N, so that declaration is refused and the state of the original reading-meet-is-greatest-lower-bound cannot
   // be built.
   assert.throws(() => system().declareDisjoint("Bpp", "M"));
 }
 test("test_oracle_base_change_through_a_registered_meet", test_oracle_base_change_through_a_registered_meet);
 
 function test_oracle_registered_meet_settles_an_ambiguity(): void {
-  // A31, A39, A40. M1 and M2 are two maximal common sub-boundaries of Lab and Field, so their meet
+  // reading-ambiguous-meet-error, reading-meet-is-greatest-lower-bound and reading-cut-needs-ambiguous-meet. M1 and M2 are two maximal common sub-boundaries of Lab and Field, so their meet
   // is ambiguous, and the Scoped Cut instance from Live +A on Lab and Live +(A → C) on Field, which
   // needs it, is an error.
   const bs = labAndField();
@@ -1744,7 +1744,7 @@ function test_oracle_registered_meet_settles_an_ambiguity(): void {
 test("test_oracle_registered_meet_settles_an_ambiguity", test_oracle_registered_meet_settles_an_ambiguity);
 
 function test_oracle_cover_needs_an_ambiguous_meet_only_where_it_decides(): void {
-  // A35. M1 and M2 are two maximal common sub-boundaries of B3 and C1, so their meet is
+  // reading-ambiguous-meet-stops-covers. M1 and M2 are two maximal common sub-boundaries of B3 and C1, so their meet is
   // ambiguous.
   const ambiguous = (): BoundarySystem => {
     const bs = twoCellCover();
@@ -1764,7 +1764,7 @@ function test_oracle_cover_needs_an_ambiguous_meet_only_where_it_decides(): void
   );
 
   // A sub-boundary that refutes the cover makes it invalid whatever B3 is: no error. The
-  // obligation of an invalid cover names only the refuting B4, not the unsettled B5 (A34).
+  // obligation of an invalid cover names only the refuting B4, not the unsettled B5 (reading-cover-revision-obligation).
   const refuted = ambiguous();
   refuted.declareDisjoint("B3", "C2");
   refuted.defineBoundary("B4", { parents: ["B"] });
@@ -1800,7 +1800,7 @@ test(
 );
 
 function test_oracle_withdrawn_constraints_keep_their_items_tracked(): void {
-  // A38. A withdrawn incompatibility or collapse is left out of the state and its items are
+  // reading-withdrawn-constraints. A withdrawn incompatibility or collapse is left out of the state and its items are
   // passed as history items: they stay in U(Σ, Q), but the constraint no longer applies.
   const singleBoundary = (): BoundarySystem => {
     const system = new BoundarySystem();
@@ -1861,8 +1861,8 @@ test(
 );
 
 /**
- * Queries are evaluated above Σ (A44; core.md §5 item 14, Atoms). R32 without its theorem, which
- * the oracle omits (A15): X admits only b and is closed, and +P(b), +(P(b) → Q(b)) and -Q(b) are
+ * Queries are evaluated above Σ (reading-queries-above-sigma; core.md §5 item 14, Atoms). R32 without its theorem, which
+ * the oracle omits (reading-no-theorem-reflection-values): X admits only b and is closed, and +P(b), +(P(b) → Q(b)) and -Q(b) are
  * observed. Querying ∀(x : X ⊓ [~Q(x)]) ~P(x) would close a negative cycle through (X, P(b)): the
  * vacuous branch of ∀ generic needs Live -~Q(b), which +Q(b) from Live +P(b) gives, ∀E needs Live
  * +~Q(b), which that +Q(b) takes away, and flip-elim returns -P(b). No instance concludes over U(Σ, ∅) from
@@ -1903,7 +1903,7 @@ function test_oracle_queries_are_evaluated_above_sigma(): void {
 test("test_oracle_queries_are_evaluated_above_sigma", test_oracle_queries_are_evaluated_above_sigma);
 
 /**
- * A16, as item 14 states it for audit-query-undeclared-boundary-divergence: an evaluation whose
+ * reading-invalid-states-rejected, as item 14 states it for audit-query-undeclared-boundary-divergence: an evaluation whose
  * tracked or queried items name a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, is refused,
  * whether the boundary is the subscript of an ≈, a quantifier domain, the boundary of a reflection
  * or a boundary inside a reflection's judgment or a domain constraint. ⊥_B and ⊤_B are named

@@ -12,7 +12,7 @@ concrete algebra can be checked to meet it by evaluation, and the theorems that 
 hypothesis.
 
 * `MeetIn` (item 4): the meet of two boundaries of `𝔅(Σ)` known to overlap lies in `𝔅(Σ)`: it is a
-  declared boundary other than `⊥_B` (A1, A26), as `evalPi` checks (`PiError.meetOutside`).
+  declared boundary other than `⊥_B` (reading-top-in-boundary-set and reading-overlap-from-meet-status), as `evalPi` checks (`PiError.meetOutside`).
 * `MeetSelf` (item 4): a boundary of `𝔅(Σ)` overlaps itself at itself, `B ⊓ B = B`. With
   `MeetBelow` it gives the reflexivity of `⊑` on `𝔅(Σ)` (`reflOn_of_meetSelf`).
 * `MeetStable` (item 5, Axiom 3, Meet-Stability): if `{Bᵢ} ▷ B`, `B' ⊑ B` and each cell is known to
@@ -46,7 +46,7 @@ def MeetStatus.known : MeetStatus N → Bool
 namespace BoundaryAlgebra
 
 /-- The witnessed covers of `b` that `Π(Σ)` reads: those of the provider, with the identity cover
-`{b}` (A10, A36). `minimalCovers b` keeps the ⊆-minimal ones (`minimalCovers_eq`). -/
+`{b}` (reading-witnessed-covers and reading-minimal-witnessed-covers). `minimalCovers b` keeps the ⊆-minimal ones (`minimalCovers_eq`). -/
 def allCovers (A : BoundaryAlgebra N) (b : N) : List (List N) :=
   bif memB [b] (A.covers b) then A.covers b else [b] :: A.covers b
 
@@ -57,7 +57,7 @@ def baseChange (A : BoundaryAlgebra N) (cells : List N) (b' : N) : List N :=
     | .overlap m => some m
     | _ => none
 
-/-- The meet of two boundaries of `𝔅(Σ)` known to overlap lies in `𝔅(Σ)` (item 4; A1, A26). -/
+/-- The meet of two boundaries of `𝔅(Σ)` known to overlap lies in `𝔅(Σ)` (item 4; reading-top-in-boundary-set and reading-overlap-from-meet-status). -/
 def MeetIn (A : BoundaryAlgebra N) : Prop :=
   ∀ b1 ∈ A.bounds, ∀ b2 ∈ A.bounds, ∀ m, A.meet b1 b2 = .overlap m → m ∈ A.bounds
 

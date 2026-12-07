@@ -22,11 +22,11 @@
  * query that names a boundary outside 𝔅(Σ), by each kind of reference, must be refused by both
  * (item 14, Universe; audit-query-undeclared-boundary-divergence).
  * Recorded theorems and reflection values are not generated, since the oracle omits those two
- * rows (AMBIGUITIES.md A15).
+ * rows (AMBIGUITIES.md reading-no-theorem-reflection-values).
  *
  * Item 14 tracks ⊥ and every item named by a past transition, retracted observations and
  * withdrawn constraints included. The kernel keeps those items itself; the oracle receives them
- * through PiState.historyItems (AMBIGUITIES.md A23, A38) and tracks ⊥ on its own (A22), so both
+ * through PiState.historyItems (AMBIGUITIES.md reading-past-transition-items and reading-withdrawn-constraints) and tracks ⊥ on its own (reading-bottom-always-tracked), so both
  * are compared on the same universe. A withdrawn cover leaves the shared boundary system, which
  * both read.
  *
@@ -266,7 +266,7 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
   }
 
   // Witnessed covers (item 5): the ⊆-minimal covers of each boundary, which give every cover rule
-  // instance of Π(Σ); the oracle lists only those (AMBIGUITIES.md A36).
+  // instance of Π(Σ); the oracle lists only those (AMBIGUITIES.md reading-minimal-witnessed-covers).
   const signature = (cells: readonly string[]): string => [...cells].sort().join(",");
   for (const b of model.boundaries) {
     const all = state.boundaries.witnessedCoversOf(b).map((cells) => [...new Set(cells)]);

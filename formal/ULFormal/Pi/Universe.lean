@@ -5,9 +5,9 @@ import ULFormal.Pi.State
 
 `U(Σ, Q)` is the set of tracked and queried items closed under direct sub-items, quantifier
 instances `A(w)` and `δ(w)` for `w ∈ Dom(D)`, and congruence rewrites that put a handle of a
-boundary of `𝔅(Σ)` at one position of a relational atom or an `≈` item (item 14, Universe; A3, A4,
-A5). A quantifier contributes its instances, not its open body, and reflections and named
-references contribute nothing (A4). A polarity flip belongs to `U(Σ, Q)` exactly when it arises
+boundary of `𝔅(Σ)` at one position of a relational atom or an `≈` item (item 14, Universe; reading-polarity-flips-in-universe and reading-direct-sub-items,
+reading-universe-congruence-rewrites). A quantifier contributes its instances, not its open body, and reflections and named
+references contribute nothing (reading-direct-sub-items). A polarity flip belongs to `U(Σ, Q)` exactly when it arises
 this way; nothing is closed under prefixing `~`.
 
 `univ σ Q` grows the roots by rounds, each adding every successor of every member, with as many

@@ -17,7 +17,7 @@ relations, roles and handles have numbers of their own in each instance.
 * `alphaVariants`: `+∀(x : D) P(x)` and `-∀(y : D) P(y)` are one item (`formal-lean-sealing`), so
   they collide.
 * `ambiguousCut` and `ambiguousUnused`: a Scoped Cut over a pair with an ambiguous meet is an error
-  when its `Live` premises hold in `Γ(∅)` (A31, A40) and not otherwise.
+  when its `Live` premises hold in `Γ(∅)` (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet) and not otherwise.
 
 The `nonvacuous_*` theorems apply the shape lemmas of `ULFormal.Pi.Shape` to rules of these
 programs, so their premises are satisfiable, and meet the premises of the MT-1 readings of
@@ -176,7 +176,7 @@ def meetOutsideB : Except (PiError Nat) (Program (PiAtom Nat)) → Bool
   | .error (.meetOutside _ _ m) => decide (m = 7)
   | _ => false
 
-/-- Such an algebra describes no valid `Σ` and is rejected (A1, A16, A26). -/
+/-- Such an algebra describes no valid `Σ` and is rejected (reading-top-in-boundary-set, reading-invalid-states-rejected and reading-overlap-from-meet-status). -/
 theorem meetElsewhere_rejected : meetOutsideB (evalPi (mkState meetElsewhere [] [] []) []) = true := by
   decide
 

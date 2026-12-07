@@ -53,7 +53,7 @@ function singleHandleSystem(): BoundarySystem {
  * `∀(x : X ⊓ [~Q(x)]) ~P(x)`, which gets no record of its own, as a disjunct of an observation or
  * as the item of a retracted observation, closes a cycle that leaves `coll(X, P(b))` undefined, so
  * the slot reads `Collision`, though no `-P(b)` record is present. A disjunct with no quantifier
- * changes nothing. The oracle omits recorded theorems (A15), so `+(P(b) → Q(b))` stands for the
+ * changes nothing. The oracle omits recorded theorems (reading-no-theorem-reflection-values), so `+(P(b) → Q(b))` stands for the
  * theorem there.
  */
 function test_tracking_an_item_with_no_record_can_close_a_possible_conflict(): void {

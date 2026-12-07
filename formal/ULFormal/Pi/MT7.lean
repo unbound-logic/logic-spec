@@ -78,7 +78,7 @@ theorem Step.grows {σ σ' : State N} (h : Step σ σ') : σ.alg.Grows σ'.alg :
   | declare A' hg => exact hg
   | _ => exact ⟨fun _ h => h, fun _ _ h => h, fun _ _ h => h⟩
 
-/-- Every transition keeps every tracked item tracked (A23, A38). -/
+/-- Every transition keeps every tracked item tracked (reading-past-transition-items and reading-withdrawn-constraints). -/
 theorem Step.tracked_sub {σ σ' : State N} (h : Step σ σ') : ∀ x ∈ σ.tracked, x ∈ σ'.tracked := by
   cases h with
   | observe o =>
