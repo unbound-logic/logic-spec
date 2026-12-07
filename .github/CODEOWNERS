@@ -32,6 +32,10 @@
 /CLAUDE.md @Dancraft3746
 /SECURITY.md @Dancraft3746
 
+# The citation metadata (governance-zenodo-archiving in docs/design-review.md): each GitHub Release
+# publishes it to Zenodo, whose archive of a release is permanent and public.
+/CITATION.cff @Dancraft3746
+
 # The normative files, which change only with the maintainer's ratification (AGENTS.md §4): the
 # specification, the design review ledger, the terminology registry, and the oracle's ratified
 # readings of the specification.
