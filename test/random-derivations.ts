@@ -779,7 +779,9 @@ export function everyKindTheoremStates(): { readonly kind: string; readonly stat
 export function exFalsoRefused(rng: Rng): boolean {
   const { boundaries: bs, engine } = theoremWorld({ monotoneOnly: true });
   const boundary = rng.pick(proofBoundaries(bs));
-  const antecedent = rng.pick([P, Q, r(rng.pick(HANDLES))]);
+  // The handle comes from Dom(boundary): H does not hold zz, and the observation below must be admitted.
+  const inDomain = bs.handlesOf(boundary).map((h) => h.id);
+  const antecedent = rng.pick([P, Q, r(rng.pick(inDomain))]);
   const target = randomItem(rng);
   engine.observePositive(boundary, implies(antecedent, bottom()), "na");
   const proof: ProofNode = {
