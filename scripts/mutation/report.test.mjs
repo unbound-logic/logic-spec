@@ -303,7 +303,7 @@ test("a kill its rerun does not confirm stays Unconfirmed, with the reason, and 
       result.json.unconfirmed.map((m) => [m.line, m.why]),
       [
         [5, "stopped unclassified, then on file-time in the rerun: one stop on time is not two"],
-        [7, "the rerun stopped unclassified too"],
+        [7, "the rerun stopped unclassified, after a stop on test-time"],
         [9, "the rerun left no stop verdict"],
         [11, 'the rerun reports it "Weird"'],
         [13, "not rerun: its shard's rerun report does not hold it"],
@@ -486,7 +486,25 @@ test("an unconfirmed kill counts against Killed only, and a kill that survives i
   assert.equal(result.status, 1, result.summary);
   assert.match(result.summary, /\| \*\*All\*\* \| 50\.00% \| 25\.00% \| 1 \| 1 \| 0 \| 2 \| 0 \| 0 \| 0 \| 2 \|/);
   // A full run lists its survivors in survivors.txt, and its unconfirmed kills in the summary.
-  assert.match(result.summary, /### Unconfirmed kills, which fail the run\n\n```text\nsrc\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; the rerun stopped unclassified too; shard 0\]\n```/);
+  assert.match(result.summary, /### Unconfirmed kills, which fail the run\n\n```text\nsrc\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; the rerun stopped unclassified, after a stop on file-time; shard 0\]\n```/);
+});
+
+test("a rerun that stops unclassified says what the first stop was", () => {
+  const result = run(
+    [
+      [planned(3), "Killed", output("unclassified"), ["Killed", output("unclassified")]],
+      [planned(5), "Killed", output("file-time"), ["Killed", output("unclassified")]],
+    ],
+    { scope: "full" },
+  );
+  assert.equal(result.status, 1, result.summary);
+  assert.deepEqual(
+    result.json.unconfirmed.map((m) => [m.line, m.why]),
+    [
+      [3, "the rerun stopped unclassified too"],
+      [5, "the rerun stopped unclassified, after a stop on file-time"],
+    ],
+  );
 });
 
 test("a Killed mutant whose output holds no verdict, several or a malformed one fails the run, and the problem quotes the output", () => {
@@ -534,7 +552,7 @@ test("a named mutant counts by its rerun as any other: a survivor stays Ignored,
   );
   const open = run([[named, "Killed", output("test-time"), ["Killed", output("unclassified")]]], { gate: true, equivalent });
   assert.equal(open.status, 1);
-  assert.match(open.summary, /src\/a\.ts:9:5 BooleanLiteral → true {2}\[test-time, test\/a\.test\.ts, "fails"; the rerun stopped unclassified too; shard 0; named at src\/a\.ts:8\]/);
+  assert.match(open.summary, /src\/a\.ts:9:5 BooleanLiteral → true {2}\[test-time, test\/a\.test\.ts, "fails"; the rerun stopped unclassified, after a stop on test-time; shard 0; named at src\/a\.ts:8\]/);
   assert.equal(open.stops.unconfirmed[0].named, true);
   assert.deepEqual(open.json.refuted, []);
   const caught = run([[named, "Killed"]], { gate: true, equivalent });

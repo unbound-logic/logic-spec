@@ -340,7 +340,7 @@ const outcome = (m) => {
     if (s.kind === "assertion") return { ...at, status: "Killed", confirmed: "assertion" };
     if (TIME_KINDS.includes(s.kind) && TIME_KINDS.includes(m.stop.kind)) return { ...at, status: "Killed", confirmed: "time" };
     if (TIME_KINDS.includes(s.kind)) return { ...at, status: "Unconfirmed", why: `stopped unclassified, then on ${s.kind} in the rerun: one stop on time is not two` };
-    if (s.kind === "unclassified") return { ...at, status: "Unconfirmed", why: "the rerun stopped unclassified too" };
+    if (s.kind === "unclassified") return { ...at, status: "Unconfirmed", why: m.stop.kind === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${m.stop.kind}` };
     problems.push(`${describe(m)} in shard ${m.shard} is Killed in its rerun, but its test command left ${s.problem}: run-tests did not stop as designed. Its output ends: ${output(r)}`);
     return { ...at, rerun: { ...rerun, stop: { kind: "no-verdict", file: null, test: null, problem: s.problem } }, status: "Unconfirmed", why: `the rerun left ${s.problem}` };
   }
