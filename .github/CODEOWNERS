@@ -11,6 +11,11 @@
 /scripts/mutation/ @Dancraft3746
 /stryker.config.json @Dancraft3746
 
+# The decision of the scheduled checks' alarm (.github/workflows/scheduled.yml) and its tests: no
+# person reviews a scheduled run, so what the decision lets pass stands unseen.
+/scripts/scheduled-alarm.ts @Dancraft3746
+/test/scheduled-alarm.test.ts @Dancraft3746
+
 # The Lean proofs of the metatheory (formal-lean-sealing in docs/design-review.md). Their axiom
 # check, toolchain pin, package settings and test script decide what the formal check accepts, as
 # the mutation pipeline does for its gate; and their definitions and theorem statements fix what a

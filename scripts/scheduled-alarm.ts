@@ -1,0 +1,337 @@
+// The decision of the alarm of the scheduled checks (.github/workflows/scheduled.yml;
+// mutation-triage-and-sharding in docs/design-review.md).
+//
+//   node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false
+//                                   --summary <path> --run-url <url> --out <path>
+//
+// --todos and --mutation are the results GitHub gives the workflow's jobs `todos`, which runs
+// dev-method's checks with its clock, and `mutation`, the full mutation run: success, failure,
+// cancelled or skipped. --expect-mutation says whether the run was due, as the workflow decides it.
+// --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs).
+//
+// The decision is default-deny: the scheduled checks stand only when each of these is shown, and
+// anything else, a result or a summary this script cannot read included, raises the alarm:
+// - todos is `success`;
+// - when the mutation run was due, mutation is `success`, and summary.json is a well-formed
+//   summary of format 1 of a full run, not a gate, that stands and plans at least one mutant, with
+//   no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted equivalence comment and
+//   no mutant in error (CompileError, RuntimeError or Pending), and that counts no status but those
+//   the report counts;
+// - when it was not due, mutation is `skipped`.
+// Unconfirmed kills raise no alarm: the report lists them for review and refuses none yet.
+//
+// It writes the alarm's text, with the run's address, to --out when the checks do not stand: text
+// from the run, such as a replacement or a problem, stands in code, where it neither mentions nor
+// links, and the whole text is cut to fit an issue. It also prints `alarm=true` or `alarm=false`
+// alone on stdout, for the workflow's GITHUB_OUTPUT. An argument it cannot read exits 2 and prints
+// nothing on stdout, and the workflow takes anything but
+// `alarm=false` as an alarm.
+
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** The results GitHub gives a job that `needs` names. */
+export const JOB_RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
+export type JobResult = (typeof JOB_RESULTS)[number];
+
+/** The statuses scripts/mutation/lib.mjs's `tally` always counts, and the only ones a summary may count. */
+export const STATUSES = ["Killed", "Unconfirmed", "Timeout", "Survived", "NoCoverage", "Ignored", "CompileError", "RuntimeError", "Pending"] as const;
+/** The statuses of a mutant in error, neither caught nor survived, which the command runner never gives. */
+export const ERRORS = ["CompileError", "RuntimeError", "Pending"] as const;
+
+/** A mutant as summary.json lists it. */
+export interface Mutant {
+  readonly status: string;
+  readonly file: string;
+  readonly line: number;
+  readonly column: number;
+  readonly mutator: string;
+  readonly replacement: string;
+}
+
+export interface Refuted extends Mutant {
+  readonly comment: string;
+}
+
+export interface Summary {
+  readonly format: 1;
+  readonly gate: boolean;
+  readonly scope: string | null;
+  readonly base: string | null;
+  readonly commit: string | null;
+  readonly stands: boolean;
+  readonly problems: readonly string[];
+  readonly planned: number;
+  readonly outcomes: Readonly<Record<string, number>>;
+  readonly unexplained: readonly Mutant[];
+  readonly timeouts: readonly Mutant[];
+  readonly refuted: readonly Refuted[];
+}
+
+export type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string };
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0;
+const isPlace = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
+const isText = (value: unknown): value is string => typeof value === "string";
+const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+
+function readMutant(value: unknown, where: string, withComment: boolean): string | undefined {
+  if (!isObject(value)) return `${where} is not an object`;
+  for (const key of ["status", "file", "mutator", "replacement"]) {
+    if (!isText(value[key])) return `${where}.${key} is not a string`;
+  }
+  for (const key of ["line", "column"]) {
+    if (!isPlace(value[key])) return `${where}.${key} is not a whole number from 1`;
+  }
+  if (withComment && !isText(value["comment"])) return `${where}.comment is not a string`;
+  return undefined;
+}
+
+function readMutants(value: unknown, key: string, withComment: boolean): string | undefined {
+  if (!Array.isArray(value)) return `${key} is not an array`;
+  for (const [i, each] of value.entries()) {
+    const why = readMutant(each, `${key}[${i}]`, withComment);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+}
+
+/**
+ * Reads summary.json's text into a summary, or says why it is not one: every key report.mjs writes
+ * must be there with its type, and the counts of outcomes must agree with the lists.
+ */
+export function parseSummary(text: string): Read<Summary> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, why: `it is not JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!isObject(value)) return { ok: false, why: "it is not a JSON object" };
+  if (value["format"] !== 1) return { ok: false, why: `its format is ${JSON.stringify(value["format"])}, not 1` };
+  const fail = (why: string): Read<Summary> => ({ ok: false, why });
+  if (typeof value["gate"] !== "boolean") return fail("gate is not a boolean");
+  for (const key of ["scope", "base", "commit"]) {
+    if (!isTextOrNull(value[key])) return fail(`${key} is neither a string nor null`);
+  }
+  if (typeof value["stands"] !== "boolean") return fail("stands is not a boolean");
+  const problems = value["problems"];
+  if (!Array.isArray(problems) || !problems.every(isText)) return fail("problems is not an array of strings");
+  if (!isCount(value["planned"])) return fail("planned is not a whole number from 0");
+  const outcomes = value["outcomes"];
+  if (!isObject(outcomes)) return fail("outcomes is not an object");
+  for (const [status, count] of Object.entries(outcomes)) {
+    if (!isCount(count)) return fail(`outcomes.${status} is not a whole number from 0`);
+  }
+  for (const status of STATUSES) {
+    if (!(status in outcomes)) return fail(`outcomes.${status} is missing`);
+  }
+  const unknown = Object.keys(outcomes).filter((status) => !(STATUSES as readonly string[]).includes(status));
+  if (unknown.length > 0) return fail(`outcomes counts a status the report does not count: ${unknown.join(", ")}`);
+  const lists = [readMutants(value["unexplained"], "unexplained", false), readMutants(value["timeouts"], "timeouts", false), readMutants(value["refuted"], "refuted", true)];
+  const listWhy = lists.find((why) => why !== undefined);
+  if (listWhy !== undefined) return fail(listWhy);
+  const summary = value as unknown as Summary;
+  const survived = (summary.outcomes["Survived"] ?? 0) + (summary.outcomes["NoCoverage"] ?? 0);
+  if (survived !== summary.unexplained.length) {
+    return fail(`outcomes count ${survived} unexplained survivor(s), but unexplained lists ${summary.unexplained.length}`);
+  }
+  if ((summary.outcomes["Timeout"] ?? 0) !== summary.timeouts.length) {
+    return fail(`outcomes count ${summary.outcomes["Timeout"]} Timeout(s), but timeouts lists ${summary.timeouts.length}`);
+  }
+  if (summary.stands !== (summary.problems.length === 0)) {
+    return fail(`stands is ${summary.stands}, but problems lists ${summary.problems.length}`);
+  }
+  return { ok: true, value: summary };
+}
+
+export interface Inputs {
+  readonly todos: JobResult;
+  readonly mutation: JobResult;
+  readonly expectMutation: boolean;
+  /** summary.json as read: its text, or why it could not be read. */
+  readonly summary: Read<string>;
+}
+
+export interface Decision {
+  readonly alarm: boolean;
+  readonly reasons: readonly string[];
+  /** The summary, when the mutation run was due and its summary.json is well formed. */
+  readonly summary: Summary | undefined;
+}
+
+/** The decision itself: an alarm unless every condition of the header is shown. */
+export function decide(inputs: Inputs): Decision {
+  const reasons: string[] = [];
+  if (inputs.todos !== "success") {
+    reasons.push(`The job \`todos\`, dev-method's checks with the dates of docs/todo.md, ended \`${inputs.todos}\`: its log says which todo's trigger has come or which check failed.`);
+  }
+  if (!inputs.expectMutation) {
+    if (inputs.mutation !== "skipped") {
+      reasons.push(`The full mutation run was not due, yet the job \`mutation\` ended \`${inputs.mutation}\`, not \`skipped\`.`);
+    }
+    return { alarm: reasons.length > 0, reasons, summary: undefined };
+  }
+  if (inputs.mutation !== "success") {
+    reasons.push(`The full mutation run ended \`${inputs.mutation}\`: its plan, a shard or its report job failed.`);
+  }
+  if (!inputs.summary.ok) {
+    reasons.push(`The mutation report's summary.json cannot be read: ${code(inputs.summary.why)}.`);
+    return { alarm: true, reasons, summary: undefined };
+  }
+  const parsed = parseSummary(inputs.summary.value);
+  if (!parsed.ok) {
+    reasons.push(`The mutation report's summary.json is malformed: ${code(parsed.why)}.`);
+    return { alarm: true, reasons, summary: undefined };
+  }
+  const summary = parsed.value;
+  if (summary.scope !== "full") reasons.push(`summary.json is of a ${code(JSON.stringify(summary.scope))} run, not a full one.`);
+  if (summary.gate) reasons.push("summary.json is of a gate run, not of the scheduled full run.");
+  if (!summary.stands) reasons.push(`The mutation run does not stand: ${summary.problems.length} problem(s), listed below.`);
+  if (summary.planned === 0) reasons.push("The full mutation run planned no mutant.");
+  if (summary.unexplained.length > 0) reasons.push(`${summary.unexplained.length} unexplained survivor(s), listed below.`);
+  if (summary.timeouts.length > 0) reasons.push(`${summary.timeouts.length} Timeout(s), listed below.`);
+  if (summary.refuted.length > 0) reasons.push(`${summary.refuted.length} refuted equivalence comment(s), listed below.`);
+  const errors = ERRORS.map((status) => summary.outcomes[status] ?? 0);
+  if (errors.some((count) => count > 0)) {
+    reasons.push(`${errors.reduce((a, b) => a + b, 0)} mutant(s) in error, neither caught nor survived: ${ERRORS.map((status, i) => `${status} ${errors[i]}`).join(", ")}.`);
+  }
+  return { alarm: reasons.length > 0, reasons, summary };
+}
+
+/** The most entries of one list the alarm's text shows; the report artifact holds them all. */
+export const LIST_CAP = 50;
+/** The most characters of the alarm's text, below the 65,536 of an issue's body or comment. */
+export const TEXT_CAP = 60_000;
+
+/**
+ * Text from the run as a code span on one line, which neither mentions nor links: its line breaks
+ * are escaped, it is cut at `max` characters, and its fence is longer than any run of backticks in it.
+ */
+export function code(text: string, max = 300): string {
+  const chars = [...text.replace(/\r?\n/g, "\\n")];
+  const cut = chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
+  const fence = "`".repeat(Math.max(0, ...(cut.match(/`+/g) ?? []).map((run) => run.length)) + 1);
+  if (cut === "") return "` `";
+  const pad = cut.startsWith("`") || cut.endsWith("`") ? " " : "";
+  return `${fence}${pad}${cut}${pad}${fence}`;
+}
+
+const place = (m: Mutant): string => `${code(`${m.file}:${m.line}:${m.column}`)} ${code(m.mutator)} → ${code(m.replacement, 200)}`;
+
+function listed<T>(title: string, items: readonly T[], show: (item: T) => string): string[] {
+  if (items.length === 0) return [];
+  const lines = ["", `### ${title}`, "", ...items.slice(0, LIST_CAP).map((item) => `- ${show(item)}`)];
+  if (items.length > LIST_CAP) lines.push(`- … and ${items.length - LIST_CAP} more, in the artifact \`mutation-report\` of the run.`);
+  return lines;
+}
+
+/** The alarm's text, posted as the issue's body or as a comment on it. */
+export function alarmText(decision: Decision, runUrl: string): string {
+  const lines = ["The scheduled checks do not stand.", "", `Run: ${runUrl}`, "", ...decision.reasons.map((reason) => `- ${reason}`)];
+  const s = decision.summary;
+  if (s !== undefined) {
+    lines.push(
+      "",
+      `Mutation run: scope ${code(String(s.scope))}, commit ${code(s.commit ?? "unknown")}, ${s.planned} mutant(s) planned; ${STATUSES.map((status) => `${status} ${s.outcomes[status]}`).join(", ")}.`,
+      ...listed("Problems", s.problems, (problem) => code(problem, 500)),
+      ...listed("Unexplained survivors", s.unexplained, place),
+      ...listed("Timeouts", s.timeouts, place),
+      ...listed("Refuted equivalence comments", s.refuted, (m) => `${place(m)}, named at ${code(m.comment)}`),
+    );
+  }
+  lines.push(
+    "",
+    "Each unexplained survivor and each Timeout is killed by a test or, where no test can tell it from the original, ignored by a comment that gives its reason (mutation-triage-and-sharding in docs/design-review.md). A todo whose trigger has come is done, moved to a new date with the reason, or dropped (docs/todo.md).",
+  );
+  return capped(lines);
+}
+
+/** The lines as one text of at most TEXT_CAP characters, cut at a line with a note that says so. */
+function capped(lines: readonly string[]): string {
+  const text = `${lines.join("\n")}\n`;
+  if (text.length <= TEXT_CAP) return text;
+  const note = "\n… The text was cut to fit an issue: the run's summary and the artifact `mutation-report` hold all of it.\n";
+  let kept = "";
+  for (const line of lines) {
+    if (kept.length + line.length + 1 + note.length > TEXT_CAP) break;
+    kept += `${line}\n`;
+  }
+  return `${kept}${note}`;
+}
+
+export interface Output {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+}
+
+const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --run-url <url> --out <path>";
+const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--run-url", "--out"] as const;
+
+const isJobResult = (value: string): value is JobResult => (JOB_RESULTS as readonly string[]).includes(value);
+
+/** Reads a file's text, or says why it cannot. */
+export function readText(file: string): Read<string> {
+  try {
+    return { ok: true, value: fs.readFileSync(file, "utf8") };
+  } catch (error) {
+    const code = isObject(error) && typeof error["code"] === "string" ? error["code"] : undefined;
+    return { ok: false, why: code === "ENOENT" ? `${file} is missing` : `${file}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/** The command line. Returns the exit code: 0 with a decision, 2 when an argument cannot be read. */
+export function main(argv: readonly string[], io: Output, read: (file: string) => Read<string> = readText, write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text)): number {
+  const given = new Map<string, string>();
+  for (let i = 0; i < argv.length; i += 2) {
+    const key = argv[i]!;
+    const value = argv[i + 1];
+    if (!(KEYS as readonly string[]).includes(key) || given.has(key) || value === undefined) {
+      io.err(`scheduled-alarm: unexpected argument "${key}"`);
+      io.err(USAGE);
+      return 2;
+    }
+    given.set(key, value);
+  }
+  const missing = KEYS.filter((key) => !given.has(key));
+  if (missing.length > 0) {
+    io.err(`scheduled-alarm: missing ${missing.join(", ")}`);
+    io.err(USAGE);
+    return 2;
+  }
+  const todos = given.get("--todos")!;
+  const mutation = given.get("--mutation")!;
+  const expect = given.get("--expect-mutation")!;
+  for (const [key, value] of [["--todos", todos], ["--mutation", mutation]] as const) {
+    if (!isJobResult(value)) {
+      io.err(`scheduled-alarm: ${key} "${value}" is none of ${JOB_RESULTS.join(", ")}`);
+      return 2;
+    }
+  }
+  if (expect !== "true" && expect !== "false") {
+    io.err(`scheduled-alarm: --expect-mutation "${expect}" is neither true nor false`);
+    return 2;
+  }
+  const expectMutation = expect === "true";
+  const decision = decide({
+    todos: todos as JobResult,
+    mutation: mutation as JobResult,
+    expectMutation,
+    summary: expectMutation ? read(given.get("--summary")!) : { ok: false, why: "not due" },
+  });
+  if (decision.alarm) {
+    write(given.get("--out")!, alarmText(decision, given.get("--run-url")!));
+    for (const reason of decision.reasons) io.err(`::error::${reason}`);
+  }
+  io.out(`alarm=${decision.alarm}`);
+  return 0;
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  process.exitCode = main(process.argv.slice(2), {
+    out: (line) => console.log(line),
+    err: (line) => console.error(line),
+  });
+}
