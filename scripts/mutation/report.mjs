@@ -44,7 +44,9 @@
 // summary.json is the run in a form a program reads, such as the alarm of the scheduled full run
 // (.github/workflows/scheduled.yml). Its digest is the last line the report writes to stderr,
 // which the workflow's log keeps while it sends stdout, the summary's text, elsewhere, so a log
-// alone says what it holds. Its baseline of known survivors is the comments in src/: a mutant a
+// alone says what it holds; before it, the log names each problem, up to 20, and each unconfirmed
+// kill, up to 50, with the reason, so that a run that does not stand says why without its
+// artifact. Its baseline of known survivors is the comments in src/: a mutant a
 // disable comment ignores, or that a precise equivalence comment names and that survives, is
 // known, so every unexplained survivor is new; a comment that a test refutes, or whose mutant
 // times out, is listed under `refuted` and is also a problem of the run. Its keys:
@@ -109,7 +111,8 @@ const { values: args } = parseArgs({
 const problems = [];
 // With --gate: what the scope holds that the gate refuses, apart from a run that does not stand.
 const refused = [];
-// Lines for the log alone, before its last line, the digest: the shards' margins.
+// Lines for the log alone, before its last line, the digest: the shards' margins and the unconfirmed
+// kills; finish() adds the problems.
 const logged = [];
 // Workflow warnings of every run, which never fail it: margins below 2 and unreadable ratio lines.
 const notices = [];
@@ -166,6 +169,8 @@ const finish = () => {
   fs.writeFileSync(path.join(out, "summary.md"), text);
   console.log(text);
   for (const l of logged) console.error(l);
+  for (const p of problems.slice(0, 20)) console.error(`problem: ${p}`);
+  if (problems.length > 20) console.error(`problem: … and ${problems.length - 20} more, in summary.json`);
   for (const w of notices) console.error(w);
   if (problems.length > 0) console.error(`::error::the mutation run does not stand: ${problems.length} problem(s), listed in the summary`);
   if (refused.length > 0) console.error(`::error::the mutation gate fails: ${refused.join(" and ")}, listed in the summary`);
@@ -536,7 +541,10 @@ const timeKills = outcomes.filter((m) => m.confirmed === "time");
 lines.push(`### Kills confirmed by time alone${inScope}`, "");
 lines.push(...listedUpTo100(timeKills, (m) => `${describe(m)}  [${stopText(m.stop)}; then ${stopText(m.rerun.stop)} in the rerun; shard ${m.shard}${namedAt(m)}]`), "");
 lines.push(`### Unconfirmed kills${inScope}, which fail the run`, "");
-lines.push(...listedUpTo100(unconfirmed, (m) => `${describe(m)}  [${stopText(m.stop)}; ${m.why ?? "not rerun"}; shard ${m.shard}${namedAt(m)}]`), "");
+const unconfirmedLine = (m) => `${describe(m)}  [${stopText(m.stop)}; ${m.why ?? "not rerun"}; shard ${m.shard}${namedAt(m)}]`;
+lines.push(...listedUpTo100(unconfirmed, unconfirmedLine), "");
+logged.push(...unconfirmed.slice(0, 50).map((m) => `unconfirmed: ${unconfirmedLine(m)}`));
+if (unconfirmed.length > 50) logged.push(`unconfirmed: … and ${unconfirmed.length - 50} more, in stops.json`);
 const verdictOf = (s) => (s ? { kind: s.kind, file: s.file, test: s.test } : null);
 stops = {
   kinds,
