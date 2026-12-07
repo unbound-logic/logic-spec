@@ -525,7 +525,7 @@ export function shardIgnorer(root, s) {
 
 /** Counts of a list of mutants by status. */
 export function tally(list) {
-  const t = { Killed: 0, Timeout: 0, Survived: 0, NoCoverage: 0, Ignored: 0, CompileError: 0, RuntimeError: 0, Pending: 0 };
+  const t = { Killed: 0, Unconfirmed: 0, Timeout: 0, Survived: 0, NoCoverage: 0, Ignored: 0, CompileError: 0, RuntimeError: 0, Pending: 0 };
   for (const m of list) t[m.status] = (t[m.status] ?? 0) + 1;
   return t;
 }
