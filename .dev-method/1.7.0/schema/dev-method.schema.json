@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Dancraft3746/dev-method/blob/v1.1.0/schema/dev-method.schema.json",
+  "title": "dev-method.json",
+  "description": "A project's pin of Dancraft3746/dev-method: the version it follows, the sha256 of the vendored copy, the optional modules it uses, and every place it departs from the method. Write the top-level keys in the order this schema lists them: the dev-method-json check reads them in that order. The keys of an exception may come in any order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["method", "version", "sha256", "modules", "exceptions"],
+  "properties": {
+    "$schema": {
+      "description": "Where an editor finds this schema: ./.dev-method/<version>/schema/dev-method.schema.json.",
+      "type": "string"
+    },
+    "method": {
+      "description": "The method this file pins.",
+      "const": "Dancraft3746/dev-method"
+    },
+    "version": {
+      "description": "The release of the method the project follows, vendored into .dev-method/<version>/.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "sha256": {
+      "description": "The sha256 of .dev-method/<version>/SHA256SUMS, which lists the sha256 of every vendored file. The release's CHANGELOG entry gives the value to expect.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "modules": {
+      "description": "The optional modules the project uses. Each adds what METHOD.md says it adds; decisions also adds the decision-records and rule-checks checks, and quantities the quantities check. mutation-testing adds no check of the method's: the project's own checks hold it.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": ["decisions", "brief", "supply-chain-ledger", "renovate", "dependabot", "quantities", "mutation-testing"]
+      }
+    },
+    "exceptions": {
+      "description": "Every place the project departs from the method, each naming a principle. The runner prints every exception on every run, and switches off each check that holds an excepted principle until the todo closes. dev-method-json and reconciliation hold no principle, so no exception switches them off.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule", "why", "until"],
+        "properties": {
+          "rule": {
+            "description": "The name of the principle the project departs from, such as one-language. Every check that holds that principle is switched off until the todo closes.",
+            "enum": [
+              "one-source-of-truth",
+              "every-obligation-checked",
+              "records-match-decisions",
+              "verify-once",
+              "clocks-on-schedule",
+              "close-what-you-open",
+              "humans-decide",
+              "one-language",
+              "names-not-numbers"
+            ]
+          },
+          "why": {
+            "description": "Why the project departs from the rule, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "until": {
+            "description": "The slug of the entry in docs/todo.md whose closing ends the exception, such as remove-python; never a serial ID.",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]*[a-z][a-z0-9]*)+$"
+          }
+        }
+      }
+    },
+    "externalIds": {
+      "description": "Identifiers the project's tree holds that something outside the project assigns, such as a scanner's check IDs, which no-serial-ids would otherwise read as counters. SPDX licence IDs on the version of SPDX's licence list that no-serial-ids names need no declaration. It leaves out every ID a declared pattern matches. Write each entry's keys in the order pattern, why.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pattern", "why"],
+        "properties": {
+          "pattern": {
+            "description": "A regular expression, anchored at both ends, that a whole ID must match, such as ^DS-[0-9]{4}$.",
+            "type": "string",
+            "pattern": "^\\^.*\\$$"
+          },
+          "why": {
+            "description": "Whose identifiers these are, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "labels": {
+      "description": "Families of labels the project's tree holds: positions in one reviewed document, such as a paper's numbered theorems (MT-4) or a specification's numbered claims (CORE-3), or ordinals that convey a sequence. A label is no record, and no-serial-ids leaves it out everywhere. Each family is declared by its prefix, written out, so a declaration leaves out exactly one family. An entry's keys may come in any order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["prefix", "why"],
+        "properties": {
+          "prefix": {
+            "description": "The family's prefix, written out exactly as no-serial-ids reads one: what is left of an ID once its final hyphen and number are taken off, such as MT for MT-4 or ABC-D for ABC-D-12. Never a regular expression.",
+            "type": "string",
+            "pattern": "^(?:[A-Z]{2,8}(?:-[A-Z]{1,2})?|[A-Z]-[A-Z]{1,2})$"
+          },
+          "why": {
+            "description": "Which document the labels are positions in, or which sequence they count, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "productIds": {
+      "description": "Identifiers that belong to the project's product, left out by no-serial-ids only in the paths given: the product's own published codes, never reused and resolved through a catalogue whose entries carry slug titles; and the identifiers of the formats the product handles, with the fixtures that prove it. An entry's keys may come in any order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["prefixes", "paths", "why"],
+        "properties": {
+          "prefixes": {
+            "description": "One or more prefixes, each written out as a label's is, such as ADR or OI-V.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^(?:[A-Z]{2,8}(?:-[A-Z]{1,2})?|[A-Z]-[A-Z]{1,2})$"
+            }
+          },
+          "paths": {
+            "description": "One or more paths from the project's root, each a file or a directory in the tree the checks read, written out: forward slashes, no . or .. segment, no empty segment, no glob character, backslash or quote. A directory covers what is below it. The runner fails on a path that names nothing in the tree, compared letter for letter.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^(?!\\.\\.?(?:/|$))[^\"\\\\/*?\\[\\]{}\\u0000-\\u001f]+(?:/(?!\\.\\.?(?:/|$))[^\"\\\\/*?\\[\\]{}\\u0000-\\u001f]+)*$"
+            }
+          },
+          "why": {
+            "description": "Whose identifiers these are and why they belong to the product, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "registers": {
+      "description": "The shape a definition took in a register that numbered its entries, such as a heading #### R12:, declared once the entries have slugs so that no numbered one comes back. no-serial-ids refuses every line of the tree that the shape matches. An entry's keys may come in any order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["definition", "why"],
+        "properties": {
+          "definition": {
+            "description": "A JavaScript regular expression, read with the u flag, that a line is tested against, starting with ^, such as ^#### R[0-9]+: or ^\\*\\*A[0-9]+\\.\\*\\*. The runner holds every alternative to the start of the line.",
+            "type": "string",
+            "pattern": "^\\^[\\s\\S]"
+          },
+          "why": {
+            "description": "Which register this was, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    },
+    "ignoreFamilies": {
+      "description": "Families of references that links-resolve passes over: words spec-graph reads as a citation of a numbered document, such as RFC 9111, where the project means none of its documents. The runner gives each to spec-graph as --ignore-family, as written, and prints it on every run. Write each entry's keys in the order family, why.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["family", "why"],
+        "properties": {
+          "family": {
+            "description": "The family's name as its identifiers are written, in any case, such as RFC for RFC 9111 or Q for Q-14: every name spec-graph reads as a family's and no other, a letter, then up to fifteen letters, digits and underscores, never ending in one.",
+            "type": "string",
+            "pattern": "^[A-Za-z](?:[A-Za-z0-9_]{0,14}[A-Za-z0-9])?$"
+          },
+          "why": {
+            "description": "Whose identifiers these are, and why they name none of the project's documents, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
+    }
+  }
+}
