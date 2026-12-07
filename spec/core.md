@@ -1,8 +1,8 @@
 ---
 title: Unbound Logic Core Specification (UL-Core)
-version: 0.7.1
+version: 1.0.0
 status: active
-date: 2026-11-30
+date: 2026-12-07
 ---
 
 # Unbound Logic Core Specification (`UL-Core`)
