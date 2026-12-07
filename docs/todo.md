@@ -51,3 +51,19 @@ A section's number moves when a section is added above it, and a citation such a
 **Next:** 2026-12-21
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check's design is reviewed before it is written.
+
+## check-scheduled-runs-ran
+
+**Raise an alarm when a scheduled run that was due never ran.**
+
+**Next:** 2026-12-21
+
+GitHub may delay or drop a scheduled run, and it switches off the schedules of a public repository after 60 days without activity, so a weekly full mutation run that never starts raises nothing. The daily job is to check, with `actions: read`, that a full run of `.github/workflows/scheduled.yml` succeeded within the last 8 days, and to alarm otherwise; a schedule that GitHub has switched off is beyond its reach, and the check names that limit.
+
+## close-the-alarm-issue
+
+**Comment on the alarm issue, and close it, once the scheduled checks stand again.**
+
+**Next:** 2026-12-21
+
+The alarm issue "Scheduled checks need attention" stays open after the checks stand again, and nothing says which run cleared it. The green path of the alarm job is to find the open issue that github-actions opened, comment with the run that stands, and close it, so an open alarm issue always means checks that do not stand.

@@ -15,6 +15,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { formatStopVerdict } from "./lib.mjs";
+import { parseSummary } from "../scheduled-alarm.ts";
 
 const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
 
@@ -88,6 +89,11 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
     stops: fs.existsSync(stops) ? JSON.parse(fs.readFileSync(stops, "utf8")) : undefined,
     json: fs.existsSync(json) ? JSON.parse(fs.readFileSync(json, "utf8")) : undefined,
   };
+  if (outcome.json !== undefined) {
+    // The alarm of the scheduled full run reads every summary.json this report writes.
+    const read = parseSummary(fs.readFileSync(json, "utf8"));
+    assert.ok(read.ok, `the alarm reads summary.json: ${read.ok ? "" : read.why}`);
+  }
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   return outcome;
 }

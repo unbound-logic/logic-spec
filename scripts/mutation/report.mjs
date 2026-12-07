@@ -241,7 +241,7 @@ const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
 lines.push(
   `**Unexplained survivors: ${unexplained}. Timeouts: ${all.Timeout}. Unconfirmed kills: ${all.Unconfirmed}.** ${
-    args.gate ? "This run is a gate: it fails unless the first two are 0." : "Before a v* tag, a diff run since the previous tag must report the first two at 0."
+    args.gate ? "This run is a gate: it fails unless the first two are 0." : "Before a v* tag, a diff run since the previous tag and a full run on the commit to be tagged must each report the first two at 0 (mutation-triage-and-sharding in docs/design-review.md)."
   }`,
   "",
   "Unconfirmed kills are counted as neither caught nor survived. One without a verdict fails the run; neither this report nor the gate refuses any other yet, whether or not a precise equivalence comment names it, since a loop is caught by time alone until a second run under other conditions confirms it, so they are listed for review, a named one with its comment.",
