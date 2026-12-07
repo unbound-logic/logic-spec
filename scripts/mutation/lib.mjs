@@ -769,6 +769,20 @@ export function fileBounds({ scale, factor, dryMs }) {
   return { testMs: Math.ceil(scale * Math.max(TEST_FLOOR_MS, relative)), fileMs: Math.ceil(scale * Math.max(FILE_FLOOR_MS, relative)) };
 }
 
+/** The least scale of the bounds of the dry run that records each file's time (`dryRunScale`). */
+export const DRY_RUN_SCALE = 4;
+
+/**
+ * The scale of the bounds of the dry run that records each file's time, for mutant runs at `scale`:
+ * at least DRY_RUN_SCALE. That dry run measures the original code, which passes whatever room the
+ * mutant runs get, so its bounds only catch a hang, which fails the shard either way; a wide bound
+ * lets it measure a slow runner, where the floors alone would stop a file the instrumented code
+ * slows past them.
+ */
+export function dryRunScale(scale) {
+  return Math.max(DRY_RUN_SCALE, scale);
+}
+
 /**
  * The command's deadline in a mutant run, in milliseconds from its start: Stryker's timeout for the
  * dry run's time `totalMs`, as `strykerTimeouts` gives it, less the margin.
@@ -931,6 +945,15 @@ export const CONFIRM_LIMIT = 64;
 export const MAX_FIRST_SCALE = MAX_BOUND_SCALE / CONFIRM_FACTOR;
 /** The stop verdicts of a Killed mutant that a rerun confirms. */
 export const RERUN_KINDS = ["test-time", "file-time", "unclassified"];
+
+/**
+ * The first pass's scale from a test dispatch's input: 1 when empty, else a number above 0 and at
+ * most MAX_FIRST_SCALE, so that the rerun's scale stays one run-tests takes. Undefined otherwise.
+ */
+export function parseFirstScale(value) {
+  const scale = parseBoundScale(value);
+  return scale !== undefined && scale <= MAX_FIRST_SCALE ? scale : undefined;
+}
 
 /** The rerun's scale for a first pass at `scale`: four times the larger of it and 1. */
 export function confirmScale(scale) {

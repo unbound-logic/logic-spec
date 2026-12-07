@@ -8,13 +8,16 @@
 // gives feed only a warning, so a line that cannot be read is skipped, never fatal.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { test } from "node:test";
 import {
   DEADLINE_MARGIN_MS,
+  DRY_RUN_SCALE,
   FILE_FLOOR_MS,
   TEST_FLOOR_MS,
   commandDeadline,
+  dryRunScale,
   fileBounds,
   formatDryRun,
   formatMargins,
@@ -27,6 +30,7 @@ import {
 } from "./lib.mjs";
 
 const CONFIG = fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8");
+const WORKFLOW = fs.readFileSync(new URL("../../.github/workflows/mutation.yml", import.meta.url), "utf8");
 
 test("a file's bound is the floor, or its factor times its dry-run time when that is more, times the scale", () => {
   assert.deepEqual(fileBounds({ scale: 1, factor: 10 }), { testMs: TEST_FLOOR_MS, fileMs: FILE_FLOOR_MS });
@@ -179,4 +183,41 @@ test("margins without a readable dry-run record leave their fields empty, and ne
     assert.equal(formatMargins("shard 0 first pass", m), "shard 0 first pass: no dry-run record");
   }
   assert.deepEqual(margins(formatDryRun(new Map(), 0), undefined).slowest, null);
+});
+
+test("the dry run that records takes its bounds at a scale of at least 4, so that it measures a slow runner rather than stops it", () => {
+  assert.equal(DRY_RUN_SCALE, 4);
+  assert.deepEqual([0.1, 1, 4, 25].map(dryRunScale), [4, 4, 4, 25]);
+  assert.equal(fileBounds({ scale: dryRunScale(1), factor: 10 }).fileMs, 4 * FILE_FLOOR_MS);
+});
+
+test("each Stryker run of a shard takes the timeout settings run-tests' --limits gives for the step's own scale", () => {
+  const lines = WORKFLOW.split(/\r?\n/);
+  const runs = lines.flatMap((l, i) => (/npx stryker run --mutate/.test(l) ? [i] : []));
+  assert.equal(runs.length, 2, "the first pass and the rerun");
+  for (const i of runs) {
+    let start = i;
+    while (start > 0 && !/^\s+run: \|$/.test(lines[start])) start -= 1;
+    const step = lines.slice(start, i).map((l) => l.trim());
+    const at = (re) => step.findIndex((l) => re.test(l));
+    const scale = at(/^export MUTATION_BOUND_SCALE="\$[A-Z_]+"$/);
+    const limits = at(/^limits=\$\(node scripts\/mutation\/run-tests\.mjs --limits\)$/);
+    const factor = at(/^timeout_factor=\$\(echo "\$limits" \| sed -n 's\/\^timeout_factor=\/\/p'\)$/);
+    const ms = at(/^timeout_ms=\$\(echo "\$limits" \| sed -n 's\/\^timeout_ms=\/\/p'\)$/);
+    assert.ok(scale >= 0 && scale < limits && limits < factor && limits < ms, `line ${i + 1}: the step exports its scale, then reads --limits, then the timeout settings from it`);
+    assert.match(lines[i], / --timeoutFactor "\$timeout_factor" --timeoutMS "\$timeout_ms"(\s|$)/, `line ${i + 1}`);
+  }
+});
+
+test("the rerun refuses a rerun scale from the plan that is not a number, rather than run at scale 1", () => {
+  const lines = WORKFLOW.split(/\r?\n/).map((l) => l.trim());
+  const guard = lines.findIndex((l) => l.startsWith('case "$CONFIRM_SCALE" in '));
+  const exported = lines.indexOf('export MUTATION_BOUND_SCALE="$CONFIRM_SCALE"');
+  assert.ok(guard >= 0 && exported > guard, "the step refuses the scale before it exports it");
+  assert.match(lines[guard], /^case "\$CONFIRM_SCALE" in ''\|\*\[!0-9\.\]\*\) echo "::error::[^"]*"; exit 1 ;; esac$/);
+  if (process.platform === "win32") return;
+  for (const [value, status] of [["", 1], ["4", 0], ["0.4", 0], ["four", 1], ["4 ", 1], ["-4", 1]]) {
+    const r = spawnSync("bash", ["-c", lines[guard]], { env: { ...process.env, CONFIRM_SCALE: value }, encoding: "utf8" });
+    assert.equal(r.status, status, `CONFIRM_SCALE=${JSON.stringify(value)}: ${r.stdout}${r.stderr}`);
+  }
 });

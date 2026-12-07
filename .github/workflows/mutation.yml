@@ -24,6 +24,16 @@ name: mutation
 # `// Stryker disable next-line <Mutator>: <reason>` comment. A Timeout is never counted as caught;
 # a test that runs too long fails instead (scripts/mutation/run-tests.mjs).
 #
+# A mutant Stryker reports Killed counts as caught only when its test command stopped on a failure
+# that counts as evidence (scripts/mutation/run-tests.mjs). Each shard reruns its other kills, those
+# that rest on elapsed time alone, right after its own Stryker run, in a run that places only them
+# with bounds four times wider, and the report takes their outcomes from that rerun: a second stop
+# on time counts as caught, a mutant that survives the rerun is a survivor, and one left unconfirmed
+# is a problem of the run (mutation-triage-and-sharding in docs/design-review.md). A dispatch's
+# bound_scale, a test input, scales the bounds of the first pass's mutant runs, and those of its dry
+# run, which records each file's time, only above 4; the final outcomes do not depend on it, only
+# how many kills are rerun.
+#
 # The plan job lists the mutants with Stryker's own instrumenter, times the tests without a mutant
 # as a shard runs them, four at once, starts Stryker once in a dry run that runs no mutant, so that
 # a run of any scope, an empty one included, fails when Stryker itself cannot start, and deals the
@@ -47,6 +57,10 @@ on:
         description: "list: Stryker patterns, comma-separated: src/file.ts, or src/file.ts:startLine-endLine"
         type: string
         default: ""
+      bound_scale:
+        description: "Test only: the scale of each shard's first-pass bounds, above 0 and at most 25; the final outcomes do not depend on it"
+        type: string
+        default: "1"
   workflow_call:
     inputs:
       scope:
@@ -81,6 +95,8 @@ jobs:
     outputs:
       count: ${{ steps.plan.outputs.count }}
       shards: ${{ steps.plan.outputs.shards }}
+      bound_scale: ${{ steps.plan.outputs.bound_scale }}
+      confirm_scale: ${{ steps.plan.outputs.confirm_scale }}
       stryker: ${{ steps.stryker.outputs.stryker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,11 +172,13 @@ jobs:
           SCOPE: ${{ inputs.scope }}
           BASE: ${{ inputs.base }}
           MUTATE: ${{ inputs.mutate }}
+          # A dispatch's test input; a caller (workflow_call) has none, which leaves it empty, so 1.
+          BOUND_SCALE: ${{ inputs.bound_scale }}
           BASELINE: ${{ steps.baseline.outputs.seconds }}
         # The plan's directory lies outside the checkout, so that no file of it stands in the tree
         # the tests judge.
         run: |
-          node scripts/mutation/plan.mjs --scope "$SCOPE" --base "$BASE" --mutate "$MUTATE" --seconds "$BASELINE" --concurrency "$CONCURRENCY" --out "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+          node scripts/mutation/plan.mjs --scope "$SCOPE" --base "$BASE" --mutate "$MUTATE" --seconds "$BASELINE" --concurrency "$CONCURRENCY" --bound-scale "$BOUND_SCALE" --out "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/plan/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -196,6 +214,7 @@ jobs:
       - name: Mutate this shard's share
         env:
           SHARD: ${{ matrix.shard }}
+          BOUND_SCALE: ${{ needs.plan.outputs.bound_scale }}
         # The ranges select the share's pieces; the shard ignorer, given the share, leaves what lies
         # within them and was dealt to other shards (scripts/mutation/shard-ignorer.mjs). The test
         # command records each file's time in Stryker's dry run and bounds each file of a mutant run
@@ -206,10 +225,43 @@ jobs:
           export MUTATION_SHARD_FILE="$RUNNER_TEMP/plan/shard-$SHARD.json"
           export MUTATION_DRY_RUN_FILE="$RUNNER_TEMP/dry-run.json"
           export MUTATION_RATIO_FILE="$RUNNER_TEMP/ratios.jsonl"
+          export MUTATION_BOUND_SCALE="$BOUND_SCALE"
           limits=$(node scripts/mutation/run-tests.mjs --limits)
           timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
           timeout_ms=$(echo "$limits" | sed -n 's/^timeout_ms=//p')
           npx stryker run --mutate "$(cat "$RUNNER_TEMP/plan/shard-$SHARD.mutate")" --concurrency "$CONCURRENCY" --timeoutFactor "$timeout_factor" --timeoutMS "$timeout_ms"
+          mv reports/mutation "$RUNNER_TEMP/first-pass"
+      - name: Rerun the kills that rest on elapsed time alone
+        env:
+          SHARD: ${{ matrix.shard }}
+          CONFIRM_SCALE: ${{ needs.plan.outputs.confirm_scale }}
+        # A mutant Stryker reported Killed whose test command stopped on a time bound, or with no
+        # failure that counts as evidence, is rerun in a Stryker run that places only such mutants,
+        # with run-tests' bounds and Stryker's timeout four times wider than the first pass had, its
+        # own dry run setting each file's bound; named mutants go first, at most 64 a shard
+        # (scripts/mutation/confirm.mjs). The report takes their outcomes from this run. The plan's
+        # rerun scale is refused unless it is a number, so that a missing one never runs the rerun at
+        # scale 1, the scale run-tests takes when none is given.
+        run: |
+          case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
+          case "$CONFIRM_SCALE" in ''|*[!0-9.]*) echo "::error::the plan gave no rerun scale that is a number: '$CONFIRM_SCALE'"; exit 1 ;; esac
+          confirm="$RUNNER_TEMP/confirm"
+          selection=$(node scripts/mutation/confirm.mjs --plan "$RUNNER_TEMP/plan" --shard "$SHARD" --report "$RUNNER_TEMP/first-pass/mutation.json" --out "$confirm")
+          count=$(echo "$selection" | sed -n 's/^count=//p')
+          case "$count" in ''|*[!0-9]*) echo "::error::the selection gave no count"; exit 1 ;; esac
+          if [ "$count" -eq 0 ]; then
+            echo "No kill of this shard rests on elapsed time alone." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          export MUTATION_SHARD_FILE="$confirm/confirm.json"
+          export MUTATION_DRY_RUN_FILE="$confirm/dry-run.json"
+          export MUTATION_RATIO_FILE="$confirm/ratios.jsonl"
+          export MUTATION_BOUND_SCALE="$CONFIRM_SCALE"
+          limits=$(node scripts/mutation/run-tests.mjs --limits)
+          timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
+          timeout_ms=$(echo "$limits" | sed -n 's/^timeout_ms=//p')
+          npx stryker run --mutate "$(cat "$confirm/confirm.mutate")" --concurrency "$CONCURRENCY" --timeoutFactor "$timeout_factor" --timeoutMS "$timeout_ms"
+          mv reports/mutation "$confirm/report"
       - name: Keep this shard's report in a directory named for the shard
         if: always()
         env:
@@ -217,15 +269,28 @@ jobs:
         # The artifact holds mutation-shard-K/, so that the report job, which merges the artifacts
         # into one directory, finds each shard's report in its own directory whether one shard ran
         # or many: download-artifact extracts a lone artifact into its path itself. The test
-        # command's records beside it give the shard's margins.
+        # command's records beside it give the shard's margins, and confirm/ holds the rerun's
+        # report, records and selection.
         run: |
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           keep="$RUNNER_TEMP/shard-report/mutation-shard-$SHARD"
           mkdir -p "$keep"
-          if [ -d reports/mutation ]; then cp -R reports/mutation/. "$keep/"; fi
+          if [ -d "$RUNNER_TEMP/first-pass" ]; then
+            cp -R "$RUNNER_TEMP/first-pass/." "$keep/"
+          elif [ -d reports/mutation ]; then
+            cp -R reports/mutation/. "$keep/"
+          fi
           for record in dry-run.json ratios.jsonl; do
             if [ -f "$RUNNER_TEMP/$record" ]; then cp "$RUNNER_TEMP/$record" "$keep/$record"; fi
           done
+          confirm="$RUNNER_TEMP/confirm"
+          if [ -d "$confirm" ]; then
+            mkdir -p "$keep/confirm"
+            if [ -d "$confirm/report" ]; then cp -R "$confirm/report/." "$keep/confirm/"; fi
+            for record in dry-run.json ratios.jsonl selection.json; do
+              if [ -f "$confirm/$record" ]; then cp "$confirm/$record" "$keep/confirm/$record"; fi
+            done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

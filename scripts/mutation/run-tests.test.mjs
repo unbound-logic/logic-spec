@@ -173,6 +173,12 @@ test("run-tests records each file's time in a dry run and bounds a mutant run's 
         "the record is written whole, through a renamed temporary file",
       );
     }),
+    t.test("a dry run that records takes the floors at a scale of at least 4", async () => {
+      // At 0.1 the floors are 1.5 s a test and 3 s a file, which the test below outlasts.
+      const r = await run({ "a.test.ts": 'test("waits", async () => { await new Promise((r) => setTimeout(r, 2000)); });' }, { capture: true, env: { MUTATION_BOUND_SCALE: "0.1" } });
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(parseDryRun(r.recorded, ["test/a.test.ts"]).files.get("test/a.test.ts") >= 2000, r.recorded);
+    }),
     t.test("a dry run that fails records nothing", async () => {
       const r = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { capture: true });
       stopped(r, "assertion", "fails");
