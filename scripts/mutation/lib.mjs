@@ -708,3 +708,94 @@ export function removeQuietly(dir, { rm = fs.rmSync, warn = (message) => process
     warn(`warning: could not remove the failure records in ${dir}: ${error?.message ?? error}`);
   }
 }
+
+// ------------------------------------------------------------------------------- time bounds
+//
+// The test command (scripts/mutation/run-tests.mjs) bounds each test file it runs for a mutant, so
+// that a mutant that loops stops with its file named rather than at Stryker's own timeout. Stryker's
+// timeout is relative, `timeoutFactor` times its dry run, which runs no mutant on the shard's own
+// instrumented code and runner, plus `timeoutMS`; the bounds are relative the same way, per file:
+// in Stryker's dry run the command records each file's time and its own, and in a mutant run file f
+// may take scale × max(floor, timeoutFactor × its dry-run time). A runner, or a share of placed
+// mutants, that slows the tests so slows their bounds. A command deadline, scale × (timeoutFactor ×
+// the dry run's time + timeoutMS) less a margin, caps every file, and it falls before Stryker's
+// timeout, whose net time is at least the command's own and whose timer starts first: a mutant that
+// loops therefore always stops as the command's verdict, never as a Stryker Timeout. Without a
+// record, as in a run by hand, the floors alone bound each file. Rules: `mutation-triage-and-sharding`
+// in docs/design-review.md.
+
+/** The least time a test may take before --test-timeout fails it, at scale 1. */
+export const TEST_FLOOR_MS = 15000;
+/** The least time a test file may take before its process is killed, at scale 1. */
+export const FILE_FLOOR_MS = 30000;
+/** How long before Stryker's timeout the command's deadline falls. */
+export const DEADLINE_MARGIN_MS = 5000;
+/** A file is not started with less than this left before the deadline: the command stops instead. */
+export const MIN_START_MS = 1000;
+/** The environment variable through which Stryker's command runner names the active mutant. */
+export const ACTIVE_MUTANT_ENV = "__STRYKER_ACTIVE_MUTANT__";
+/** The environment variable that names the dry-run record of a Stryker run. */
+export const DRY_RUN_FILE_ENV = "MUTATION_DRY_RUN_FILE";
+
+/**
+ * Stryker's timeout settings from the text of stryker.config.json: { factor, ms }. They must leave a
+ * file at the floor its full bound before the deadline at scale 1: timeoutMS at least the file
+ * floor plus the margin, and timeoutFactor at least 1. Throws on anything else.
+ */
+export function readTimeouts(text) {
+  const config = JSON.parse(text);
+  const factor = config?.timeoutFactor;
+  const ms = config?.timeoutMS;
+  if (typeof factor !== "number" || !Number.isFinite(factor) || factor < 1) throw new Error(`timeoutFactor must be a number of at least 1, not ${JSON.stringify(factor)}`);
+  if (!Number.isInteger(ms) || ms < FILE_FLOOR_MS + DEADLINE_MARGIN_MS) throw new Error(`timeoutMS must be a whole number of at least ${FILE_FLOOR_MS + DEADLINE_MARGIN_MS}, not ${JSON.stringify(ms)}`);
+  return { factor, ms };
+}
+
+/**
+ * The timeout settings Stryker is given for a run at `scale`, which the deadline is computed from:
+ * { factor, ms }, with ms rounded up, so that Stryker's timeout is never below what the deadline
+ * assumes.
+ */
+export function strykerTimeouts(timeouts, scale) {
+  return { factor: timeouts.factor * scale, ms: Math.ceil(timeouts.ms * scale) };
+}
+
+/**
+ * The bounds of a file at `scale`: { testMs, fileMs }. With its dry-run time `dryMs`, each is
+ * scale × max(floor, factor × dryMs); without one, the floor times the scale.
+ */
+export function fileBounds({ scale, factor, dryMs }) {
+  const relative = dryMs === undefined ? 0 : factor * dryMs;
+  return { testMs: Math.ceil(scale * Math.max(TEST_FLOOR_MS, relative)), fileMs: Math.ceil(scale * Math.max(FILE_FLOOR_MS, relative)) };
+}
+
+/**
+ * The command's deadline in a mutant run, in milliseconds from its start: Stryker's timeout for the
+ * dry run's time `totalMs`, as `strykerTimeouts` gives it, less the margin.
+ */
+export function commandDeadline(stryker, totalMs) {
+  return stryker.factor * totalMs + stryker.ms - DEADLINE_MARGIN_MS;
+}
+
+/** The text of a dry-run record: each test file's time and the command's own, in milliseconds. */
+export function formatDryRun(files, totalMs) {
+  return `${JSON.stringify({ format: 1, total: totalMs, files: Object.fromEntries(files) }, null, 1)}\n`;
+}
+
+/**
+ * The dry-run record in `text`, for a command that runs `order`: { total, files: Map }. Throws when
+ * it is not one, or names other files than `order`, since bounds for other files would be guesses.
+ */
+export function parseDryRun(text, order) {
+  const record = JSON.parse(text);
+  const time = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  if (record === null || typeof record !== "object" || record.format !== 1) throw new Error("it is no dry-run record of format 1");
+  if (!time(record.total)) throw new Error("its total is no time");
+  if (record.files === null || typeof record.files !== "object" || Array.isArray(record.files)) throw new Error("its files are no object");
+  const files = new Map(Object.entries(record.files));
+  for (const [file, ms] of files) if (!time(ms)) throw new Error(`the time of ${JSON.stringify(file)} is no time`);
+  const missing = order.filter((f) => !files.has(f));
+  const extra = [...files.keys()].filter((f) => !order.includes(f));
+  if (missing.length > 0 || extra.length > 0) throw new Error(`it names other test files than the command runs (missing ${JSON.stringify(missing)}, extra ${JSON.stringify(extra)})`);
+  return { total: record.total, files };
+}

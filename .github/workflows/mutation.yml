@@ -97,9 +97,10 @@ jobs:
         id: baseline
         # The command every mutant runs: once alone, for each file's time, then CONCURRENCY times at
         # once, timed by the shell, which is what a mutant no test catches costs in a shard. The
-        # slowest file and test with four at once are set against the bounds that fail a file or a
-        # test that runs too long (scripts/mutation/run-tests.mjs), with a warning when either has
-        # less than twice its time to spare.
+        # slowest file and test with four at once are set against the floors of the bounds that fail
+        # a file or a test that runs too long (scripts/mutation/run-tests.mjs), with a warning when
+        # either has less than twice its time to spare; above the floors, each shard's bounds follow
+        # its own dry run.
         run: |
           node scripts/mutation/run-tests.mjs --times="$RUNNER_TEMP/times.txt"
           start=$(date +%s%N)
@@ -196,11 +197,18 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         # The ranges select the share's pieces; the shard ignorer, given the share, leaves what lies
-        # within them and was dealt to other shards (scripts/mutation/shard-ignorer.mjs).
+        # within them and was dealt to other shards (scripts/mutation/shard-ignorer.mjs). The test
+        # command records each file's time in Stryker's dry run and bounds each file of a mutant run
+        # by it, under a deadline that falls before Stryker's timeout, which is given the settings
+        # the deadline assumes (scripts/mutation/run-tests.mjs --limits).
         run: |
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           export MUTATION_SHARD_FILE="$RUNNER_TEMP/plan/shard-$SHARD.json"
-          npx stryker run --mutate "$(cat "$RUNNER_TEMP/plan/shard-$SHARD.mutate")" --concurrency "$CONCURRENCY"
+          export MUTATION_DRY_RUN_FILE="$RUNNER_TEMP/dry-run.json"
+          limits=$(node scripts/mutation/run-tests.mjs --limits)
+          timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
+          timeout_ms=$(echo "$limits" | sed -n 's/^timeout_ms=//p')
+          npx stryker run --mutate "$(cat "$RUNNER_TEMP/plan/shard-$SHARD.mutate")" --concurrency "$CONCURRENCY" --timeoutFactor "$timeout_factor" --timeoutMS "$timeout_ms"
       - name: Keep this shard's report in a directory named for the shard
         if: always()
         env:

@@ -11,9 +11,14 @@
 // - so each file's process is killed past FILE_TIMEOUT_MS, which fails the file and names it, and
 //   which stops every loop of a kernel test. The file runs in the test runner's own process
 //   (--test-isolation=none, one file per process anyway), so the kill leaves no test process behind.
-// Both bounds sit well above the slowest test and file when four mutants run at once, and below
-// Stryker's timeout for a mutant (1.5 times the dry run plus 40 s): the plan job reports the
-// slowest of each (mutation-triage-and-sharding in docs/design-review.md).
+// Each bound is relative to the file's own time in Stryker's dry run, which runs no mutant on the
+// same instrumented code and runner: when MUTATION_DRY_RUN_FILE names a file, the dry run (no
+// active mutant) writes each file's time and its own there, and each mutant run reads them and
+// bounds file f at scale × max(floor, timeoutFactor × its dry-run time), with the floors 15 s a test
+// and 30 s a file and timeoutFactor read from stryker.config.json. A command deadline, Stryker's
+// timeout for that dry run less 5 s, caps every file, so that a loop stops here, never at Stryker's
+// own timeout (lib.mjs, "time bounds"). A mutant run without a record, as by hand, takes the floors.
+// A mutant run whose record is missing or does not match the test files is refused, as below.
 //
 // A stop on a bound shows only that time ran out, which a slow runner gives a mutant that no test
 // catches as readily as a loop does. So the command says why it stopped: a reporter beside `spec`
@@ -26,31 +31,55 @@
 // stops at a test file. It exits 2 without one on a configuration it refuses, which fails
 // Stryker's dry run and the plan job's baseline: a Node major other than those the failure records
 // were measured on (MEASURED_NODE_MAJORS), or one without --test-isolation (under process isolation
-// a killed file reads as a failed test), a test file whose path a verdict cannot hold, or an
-// invalid MUTATION_BOUND_SCALE.
+// a killed file reads as a failed test), a test file whose path a verdict cannot hold, an invalid
+// MUTATION_BOUND_SCALE, timeout settings in stryker.config.json that leave no room for the deadline,
+// or, in a mutant run, a dry-run record it cannot read or that names other test files; a dry run
+// that cannot write its record fails too.
 //
-// With --times=FILE, it writes each file's time to FILE; with --limits, it prints the two bounds.
-// MUTATION_BOUND_SCALE, a number above 0 and at most 100, multiplies both bounds.
+// With --times=FILE, it writes each file's time to FILE; with --limits, it prints the floors of the
+// two bounds, the factor, and the timeout settings Stryker is to be given at the scale
+// (timeout_factor, timeout_ms), which the deadline assumes. MUTATION_BOUND_SCALE, a number above 0
+// and at most 100, multiplies the bounds and those settings.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MAX_BOUND_SCALE, MEASURED_NODE_MAJORS, STOP_FILE, classifyStop, formatStopVerdict, parseBoundScale, parseRecords, removeQuietly } from "./lib.mjs";
+import {
+  ACTIVE_MUTANT_ENV,
+  DRY_RUN_FILE_ENV,
+  MAX_BOUND_SCALE,
+  MEASURED_NODE_MAJORS,
+  MIN_START_MS,
+  STOP_FILE,
+  classifyStop,
+  commandDeadline,
+  fileBounds,
+  formatDryRun,
+  formatStopVerdict,
+  parseBoundScale,
+  parseDryRun,
+  parseRecords,
+  readTimeouts,
+  removeQuietly,
+  strykerTimeouts,
+} from "./lib.mjs";
 
-// With four at once on GitHub's runners (runs 46180440523 and 46180556481), the slowest test took
-// up to 3.2 s and the slowest file, differential, up to 6.5 s, against 0.8 s and 1.6 s alone; a
-// shard's runner may be twice as slow as the plan's (Stryker's dry run took 3 to 8 s alone). Bounds
-// of 5 s and 10 s stopped 16 mutants that no test catches in differential (run 46180440523), so
-// each bound is now over four times the slowest seen: 15 s a test, 30 s a file. A test stuck in the
-// last file is then stopped at most 30 s after the files before it, 6.5 s, or 13 s on a runner
-// twice as slow, below Stryker's timeout of 1.5 times the dry run plus 40 s.
-const TEST_TIMEOUT_MS = 15000;
-const FILE_TIMEOUT_MS = 30000;
+// The floors (lib.mjs). With four at once on GitHub's runners (runs 46180440523 and 46180556481),
+// the slowest test took up to 3.2 s and the slowest file, differential, up to 6.5 s, against 0.8 s
+// and 1.6 s alone; a shard's runner may be twice as slow as the plan's (Stryker's dry run took 3
+// to 8 s alone). Bounds of 5 s and 10 s stopped 16 mutants that no test catches in differential
+// (run 46180440523), so each floor is over four times the slowest seen: 15 s a test, 30 s a file.
+// The relative part of a bound gives every file the same room over its own dry-run time, which a
+// slow runner or a share of placed mutants that slows the tests stretches with them (full run
+// 47761414203, whose shard 7 took 40 s for its dry run against 17 to 29 s for the others).
 
 // The slowest files, in this order at the end: differential alone takes about as long as all the
 // others together, and property-fuzz is the next slowest.
 const LAST = ["test/property-fuzz.test.ts", "test/differential.test.ts"];
+
+/** The milliseconds since `start`, a process.hrtime.bigint() reading. */
+const since = (start) => Number(process.hrtime.bigint() - start) / 1e6;
 
 /** Refuses a configuration: exit 2, and no verdict, since no test file stopped. */
 function refuse(message) {
@@ -70,14 +99,22 @@ function readRecords(file) {
 // Every exit sets process.exitCode and returns, so that the output, a pipe under Stryker, is written
 // out before the process ends: process.exit() may drop a write to a pipe on Linux.
 function main() {
+  const start = process.hrtime.bigint();
   const scale = parseBoundScale(process.env.MUTATION_BOUND_SCALE);
   if (scale === undefined) {
     return refuse(`MUTATION_BOUND_SCALE must be a number above 0 and at most ${MAX_BOUND_SCALE}, not ${JSON.stringify(process.env.MUTATION_BOUND_SCALE)}`);
   }
-  const testMs = Math.ceil(TEST_TIMEOUT_MS * scale);
-  const fileMs = Math.ceil(FILE_TIMEOUT_MS * scale);
+  let timeouts;
+  try {
+    // The configuration beside this script, which Stryker's sandbox copies with it.
+    timeouts = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8"));
+  } catch (error) {
+    return refuse(`stryker.config.json leaves no room for the command's deadline: ${error.message}`);
+  }
+  const stryker = strykerTimeouts(timeouts, scale);
   if (process.argv.includes("--limits")) {
-    console.log(`test_ms=${testMs}\nfile_ms=${fileMs}`);
+    const floors = fileBounds({ scale, factor: timeouts.factor });
+    console.log(`test_ms=${floors.testMs}\nfile_ms=${floors.fileMs}\nfactor=${timeouts.factor}\ntimeout_factor=${stryker.factor}\ntimeout_ms=${stryker.ms}`);
     return;
   }
   if (!MEASURED_NODE_MAJORS.includes(Number(process.versions.node.split(".")[0])) || !process.allowedNodeEnvironmentFlags.has("--test-isolation")) {
@@ -93,6 +130,21 @@ function main() {
   const order = [...files.filter((f) => !LAST.includes(f)), ...LAST.filter((f) => files.includes(f))];
   const unstated = order.filter((f) => !STOP_FILE.test(f));
   if (unstated.length > 0) return refuse(`a stop verdict cannot name ${unstated.map((f) => JSON.stringify(f)).join(", ")}: a test file's path may hold no whitespace and no double quote`);
+
+  // Stryker's dry run runs no mutant; each mutant run reads what it recorded.
+  const recordFile = process.env[DRY_RUN_FILE_ENV] || undefined;
+  const mutant = process.env[ACTIVE_MUTANT_ENV] !== undefined;
+  let dry;
+  if (recordFile && mutant) {
+    try {
+      dry = parseDryRun(fs.readFileSync(recordFile, "utf8"), order);
+    } catch (error) {
+      return refuse(`the dry-run record ${recordFile} cannot bound this mutant run: ${error.message}`);
+    }
+  }
+  const deadline = dry === undefined ? Infinity : commandDeadline(stryker, dry.total);
+  const measured = new Map();
+
   const times = process.argv.find((a) => a.startsWith("--times="))?.slice("--times=".length);
   if (times) fs.writeFileSync(times, "");
 
@@ -104,12 +156,25 @@ function main() {
   // Stryker runs its mutants at once in one sandbox, so each run keeps its records apart.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-stop-"));
   for (const [n, file] of order.entries()) {
+    const bounds = fileBounds({ scale, factor: timeouts.factor, dryMs: dry?.files.get(file) });
+    const left = Math.floor(deadline - since(start));
+    if (left < MIN_START_MS) {
+      // Too little time is left to start the file: the deadline stops it unstarted.
+      removeQuietly(dir);
+      console.error(`✖ ${file} not started: ${Math.max(left, 0)} ms were left before the command's deadline`);
+      process.stdout.write(`\n${formatStopVerdict(classifyStop([], { killed: true, file }))}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    const fileMs = Math.min(bounds.fileMs, left);
     const records = path.join(dir, `${n}.jsonl`);
-    const start = process.hrtime.bigint();
-    const args = ["--test", `--test-timeout=${testMs}`, "--test-isolation=none"];
+    const fileStart = process.hrtime.bigint();
+    const args = ["--test", `--test-timeout=${bounds.testMs}`, "--test-isolation=none"];
     args.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${reporter}`, `--test-reporter-destination=${records}`, file);
     const result = spawnSync(process.execPath, args, { stdio: "inherit", env, timeout: fileMs, killSignal: "SIGKILL" });
-    if (times) fs.appendFileSync(times, `${(Number(process.hrtime.bigint() - start) / 1e9).toFixed(1).padStart(7)} s  ${file}\n`);
+    const took = since(fileStart);
+    measured.set(file, Math.round(took));
+    if (times) fs.appendFileSync(times, `${(took / 1000).toFixed(1).padStart(7)} s  ${file}\n`);
     const killed = result.error?.code === "ETIMEDOUT";
     if (result.error && !killed) {
       // The file never ran, so nothing stopped it: no verdict.
@@ -119,7 +184,7 @@ function main() {
       return;
     }
     if (!killed && result.status === 0) continue;
-    if (killed) console.error(`✖ ${file} stopped after ${fileMs / 1000} s: a test did not return`);
+    if (killed) console.error(`✖ ${file} stopped after ${fileMs / 1000} s${fileMs < bounds.fileMs ? ", at the command's deadline" : ""}: a test did not return`);
     const stop = classifyStop(readRecords(records), { killed, file });
     removeQuietly(dir);
     process.stdout.write(`\n${formatStopVerdict(stop)}\n`);
@@ -127,6 +192,16 @@ function main() {
     return;
   }
   removeQuietly(dir);
+  if (recordFile && !mutant) {
+    // The dry run passed: its record, written whole or not at all, bounds the mutant runs.
+    try {
+      const partial = `${recordFile}.${process.pid}.tmp`;
+      fs.writeFileSync(partial, formatDryRun(measured, Math.round(since(start))));
+      fs.renameSync(partial, recordFile);
+    } catch (error) {
+      return refuse(`the dry run passed, but its record ${recordFile} could not be written: ${error.message}`);
+    }
+  }
 }
 
 main();
