@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatStopVerdict, mutantKey, rerunStop, shardIgnorer } from "./lib.mjs";
+import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatStopVerdict, mutantKey, parseFirstScale, rerunStop, shardIgnorer } from "./lib.mjs";
 
 const CONFIRM = fileURLToPath(new URL("./confirm.mjs", import.meta.url));
 
@@ -37,6 +37,14 @@ test("the rerun's scale is four times the first pass's, and never below four", (
   assert.equal(confirmScale(2.5), 10);
   assert.equal(MAX_FIRST_SCALE, 25);
   assert.equal(confirmScale(MAX_FIRST_SCALE), MAX_BOUND_SCALE);
+});
+
+test("a test dispatch's first-pass scale is 1 when empty, and refused past 25, where the rerun's would pass 100", () => {
+  assert.equal(parseFirstScale(""), 1);
+  assert.equal(parseFirstScale(undefined), 1);
+  assert.equal(parseFirstScale("0.1"), 0.1);
+  assert.equal(parseFirstScale("25"), 25);
+  for (const bad of ["25.5", "26", "100", "0", "-1", "abc", "1e3"]) assert.equal(parseFirstScale(bad), undefined, bad);
 });
 
 test("the selection takes the shard's time-stopped kills by location, named first, and the extras its share places", () => {

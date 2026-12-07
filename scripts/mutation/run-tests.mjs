@@ -18,6 +18,10 @@
 // and 30 s a file and timeoutFactor read from stryker.config.json. A command deadline, Stryker's
 // timeout for that dry run less 5 s, caps every file, so that a loop stops here, never at Stryker's
 // own timeout (lib.mjs, "time bounds"). A mutant run without a record, as by hand, takes the floors.
+// The dry run that records takes the floors at a scale of at least 4 (lib.mjs, dryRunScale): it
+// measures the original code, which must pass whatever room the mutant runs get, so its bounds only
+// catch a hang, and a scale below 1, which a test dispatch gives so that kills rest on elapsed time,
+// bounds only the mutant runs.
 // A mutant run whose record is missing or does not match the test files is refused, as below. When
 // MUTATION_RATIO_FILE names a file too, each mutant run appends how close it came to its bounds, the
 // shard's margins, which the report tabulates (lib.mjs, "margins").
@@ -56,6 +60,7 @@ import {
   STOP_FILE,
   classifyStop,
   commandDeadline,
+  dryRunScale,
   fileBounds,
   formatDryRun,
   formatRatio,
@@ -171,8 +176,9 @@ function main() {
   const reporter = new URL("./stop-reporter.mjs", import.meta.url).href;
   // Stryker runs its mutants at once in one sandbox, so each run keeps its records apart.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-stop-"));
+  const fileScale = recordFile && !mutant ? dryRunScale(scale) : scale;
   for (const [n, file] of order.entries()) {
-    const bounds = fileBounds({ scale, factor: timeouts.factor, dryMs: dry?.files.get(file) });
+    const bounds = fileBounds({ scale: fileScale, factor: timeouts.factor, dryMs: dry?.files.get(file) });
     const left = Math.floor(deadline - since(start));
     if (left < MIN_START_MS) {
       // Too little time is left to start the file: the deadline stops it unstarted.

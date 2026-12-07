@@ -8,7 +8,7 @@
 // `mutation-triage-and-sharding` in docs/design-review.md.
 //
 //   node scripts/mutation/plan.mjs --scope full|diff|list [--base REF] [--mutate PATTERNS]
-//        --seconds N --concurrency N --out DIR [--shards N]
+//        --seconds N --concurrency N --out DIR [--shards N] [--bound-scale S]
 //
 // --scope full takes every mutant; diff, the mutants that span a line of src/ changed between
 // the merge base of --base (by default the latest v* tag reachable from HEAD) and HEAD, and HEAD;
@@ -16,20 +16,26 @@
 // --mutate's Stryker patterns select (a file, or file:startLine[:startColumn]-endLine[:endColumn]).
 // --concurrency is the number of mutants a shard runs at once, and --seconds the time the test
 // command took without a mutant when run that many times at once, which is what a mutant no test
-// catches costs in a shard; --shards overrides the count the time gives. It writes plan.json, one
-// shard-K.json and shard-K.mutate a shard, and summary.md into DIR, and prints the workflow's
-// outputs.
+// catches costs in a shard; --shards overrides the count the time gives. --bound-scale, for a test
+// dispatch only, is the scale of the bounds of each shard's first pass (MUTATION_BOUND_SCALE), 1
+// when empty; each shard reruns the kills that rest on elapsed time alone at four times it, and
+// never below four (scripts/mutation/lib.mjs, "confirmation"), so a scale past 25, whose rerun
+// would pass the largest scale run-tests takes, is refused here rather than as a failed rerun. It
+// writes plan.json, one shard-K.json and shard-K.mutate a shard, and summary.md into DIR, and prints
+// the workflow's outputs.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
+  MAX_FIRST_SCALE,
   MAX_SHARDS,
   PIECE_LIMIT,
   SHARD_IGNORE_REASON,
   SHARD_MINUTES,
   changedLines,
+  confirmScale,
   countProblems,
   dealPieces,
   directiveProblems,
@@ -38,6 +44,7 @@ import {
   instrument,
   matchEquivalent,
   mutantKey,
+  parseFirstScale,
   mutatedFiles,
   parsePatterns,
   pieces,
@@ -57,6 +64,7 @@ const { values: args } = parseArgs({
     concurrency: { type: "string" },
     out: { type: "string" },
     shards: { type: "string", default: "" },
+    "bound-scale": { type: "string", default: "" },
   },
 });
 
@@ -78,6 +86,11 @@ const seconds = wholeNumber(args.seconds, "--seconds");
 const concurrency = wholeNumber(args.concurrency, "--concurrency");
 if (!args.out) fail("--out names no directory");
 const forced = args.shards === "" ? undefined : wholeNumber(args.shards, "--shards");
+const boundScale = parseFirstScale(args["bound-scale"]);
+if (boundScale === undefined) {
+  fail(`the bound scale must be a number above 0 and at most ${MAX_FIRST_SCALE}, since each shard reruns its kills that rest on elapsed time alone at four times it: '${args["bound-scale"]}'`);
+}
+const rerunScale = confirmScale(boundScale);
 
 // The rules, before anything is listed: no exclusion in the configuration, each disable comment
 // names one mutator and gives its reason, and each precise equivalence comment reads as one.
@@ -219,6 +232,9 @@ const plan = {
   needed,
   shards: shards.length,
   pieceLimit: PIECE_LIMIT,
+  // The scale of each shard's first pass, and of its rerun of the kills that rest on time alone.
+  boundScale,
+  confirmScale: rerunScale,
   mutants: planned.map((m) => ({ ...strip(m), shard: shardOf.get(mutantKey(m)) })),
   ignored: plannedIgnored.map((m) => ({ ...strip(m), reason: m.reason })),
   // The planned mutants a precise equivalence comment names: run as the others, reported as Ignored.
@@ -244,6 +260,7 @@ const summary = [
   "",
   `- Mutants: ${planned.length} to run, ${plan.equivalent.length} of them named by a precise equivalence comment and counted as Ignored unless a test catches them; ${plannedIgnored.length} ignored by a Stryker comment with its reason.`,
   `- Tests without a mutant, ${concurrency} at once as a shard runs them: ${seconds} s.`,
+  `- Bounds: each shard's first pass at scale ${boundScale}${boundScale === 1 ? "" : ", asked for"}; its rerun of the kills that rest on elapsed time alone at scale ${rerunScale}.`,
   planned.length === 0
     ? "- Shards: none, since the scope holds no mutant."
     : `- Shards: ${shards.length} (the time needs ${needed} of ${SHARD_MINUTES} minutes at most, if no test caught any mutant; at most ${MAX_SHARDS}${forced ? `; ${forced} asked for` : ""}).`,
@@ -256,4 +273,6 @@ fs.writeFileSync(path.join(out, "summary.md"), summary);
 console.error(summary);
 
 const reason = planned.length === 0 ? "no-mutants" : "sharded";
-console.log([`reason=${reason}`, `count=${shards.length}`, `mutants=${planned.length}`, `shards=${JSON.stringify(shards.map((_, k) => k))}`].join("\n"));
+console.log(
+  [`reason=${reason}`, `count=${shards.length}`, `mutants=${planned.length}`, `shards=${JSON.stringify(shards.map((_, k) => k))}`, `bound_scale=${boundScale}`, `confirm_scale=${rerunScale}`].join("\n"),
+);
