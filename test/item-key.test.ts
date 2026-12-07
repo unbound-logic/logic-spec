@@ -168,7 +168,7 @@ function test_m1_takes_a_relation_named_like_a_congruence_for_a_relation(): void
 }
 
 function test_an_atom_has_one_key_whatever_the_order_of_its_roles(): void {
-  // R21: localeCompare ties these names (NUL is ignorable); code units do not.
+  // repro-locale-compare-ties-roles: localeCompare ties these names (NUL is ignorable); code units do not.
   const one = atom("P", [{ role: "r", handle: "a" }, { role: "r\u0000", handle: "a\u0000" }]);
   const two = atom("P", [{ role: "r\u0000", handle: "a\u0000" }, { role: "r", handle: "a" }]);
   assert.equal(itemKey(one), "P(r:a,r\u0000:a\u0000)");

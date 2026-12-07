@@ -140,7 +140,7 @@ function test_classical_cover_requires_valid_cover_with_known_cell_overlaps(): v
 }
 
 function test_classical_check_covers_tracked_items_constraints_and_handles(): void {
-  // audit-classical-check-completeness (R9): the valuation must agree with every ground and
+  // audit-classical-check-completeness (repro-classical-check-misses): the valuation must agree with every ground and
   // constraint of Σ, every sub-item is checked, and the items name only handles of Dom(B*).
   const run = (setup: (e: InquiryEngine) => void, atoms: readonly Item[], queries: readonly Item[]) => {
     const b = new BoundarySystem();

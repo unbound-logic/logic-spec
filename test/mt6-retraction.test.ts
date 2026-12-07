@@ -12,7 +12,7 @@
  * well-founded model and `Π⁺`; the states hold no recorded theorem, so the oracle reads them as the
  * kernel does (reading-no-theorem-reflection-values of test/oracle/AMBIGUITIES.md), and the kernel is checked against it on every slot.
  *
- * R35, R36 and R37 (Audit Reproductions in docs/design-review.md) are the states that refuted the
+ * repro-retract-only-negative-ground, repro-retract-keeps-symmetric-conflict and repro-retract-reinstates-exclusion (Audit Reproductions in docs/design-review.md) are the states that refuted the
  * earlier, unconditional wording of (1) and (2); their tests show that the restated premise fails
  * on each, as the opposite record is derivable in `Π⁺`.
  */
@@ -295,11 +295,11 @@ function derivableInRelaxation(state: PiState, boundary: string, polarity: "+" |
 }
 
 /**
- * R35: `(X, P(b))` collides between `+P(b) [wp]` and `-P(b) [wn]`, each with its base observation as
+ * repro-retract-only-negative-ground: `(X, P(b))` collides between `+P(b) [wp]` and `-P(b) [wn]`, each with its base observation as
  * its only ground, and `Retract(wn)` leaves it in `Collision`. The premise of (2) fails: through the
  * tracked universal `∀(x : X ⊓ [~Q(x)]) ~P(x)`, `-P(b)` stays derivable in `Π⁺` after the retraction.
  * The oracle omits recorded theorems (reading-no-theorem-reflection-values), so `+(P(b) → Q(b))` stands for the theorem `+Q(b)`
- * grounded on `+P(b)`; the kernel reads that state as it reads R35.
+ * grounded on `+P(b)`; the kernel reads that state as it reads repro-retract-only-negative-ground.
  */
 function test_mt6_r35_premise_fails_through_a_tracked_universal(): void {
   for (const theorem of [true, false]) {
@@ -338,7 +338,7 @@ function test_mt6_r35_premise_fails_through_a_tracked_universal(): void {
 }
 
 /**
- * R36: `(B, A)` collides between `+A [gp]` and `-A [gn]` while `+C [gc]` and `A ⊥_B C` hold, and
+ * repro-retract-keeps-symmetric-conflict: `(B, A)` collides between `+A [gp]` and `-A [gn]` while `+C [gc]` and `A ⊥_B C` hold, and
  * `Retract(gn)` leaves `A` and `C` excluding each other, both in `Collision`. The premise of (2)
  * fails: `-A` is derivable in `Π⁺` from `+C`. The conflict is genuine: `Π(Σ)` then has two
  * two-valued models, one for each side.
@@ -375,7 +375,7 @@ function test_mt6_r36_premise_fails_for_a_symmetric_incompatibility(): void {
 }
 
 /**
- * R37: `(B, A)` is `Grounded` solely via `g`, and a theorem `-C` that names `g` quarantines `+C`
+ * repro-retract-reinstates-exclusion: `(B, A)` is `Grounded` solely via `g`, and a theorem `-C` that names `g` quarantines `+C`
  * against `A ⊥_B C`. `Retract(g)` disables the theorem, `+C` turns `Live`, and the incompatibility
  * excludes `A`. Restated (1) holds: `-A` is derivable in `Π⁺` before the retraction, from `+C`, and
  * the slot is not `Open` because `-A` is derivable in `Π⁺` after it, the exception (1) names. The
@@ -412,6 +412,6 @@ function test_mt6_r37_a_retraction_reveals_an_exclusion_the_relaxation_derives()
 
 test("MT-6 (1): Retract and Withdraw reveal only what Π⁺ of the state before derives", test_mt6_retract_and_withdraw_reveal_only_what_the_relaxation_derives);
 test("MT-6 (2): a collision is lifted when no opposite record is derivable in Π⁺", test_mt6_reinstatement_holds_when_no_opposite_record_is_derivable);
-test("MT-6 (2): R35 fails the premise through a tracked universal", test_mt6_r35_premise_fails_through_a_tracked_universal);
-test("MT-6 (2): R36 fails the premise through a symmetric incompatibility", test_mt6_r36_premise_fails_for_a_symmetric_incompatibility);
-test("MT-6 (1): R37 reveals an exclusion that Π⁺ derives", test_mt6_r37_a_retraction_reveals_an_exclusion_the_relaxation_derives);
+test("MT-6 (2): repro-retract-only-negative-ground fails the premise through a tracked universal", test_mt6_r35_premise_fails_through_a_tracked_universal);
+test("MT-6 (2): repro-retract-keeps-symmetric-conflict fails the premise through a symmetric incompatibility", test_mt6_r36_premise_fails_for_a_symmetric_incompatibility);
+test("MT-6 (1): repro-retract-reinstates-exclusion reveals an exclusion that Π⁺ derives", test_mt6_r37_a_retraction_reveals_an_exclusion_the_relaxation_derives);

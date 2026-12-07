@@ -44,7 +44,7 @@ class EngineNamingForeignHandles extends InquiryEngine {
 }
 
 function test_eigenvariable_freshness_and_one_position_congruence(): void {
-  // audit-deduction-freshness-and-congruence (R8): a handle that Σ names is no fresh eigenvariable,
+  // audit-deduction-freshness-and-congruence (repro-freshness-ignores-retracted): a handle that Σ names is no fresh eigenvariable,
   // though no domain registers it ...
   const b = new BoundarySystem();
   b.defineBoundary("D", { nativeRelations: ["R"], handles: [{ id: "t1", criterion: "I", kind: "structural" }] });
@@ -182,7 +182,7 @@ function theoremLive(e: InquiryEngine, theoremId: string, boundary: string, item
 }
 
 function test_recorded_theorem_holds_only_while_its_cover_is_witnessed(): void {
-  // audit-theorem-dependency-gaps (R7, a).
+  // audit-theorem-dependency-gaps (repro-theorems-outlive-cover, a).
   const P = atom("P");
   const Q = atom("Q");
   const PQ = or(P, Q);
@@ -226,7 +226,7 @@ function test_recorded_theorem_holds_only_while_its_cover_is_witnessed(): void {
 }
 
 function test_recorded_theorem_authority_ignores_observation_order(): void {
-  // audit-theorem-dependency-gaps (R7, b).
+  // audit-theorem-dependency-gaps (repro-theorems-outlive-cover, b).
   const P = atom("P");
   const Q = atom("Q");
   // (b) live-ground cites the slot's authority, so two observations of P react to Retract of one of
@@ -256,7 +256,7 @@ function test_recorded_theorem_authority_ignores_observation_order(): void {
 }
 
 function test_ex_falso_derivations_are_not_admitted(): void {
-  // audit-theorem-dependency-gaps (R7, c).
+  // audit-theorem-dependency-gaps (repro-theorems-outlive-cover, c).
   // (c) An ex-falso derivation is verified under UL-Intuitionistic but not admitted, so later
   // growth that breaks No-Gluts leaves an excluded C excluded.
   const A = atom("A");

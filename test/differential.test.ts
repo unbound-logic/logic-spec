@@ -17,7 +17,7 @@
  * OverlapUnknown and cover obligations; and on the ⊆-minimal witnessed covers of every boundary.
  * Where a meet the program needs is ambiguous, both must report an error (core.md §5 item 14,
  * Role); where no rule needs it, both must evaluate. Whatever handles the items name, the kernel must
- * also be query-conservative (item 14), which the states of the undetermined suite that plant R32's
+ * also be query-conservative (item 14), which the states of the undetermined suite that plant repro-query-changes-sigma-slot's
  * shape put to the test (audit-query-conservativity-cycles). On the first states of each suite, a
  * query that names a boundary outside 𝔅(Σ), by each kind of reference, must be refused by both
  * (item 14, Universe; audit-query-undeclared-boundary-divergence).
@@ -78,7 +78,7 @@ type Coverage = {
   ambiguousErrors: number;
   ambiguousEvaluated: number;
   queryConservative: number;
-  /** States checked for query conservativity that plant R32's shape. */
+  /** States checked for query conservativity that plant repro-query-changes-sigma-slot's shape. */
   queryCycles: number;
   alphaVariants: number;
 };
@@ -428,7 +428,7 @@ function test_differential_query_conservativity_seeds(): void {
 }
 
 /**
- * audit-query-undeclared-boundary-divergence (R39): on the first ten states of each suite, a query
+ * audit-query-undeclared-boundary-divergence (repro-query-undeclared-boundary): on the first ten states of each suite, a query
  * that names a boundary outside 𝔅(Σ) at a random depth, by each kind of reference item 14 refuses,
  * is refused by the kernel and by the oracle alike, beside the state's own queries or alone, and
  * the kernel's refusal leaves Σ as it was.

@@ -89,7 +89,7 @@ function test_integer_levels_keep_their_stratification(): void {
     checkRecursiveDefinitionSystem([{ name: "K", level: 1, body: refl(0, "B", "+", ref("Ext")) }], new Map([["Ext", 0]])),
     { ok: true, minLevel: 1 },
   );
-  // minLevel reads a body as the level cover does (audit-definition-min-level, R46): K reads A at 5
+  // minLevel reads a body as the level cover does (audit-definition-min-level, repro-min-level-reads-zero): K reads A at 5
   // whether A is a definition of the system or an external name.
   assert.deepEqual(
     checkRecursiveDefinitionSystem([

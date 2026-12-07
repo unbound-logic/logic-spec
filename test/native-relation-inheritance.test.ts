@@ -5,7 +5,7 @@ import { verifyDerivation, type ProofNode } from "../src/deduction.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { atom, equiv, itemKey } from "../src/syntax.ts";
 
-// audit-native-relation-inheritance (R25): a boundary's native relations include those of every
+// audit-native-relation-inheritance (repro-native-relations-ignore-meet): a boundary's native relations include those of every
 // boundary it refines, declared or inferred by a registered meet (core.md §2 item 6), so nativeness
 // follows ⊑ and the declarations, whatever the order of registration.
 

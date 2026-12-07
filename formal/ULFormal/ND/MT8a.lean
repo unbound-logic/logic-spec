@@ -13,8 +13,8 @@ import ULFormal.ND.Kripke
   neither polarity, every other atom, `⊥` included, in both, and every negative compound
   (`safe_forces`: every item that does not name `r` is forced both ways).
   - The condition on the grounds cannot go: with a `Live` `+A` the checker accepts `A ∨ ~A`
-    (reproduction R3). Neither can the exclusion of reflections from `A`: `refl-intro` decides a
-    reflection, so the checker accepts `R ∨ ~R` for it (R3).
+    (reproduction repro-refl-intro-excluded-middle). Neither can the exclusion of reflections from `A`: `refl-intro` decides a
+    reflection, so the checker accepts `R ∨ ~R` for it (repro-refl-intro-excluded-middle).
 * **`UL-Intuitionistic` stays intuitionistic.** `chk_mt8a_int_no_lem`, `chk_mt8a_int_no_wlem`,
   `chk_mt8a_int_no_dne`: in every mode, a derivation that requires no ground concludes neither
   `+(A ∨ ~A)`, nor `+(A ∨ (A → ⊥))`, nor `+(((A → ⊥) → ⊥) → A)`, for any atom `A`. The countermodel

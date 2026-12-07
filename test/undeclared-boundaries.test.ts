@@ -5,7 +5,7 @@ import { verifyDerivation, type DeductionMode, type ProofNode } from "../src/ded
 import { InquiryEngine } from "../src/engine.ts";
 import { and, atom, bottom, equiv, exists, flip, forall, implies, refl, type Item } from "../src/syntax.ts";
 
-// audit-undeclared-boundary-references (R31): every entry point refuses an item that names a
+// audit-undeclared-boundary-references (repro-undeclared-boundary-items): every entry point refuses an item that names a
 // boundary outside 𝔅(Σ), the non-empty boundaries Σ declares: the boundary of a congruence, the
 // domain of a quantifier and the boundary of a reflection, at any depth of the item, the items of a
 // reflection's judgment included (core.md §2 item 7, §3 item 12). A refused item leaves Σ as it was,

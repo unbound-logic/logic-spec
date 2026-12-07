@@ -111,7 +111,7 @@ function test_registered_meet_is_the_greatest_lower_bound(): void {
 }
 
 function test_identifiers_are_unique_for_the_life_of_an_inquiry(): void {
-  // audit-identifier-reuse (R11): an identifier names one observation or theorem, also after
+  // audit-identifier-reuse (repro-identifier-reuse-erases): an identifier names one observation or theorem, also after
   // Retract, so reuse can no longer erase an observation under monotoneOnly.
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -133,7 +133,7 @@ function test_identifiers_are_unique_for_the_life_of_an_inquiry(): void {
 }
 
 function test_ambiguous_meets_are_errors_only_where_needed(): void {
-  // audit-eager-ambiguous-meet (R6): an ambiguous pair is an error only where item 14 needs its meet.
+  // audit-eager-ambiguous-meet (repro-eager-ambiguous-meet-throws): an ambiguous pair is an error only where item 14 needs its meet.
   const lab = (): BoundarySystem => {
     const b = new BoundarySystem();
     b.defineBoundary("Lab");
@@ -183,7 +183,7 @@ function test_ambiguous_meets_are_errors_only_where_needed(): void {
 }
 
 function test_m1_refuses_mistargeted_and_empty_refinements(): void {
-  // audit-m1-indirect-overblocking (R10, request checks): the target relation must occur in the
+  // audit-m1-indirect-overblocking (repro-m1-indirect-overblocking, request checks): the target relation must occur in the
   // universal, and a refinement must excise a handle.
   const b = new BoundarySystem();
   b.defineBoundary("Swan", {
@@ -217,7 +217,7 @@ function test_m1_refuses_mistargeted_and_empty_refinements(): void {
 }
 
 function test_unverified_cover_keeps_no_gluts_query_conservative(): void {
-  // audit-unverified-cover-authority (R5): an unverified cover witnesses nothing, so querying P ∨ Q
+  // audit-unverified-cover-authority (repro-unverified-cover-no-gluts): an unverified cover witnesses nothing, so querying P ∨ Q
   // no longer creates a collision that Q = ∅ does not have.
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -270,7 +270,7 @@ function test_observations_are_many_sorted(): void {
 }
 
 function test_boundary_edits_become_declare_stages(): void {
-  // audit-boundary-mutation-staging (R12): editing the boundary system outside a transition is a
+  // audit-boundary-mutation-staging (repro-direct-boundary-edits): editing the boundary system outside a transition is a
   // Declare stage, so evaluate() and evaluateAtStage at the current stage agree.
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -312,7 +312,7 @@ function test_boundary_edits_become_declare_stages(): void {
 }
 
 function test_engine_reads_apply_a_pending_declare(): void {
-  // audit-boundary-sync-reads (R26): every public read of the engine applies a pending Declare first,
+  // audit-boundary-sync-reads (repro-reads-skip-boundary-sync): every public read of the engine applies a pending Declare first,
   // so its answer never flips with whether another call has synced.
   const a = { id: "a", criterion: "I(a)", kind: "structural" as const };
   const P = atom("P", [{ role: "arg", handle: "a" }]);
@@ -355,7 +355,7 @@ function test_engine_reads_apply_a_pending_declare(): void {
 }
 
 function test_a_directly_registered_cover_takes_an_unused_identifier(): void {
-  // audit-cover-id-reuse (R27): a cover registered on the boundary system under an identifier this
+  // audit-cover-id-reuse (repro-cover-under-constraint-id): a cover registered on the boundary system under an identifier this
   // inquiry has used, for a constraint in force or withdrawn, is refused at the next syncing call,
   // and the earlier constraint keeps its kind.
   const reused = /The cover "c7" registered on the boundary system reuses a constraint identifier of this inquiry/;
@@ -424,7 +424,7 @@ function test_a_directly_registered_cover_takes_an_unused_identifier(): void {
 }
 
 function test_monotone_declare_refuses_revocation(): void {
-  // audit-declare-monotone-revocation (R14): under monotoneOnly a Declare may only add to Σ. Boundary
+  // audit-declare-monotone-revocation (repro-monotone-edits-disable-cover): under monotoneOnly a Declare may only add to Σ. Boundary
   // edits that withdraw or disable a constraint of C_B are refused until the boundary system
   // restores it.
   const P = atom("P");
@@ -560,7 +560,7 @@ function test_monotone_declare_refuses_revocation(): void {
 }
 
 function test_top_domain_ranges_over_every_declared_handle(): void {
-  // audit-top-domain-quantifiers (R15): Dom(⊤_B) is the union of the declared domains, for
+  // audit-top-domain-quantifiers (repro-top-closure-grounds-universal): Dom(⊤_B) is the union of the declared domains, for
   // quantifiers as for observations, and a closure gates enumeration only over the handle set it
   // witnessed.
   const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
@@ -1544,7 +1544,7 @@ function test_m1_indirect_reference_through_registered_links(): void {
     assert.equal(r1.violation, "M1-circular");
   }
 
-  // Shared consequences do not link Pale to White (audit reproduction R10).
+  // Shared consequences do not link Pale to White (audit reproduction repro-m1-indirect-overblocking).
   const shared = base();
   shared.observePositive("Swan", implies(rel("Pale", "swan_101"), rel("Alive", "swan_101")), "pale_alive");
   shared.observePositive("Swan", implies(rel("White", "swan_101"), rel("Alive", "swan_101")), "white_alive");
@@ -1564,7 +1564,7 @@ function test_m1_indirect_reference_through_registered_links(): void {
     assert.equal(r2.violation, "M1-circular");
   }
 
-  // ≈ literals link too (audit-m1-guard-bypasses, R24): in δ, on a conditional and through an
+  // ≈ literals link too (audit-m1-guard-bypasses, repro-m1-guard-bypasses): in δ, on a conditional and through an
   // incompatibility, each with its polarity, while a relation named ≈_D stays apart from them.
   const outcome = (r: ReturnType<InquiryEngine["refineBoundary"]>): string => (r.ok ? "admitted" : r.violation);
   const args = (name: string, ...hs: string[]) =>
@@ -1703,7 +1703,7 @@ function test_m1_ii_names_only_non_contingent_handles_of_the_refined_boundary():
     ...rest,
   });
 
-  // The template variable is no handle (audit-m1-guard-bypasses, R24): a contingent handle named x
+  // The template variable is no handle (audit-m1-guard-bypasses, repro-m1-guard-bypasses): a contingent handle named x
   // does not block δ, under the universal's variable or one the request names, and the structural
   // constant AU of Swan passes. Under a named variable y, x is a handle again.
   const habitat = (): InquiryEngine => {
@@ -1892,7 +1892,7 @@ function test_cover_revalidation_marks_invalid_and_unverified_covers(): void {
     return { b, e, id };
   };
 
-  // Audit reproduction R2: B3 ⊑ B is disjoint from every cell, so the cover is invalid and
+  // Audit reproduction repro-cover-survives-disjoint-boundary: B3 ⊑ B is disjoint from every cell, so the cover is invalid and
   // witnesses nothing; the disjunction it grounded on B and B3 falls back to Open.
   const { b, e, id } = build("cover-first");
   assert.equal(id, "cov");

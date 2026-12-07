@@ -5,7 +5,7 @@ import { InquiryEngine, type EvaluationSnapshot } from "../src/engine.ts";
 import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, refl, reflStatus, type Item } from "../src/syntax.ts";
 import { evaluatePi, type PiObservation } from "./oracle/pi-sigma.ts";
 
-// audit-query-conservativity-cycles (R32): queries are evaluated above Σ. When Q is not empty, a
+// audit-query-conservativity-cycles (repro-query-changes-sigma-slot): queries are evaluated above Σ. When Q is not empty, a
 // rule instance whose conclusion lies in U(Σ, ∅) exists only when all its premises lie in U(Σ, ∅),
 // so a queried item reads the records of Σ and supplies none to its items (core.md §5 item 14,
 // Atoms). Without that, a query could close a negative cycle through the slots of Σ: the vacuous
@@ -19,7 +19,7 @@ const P = (x: string): Item => unary("P", x);
 const Q = (x: string): Item => unary("Q", x);
 const S = (x: string): Item => unary("S", x);
 const T = (x: string): Item => unary("T", x);
-/** The universal of R32 with the body `body`: ∀(x : X ⊓ [~Q(x)]) body(x). */
+/** The universal of repro-query-changes-sigma-slot with the body `body`: ∀(x : X ⊓ [~Q(x)]) body(x). */
 const universal = (body: (x: string) => Item): Item => forall("x", "X", body("x"), flip(Q("x")));
 
 /** Every slot of U(Σ, ∅) reads the same with the queries as without them, No-Gluts included. */
@@ -37,7 +37,7 @@ function assertConservative(plain: EvaluationSnapshot, queried: EvaluationSnapsh
   assert.equal(queried.isCollisionFree(), plain.isCollisionFree(), `${label}: No-Gluts`);
 }
 
-/** R32: X admits only b and is closed, +P(b) and -Q(b) are observed, and +Q(b) is a theorem on +P(b). */
+/** repro-query-changes-sigma-slot: X admits only b and is closed, +P(b) and -Q(b) are observed, and +Q(b) is a theorem on +P(b). */
 function r32(): InquiryEngine {
   const b = new BoundarySystem();
   b.defineBoundary("X", { handles: [h("b")] });
@@ -56,8 +56,8 @@ function test_a_query_reads_sigma_and_supplies_nothing_to_it(): void {
   assert.equal(plain.localStatus("X", P("b")), "Grounded");
   assert.equal(plain.authorityOf("X", "+", P("b")), "Live");
   const queried = e.evaluate([ALL]);
-  // The slots of Σ read as they do without the query (R32 read Collision, with +P(b) Undetermined).
-  assertConservative(plain, queried, "R32");
+  // The slots of Σ read as they do without the query (repro-query-changes-sigma-slot read Collision, with +P(b) Undetermined).
+  assertConservative(plain, queried, "repro-query-changes-sigma-slot");
   assert.equal(queried.localStatus("X", P("b")), "Grounded");
   assert.equal(queried.authorityOf("X", "+", P("b")), "Live");
   // The queried items read the records of Σ: ~P(b) is Excluded by +P(b), ~Q(b) collides with Q(b),
@@ -70,7 +70,7 @@ function test_a_query_reads_sigma_and_supplies_nothing_to_it(): void {
 
 /**
  * Each kind of instance that concludes over U(Σ, ∅) from a queried premise (flip-elim, ∧E, ∀E,
- * Scoped Cut, ∨E, imposs-excl and Congruence) closes R32's cycle through the last step from the
+ * Scoped Cut, ∨E, imposs-excl and Congruence) closes repro-query-changes-sigma-slot's cycle through the last step from the
  * queried universal to -P(b), and is left out. The states carry no theorem, so the oracle reads
  * them too: +(P(b) → Q(b)) stands for the theorem.
  */
@@ -240,8 +240,8 @@ function test_an_ambiguous_cut_that_would_feed_back_needs_no_meet(): void {
 
 /**
  * evaluateAtStage and the prior evaluation of a reflection stratify by the items tracked at the
- * stage they evaluate. Here a later stage tracks R32's universal, which then closes the cycle
- * through Σ itself (audit-wfs-collision-over-report), while at the stage of R32 it is only queried.
+ * stage they evaluate. Here a later stage tracks repro-query-changes-sigma-slot's universal, which then closes the cycle
+ * through Σ itself (audit-wfs-collision-over-report), while at the stage of repro-query-changes-sigma-slot it is only queried.
  */
 function test_a_stage_is_stratified_by_the_items_it_tracks(): void {
   const e = r32();
@@ -270,7 +270,7 @@ function test_a_stage_is_stratified_by_the_items_it_tracks(): void {
  * so only a query can (core.md §5 item 14, Universe).
  */
 function test_a_query_that_names_an_undeclared_boundary_is_refused(): void {
-  // audit-query-undeclared-boundary-divergence (R39): an evaluation refuses a query member that
+  // audit-query-undeclared-boundary-divergence (repro-query-undeclared-boundary): an evaluation refuses a query member that
   // names a boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, as the transitions refuse
   // items: the domain of a quantifier, the boundary of a congruence and the boundary of a
   // reflection, at any depth, the items of a reflection's judgment included.

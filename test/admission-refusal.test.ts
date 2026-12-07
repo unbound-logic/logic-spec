@@ -5,7 +5,7 @@ import { admitVerifiedDerivation, verifyDerivation, type ProofNode } from "../sr
 import { InquiryEngine } from "../src/engine.ts";
 import { atom, bottom, implies, type Item } from "../src/syntax.ts";
 
-// audit-admission-throws (R48): admission refuses whatever recording a theorem refuses, and records
+// audit-admission-throws (repro-admission-throws): admission refuses whatever recording a theorem refuses, and records
 // nothing, so a verified derivation is either admitted or refused with a reason, never thrown on
 // (core.md §3 item 12).
 

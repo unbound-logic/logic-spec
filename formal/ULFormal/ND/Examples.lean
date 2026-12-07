@@ -6,7 +6,7 @@ import ULFormal.Pi.Examples
 /-!
 # The checker model on the MT-8a reproductions, and a witness for each premise
 
-The reproductions R2, R3, R5 and R6 of the review of MT-8a, evaluated by the kernel's own reduction
+The reproductions repro-cut-needs-known-overlap, repro-refl-intro-excluded-middle, repro-closed-bottom-under-no-gluts and repro-ex-falso-separates-minimal of the review of MT-8a, evaluated by the kernel's own reduction
 (`decide +kernel`) on small environments over `Nat` names, each a named theorem. Each is the outcome
 `verifyDerivation` or `admitVerifiedDerivation` gives for the same derivation;
 `test/formal/lean-pi.ts` compares the two on these reproductions, on their own states, and on
@@ -39,7 +39,7 @@ def P : Item Nat := .atom 3 []
 /-- The reflection `Refl_0@Σk(B ⊩⁺ S())`. -/
 def R (k : Nat) : Item Nat := .refl 0 (some k) B (.pol .pos) S
 
-/-- One declared boundary `B` (and, for R2, `D`) refining only itself; `meet B B = B`; `meet B D`
+/-- One declared boundary `B` (and, for repro-cut-needs-known-overlap, `D`) refining only itself; `meet B B = B`; `meet B D`
 as given. Live grounds `+P` and `+((S → S) → ⊥)` on `B`, `+S` on `D`; `R 0` decided false and
 `R 1` true; the mode precondition holds. -/
 def env (mBD : MeetS Nat) : Env Nat where
@@ -64,7 +64,7 @@ def env (mBD : MeetS Nat) : Env Nat where
 
 def env₀ : Env Nat := env .disjoint
 
-/-! ## R3: `refl-intro` decides a reflection; a ground decides its atom -/
+/-! ## repro-refl-intro-excluded-middle: `refl-intro` decides a reflection; a ground decides its atom -/
 
 /-- `R ∨ ~R` for the reflection `R 1`, which holds: `∨I` on `refl-intro`. -/
 theorem r3_refl_lem_true : verify env₀ .min (.orI (.reflI B (R 1)) .left (.flip (R 1))) =
@@ -91,7 +91,7 @@ theorem r3_p_lem : verify env₀ .min pLem = .ok pLemC := by decide +kernel
 theorem r3_undetermined_refused : verify env₀ .min (.reflI B (R 2)) = .error .groundNotLive := by
   decide +kernel
 
-/-! ## R5: a closed `+⊥` under `No-Gluts`, then `⊥E` -/
+/-! ## repro-closed-bottom-under-no-gluts: a closed `+⊥` under `No-Gluts`, then `⊥E` -/
 
 /-- `→E(→I(S ⊢ S), live-ground +((S → S) → ⊥))`. -/
 def closedBot : Proof Nat :=
@@ -111,7 +111,7 @@ theorem r5_efq : verify env₀ .int (.efq closedBot Z) =
 theorem r5_efq_not_admitted : admitDerivation env₀ .int (.efq closedBot Z) = .error .modeOnlyRule := by
   decide +kernel
 
-/-! ## R6: the separation by `⊥E` -/
+/-! ## repro-ex-falso-separates-minimal: the separation by `⊥E` -/
 
 /-- `→I(⊥ ⊢ ⊥E Z)`. -/
 def efqZ : Proof Nat := .impI B 10 .bot (.efq (.assume 10 B) Z)
@@ -125,7 +125,7 @@ theorem r6_int : verify env₀ .int efqZ = .ok efqC := by decide +kernel
 theorem r6_int_not_admitted : admitDerivation env₀ .int efqZ = .error .modeOnlyRule := by
   decide +kernel
 
-/-! ## R2: a scoped Cut still needs its two boundaries known to overlap -/
+/-! ## repro-cut-needs-known-overlap: a scoped Cut still needs its two boundaries known to overlap -/
 
 /-- `→E` of `+S` on `D` with `S → S` on `B`. -/
 def cut : Proof Nat := .impE (.liveGround D .pos S none) (.impI B 10 S (.assume 10 B))

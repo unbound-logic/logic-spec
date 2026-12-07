@@ -2,7 +2,7 @@
  * Possible conflicts (core.md §5 item 14, Reporting; audit-wfs-collision-over-report): `(B, A)` is
  * in `Collision` when `coll(B, A)` is true or undefined in the well-founded model of `Π(Σ)`, and an
  * undefined `coll` can be one that no two-valued model of `Π(Σ)` has: a cycle through a `not obs`
- * literal whose positive part needs an atom and its failure stays undefined. R33 and R34 (Audit
+ * literal whose positive part needs an atom and its failure stays undefined. repro-tracked-universal-changes-slot and repro-cycle-without-quantifier (Audit
  * Reproductions in docs/design-review.md) are two such states. The kernel reads them as `Collision`
  * with `Undetermined` authority; the oracle agrees, and its ground program has exactly one stable
  * model, in which the slot does not collide.
@@ -48,7 +48,7 @@ function singleHandleSystem(): BoundarySystem {
 }
 
 /**
- * R33: the Σ of R32 (`X` admits only `b` and is closed; `+P(b)`, `-Q(b)`, and a theorem `+Q(b)`
+ * repro-tracked-universal-changes-slot: the Σ of repro-query-changes-sigma-slot (`X` admits only `b` and is closed; `+P(b)`, `-Q(b)`, and a theorem `+Q(b)`
  * grounded on `+P(b)`) reads `(X, P(b))` `Grounded` with `+P(b)` `Live`. Tracking the universal
  * `∀(x : X ⊓ [~Q(x)]) ~P(x)`, which gets no record of its own, as a disjunct of an observation or
  * as the item of a retracted observation, closes a cycle that leaves `coll(X, P(b))` undefined, so
@@ -94,19 +94,19 @@ function test_tracking_an_item_with_no_record_can_close_a_possible_conflict(): v
     "X",
     P("b"),
     "+",
-    "R33 disjunct",
+    "repro-tracked-universal-changes-slot disjunct",
   );
   assertPossibleOnly(
     { boundaries: singleHandleSystem(), observations, closedDomains: ["X"], historyItems: [ALL] },
     "X",
     P("b"),
     "+",
-    "R33 retracted",
+    "repro-tracked-universal-changes-slot retracted",
   );
 }
 
 /**
- * R34: with no quantifier, `+P`, `+(P → C)` and `-C` on `B` read `(B, P)` `Grounded` and `(B, C)`
+ * repro-cycle-without-quantifier: with no quantifier, `+P`, `+(P → C)` and `-C` on `B` read `(B, P)` `Grounded` and `(B, C)`
  * `Excluded`. Adding `C ⊥_B P` closes a cycle through one `not obs` literal: a `-P` record needs
  * `+C`, which needs a `Live` `+(P → C)`, which needs `+P` not to be `Live`. `(B, P)` and `(B, C)`
  * then read `Collision`, though no `-P` record is present.
@@ -148,9 +148,9 @@ function test_a_possible_conflict_needs_no_quantifier(): void {
     ],
     incompatibilities: [{ boundary: "B", left: Ca, right: Pa }],
   };
-  assertPossibleOnly(state, "B", Pa, "+", "R34 (B, P)");
-  assertPossibleOnly(state, "B", Ca, "-", "R34 (B, C)");
+  assertPossibleOnly(state, "B", Pa, "+", "repro-cycle-without-quantifier (B, P)");
+  assertPossibleOnly(state, "B", Ca, "-", "repro-cycle-without-quantifier (B, C)");
 }
 
-test("item 14: tracking an item with no record can close a possible conflict (R33)", test_tracking_an_item_with_no_record_can_close_a_possible_conflict);
-test("item 14: a possible conflict needs no quantifier (R34)", test_a_possible_conflict_needs_no_quantifier);
+test("item 14: tracking an item with no record can close a possible conflict (repro-tracked-universal-changes-slot)", test_tracking_an_item_with_no_record_can_close_a_possible_conflict);
+test("item 14: a possible conflict needs no quantifier (repro-cycle-without-quantifier)", test_a_possible_conflict_needs_no_quantifier);
