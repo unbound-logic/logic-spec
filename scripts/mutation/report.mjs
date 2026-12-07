@@ -503,7 +503,7 @@ lines.push(
   ...marginLines,
   "```",
   "",
-  "Each Stryker run of a shard, its first pass and its rerun, from the records its test command left: D, the dry run's time, which runs no mutant on the run's instrumented code; the slowest file in it and that file's bound; the largest ratio of a file's time in a mutant run to its dry-run time, among the files that passed; the largest ratio of a mutant run's time to D; and heap, the largest peak of a file's old generation in the dry run, against the peak above which the dry run refuses to run, the heap cap over its room (scripts/mutation/lib.mjs, \"heap cap\"). A file's bound is the scale times the larger of its floor and the factor times its dry-run time, so a ratio past half the factor times the scale, the room of the bounds, leaves a margin below 2, which the run warns of and does not fail on.",
+  "Each Stryker run of a shard, its first pass and its rerun, from the records its test command left: D, the dry run's time, which runs no mutant on the run's instrumented code; the slowest file in it and that file's bound; the largest ratio of a file's time in a mutant run to its dry-run time, among the files that passed whose bound is relative, the factor times their dry-run time above the test floor; the largest ratio of a mutant run's time to D; and heap, the largest peak of a file's old generation in the dry run, against the peak above which the dry run refuses to run, the heap cap over its room (scripts/mutation/lib.mjs, \"heap cap\"). A file's bound is the scale times the larger of its floor and the factor times its dry-run time, so a ratio past half the factor times the scale, the room of the bounds, leaves a margin below 2, which the run warns of and does not fail on.",
   "",
 );
 

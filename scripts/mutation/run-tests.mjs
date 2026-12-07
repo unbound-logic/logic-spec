@@ -218,7 +218,7 @@ function main() {
   const note = () => {
     if (!ratioFile || dry === undefined) return;
     try {
-      fs.appendFileSync(ratioFile, formatRatio(passed, dry, since(start)));
+      fs.appendFileSync(ratioFile, formatRatio(passed, dry, since(start), timeouts.factor));
     } catch (error) {
       console.error(`warning: could not append to the ratio record ${ratioFile}: ${error.message}`);
     }

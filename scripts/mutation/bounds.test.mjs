@@ -126,15 +126,20 @@ test("a dry-run record round-trips, and one that is not a record or names other 
   assert.throws(() => parseDryRun('{ "format": 2, "total"', order));
 });
 
-test("a mutant run's ratio line holds the largest ratio over the files that passed, and the command's ratio", () => {
+test("a mutant run's ratio line holds the largest ratio over the files that passed whose bound is relative, and the command's ratio", () => {
+  // At factor 10, b's 4 s give it bounds of 40 s, above both floors; a's 0.2 s leave it at the floors.
   const dry = parseDryRun(formatDryRun(new Map([["test/a.test.ts", 200], ["test/b.test.ts", 4000]]), 4400, { factor: 10, scale: 1 }), ["test/a.test.ts", "test/b.test.ts"]);
   assert.equal(dry.factor, 10);
   assert.equal(dry.scale, 1);
-  const line = (passed, elapsed) => JSON.parse(formatRatio(new Map(passed), dry, elapsed));
-  assert.deepEqual(line([["test/a.test.ts", 500], ["test/b.test.ts", 9000]], 9600), { passed: 2, max: 2.5, file: "test/a.test.ts", elapsed: 2.182 });
+  const line = (passed, elapsed) => JSON.parse(formatRatio(new Map(passed), dry, elapsed, 10));
+  assert.deepEqual(line([["test/a.test.ts", 500], ["test/b.test.ts", 9000]], 9600), { passed: 2, max: 2.25, file: "test/b.test.ts", elapsed: 2.182 });
   assert.deepEqual(line([["test/a.test.ts", 300], ["test/b.test.ts", 12000]], 12400), { passed: 2, max: 3, file: "test/b.test.ts", elapsed: 2.818 });
+  assert.deepEqual(line([["test/a.test.ts", 5000]], 5100), { passed: 1, max: null, file: null, elapsed: 1.159 }, "a file at the floors gives no ratio");
   assert.deepEqual(line([], 30000), { passed: 0, max: null, file: null, elapsed: 6.818 });
-  assert.equal(formatRatio(new Map(), parseDryRun(formatDryRun(new Map([["test/a.test.ts", 0]]), 0), ["test/a.test.ts"]), 10), '{"passed":0,"max":null,"file":null,"elapsed":null}\n');
+  // A file just above the test floor's share counts; one at it does not.
+  const edge = parseDryRun(formatDryRun(new Map([["test/a.test.ts", 1500], ["test/b.test.ts", 1501]]), 3001), ["test/a.test.ts", "test/b.test.ts"]);
+  assert.equal(JSON.parse(formatRatio(new Map([["test/a.test.ts", 3000], ["test/b.test.ts", 1501]]), edge, 4501, 10)).file, "test/b.test.ts");
+  assert.equal(formatRatio(new Map(), parseDryRun(formatDryRun(new Map([["test/a.test.ts", 0]]), 0), ["test/a.test.ts"]), 10, 10), '{"passed":0,"max":null,"file":null,"elapsed":null}\n');
 });
 
 test("a ratio record is read line by line, and a line that does not read as one is skipped and counted, never fatal", () => {

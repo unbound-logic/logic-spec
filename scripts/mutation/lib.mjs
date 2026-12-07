@@ -914,11 +914,15 @@ export const mib = (bytes) => (bytes / 2 ** 20).toFixed(1);
 // How close each mutant run came to its bounds, which no up-front measurement can show: a runner's
 // speed drifts after the dry run that set them. When MUTATION_RATIO_FILE names a file, each mutant
 // run that has a dry-run record appends one line on every exit: the files that passed, the largest
-// ratio of a passed file's time to its dry-run time, that file, and the ratio of the command's time
-// to the dry run's. A run that no test stops, a survivor's, is the slowest a mutant that ends can
-// be, so the largest ratios measure four mutants at once and the drift on the shard's own code. The
-// report tabulates them by shard and warns when either passes half the factor, a margin below 2;
-// the record feeds only that warning, so a line it cannot read is skipped and counted, never fatal.
+// ratio of a passed file's time to its dry-run time among the files whose bound is relative, that
+// file, and the ratio of the command's time to the dry run's. A file's bound is relative when the
+// factor times its dry-run time passes the test floor: a file at both floors has a room of the floor
+// over its dry-run time, far more than the factor, so its ratio says nothing of the margin, while
+// the command's deadline is always relative. A run that no test stops, a survivor's, is the slowest
+// a mutant that ends can be, so the largest ratios measure four mutants at once and the drift on the
+// shard's own code. The report tabulates them by shard and warns when either passes half the room,
+// a margin below 2; the record feeds only that warning, so a line it cannot read is skipped and
+// counted, never fatal.
 
 /** The environment variable that names the ratio record of a Stryker run. */
 export const RATIO_FILE_ENV = "MUTATION_RATIO_FILE";
@@ -928,13 +932,16 @@ const ratio = (n, d) => (d > 0 && Number.isFinite(n) ? Math.round((1000 * n) / d
 
 /**
  * The line a mutant run appends to the ratio record: `passed` maps each file that passed to its
- * time, `dry` is the dry-run record, `elapsedMs` the command's time.
+ * time, `dry` is the dry-run record, `elapsedMs` the command's time, and `factor` the timeout
+ * factor its files are bound with; the largest ratio is taken over the files whose bound is relative.
  */
-export function formatRatio(passed, dry, elapsedMs) {
+export function formatRatio(passed, dry, elapsedMs, factor) {
   let max = null;
   let file = null;
   for (const [f, ms] of passed) {
-    const r = ratio(ms, dry.files.get(f));
+    const dryMs = dry.files.get(f);
+    if (!(factor * dryMs > TEST_FLOOR_MS)) continue;
+    const r = ratio(ms, dryMs);
     if (r !== null && (max === null || r > max)) [max, file] = [r, f];
   }
   return `${JSON.stringify({ passed: passed.size, max, file, elapsed: ratio(elapsedMs, dry.total) })}\n`;
