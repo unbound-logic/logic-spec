@@ -883,8 +883,10 @@ export function parseRatios(text) {
 /**
  * The margins of one Stryker run of a shard, from its dry-run record (or undefined) and its ratio
  * record's text (or undefined): the dry run's time, its slowest file with that file's bound, the
- * largest ratios with the file of the first, the count of runs and of skipped lines, and whether a
- * ratio passed half the factor. Never throws: a record it cannot read leaves its fields null.
+ * largest ratios with the file of the first, the count of runs and of skipped lines, the room of its
+ * bounds, the factor times the scale (1 when the record names none), which a file above its floor
+ * gets over its dry-run time, and whether a ratio passed half that room. Never throws: a record it
+ * cannot read leaves its fields null.
  */
 export function margins(dryText, ratioText) {
   let dry;
@@ -910,8 +912,9 @@ export function margins(dryText, ratioText) {
     if (run.max !== null && (max === null || run.max > max.ratio)) max = { ratio: run.max, file: run.file };
     if (run.elapsed !== null && (maxElapsed === null || run.elapsed > maxElapsed)) maxElapsed = run.elapsed;
   }
-  const tight = factor !== null && ((max !== null && max.ratio > factor / 2) || (maxElapsed !== null && maxElapsed > factor / 2));
-  return { totalMs: valid ? dry.total : null, factor, scale, slowest, max, maxElapsed, runs: runs.length, skipped, tight };
+  const room = factor === null ? null : factor * (scale ?? 1);
+  const tight = room !== null && ((max !== null && max.ratio > room / 2) || (maxElapsed !== null && maxElapsed > room / 2));
+  return { totalMs: valid ? dry.total : null, factor, scale, room, slowest, max, maxElapsed, runs: runs.length, skipped, tight };
 }
 
 /** One line of the margins of a Stryker run, as the report's log and summary print it. */
@@ -921,7 +924,7 @@ export function formatMargins(label, m) {
   const slowest = m.slowest === null ? "no file" : `slowest ${m.slowest.file} ${s(m.slowest.dryMs)} -> bound ${m.slowest.fileMs === undefined ? "?" : s(m.slowest.fileMs)}`;
   const max = m.max === null ? "max t/d -" : `max t/d ${m.max.ratio} (${m.max.file})`;
   const skipped = m.skipped > 0 ? `, ${m.skipped} line(s) skipped` : "";
-  return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, ${m.runs} run(s)${skipped}`;
+  return `${label}: D ${s(m.totalMs)}, ${slowest}, ${max}, max elapsed/D ${m.maxElapsed ?? "-"}, factor ${m.factor ?? "?"}, scale ${m.scale ?? "?"}, ${m.runs} run(s)${skipped}`;
 }
 
 // ------------------------------------------------------------------------------ confirmation
@@ -958,6 +961,22 @@ export function parseFirstScale(value) {
 /** The rerun's scale for a first pass at `scale`: four times the larger of it and 1. */
 export function confirmScale(scale) {
   return CONFIRM_FACTOR * Math.max(1, scale);
+}
+
+/**
+ * Why the dry-run record a shard's rerun left, `text` (undefined: none), does not show the room the
+ * rerun was to have, or null when it does: it must read as a record and name `scale`, the plan's
+ * rerun scale, and `factor`, the configured timeout factor, which run-tests took the rerun's bounds
+ * from. A second stop on time counts as caught only at that room: a rerun at less could stop a
+ * slow survivor on time again. Default-deny: a record without a scale or a factor shows no room.
+ */
+export function rerunRoomProblem(text, { scale, factor }) {
+  if (text === undefined) return "left no dry-run record";
+  const m = margins(text, undefined);
+  if (m.totalMs === null) return "left a dry-run record that cannot be read";
+  if (m.scale !== scale) return `ran at scale ${m.scale}, not the plan's rerun scale ${scale}`;
+  if (m.factor !== factor) return `ran with factor ${m.factor}, not the configured factor ${factor}`;
+  return null;
 }
 
 /** The first-pass stop of a Stryker result ({ status, reason }) that a rerun is to confirm, or null. */

@@ -16,21 +16,28 @@ function mutant(line: number, status = "Survived"): Mutant {
   return { status, file: "src/a.ts", line, column: 5, mutator: "BooleanLiteral", replacement: "false" };
 }
 
+/** The reruns of a full run that stands: 77 kills rerun, each confirmed. */
+const CONFIRMATION = { scale: 4, limit: 64, rerun: 77, assertion: 5, time: 72, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 };
+
 /** A summary of a full run that stands, with `changes` laid over it. */
 function summary(changes: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    format: 1,
+    format: 2,
     gate: false,
     scope: "full",
     base: null,
     commit: "0123456789abcdef0123456789abcdef01234567",
+    boundScale: 1,
     stands: true,
     problems: [],
     planned: 4000,
-    outcomes: { ...OUTCOMES, Killed: 3600, Unconfirmed: 3, Ignored: 397 },
+    outcomes: { ...OUTCOMES, Killed: 3603, Ignored: 397 },
     unexplained: [],
     timeouts: [],
     refuted: [],
+    unconfirmed: [],
+    confirmation: CONFIRMATION,
+    statusDigest: "0123456789abcdef".repeat(4),
     ...changes,
   };
 }
@@ -131,13 +138,16 @@ test("a malformed summary.json raises the alarm and says what is wrong with it",
   delete noUnexplained["unexplained"];
   const cases: readonly [string, string, RegExp][] = [
     ["empty", "", /is not JSON/],
-    ["truncated", '{"format": 1, "gate": fal', /is not JSON/],
+    ["truncated", '{"format": 2, "gate": fal', /is not JSON/],
     ["an array", "[]", /is not a JSON object/],
     ["null", "null", /is not a JSON object/],
-    ["another format", JSON.stringify(summary({ format: 2 })), /format is 2, not 1/],
-    ["no format", JSON.stringify(summary({ format: undefined })), /format is undefined, not 1/],
+    ["the format before reruns", JSON.stringify(summary({ format: 1 })), /format is 1, not 2/],
+    ["no format", JSON.stringify(summary({ format: undefined })), /format is undefined, not 2/],
     ["gate as text", JSON.stringify(summary({ gate: "false" })), /gate is not a boolean/],
     ["scope as a number", JSON.stringify(summary({ scope: 1 })), /scope is neither a string nor null/],
+    ["boundScale as text", JSON.stringify(summary({ boundScale: "1" })), /boundScale is neither a number above 0 nor null/],
+    ["boundScale 0", JSON.stringify(summary({ boundScale: 0 })), /boundScale is neither a number above 0 nor null/],
+    ["no boundScale", JSON.stringify(summary({ boundScale: undefined })), /boundScale is neither a number above 0 nor null/],
     ["no stands", JSON.stringify(summary({ stands: undefined })), /stands is not a boolean/],
     ["problems as text", JSON.stringify(summary({ problems: "none" })), /problems is not an array of strings/],
     ["a problem as a number", JSON.stringify(summary({ stands: false, problems: [1] })), /problems is not an array of strings/],
@@ -151,6 +161,16 @@ test("a malformed summary.json raises the alarm and says what is wrong with it",
     ["a survivor without a line", JSON.stringify(summary({ outcomes: { ...OUTCOMES, Survived: 1 }, unexplained: [{ ...mutant(1), line: undefined }] })), /unexplained\[0\]\.line is not a whole number from 1/],
     ["a Timeout without a file", JSON.stringify(summary({ outcomes: { ...OUTCOMES, Timeout: 1 }, timeouts: [{ ...mutant(1, "Timeout"), file: null }] })), /timeouts\[0\]\.file is not a string/],
     ["a refuted comment without its place", JSON.stringify(summary({ stands: false, problems: ["p"], refuted: [mutant(1, "Killed")] })), /refuted\[0\]\.comment is not a string/],
+    ["no unconfirmed", JSON.stringify(summary({ unconfirmed: undefined })), /unconfirmed is not an array/],
+    ["an unconfirmed kill without its reason", JSON.stringify(summary({ stands: false, problems: ["p"], outcomes: { ...OUTCOMES, Unconfirmed: 1 }, unconfirmed: [mutant(1, "Unconfirmed")] })), /unconfirmed\[0\]\.why is not a string/],
+    ["counts that disagree with the unconfirmed kills listed", JSON.stringify(summary({ stands: false, problems: ["p"], outcomes: { ...OUTCOMES, Unconfirmed: 2 }, unconfirmed: [{ ...mutant(1, "Unconfirmed"), why: "w" }] })), /count 2 unconfirmed kill\(s\), but unconfirmed lists 1/],
+    ["no confirmation", JSON.stringify(summary({ confirmation: undefined })), /confirmation is not an object/],
+    ["a confirmation scale of 0", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, scale: 0 } })), /confirmation\.scale is neither a number above 0 nor null/],
+    ["a fractional limit", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, limit: 6.4 } })), /confirmation\.limit is not a whole number from 0/],
+    ["no count of kills past the limit", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, over: undefined } })), /confirmation\.over is not a whole number from 0/],
+    ["rerun outcomes that do not sum to the reruns", JSON.stringify(summary({ confirmation: { ...CONFIRMATION, time: 71 } })), /confirmation counts 76 rerun outcome\(s\), but 77 rerun\(s\)/],
+    ["a statusDigest cut short", JSON.stringify(summary({ statusDigest: "0123" })), /statusDigest is neither a SHA-256 in hex nor null/],
+    ["a statusDigest in capitals", JSON.stringify(summary({ statusDigest: "0123456789ABCDEF".repeat(4) })), /statusDigest is neither a SHA-256 in hex nor null/],
     ["counts that disagree with the survivors listed", JSON.stringify(summary({ outcomes: { ...OUTCOMES, NoCoverage: 2 }, unexplained: [mutant(1, "NoCoverage")] })), /count 2 unexplained survivor\(s\), but unexplained lists 1/],
     ["counts that disagree with the Timeouts listed", JSON.stringify(summary({ timeouts: [mutant(1, "Timeout")] })), /count 0 Timeout\(s\), but timeouts lists 1/],
     ["stands with a problem", JSON.stringify(summary({ problems: ["a shard failed"] })), /stands is true, but problems lists 1/],
@@ -223,6 +243,8 @@ test("text from the run stands in code in the alarm's text, where it neither men
 
 test("a summary of another run than the scheduled full one, or of a full run that planned nothing, raises the alarm", () => {
   const cases: readonly [Record<string, unknown>, RegExp][] = [
+    [summary({ boundScale: 0.1 }), /of a run at bound scale `0\.1`, not 1/],
+    [summary({ boundScale: null }), /of a run at bound scale `null`, not 1/],
     [summary({ scope: "diff" }), /of a `"diff"` run, not a full one/],
     [summary({ scope: null, planned: 0 }), /of a `null` run, not a full one/],
     [summary({ gate: true }), /of a gate run/],
@@ -235,8 +257,19 @@ test("a summary of another run than the scheduled full one, or of a full run tha
   }
 });
 
-test("unconfirmed kills raise no alarm", () => {
-  assert.equal(decide(inputs({ summary: text(summary({ outcomes: { ...OUTCOMES, Killed: 10, Unconfirmed: 500 } })) })).alarm, false);
+test("an unconfirmed kill raises the alarm, and the alarm lists each with why its rerun did not confirm it", () => {
+  const unconfirmed = [
+    { ...mutant(50, "Unconfirmed"), why: "not rerun: past its shard's limit of 64 reruns" },
+    { ...mutant(60, "Unconfirmed"), why: "the rerun stopped unclassified too" },
+  ];
+  const value = summary({ stands: false, problems: ["2 kill(s) stay unconfirmed"], outcomes: { ...OUTCOMES, Killed: 10, Unconfirmed: 2 }, unconfirmed });
+  const decision = decide(inputs({ summary: text(value) }));
+  assert.equal(decision.alarm, true);
+  assert.match(decision.reasons.join("\n"), /2 unconfirmed kill\(s\), each listed below/);
+  assert.match(alarmText(decision, RUN), /### Unconfirmed kills\n\n- `src\/a\.ts:50:5` `BooleanLiteral` → `false`: `not rerun: past its shard's limit of 64 reruns`\n- `src\/a\.ts:60:5` `BooleanLiteral` → `false`: `the rerun stopped unclassified too`\n/);
+  // Even a summary that claims to stand alarms on one.
+  const standing = summary({ outcomes: { ...OUTCOMES, Killed: 10, Unconfirmed: 1 }, unconfirmed: unconfirmed.slice(0, 1) });
+  assert.equal(decide(inputs({ summary: text(standing) })).alarm, true);
 });
 
 test("the alarm's text shows at most LIST_CAP entries of a list and leaves the rest to the report artifact", () => {
