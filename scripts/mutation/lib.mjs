@@ -1,8 +1,8 @@
 // Shared parts of the kernel mutation pipeline (.github/workflows/mutation.yml): the identity of a
-// Stryker mutant across a listing and a report, the listing itself, the plan's shards, and the
-// ignorer that keeps each shard to its share. The report needs none of Stryker's packages, so this
-// module imports them only when a listing is asked for. Rules: `mutation-triage-and-sharding` in
-// docs/design-review.md.
+// Stryker mutant across a listing and a report, the listing itself, the plan's shards, the ignorer
+// that keeps each shard to its share, and the verdict that says why the test command stopped at a
+// test file. The report needs none of Stryker's packages, so this module imports them only when a
+// listing is asked for. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -539,4 +539,172 @@ export function countProblems(expected, actual) {
     .filter(([, c]) => c !== 0)
     .map(([n, c]) => (c > 0 ? `${n}: expected ${c} more time(s)` : `${n}: found ${-c} more time(s) than expected`))
     .sort();
+}
+
+// ------------------------------------------------------------------------------- stop verdicts
+
+// Stryker's command runner reports any non-zero exit of the test command as Killed, with the
+// command's whole output as the mutant's statusReason. A test file stopped by a time bound of
+// scripts/mutation/run-tests.mjs fails as surely as one whose assertion fails, so a Killed status
+// alone does not say whether a test told the mutant apart or a runner was slow. run-tests therefore
+// records each failure of the file it stops at (scripts/mutation/stop-reporter.mjs), classifies
+// them here, and prints one verdict, the last line it writes to stdout:
+//
+//   mutation-stop: <kind> <file> <test>
+//
+// <kind> is `assertion` when a failure that counts as evidence came before any failure of the test
+// bound; `file-time` when the file bound killed the file without such evidence; `test-time` when
+// the test bound failed a test without such evidence; `unclassified` when the file failed with no
+// failure of either kind. <file> is the stopping test file, and <test> the test named, as a JSON
+// string with each `:` escaped, or `-`. Only an `assertion` verdict counts a mutant as caught
+// (scripts/mutation/report.mjs). Stryker joins the pieces of stdout and stderr in the order it read
+// them, so the report takes the one line of the output that starts as a verdict, wherever it lies,
+// and requires exactly one. The grammar is closed: the last field is required and every `:` in it
+// is escaped, so a verdict cut by a line break, which Stryker inserts wherever its output was read
+// in two pieces, never reads as another verdict. Rules: `mutation-triage-and-sharding` in
+// docs/design-review.md.
+
+/** How the verdict line of the mutation test command starts. */
+export const STOP_PREFIX = "mutation-stop:";
+/** The kinds of stop a verdict states. */
+export const STOP_KINDS = ["assertion", "test-time", "file-time", "unclassified"];
+/** A test file a verdict can name: no whitespace and no double quote. */
+export const STOP_FILE = /^[^\s"]+$/;
+/**
+ * The Node majors the failure records were measured on, which the mutation workflow pins: the test
+ * command refuses any other, so a new major joins only with a measurement and a `verify` job on it.
+ */
+export const MEASURED_NODE_MAJORS = [24];
+/**
+ * The largest MUTATION_BOUND_SCALE: 100 gives 25 minutes a test and 50 a file, past any timeout of
+ * Stryker's, and keeps --test-timeout far below the 2^31 ms Node accepts.
+ */
+export const MAX_BOUND_SCALE = 100;
+/** The most characters of a test's name a verdict carries, so that its line is written whole. */
+export const STOP_NAME_LIMIT = 200;
+
+// Every failure type of Node 24's test runner, with what it shows of a mutant. Evidence is a failure
+// the test's own code raised: an assertion, an error thrown by the kernel, or an error that escaped
+// it. Time is the test bound. The rest show nothing of the mutant: a hook's failure may be its
+// timeout, which Node reports as hookFailed; the next four follow from another test or from the
+// runner; the last three are errors in how a test is written. A type not listed counts as none.
+const FAILURE_CLASSES = new Map([
+  ["testCodeFailure", "evidence"],
+  ["uncaughtException", "evidence"],
+  ["unhandledRejection", "evidence"],
+  ["testTimeoutFailure", "time"],
+  ["hookFailed", "none"],
+  ["subtestsFailed", "none"],
+  ["cancelledByParent", "none"],
+  ["parentAlreadyFinished", "none"],
+  ["testAborted", "none"],
+  ["callbackAndPromisePresent", "none"],
+  ["multipleCallbackInvocations", "none"],
+  ["expectedFailure", "none"],
+]);
+
+/**
+ * What one failure record of stop-reporter.mjs shows of the mutant: "evidence", "time" or "none".
+ * `file` is the test file the record comes from, as run-tests passed it. Besides the failure types
+ * Node wraps in ERR_TEST_FAILURE, a module that throws while it loads, before it adds any test,
+ * fails one record named after the file, at nesting 0, with the raw error and no failure type; that
+ * record is evidence, and only it.
+ */
+export function failureClass(record, file) {
+  if (record === null || typeof record !== "object" || record.todo !== false) return "none";
+  if (record.code === "ERR_TEST_FAILURE") return FAILURE_CLASSES.get(record.failureType) ?? "none";
+  const placeholder =
+    record.hasError === true && record.failureType === null && record.nesting === 0 && typeof record.name === "string" && path.resolve(record.name) === path.resolve(file);
+  return placeholder ? "evidence" : "none";
+}
+
+/**
+ * The stop a test file's failure records show: { kind, file, test }, with `test` a name or null.
+ * `killed` says whether the file bound killed the file. Evidence counts only before the first
+ * failure of the test bound: a test that ran past it goes on running beside the tests after it, so
+ * their failures may be its doing.
+ */
+export function classifyStop(records, { killed, file }) {
+  const classes = records.map((r) => failureClass(r, file));
+  const time = classes.indexOf("time");
+  const evidence = classes.slice(0, time === -1 ? classes.length : time).indexOf("evidence");
+  const name = (i) => (i >= 0 && typeof records[i]?.name === "string" ? records[i].name : null);
+  if (evidence >= 0) return { kind: "assertion", file, test: name(evidence) };
+  if (killed) return { kind: "file-time", file, test: name(time) };
+  if (time >= 0) return { kind: "test-time", file, test: name(time) };
+  return { kind: "unclassified", file, test: name(records.length > 0 ? 0 : -1) };
+}
+
+/**
+ * The failure records in the text of a records file, one JSON object a line, up to the first line
+ * that is not one. A file the kill cut short still holds the records written before it, in order,
+ * so what is read is a prefix of what was recorded: a lost record can hide evidence, never add it.
+ */
+export function parseRecords(text) {
+  const records = [];
+  for (const line of String(text).split("\n")) {
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      break;
+    }
+    if (record === null || typeof record !== "object" || Array.isArray(record)) break;
+    records.push(record);
+  }
+  return records;
+}
+
+/** The verdict line of a stop. */
+export function formatStopVerdict({ kind, file, test }) {
+  if (!STOP_KINDS.includes(kind)) throw new Error(`no kind of stop: ${kind}`);
+  if (!STOP_FILE.test(file)) throw new Error(`a verdict cannot name the test file ${JSON.stringify(file)}`);
+  const name = test === null || test === undefined ? "-" : JSON.stringify(Array.from(String(test)).slice(0, STOP_NAME_LIMIT).join("")).replace(/:/g, "\\u003a");
+  return `${STOP_PREFIX} ${kind} ${file} ${name}`;
+}
+
+const VERDICT = /^mutation-stop: (assertion|test-time|file-time|unclassified) ([^\s"]+) (-|"(?:[^"\\]|\\.)*")$/;
+
+/**
+ * The verdict in the output of the test command, as Stryker's statusReason holds it: { kind, file,
+ * test }, or { problem } when the output holds no line that starts as a verdict, more than one, or
+ * one that does not read as one.
+ */
+export function parseStopVerdict(text) {
+  const candidates = typeof text === "string" ? text.split(/\r?\n/).filter((line) => line.startsWith(STOP_PREFIX)) : [];
+  if (candidates.length === 0) return { problem: "no stop verdict" };
+  if (candidates.length > 1) return { problem: `${candidates.length} stop verdicts` };
+  const malformed = { problem: `a malformed stop verdict: ${JSON.stringify(candidates[0].slice(0, 200))}` };
+  const m = VERDICT.exec(candidates[0]);
+  if (!m) return malformed;
+  if (m[3] === "-") return { kind: m[1], file: m[2], test: null };
+  let test;
+  try {
+    test = JSON.parse(m[3]);
+  } catch {
+    return malformed;
+  }
+  return typeof test === "string" ? { kind: m[1], file: m[2], test } : malformed;
+}
+
+/**
+ * MUTATION_BOUND_SCALE as the factor of run-tests' time bounds: 1 when it is unset or empty, else a
+ * number above 0 and at most MAX_BOUND_SCALE. Undefined for any other value.
+ */
+export function parseBoundScale(value) {
+  if (value === undefined || value === "") return 1;
+  const scale = Number(value);
+  return scale > 0 && scale <= MAX_BOUND_SCALE && /^\s*[0-9.eE+-]+\s*$/.test(value) ? scale : undefined;
+}
+
+/**
+ * Removes a directory of failure records, warning on stderr when it cannot: a record left behind
+ * costs nothing, and a failed removal must neither hide a verdict nor fail a run that passed.
+ */
+export function removeQuietly(dir, { rm = fs.rmSync, warn = (message) => process.stderr.write(`${message}\n`) } = {}) {
+  try {
+    rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  } catch (error) {
+    warn(`warning: could not remove the failure records in ${dir}: ${error?.message ?? error}`);
+  }
 }
