@@ -50,7 +50,8 @@
 // which the workflow's log keeps while it sends stdout, the summary's text, elsewhere, so a log
 // alone says what it holds; before it, the log names each problem, up to 20, and each unconfirmed
 // kill, up to 50, with the reason, so that a run that does not stand says why without its
-// artifact. Its baseline of known survivors is the comments in src/: a mutant a
+// artifact, and each kill by an exhausted heap, up to 50, which counts on resource evidence and
+// is listed for review. Its baseline of known survivors is the comments in src/: a mutant a
 // disable comment ignores, or that a precise equivalence comment names and that survives, is
 // known, so every unexplained survivor is new; a comment that a test refutes, or whose mutant
 // times out, is listed under `refuted` and is also a problem of the run. Its keys:
@@ -574,6 +575,8 @@ const unconfirmedLine = (m) => `${describe(m)}  [${stopText(m.stop)}; ${m.why ??
 lines.push(...listedUpTo100(unconfirmed, unconfirmedLine), "");
 logged.push(...unconfirmed.slice(0, 50).map((m) => `unconfirmed: ${unconfirmedLine(m)}`));
 if (unconfirmed.length > 50) logged.push(`unconfirmed: … and ${unconfirmed.length - 50} more, in stops.json`);
+logged.push(...heapKills.slice(0, 50).map((m) => `heap kill: ${heapLine(m)}`));
+if (heapKills.length > 50) logged.push(`heap kill: … and ${heapKills.length - 50} more, in stops.json`);
 const verdictOf = (s) => (s ? { kind: s.kind, file: s.file, test: s.test } : null);
 stops = {
   kinds,

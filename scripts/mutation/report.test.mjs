@@ -490,7 +490,7 @@ test("an unconfirmed kill counts against Killed only, and a kill that survives i
   assert.match(result.summary, /### Unconfirmed kills, which fail the run\n\n```text\nsrc\/a\.ts:5:5 BooleanLiteral → false {2}\[file-time, test\/a\.test\.ts; the rerun stopped unclassified, after a stop on file-time; shard 0\]\n```/);
 });
 
-test("a kill on an exhausted heap counts as caught in either pass, without a rerun of its own, and is listed apart", () => {
+test("a kill on an exhausted heap counts as caught in either pass, without a rerun of its own, and is listed apart, in the log too", () => {
   const result = run(
     [
       [planned(3), "Killed", output("heap")],
@@ -529,6 +529,22 @@ test("a kill on an exhausted heap counts as caught in either pass, without a rer
   const digest = JSON.parse(result.stderr.trimEnd().split("\n").at(-1).slice("summary.json: ".length));
   assert.equal(digest.heapKills, 3);
   assert.equal(digest.confirmedTime, 0);
+  assert.deepEqual(
+    result.stderr.split("\n").filter((l) => l.startsWith("heap kill: ")),
+    [
+      "heap kill: src/a.ts:3:5 BooleanLiteral → false  [heap, test/a.test.ts; shard 0]",
+      "heap kill: src/a.ts:5:5 BooleanLiteral → false  [file-time, test/a.test.ts; then heap, test/a.test.ts in the rerun; shard 0]",
+      "heap kill: src/a.ts:7:5 BooleanLiteral → false  [unclassified, test/a.test.ts; then heap, test/a.test.ts in the rerun; shard 0]",
+    ],
+  );
+  // The log names 50 of them at most, and says how many more stops.json holds.
+  const many = run(Array.from({ length: 51 }, (_, n) => [planned(n + 1), "Killed", output("heap")]), { scope: "full" });
+  assert.equal(many.status, 0, many.summary);
+  assert.equal(many.stops.heapKills.length, 51);
+  const log = many.stderr.split("\n");
+  assert.equal(log.filter((l) => l.startsWith("heap kill: src/a.ts:")).length, 50, "the log names 50 heap kills");
+  assert.ok(log.includes("heap kill: … and 1 more, in stops.json"), many.stderr);
+  assert.doesNotMatch(many.stderr, /heap kill: src\/a\.ts:51:5/);
   // A named mutant that its heap stops refutes its comment.
   const equivalent = [{ ...planned(3), comment: "src/a.ts:2", reason: "only a log line" }];
   const named = run([[planned(3), "Killed", output("heap")]], { gate: true, equivalent });
