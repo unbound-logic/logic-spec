@@ -708,9 +708,9 @@ test("the report prints each run's margins to its summary and log, warns below a
     },
   );
   assert.equal(result.status, 0, result.stderr);
-  const line0 = "shard 0 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 2.2 (test/differential.test.ts), max elapsed/D 2.5, factor 10, scale 1, 2 run(s), 2 line(s) skipped";
+  const line0 = "shard 0 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 2.2 (test/differential.test.ts), max elapsed/D 2.5, factor 10, scale 1, heap -, 2 run(s), 2 line(s) skipped";
   assert.ok(result.summary.includes(["### Margins", "", "```text", line0, ""].join("\n")), result.summary);
-  assert.match(result.summary, /shard 2 first pass: no dry-run record\nshard 2 rerun: D 40\.4 s, slowest test\/differential\.test\.ts 13\.6 s -> bound 544\.0 s, max t\/d 6\.2 \(test\/a\.test\.ts\), max elapsed\/D 3, factor 10, scale 4, 1 run\(s\)\n```/);
+  assert.match(result.summary, /shard 2 first pass: no dry-run record\nshard 2 rerun: D 40\.4 s, slowest test\/differential\.test\.ts 13\.6 s -> bound 544\.0 s, max t\/d 6\.2 \(test\/a\.test\.ts\), max elapsed\/D 3, factor 10, scale 4, heap -, 1 run\(s\)\n```/);
   assert.ok(result.stderr.includes(`margins: ${line0}`), result.stderr);
   assert.match(result.stderr, /::warning title=Ratio record::shard 0, first pass: 2 line\(s\) of the ratio record could not be read and were skipped/);
   assert.match(result.stderr, /::warning title=Mutation margin::shard 1, first pass: a mutant run took 6\.2 times its dry run, more than half the room of its bounds, 10 times \(factor 10 at scale 1\), a margin below 2/);

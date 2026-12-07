@@ -26,6 +26,12 @@
 // MUTATION_RATIO_FILE names a file too, each mutant run appends how close it came to its bounds, the
 // shard's margins, which the report tabulates (lib.mjs, "margins").
 //
+// Each file's process runs with its old generation capped at HEAP_CAP_MB, whatever the scale, so
+// that a mutant that allocates without end exhausts its own heap within seconds rather than the
+// runner's memory (lib.mjs, "heap cap"). The dry run that records also measures each file's peak
+// with a third reporter (heap-reporter.mjs), writes it to the record, and refuses a file whose peak
+// passes the cap over HEAP_ROOM, or whose peak it cannot read.
+//
 // A stop on a bound shows only that time ran out, which a slow runner gives a mutant that no test
 // catches as readily as a loop does. So the command says why it stopped: a reporter beside `spec`
 // (stop-reporter.mjs) records each failure of a file, and when a file fails, the last line the
@@ -54,6 +60,9 @@ import path from "node:path";
 import {
   ACTIVE_MUTANT_ENV,
   DRY_RUN_FILE_ENV,
+  HEAP_CAP_MB,
+  HEAP_PEAK_LIMIT,
+  HEAP_ROOM,
   MAX_BOUND_SCALE,
   MEASURED_NODE_MAJORS,
   MIN_START_MS,
@@ -65,8 +74,10 @@ import {
   formatDryRun,
   formatRatio,
   formatStopVerdict,
+  mib,
   parseBoundScale,
   parseDryRun,
+  parseHeapPeak,
   RATIO_FILE_ENV,
   parseRecords,
   readTimeouts,
@@ -94,6 +105,15 @@ const since = (start) => Number(process.hrtime.bigint() - start) / 1e6;
 function refuse(message) {
   console.error(`run-tests: ${message}`);
   process.exitCode = 2;
+}
+
+/** The text of a file, or undefined when it cannot be read. */
+function readText(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /** The failure records of a file; none when they cannot be read, which hides evidence, never adds it. */
@@ -174,9 +194,13 @@ function main() {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const reporter = new URL("./stop-reporter.mjs", import.meta.url).href;
+  const heapReporter = new URL("./heap-reporter.mjs", import.meta.url).href;
   // Stryker runs its mutants at once in one sandbox, so each run keeps its records apart.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-stop-"));
-  const fileScale = recordFile && !mutant ? dryRunScale(scale) : scale;
+  // The dry run that records: it bounds the files at a scale of at least 4 and measures their heap.
+  const recording = recordFile !== undefined && !mutant;
+  const fileScale = recording ? dryRunScale(scale) : scale;
+  const peaks = new Map();
   for (const [n, file] of order.entries()) {
     const bounds = fileBounds({ scale: fileScale, factor: timeouts.factor, dryMs: dry?.files.get(file) });
     const left = Math.floor(deadline - since(start));
@@ -192,8 +216,11 @@ function main() {
     const fileMs = Math.min(bounds.fileMs, left);
     const records = path.join(dir, `${n}.jsonl`);
     const fileStart = process.hrtime.bigint();
-    const args = ["--test", `--test-timeout=${bounds.testMs}`, "--test-isolation=none"];
-    args.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${reporter}`, `--test-reporter-destination=${records}`, file);
+    const peakFile = path.join(dir, `${n}.heap.jsonl`);
+    const args = [`--max-old-space-size=${HEAP_CAP_MB}`, "--test", `--test-timeout=${bounds.testMs}`, "--test-isolation=none"];
+    args.push("--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${reporter}`, `--test-reporter-destination=${records}`);
+    if (recording) args.push(`--test-reporter=${heapReporter}`, `--test-reporter-destination=${peakFile}`);
+    args.push(file);
     const result = spawnSync(process.execPath, args, { stdio: "inherit", env, timeout: fileMs, killSignal: "SIGKILL" });
     const took = since(fileStart);
     measured.set(file, Math.round(took));
@@ -209,6 +236,18 @@ function main() {
     }
     if (!killed && result.status === 0) {
       passed.set(file, took);
+      if (recording) {
+        const peak = parseHeapPeak(readText(peakFile));
+        if (peak === undefined || peak > HEAP_PEAK_LIMIT) {
+          removeQuietly(dir);
+          return refuse(
+            peak === undefined
+              ? `the dry run read no heap peak of ${file}, which the mutant runs' room rests on`
+              : `${file} held ${mib(peak)} MiB in its old generation at its peak in the dry run, above ${mib(HEAP_PEAK_LIMIT)} MiB, the heap cap of ${HEAP_CAP_MB} MiB over ${HEAP_ROOM}: raise HEAP_CAP_MB in scripts/mutation/lib.mjs with the memory it is tied to, or make the file hold less`,
+          );
+        }
+        peaks.set(file, peak);
+      }
       continue;
     }
     if (killed) console.error(`✖ ${file} stopped after ${fileMs / 1000} s${fileMs < bounds.fileMs ? ", at the command's deadline" : ""}: a test did not return`);
@@ -221,11 +260,11 @@ function main() {
   }
   removeQuietly(dir);
   note();
-  if (recordFile && !mutant) {
+  if (recording) {
     // The dry run passed: its record, written whole or not at all, bounds the mutant runs.
     try {
       const partial = `${recordFile}.${process.pid}.tmp`;
-      fs.writeFileSync(partial, formatDryRun(measured, Math.round(since(start)), { factor: timeouts.factor, scale }));
+      fs.writeFileSync(partial, formatDryRun(measured, Math.round(since(start)), { factor: timeouts.factor, scale, heap: peaks }));
       fs.renameSync(partial, recordFile);
     } catch (error) {
       return refuse(`the dry run passed, but its record ${recordFile} could not be written: ${error.message}`);

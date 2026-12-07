@@ -5,7 +5,8 @@
 // own stryker.config.json is checked against the construction the deadline rests on: while a mutant
 // run is at most timeoutFactor times slower than its dry run, the deadline cuts no file's own bound
 // short, at the scale of a shard's run and of a confirmation rerun. The margins a run's ratio record
-// gives feed only a warning, so a line that cannot be read is skipped, never fatal.
+// gives feed only a warning, so a line that cannot be read is skipped, never fatal. The heap cap is
+// checked against the mutation workflow's concurrency and a runner's memory.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -15,6 +16,11 @@ import {
   DEADLINE_MARGIN_MS,
   DRY_RUN_SCALE,
   FILE_FLOOR_MS,
+  HEAP_CAP_MB,
+  HEAP_OVERHEAD_MB,
+  HEAP_PEAK_LIMIT,
+  HEAP_ROOM,
+  RUNNER_MEMORY_MB,
   TEST_FLOOR_MS,
   commandDeadline,
   dryRunScale,
@@ -24,6 +30,7 @@ import {
   formatRatio,
   margins,
   parseDryRun,
+  parseHeapPeak,
   parseRatios,
   readTimeouts,
   strykerTimeouts,
@@ -95,7 +102,9 @@ test("a dry-run record round-trips, and one that is not a record or names other 
       ["test/b.test.ts", 6000],
     ]),
     6400,
+    { heap: new Map([["test/a.test.ts", 1000], ["test/b.test.ts", 2000]]) },
   );
+  assert.deepEqual(JSON.parse(text).heap, { "test/a.test.ts": 1000, "test/b.test.ts": 2000 });
   const read = parseDryRun(text, order);
   assert.equal(read.total, 6400);
   assert.deepEqual([...read.files], [
@@ -104,17 +113,17 @@ test("a dry-run record round-trips, and one that is not a record or names other 
   ]);
   const bad = (record) => JSON.stringify(record);
   for (const [record, why] of [
-    [bad({ format: 2, total: 1, files: {} }), /no dry-run record of format 1/],
-    [bad({ format: 1, total: -1, files: {} }), /its total is no time/],
-    [bad({ format: 1, total: 1, files: [] }), /its files are no object/],
-    [bad({ format: 1, total: 1, files: { "test/a.test.ts": 1, "test/b.test.ts": "2" } }), /the time of "test\/b\.test\.ts" is no time/],
-    [bad({ format: 1, total: 1, files: { "test/a.test.ts": 1 } }), /missing \["test\/b\.test\.ts"\]/],
-    [bad({ format: 1, total: 1, files: { "test/a.test.ts": 1, "test/b.test.ts": 2, "test/c.test.ts": 3 } }), /extra \["test\/c\.test\.ts"\]/],
+    [bad({ format: 1, total: 1, files: {} }), /no dry-run record of format 2/],
+    [bad({ format: 2, total: -1, files: {} }), /its total is no time/],
+    [bad({ format: 2, total: 1, files: [] }), /its files are no object/],
+    [bad({ format: 2, total: 1, files: { "test/a.test.ts": 1, "test/b.test.ts": "2" } }), /the time of "test\/b\.test\.ts" is no time/],
+    [bad({ format: 2, total: 1, files: { "test/a.test.ts": 1 } }), /missing \["test\/b\.test\.ts"\]/],
+    [bad({ format: 2, total: 1, files: { "test/a.test.ts": 1, "test/b.test.ts": 2, "test/c.test.ts": 3 } }), /extra \["test\/c\.test\.ts"\]/],
     ["null", /no dry-run record/],
   ]) {
     assert.throws(() => parseDryRun(record, order), why, record);
   }
-  assert.throws(() => parseDryRun('{ "format": 1, "total"', order));
+  assert.throws(() => parseDryRun('{ "format": 2, "total"', order));
 });
 
 test("a mutant run's ratio line holds the largest ratio over the files that passed, and the command's ratio", () => {
@@ -163,14 +172,19 @@ test("a run's margins name its slowest file with its bound and the largest ratio
     slowest: { file: "test/differential.test.ts", dryMs: 13600, fileMs: 136000 },
     max: { ratio: 4.9, file: "test/a.test.ts" },
     maxElapsed: 2.5,
+    heap: null,
     runs: 2,
     skipped: 1,
     tight: false,
   });
   assert.equal(
     formatMargins("shard 7 first pass", m),
-    "shard 7 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 4.9 (test/a.test.ts), max elapsed/D 2.5, factor 10, scale 1, 2 run(s), 1 line(s) skipped",
+    "shard 7 first pass: D 40.4 s, slowest test/differential.test.ts 13.6 s -> bound 136.0 s, max t/d 4.9 (test/a.test.ts), max elapsed/D 2.5, factor 10, scale 1, heap -, 2 run(s), 1 line(s) skipped",
   );
+  // The dry run's largest heap peak, against the limit the dry run refuses above.
+  const measured = formatDryRun(new Map([["test/a.test.ts", 200], ["test/b.test.ts", 300]]), 600, { factor: 10, scale: 1, heap: new Map([["test/a.test.ts", 150382496], ["test/b.test.ts", 2 ** 20]]) });
+  assert.deepEqual(margins(measured, undefined).heap, { peak: 150382496, file: "test/a.test.ts" });
+  assert.match(formatMargins("shard 0 first pass", margins(measured, undefined)), /, heap 143\.4\/256\.0 MiB \(test\/a\.test\.ts\), 0 run\(s\)$/);
   assert.equal(margins(dry, '{"passed":1,"max":5.1,"file":"test/a.test.ts","elapsed":1}').tight, true);
   assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5.1}').tight, true);
   assert.equal(margins(dry, '{"passed":0,"max":null,"file":null,"elapsed":5}').tight, false);
@@ -227,5 +241,26 @@ test("the rerun refuses a rerun scale from the plan that is not a number, rather
   for (const [value, status] of [["", 1], ["4", 0], ["0.4", 0], ["four", 1], ["4 ", 1], ["-4", 1]]) {
     const r = spawnSync("bash", ["-c", lines[guard]], { env: { ...process.env, CONFIRM_SCALE: value }, encoding: "utf8" });
     assert.equal(r.status, status, `CONFIRM_SCALE=${JSON.stringify(value)}: ${r.stdout}${r.stderr}`);
+  }
+});
+
+test("the heap cap leaves the room it promises, and four files at once with it stay within half a runner's memory", () => {
+  const workflow = fs.readFileSync(new URL("../../.github/workflows/mutation.yml", import.meta.url), "utf8");
+  const concurrency = Number(/^\s*CONCURRENCY:\s*(\d+)\s*$/m.exec(workflow)?.[1]);
+  assert.ok(Number.isInteger(concurrency) && concurrency >= 1, "the mutation workflow sets CONCURRENCY");
+  assert.ok(Number.isInteger(HEAP_CAP_MB) && HEAP_CAP_MB > 0);
+  assert.ok(HEAP_ROOM >= 4, "a mutant run has room for four times the dry run's peak at least");
+  assert.equal(HEAP_PEAK_LIMIT, (HEAP_CAP_MB / HEAP_ROOM) * 2 ** 20);
+  assert.ok(
+    concurrency * (HEAP_CAP_MB + HEAP_OVERHEAD_MB) <= RUNNER_MEMORY_MB / 2,
+    `${concurrency} files at once, each ${HEAP_CAP_MB} + ${HEAP_OVERHEAD_MB} MiB, pass half of a runner's ${RUNNER_MEMORY_MB} MiB`,
+  );
+});
+
+test("a heap reporter's line reads as a whole number of bytes, and anything else as none", () => {
+  assert.equal(parseHeapPeak('{"peak":150382496}\n'), 150382496);
+  assert.equal(parseHeapPeak('{"peak":0}'), 0);
+  for (const text of [undefined, "", "{", "null", "[]", "{}", '{"peak":-1}', '{"peak":1.5}', '{"peak":"1"}', '{"peak":1e300}', '{"peak":1}\n{"peak":2}']) {
+    assert.equal(parseHeapPeak(text), undefined, String(text));
   }
 });

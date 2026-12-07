@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts } from "./lib.mjs";
+import { HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts } from "./lib.mjs";
 
 const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
 const timeouts = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8"));
@@ -167,6 +167,9 @@ test("run-tests records each file's time in a dry run and bounds a mutant run's 
       const dry = parseDryRun(r.recorded, ["test/a.test.ts", "test/b.test.ts"]);
       assert.ok(dry.files.get("test/a.test.ts") > 0 && dry.files.get("test/b.test.ts") > 0);
       assert.ok(dry.total >= dry.files.get("test/a.test.ts") + dry.files.get("test/b.test.ts"), r.recorded);
+      const heap = JSON.parse(r.recorded).heap;
+      assert.deepEqual(Object.keys(heap).sort(), ["test/a.test.ts", "test/b.test.ts"], r.recorded);
+      assert.ok(Object.values(heap).every((bytes) => Number.isSafeInteger(bytes) && bytes > 0), r.recorded);
       assert.deepEqual(
         r.held.filter((f) => f.startsWith("dry-run")),
         ["dry-run.json"],
@@ -178,6 +181,35 @@ test("run-tests records each file's time in a dry run and bounds a mutant run's 
       const r = await run({ "a.test.ts": 'test("waits", async () => { await new Promise((r) => setTimeout(r, 2000)); });' }, { capture: true, env: { MUTATION_BOUND_SCALE: "0.1" } });
       assert.equal(r.status, 0, r.stderr);
       assert.ok(parseDryRun(r.recorded, ["test/a.test.ts"]).files.get("test/a.test.ts") >= 2000, r.recorded);
+    }),
+    t.test("every test file runs with its old generation capped, in a dry run and in a mutant run", async () => {
+      // V8's limit is the cap plus the young generation it sizes from the cap.
+      const capped = {
+        "a.test.ts": `import v8 from "node:v8";\ntest("capped", () => { const limit = v8.getHeapStatistics().heap_size_limit / 2 ** 20; assert.ok(limit > ${HEAP_CAP_MB} && limit <= ${HEAP_CAP_MB + HEAP_OVERHEAD_MB / 2}, String(limit)); });`,
+      };
+      const dryRun = await run(capped, { capture: true });
+      assert.equal(dryRun.status, 0, dryRun.stderr);
+      const mutantRun = await run(capped, { record: formatDryRun(new Map([["test/a.test.ts", 100]]), 100), env: { __STRYKER_ACTIVE_MUTANT__: "7" } });
+      assert.equal(mutantRun.status, 0, mutantRun.stderr);
+    }),
+    t.test("a dry run refuses a file whose heap peaks above the cap over its room, and records nothing", async () => {
+      // 320 arrays of 2^17 doubles, 1 MiB each, live until the process ends: above 256 MiB, far below the cap.
+      const holds = { "a.test.ts": 'const keep = [];\ntest("holds", () => { for (let i = 0; i < 320; i++) keep.push(new Array(131072).fill(0.5)); });' };
+      const r = await run(holds, { capture: true });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /run-tests: test\/a\.test\.ts held [0-9.]+ MiB in its old generation at its peak in the dry run, above 256\.0 MiB, the heap cap of 1024 MiB over 4/);
+      assert.equal(r.recorded, undefined);
+      assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+      assert.deepEqual(r.left, []);
+      const byHand = await run(holds);
+      assert.equal(byHand.status, 0, "only the dry run that records measures the peak");
+    }),
+    t.test("a dry run refuses a file whose heap peak it cannot read", async () => {
+      // A process that exits in a test ends before its reporters do: the heap reporter writes nothing.
+      const r = await run({ "a.test.ts": 'test("exits", () => { process.exit(0); });' }, { capture: true });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /run-tests: the dry run read no heap peak of test\/a\.test\.ts/);
+      assert.equal(r.recorded, undefined);
     }),
     t.test("a dry run that fails records nothing", async () => {
       const r = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { capture: true });
