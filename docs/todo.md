@@ -49,14 +49,6 @@ A section's number moves when a section is added above it, and a citation such a
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check's design is reviewed before it is written.
 
-## close-the-alarm-issue
-
-**Comment on the alarm issue, and close it, once the scheduled checks stand again.**
-
-**Next:** 2026-12-21
-
-The alarm issue "Scheduled checks need attention" stays open after the checks stand again, and nothing says which run cleared it. The green path of the alarm job is to find the open issue that github-actions opened, comment with the run that stands, and close it, so an open alarm issue always means checks that do not stand.
-
 ## bound-the-rerun-time
 
 **Keep a shard's rerun of slow kills within the shard job's time limit, or turn a long rerun into a named problem.**
