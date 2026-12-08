@@ -15,10 +15,14 @@
 // - Each register has a line that only an entry carries: a reading's bold title with its status, a
 //   reproduction's "At commit" line. Any line that looks like one, backticks or not, must be that
 //   entry's own line, in the strict form, under the entry's heading, once.
-// - In spec/metatheory.md, the audit table is the only table of its section, no heading divides
-//   that section, each row's first cell is an explicit anchor and its slug,
-//   `<a id="tension-…"></a>` and the same slug in a code span, and no row elsewhere in the file
-//   starts with a `tension-` slug, anchored or not.
+// - In spec/metatheory.md, the section of the audit table holds that table and nothing else, and no
+//   heading divides it: the header, the delimiter row and the rows, with no blank line or other
+//   text among or after them, so every line GitHub would add to the table as a row, with a leading
+//   pipe or not, must be a row in the strict form. Each row's first cell is an explicit anchor and
+//   its slug, `<a id="tension-…"></a>` and the same slug in a code span. Nothing else in the file
+//   names a tension: an `id` or `name` attribute that holds `tension-`, in any tag, case or
+//   quoting, fenced or not, stands only as a row's anchor, and the text `tension-` stands, outside
+//   fenced code, only in a row's first cell.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -50,6 +54,8 @@ interface Parsed {
   skipped: Set<number>;
   /** Headings of a shape no home file may use, each as `line: shape`. */
   foreign: string[];
+  /** Every line of the file, headings, fenced code and frontmatter included; line n is lines[n - 1]. */
+  lines: string[];
 }
 
 /** An ATX heading as CommonMark reads it: 0 to 3 spaces, 1 to 6 marks, then a space, a tab or the end. */
@@ -114,7 +120,7 @@ function parse(path: string, source: string = read(path)): Parsed {
   });
   assert.equal(fence, null, `${path}: a fenced code block is never closed`);
   assert.equal(frontmatter, false, `${path}: the frontmatter is never closed`);
-  return { sections, skipped, foreign };
+  return { sections, skipped, foreign, lines };
 }
 
 /** A home file's text. */
@@ -226,30 +232,35 @@ function holdTensions(path: string, parsed: Parsed): void {
   const next = after.findIndex((section) => section.level <= 2);
   const inside = next < 0 ? after : after.slice(0, next);
   assert.deepEqual(inside.map((section) => `${section.line}: ${section.text}`), [], `${path}: a heading divides the section of the audit table`);
-  for (const section of all.filter((each) => each !== home)) {
-    for (const { line, text } of section.body) {
-      if (!parsed.skipped.has(line)) assert.ok(!TENSION_ROW_START.test(text), `${path}:${line}: a row that starts with a tension- slug stands outside the audit table`);
-    }
-  }
-  const rows = home.body.filter(({ line, text }) => !parsed.skipped.has(line) && /^[ \t>]*\|/.test(text));
-  const header = rows[0];
-  const delimiter = rows[1];
-  assert.ok(header !== undefined && /^\| *ID *\|/.test(header.text), `${path}: the audit table does not start with its ID column`);
-  assert.ok(delimiter !== undefined && /^\|(?: *:?-{3,}:? *\|)+ *$/.test(delimiter.text), `${path}:${header.line}: the audit table has no delimiter row under its header`);
-  const entries = rows.slice(2).map(({ line, text }) => {
-    const cell = /^\| *<a id="([^"|]*)"><\/a>`([^`|]*)` *\|/.exec(text);
-    assert.ok(cell, `${path}:${line}: a row of the audit table whose ID cell is not an explicit anchor and its slug in a code span`);
+  const body = home.body;
+  const first = body.findIndex(({ text }) => text.trim() !== "");
+  const last = body.findLastIndex(({ text }) => text.trim() !== "");
+  const table = first < 0 ? [] : body.slice(first, last + 1);
+  const [header, delimiter] = table;
+  assert.ok(header !== undefined && !parsed.skipped.has(header.line) && /^\| *ID *\|/.test(header.text), `${path}: the section of the audit table does not open with the table's ID column`);
+  assert.ok(delimiter !== undefined && !parsed.skipped.has(delimiter.line) && /^\|(?: *:?-{3,}:? *\|)+ *$/.test(delimiter.text), `${path}:${header.line}: the audit table has no delimiter row under its header`);
+  const entries = table.slice(2).map(({ line, text }) => {
+    const cell = parsed.skipped.has(line) ? null : TENSION_ROW.exec(text);
+    assert.ok(cell, `${path}:${line}: a line of the audit table's section that is not one of its rows, each an explicit anchor and its slug in a code span in its ID cell, with no blank line or other text among or after them`);
     assert.equal(cell[1], cell[2], `${path}:${line}: a row of the audit table whose anchor's id is not its slug`);
-    return { slug: cell[2]!, line };
+    return { slug: cell[2]!, line, cell: cell[0].length };
   });
   holdSlugs(path, "tension-", entries);
+  const rows = new Map(entries.map((entry) => [entry.line, entry]));
+  parsed.lines.forEach((text, index) => {
+    const line = index + 1;
+    const row = rows.get(line);
+    const names = [...text.matchAll(ID_ATTRIBUTE)].map((match) => match[1] ?? match[2] ?? match[3] ?? "").filter((name) => /tension-/i.test(name));
+    assert.deepEqual(names, row === undefined ? [] : [row.slug], `${path}:${line}: an id or name that holds tension- and is not the anchor in an audit table row's ID cell`);
+    if (!parsed.skipped.has(line)) assert.ok(!/tension-/i.test(row === undefined ? text : text.slice(row.cell)), `${path}:${line}: tension- outside the ID cell of an audit table row, the one place a tension is named; a form that cites one is added to this test first`);
+  });
 }
 
-/**
- * A table row whose first cell starts with a `tension-` slug: bare, in a code span or in bold, or
- * after an explicit anchor, or as an explicit anchor's id.
- */
-const TENSION_ROW_START = /^[ \t>]*\|[ \t]*(?:<a\s[^>]*?tension-|(?:<a\s[^>]*>(?:<\/a>)?[ \t]*)?(?:`|\*\*)?tension-)/;
+/** A row of the audit table, strictly: its first cell an explicit anchor, then the same slug in a code span. */
+const TENSION_ROW = /^\| *<a id="([^"|]*)"><\/a>`([^`|]*)` *\|/;
+
+/** An `id` or `name` attribute of any tag, in any case, quoted either way or not at all; its value is group 1, 2 or 3. */
+const ID_ATTRIBUTE = /\b(?:id|name)[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
 test("each oracle reading is a level-3 heading that is its slug, under a listed section, with its title and status under it", () => {
   holdReadings("test/oracle/AMBIGUITIES.md", parse("test/oracle/AMBIGUITIES.md"));
@@ -299,11 +310,24 @@ test("an entry written in any shape but its register's own fails, the reviewer's
     ["a reproduction under a setext underline", holdReproductions, LEDGER, inserted(LEDGER, "## 8.", "R56: A new reproduction", "---"), /a setext underline/],
     ["an \"At commit\" line outside a reproduction", holdReproductions, LEDGER, inserted(LEDGER, "## 9.", "At commit 1234567."), /outside a reproduction's own heading/],
     ["a heading that divides the audit table's section", holdTensions, METATHEORY, appended(METATHEORY, "### More tensions", "", '| <a id="tension-new-case"></a>`tension-new-case` | x |'), /a heading divides the section of the audit table/],
-    ["a tension row outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "| `tension-new-case` | x |"), /a row that starts with a tension- slug stands outside the audit table/],
-    ["an anchored tension row outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <a id="tension-new-case"></a>`tension-new-case` | x |'), /a row that starts with a tension- slug stands outside the audit table/],
-    ["a tension anchor outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <a id="tension-new-case"></a> | x |'), /a row that starts with a tension- slug stands outside the audit table/],
-    ["a tension row with no explicit anchor", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| \`tension-new-case\` | x |\n`, /whose ID cell is not an explicit anchor and its slug in a code span/],
+    ["prose before the audit table in its section", holdTensions, METATHEORY, inserted(METATHEORY, "| ID |", "Each row is an open tension."), /does not open with the table's ID column/],
+    ["a tension row with no explicit anchor", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| \`tension-new-case\` | x |\n`, /not one of its rows/],
     ["a tension row whose anchor names another slug", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| <a id="tension-other-case"></a>\`tension-new-case\` | x |\n`, /whose anchor's id is not its slug/],
+    ["a row with no leading pipe after the table's last row, which GitHub renders as a row", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n\`tension-new-case\` | x | y | z\n`, /not one of its rows/],
+    ["an anchored row with no leading pipe after the table's last row", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n<a id="tension-new-case"></a>\`tension-new-case\` | x | y | z\n`, /not one of its rows/],
+    ["an anchored row after a blank line that ends the table", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n\n| <a id="tension-new-case"></a>\`tension-new-case\` | x |\n`, /not one of its rows/],
+    ["a tension row outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "| `tension-new-case` | x |"), /tension- outside the ID cell of an audit table row/],
+    ["a tension in bold code outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "| **`tension-new-case`** | x |"), /tension- outside the ID cell of an audit table row/],
+    ["a tension in italics outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "| *tension-new-case* | x |"), /tension- outside the ID cell of an audit table row/],
+    ["a tension as a link's text outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "| [tension-new-case](#x) | x |"), /tension- outside the ID cell of an audit table row/],
+    ["an anchored tension row outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <a id="tension-new-case"></a>`tension-new-case` | x |'), /an id or name that holds tension-/],
+    ["a tension anchor outside the audit table", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <a id="tension-new-case"></a> | x |'), /an id or name that holds tension-/],
+    ["a tension anchor in capitals", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <A ID="tension-new-case"></A>`tension-new-case` | x |'), /an id or name that holds tension-/],
+    ["a tension id on a span", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| <span id="tension-new-case"></span>`tension-new-case` | x |'), /an id or name that holds tension-/],
+    ["a tension anchor in a row's second cell", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", '| foo | <a id="tension-new-case"></a>`tension-new-case` |'), /an id or name that holds tension-/],
+    ["a tension anchor in prose", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", 'Text <a id="tension-new-case"></a> more.'), /an id or name that holds tension-/],
+    ["a tension name attribute in fenced code", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "```html", "<a name='tension-new-case'></a>", "```"), /an id or name that holds tension-/],
+    ["a second tension anchor in another cell of an audit row", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| <a id="tension-a-case"></a>\`tension-a-case\` | <a id="tension-b-case"></a> | y | z |\n`, /an id or name that holds tension-/],
   ];
   for (const [name, hold, path, source, why] of cases) {
     assert.throws(() => hold(path, parse(path, source)), { message: why }, name);
