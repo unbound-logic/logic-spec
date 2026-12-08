@@ -3,9 +3,11 @@ import ULFormal.ND.Chained
 /-!
 # A witness for the chaining of admitted derivations
 
-A non-vacuity witness for each theorem of `ND/Chained.lean` with a premise (`nonvacuous_*`): the
-theorem applied to a concrete algebra, `Env`, derivation and state that meet every premise, the
-derivation evaluated by the kernel's own reduction (`decide +kernel`).
+Non-vacuity witnesses (`nonvacuous_*`) for `check_chained`, `recordOf_chained` and
+`State.thmChained_of_admitted`, the last twice: each theorem applied to a concrete algebra, `Env`,
+derivation and state that meet every premise, the derivation evaluated by the kernel's own reduction
+(`decide +kernel`). `verify_chained`, `admitDerivation_chained`, `recorded_chained`,
+`Climb.covs_sub` and `Climb.mono` are met inside them.
 
 The algebra is that of `crossState` (`ULFormal/Pi/ExamplesThm.lean`): `⊤_B` (`0`) is covered by the
 disjoint cells `1` and `2`, and the cover is judged witnessed. The `Env` reads it, with the `Live`
@@ -13,6 +15,12 @@ ground `+P` on `1` by the base observation with id `10` and on `2` by the one wi
 derivation is that of `crossThm`: it grounds `+P` on both cells by those observations, glues them
 over `{1, 2} ▷ ⊤_B` and weakens the result onto `1`. Its recorded theorem lies on `1` and has a
 premise on the disjoint `2`, which the climb reaches through the cover of `⊤_B`.
+
+The second witness of `State.thmChained_of_admitted` writes the cells of that cover as `2, 1`
+(`derivK`) and records the theorem in the kernel's shape, with the base observations by identifier
+and the cells of the cover sorted (`thmK`), so the record is not `recordOf`'s. Its state's algebra
+has a boundary `3` below `1` besides (`grownAlg`): it keeps `alg`, against which the theorem
+was admitted, and is larger.
 -/
 
 namespace ULFormal.ND.ExamplesChained
@@ -121,13 +129,13 @@ def obsEven : Observation Nat := ⟨1, .pos, P, 10⟩
 /-- `+P` on `2`, with id `11`. -/
 def obsOdd : Observation Nat := ⟨2, .pos, P, 11⟩
 
-/-- The checker names each observation by its id. -/
-theorem bases_named : BasesNamed env id concl [obsEven, obsOdd] := by
-  intro o ho
+/-- Each of `obsEven` and `obsOdd` is a `Live` entry only on its own slot. -/
+theorem obs_live_slot : ∀ o ∈ [obsEven, obsOdd],
+    ∀ b p a ids, env.live b p a = some ids → id o.id ∈ ids → o.b = b := by
+  intro o ho b p a ids h hi
+  simp only [env] at h
   rcases List.mem_cons.mp ho with rfl | ho
-  · refine ⟨List.mem_cons_self, fun b p a ids h hi => ?_⟩
-    simp only [env] at h
-    split at h
+  · split at h
     · split at h
       · rename_i hb
         exact (Nat.eq_of_beq_eq_true hb).symm
@@ -136,9 +144,7 @@ theorem bases_named : BasesNamed env id concl [obsEven, obsOdd] := by
           exact absurd (List.mem_singleton.mp hi) (by decide)
         · cases h
     · cases h
-  · rw [List.mem_singleton.mp ho]
-    refine ⟨List.mem_cons_of_mem _ List.mem_cons_self, fun b p a ids h hi => ?_⟩
-    simp only [env] at h
+  · obtain rfl := List.mem_singleton.mp ho
     split at h
     · split at h
       · cases h
@@ -148,6 +154,15 @@ theorem bases_named : BasesNamed env id concl [obsEven, obsOdd] := by
           exact (Nat.eq_of_beq_eq_true hb).symm
         · cases h
     · cases h
+
+/-- The checker names each observation by its id. -/
+theorem bases_named : BasesNamed env id concl [obsEven, obsOdd] := by
+  intro o ho
+  refine ⟨?_, obs_live_slot o ho⟩
+  rcases List.mem_cons.mp ho with rfl | ho
+  · exact List.mem_cons_self
+  · rw [List.mem_singleton.mp ho]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
 
 /-- The theorem `recordTheorem` records from `deriv`, naming `obsEven` and `obsOdd`. -/
 def thm : RecordedTheorem Nat := recordOf concl deriv [obsEven, obsOdd]
@@ -182,5 +197,101 @@ theorem nonvacuous_thmChained_of_admitted : state.ThmChained := by
   rw [List.mem_singleton.mp ht]
   exact ⟨alg, alg_meetIn, alg_meetBelow, recordOf_admitted env_reads deriv_admitted bases_named,
     ⟨fun _ h => h, fun _ _ _ _ h => h⟩⟩
+
+/-! ## A record in the kernel's shape, on a larger algebra -/
+
+/-- `deriv` with the cells of its cover written in the other order, `2` before `1`. -/
+def derivK : Proof Nat :=
+  .weaken (.glue 0 P (.ccons 2 (.liveGround 2 .pos P (some 11))
+    (.ccons 1 (.liveGround 1 .pos P (some 10)) .cnil))) 1
+
+/-- What `derivK` concludes: its identifiers and grounds in the order of its cells. -/
+def conclK : Concl Nat := ⟨1, .pos, P, [11, 10], [⟨2, .pos, P⟩, ⟨1, .pos, P⟩]⟩
+
+theorem derivK_admitted : admitDerivation env .core derivK = .ok conclK := by decide +kernel
+
+/-- `derivK` uses the cover `{2, 1} ▷ ⊤_B`, its cells unsorted. -/
+theorem derivK_covers : derivK.covers = [(0, [2, 1])] := by decide
+
+/-- The checker names each observation by its id. -/
+theorem basesK_named : BasesNamed env id conclK [obsEven, obsOdd] := by
+  intro o ho
+  refine ⟨?_, obs_live_slot o ho⟩
+  rcases List.mem_cons.mp ho with rfl | ho
+  · exact List.mem_cons_of_mem _ List.mem_cons_self
+  · rw [List.mem_singleton.mp ho]
+    exact List.mem_cons_self
+
+/-- The theorem the kernel records from `derivK`: its base observations by identifier, its grounds
+in another order than the conclusion's, and the cells of its cover sorted (`coversUsed`). -/
+def thmK : RecordedTheorem Nat :=
+  ⟨1, .pos, P, [obsEven, obsOdd], [⟨1, .pos, P⟩, ⟨2, .pos, P⟩], [(0, [1, 2])]⟩
+
+/-- `thmK` is not the record `recordOf` gives, which keeps the cells as `derivK` writes them. -/
+theorem thmK_ne : thmK ≠ recordOf conclK derivK thmK.bases := fun h =>
+  absurd (congrArg RecordedTheorem.covers h) (by decide)
+
+/-- `alg` with a boundary `3` below the cell `1`. -/
+def grownAlg : BoundaryAlgebra Nat where
+  bounds := alg.bounds ++ [3]
+  bot := 99
+  declared := fun n => alg.declared n || n == 3
+  refines := fun a b => alg.refines a b || (a == 3 && b == 1)
+  meet := fun a b =>
+    if a = b then .overlap a
+    else if a = 0 then .overlap b
+    else if b = 0 then .overlap a
+    else if a = 3 ∧ b = 1 then .overlap 3
+    else if a = 1 ∧ b = 3 then .overlap 3
+    else .disjoint
+  handles := alg.handles
+  native := alg.native
+  covers := alg.covers
+  witnessed := alg.witnessed
+
+/-- `grownAlg` keeps the boundaries of `alg` and the refinements among them. -/
+theorem grownAlg_keeps : grownAlg.Keeps alg :=
+  ⟨fun _ hb => List.mem_append_left _ hb, fun b _ b' _ h => by
+    show (alg.refines b b' || (b == 3 && b' == 1)) = true
+    rw [h]
+    rfl⟩
+
+/-- `obsEven`, `obsOdd` and `thmK`, on `grownAlg`. -/
+def grown : State Nat where
+  alg := grownAlg
+  observations := [obsEven, obsOdd]
+  incompatibilities := []
+  collapses := []
+  closed := []
+  history := []
+  theorems := [thmK]
+
+/-- `evalPi` accepts `grown`. -/
+theorem grown_checked : (evalPi grown []).isOk = true := by decide +kernel
+
+/-- **`State.thmChained_of_admitted` with a record in the kernel's shape, on a larger algebra.** The
+theorem of `grown` was admitted against `alg`, which `grown`'s algebra keeps but is not, and is
+not the record `recordOf` gives. -/
+theorem nonvacuous_kernel_record_chained :
+    grown.alg.bounds ≠ alg.bounds ∧ thmK ≠ recordOf conclK derivK thmK.bases ∧
+      grown.ThmChained := by
+  refine ⟨fun h => absurd h (by decide), thmK_ne, State.thmChained_of_admitted fun t ht => ?_⟩
+  rw [List.mem_singleton.mp ht]
+  refine ⟨alg, alg_meetIn, alg_meetBelow,
+    ⟨env, .core, derivK, conclK, id, env_reads, derivK_admitted, basesK_named, rfl, ?_, ?_⟩,
+    grownAlg_keeps⟩
+  · intro g hg
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩
+    · rw [List.mem_singleton.mp hg]
+      exact ⟨_, List.mem_cons_self, rfl⟩
+  · rw [derivK_covers]
+    intro cv hcv
+    rw [List.mem_singleton.mp hcv]
+    refine ⟨[1, 2], List.mem_singleton.mpr rfl, fun x hx => ?_⟩
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact List.mem_cons_of_mem _ List.mem_cons_self
+    · rw [List.mem_singleton.mp hx]
+      exact List.mem_cons_self
 
 end ULFormal.ND.ExamplesChained
