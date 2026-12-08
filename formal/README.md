@@ -18,7 +18,7 @@ This package proves the statements below about Lean definitions. Whether such a 
 | `ULFormal/Examples.lean` | Programs whose models `decide` computes, and a program that satisfies each theorem's premise non-trivially (`nonvacuous_*`). |
 | `Main.lean` | The `wfs` executable (below). |
 | `scripts/AxiomCheck.lean` | Prints `#print axioms` for each theorem below and fails on any declaration of the package that depends on an axiom beyond `propext` and `Quot.sound`, and on a source file of the package that holds an anonymous `example`, which the environment drops and so no axiom check can see, or the words of an unfinished proof, of a proof that trusts the compiler or of code run while elaborating (`#check_sources`). |
-| `scripts/test-wfs.sh`, `test/` | Runs `wfs` on each `test/*.json` and compares its output with the `.out` file beside it; malformed input must fail. |
+| `test/`, with [`../test/formal/wfs-cases.ts`](../test/formal/wfs-cases.ts) | The test cases of `wfs`: the script runs it on each `test/*.json` and compares its output with the `.out` file beside it; malformed input must fail. |
 
 The theorems, each for every finite ground normal program `P` over atoms with decidable equality:
 
@@ -494,7 +494,7 @@ With [elan](https://github.com/leanprover/elan) installed (it reads `lean-toolch
 ```bash
 lake build
 lake env lean scripts/AxiomCheck.lean
-bash scripts/test-wfs.sh
+node ../test/formal/wfs-cases.ts
 ```
 
 [`.github/workflows/formal.yml`](../.github/workflows/formal.yml) runs the same three steps, then the two comparisons above, on every pull request and every push to `main`, with the Lean release that `lean-toolchain` names, downloaded from GitHub and checked against its SHA-256.
