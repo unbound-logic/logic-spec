@@ -2,12 +2,14 @@
 // mutation-triage-and-sharding in docs/design-review.md).
 //
 //   node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false
-//                                   --summary <path> --run-url <url> --out <path>
+//                                   --summary <path> --runs <dir> --run-url <url> --out <path>
 //
 // --todos and --mutation are the results GitHub gives the workflow's jobs `todos`, which runs
 // dev-method's checks with its clock, and `mutation`, the full mutation run: success, failure,
 // cancelled or skipped. --expect-mutation says whether the run was due, as the workflow decides it.
-// --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs).
+// --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs). --runs
+// is the directory where the workflow saved GitHub's listing of its runs of the last FULL_RUN_DAYS
+// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`.
 //
 // The decision is default-deny: the scheduled checks stand only when each of these is shown, and
 // anything else, a result or a summary this script cannot read included, raises the alarm:
@@ -18,14 +20,22 @@
 //   equivalence comment, no unconfirmed kill (a kill that rests on elapsed time alone and that its
 //   shard's rerun did not confirm) and no mutant in error (CompileError, RuntimeError or Pending),
 //   and that counts no status but those the report counts;
-// - when it was not due, mutation is `skipped`.
+// - when it was not due, mutation is `skipped`, and the newest full run of the workflow on `main`
+//   stood: of its runs on `main`, scheduled or started by hand, created within the last 8 days, that
+//   ran the mutation run, the newest completed one had its jobs `mutation / report` and `alarm`
+//   each a success. The run's own conclusion is not read: its job `issue` may fail where the checks
+//   stood, and the alarm job's result is its decision alone. A full run that failed or was
+//   cancelled keeps the alarm up until a newer one stands, and none within 8 days raises it. This
+//   check cannot see a schedule that GitHub has switched off, since no daily run then starts, and
+//   every alarm it raises says so.
 //
 // It writes the alarm's text, with the run's address, to --out when the checks do not stand: text
 // from the run, such as a replacement or a problem, stands in code, where it neither mentions nor
 // links, and the whole text is cut to fit an issue. It also prints `alarm=true` or `alarm=false`
-// alone on stdout, for the workflow's GITHUB_OUTPUT. An argument it cannot read exits 2 and prints
-// nothing on stdout, and the workflow takes anything but
-// `alarm=false` as an alarm.
+// on stdout, for the workflow's GITHUB_OUTPUT, and with `alarm=false` the address of the full run
+// the checks stand on, `full_run=<url>`: the newest full run on a daily run, the run itself on a
+// full run. An argument it cannot read exits 2 and prints nothing on stdout, and the workflow takes
+// anything but `alarm=false` as an alarm.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -189,12 +199,179 @@ export function parseSummary(text: string): Read<Summary> {
   return { ok: true, value: summary };
 }
 
+/** How many days back a daily run looks for the newest full run, which must have stood. */
+export const FULL_RUN_DAYS = 8;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The workflow whose runs are read. */
+export const WORKFLOW_PATH = ".github/workflows/scheduled.yml";
+/** The events of a full run: the weekly schedule, or a run started by hand. */
+export const FULL_RUN_EVENTS = ["schedule", "workflow_dispatch"] as const;
+/** The jobs of a full run that must have succeeded: the mutation run's report, and the alarm that judged it, whose result is its decision alone. */
+export const FULL_RUN_JOBS = ["mutation / report", "alarm"] as const;
+/** What this check cannot see, which every alarm it raises names. */
+export const FULL_RUN_LIMIT =
+  "This check cannot see a schedule that GitHub has switched off, as it does to the schedules of a public repository after 60 days without activity: no daily run then starts, and nothing raises this alarm.";
+
+/** A job of a run, as GitHub lists it. */
+export interface RunJob {
+  readonly name: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+}
+
+/** A run of the workflow, as GitHub lists it, with its jobs. */
+export interface WorkflowRun {
+  readonly id: number;
+  readonly path: string;
+  readonly branch: string | null;
+  readonly event: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+  /** When its event was created, in milliseconds since the epoch. */
+  readonly created: number;
+  readonly url: string;
+  readonly jobs: readonly RunJob[];
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+const RUN_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/(\d+)$/;
+
+/** Reads GitHub's listing of a workflow's runs, one page, or says why it is not one. */
+export function parseRunList(text: string): Read<Omit<WorkflowRun, "jobs">[]> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, why: `the listing of runs is not JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!isObject(value) || !isCount(value["total_count"]) || !Array.isArray(value["workflow_runs"])) return { ok: false, why: "the listing of runs has no total_count and workflow_runs" };
+  const listed = value["workflow_runs"];
+  if (value["total_count"] > listed.length) return { ok: false, why: `the listing counts ${value["total_count"]} run(s) but holds ${listed.length}: it is read as one page` };
+  const runs: Omit<WorkflowRun, "jobs">[] = [];
+  for (const [i, run] of listed.entries()) {
+    const where = `workflow_runs[${i}]`;
+    if (!isObject(run)) return { ok: false, why: `${where} is not an object` };
+    if (!isPlace(run["id"])) return { ok: false, why: `${where}.id is not a whole number from 1` };
+    for (const key of ["path", "event", "status"]) {
+      if (!isText(run[key])) return { ok: false, why: `${where}.${key} is not a string` };
+    }
+    for (const key of ["head_branch", "conclusion"]) {
+      if (!isTextOrNull(run[key])) return { ok: false, why: `${where}.${key} is neither a string nor null` };
+    }
+    const created = run["created_at"];
+    if (!isText(created) || !ISO_TIME.test(created) || Number.isNaN(Date.parse(created))) return { ok: false, why: `${where}.created_at is no time in UTC` };
+    const url = run["html_url"];
+    const match = isText(url) ? RUN_URL.exec(url) : null;
+    if (match === null || match[1] !== String(run["id"])) return { ok: false, why: `${where}.html_url is not the address of run ${String(run["id"])}` };
+    runs.push({
+      id: run["id"],
+      path: run["path"] as string,
+      branch: run["head_branch"] as string | null,
+      event: run["event"] as string,
+      status: run["status"] as string,
+      conclusion: run["conclusion"] as string | null,
+      created: Date.parse(created),
+      url: url as string,
+    });
+  }
+  return { ok: true, value: runs };
+}
+
+/** Reads GitHub's listing of a run's jobs, one page, or says why it is not one. */
+export function parseJobList(text: string): Read<RunJob[]> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, why: `the listing of jobs is not JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!isObject(value) || !isCount(value["total_count"]) || !Array.isArray(value["jobs"])) return { ok: false, why: "the listing of jobs has no total_count and jobs" };
+  const listed = value["jobs"];
+  if (value["total_count"] > listed.length) return { ok: false, why: `the listing counts ${value["total_count"]} job(s) but holds ${listed.length}: it is read as one page` };
+  const jobs: RunJob[] = [];
+  for (const [i, job] of listed.entries()) {
+    if (!isObject(job) || !isText(job["name"]) || !isText(job["status"]) || !isTextOrNull(job["conclusion"])) return { ok: false, why: `jobs[${i}] has no name, status and conclusion` };
+    jobs.push({ name: job["name"], status: job["status"], conclusion: job["conclusion"] });
+  }
+  return { ok: true, value: jobs };
+}
+
+/** Reads the listing the workflow saved: `runs.json`, and `jobs/<id>.json` for each run it lists. */
+export function readRuns(dir: string, read: (file: string) => Read<string>): Read<WorkflowRun[]> {
+  const listing = read(path.join(dir, "runs.json"));
+  if (!listing.ok) return listing;
+  const runs = parseRunList(listing.value);
+  if (!runs.ok) return runs;
+  const withJobs: WorkflowRun[] = [];
+  for (const run of runs.value) {
+    const text = read(path.join(dir, "jobs", `${run.id}.json`));
+    if (!text.ok) return text;
+    const jobs = parseJobList(text.value);
+    if (!jobs.ok) return { ok: false, why: `run ${run.id}: ${jobs.why}` };
+    withJobs.push({ ...run, jobs: jobs.value });
+  }
+  return { ok: true, value: withJobs };
+}
+
+/** Whether a run ran the mutation run: a job of the call of mutation.yml that was not skipped. */
+const ranMutation = (run: WorkflowRun): boolean => run.jobs.some((job) => (job.name === "mutation" || job.name.startsWith("mutation / ")) && job.conclusion !== "skipped");
+
+const iso = (ms: number): string => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export interface FullRunCheck {
+  /** Why the newest full run does not stand, or why there is none; empty when it stands. */
+  readonly reasons: readonly string[];
+  /** The newest completed full run, when it stood. */
+  readonly run: WorkflowRun | undefined;
+}
+
+/**
+ * The newest full run of the scheduled checks on `main`: of the runs of the workflow on `main`,
+ * scheduled or started by hand, created within FULL_RUN_DAYS of `now`, that ran the mutation run,
+ * the newest completed one must have stood, each of FULL_RUN_JOBS a success. The run's conclusion is
+ * not read, since its job `issue` may fail where the checks stood. A run still in progress waits for
+ * the next day; a cancelled run did not stand. A run on a tag named `main` has `main` for its branch
+ * too, and would count: only a writer can push such a tag, and the job `issue` compares the full
+ * ref, `refs/heads/main`.
+ */
+export function checkFullRuns(runs: readonly WorkflowRun[], now: number): FullRunCheck {
+  const since = now - FULL_RUN_DAYS * DAY_MS;
+  const full = runs
+    .filter((run) => run.path === WORKFLOW_PATH && run.branch === "main" && (FULL_RUN_EVENTS as readonly string[]).includes(run.event) && run.created >= since && ranMutation(run))
+    .sort((a, b) => b.created - a.created || b.id - a.id);
+  const newest = full.find((run) => run.status === "completed");
+  if (newest === undefined) {
+    return {
+      reasons: [`No full run of the scheduled checks on \`main\` has completed since ${iso(since)}, ${FULL_RUN_DAYS} days ago: the weekly run of Sunday 18:17 UTC did not start, did not finish, or did not run the mutation run. ${FULL_RUN_LIMIT}`],
+      run: undefined,
+    };
+  }
+  const failed = [
+    ...FULL_RUN_JOBS.flatMap((name) => {
+      const job = newest.jobs.find((each) => each.name === name);
+      if (job === undefined) return [`it has no job \`${name}\``];
+      return job.conclusion === "success" ? [] : [`its job \`${name}\` ended \`${job.conclusion}\``];
+    }),
+  ];
+  if (failed.length > 0) {
+    return {
+      reasons: [`The newest full run of the scheduled checks on \`main\`, ${newest.url}, created ${iso(newest.created)}, did not stand: ${failed.join(", ")}. ${FULL_RUN_LIMIT}`],
+      run: undefined,
+    };
+  }
+  return { reasons: [], run: newest };
+}
+
 export interface Inputs {
   readonly todos: JobResult;
   readonly mutation: JobResult;
   readonly expectMutation: boolean;
   /** summary.json as read: its text, or why it could not be read. */
   readonly summary: Read<string>;
+  /** The runs of the workflow on `main` of the last FULL_RUN_DAYS days, with their jobs, or why they could not be read. */
+  readonly runs: Read<readonly WorkflowRun[]>;
+  /** The time of the decision, in milliseconds since the epoch. */
+  readonly now: number;
 }
 
 export interface Decision {
@@ -202,6 +379,8 @@ export interface Decision {
   readonly reasons: readonly string[];
   /** The summary, when the mutation run was due and its summary.json is well formed. */
   readonly summary: Summary | undefined;
+  /** The newest full run, when the mutation run was not due and that run stood. */
+  readonly fullRun: WorkflowRun | undefined;
 }
 
 /** The decision itself: an alarm unless every condition of the header is shown. */
@@ -214,19 +393,25 @@ export function decide(inputs: Inputs): Decision {
     if (inputs.mutation !== "skipped") {
       reasons.push(`The full mutation run was not due, yet the job \`mutation\` ended \`${inputs.mutation}\`, not \`skipped\`.`);
     }
-    return { alarm: reasons.length > 0, reasons, summary: undefined };
+    if (!inputs.runs.ok) {
+      reasons.push(`The runs of the scheduled checks on \`main\` cannot be read, so whether the newest full run stood is not known: ${code(inputs.runs.why)}. ${FULL_RUN_LIMIT}`);
+      return { alarm: true, reasons, summary: undefined, fullRun: undefined };
+    }
+    const full = checkFullRuns(inputs.runs.value, inputs.now);
+    reasons.push(...full.reasons);
+    return { alarm: reasons.length > 0, reasons, summary: undefined, fullRun: full.run };
   }
   if (inputs.mutation !== "success") {
     reasons.push(`The full mutation run ended \`${inputs.mutation}\`: its plan, a shard or its report job failed.`);
   }
   if (!inputs.summary.ok) {
     reasons.push(`The mutation report's summary.json cannot be read: ${code(inputs.summary.why)}.`);
-    return { alarm: true, reasons, summary: undefined };
+    return { alarm: true, reasons, summary: undefined, fullRun: undefined };
   }
   const parsed = parseSummary(inputs.summary.value);
   if (!parsed.ok) {
     reasons.push(`The mutation report's summary.json is malformed: ${code(parsed.why)}.`);
-    return { alarm: true, reasons, summary: undefined };
+    return { alarm: true, reasons, summary: undefined, fullRun: undefined };
   }
   const summary = parsed.value;
   if (summary.scope !== "full") reasons.push(`summary.json is of a ${code(JSON.stringify(summary.scope))} run, not a full one.`);
@@ -244,7 +429,7 @@ export function decide(inputs: Inputs): Decision {
   if (errors.some((count) => count > 0)) {
     reasons.push(`${errors.reduce((a, b) => a + b, 0)} mutant(s) in error, neither caught nor survived: ${ERRORS.map((status, i) => `${status} ${errors[i]}`).join(", ")}.`);
   }
-  return { alarm: reasons.length > 0, reasons, summary };
+  return { alarm: reasons.length > 0, reasons, summary, fullRun: undefined };
 }
 
 /** The most entries of one list the alarm's text shows; the report artifact holds them all. */
@@ -314,8 +499,8 @@ export interface Output {
   readonly err: (line: string) => void;
 }
 
-const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --run-url <url> --out <path>";
-const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--run-url", "--out"] as const;
+const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --runs <dir> --run-url <url> --out <path>";
+const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--runs", "--run-url", "--out"] as const;
 
 const isJobResult = (value: string): value is JobResult => (JOB_RESULTS as readonly string[]).includes(value);
 
@@ -330,7 +515,13 @@ export function readText(file: string): Read<string> {
 }
 
 /** The command line. Returns the exit code: 0 with a decision, 2 when an argument cannot be read. */
-export function main(argv: readonly string[], io: Output, read: (file: string) => Read<string> = readText, write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text)): number {
+export function main(
+  argv: readonly string[],
+  io: Output,
+  read: (file: string) => Read<string> = readText,
+  write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text),
+  now: () => number = Date.now,
+): number {
   const given = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]!;
@@ -367,12 +558,15 @@ export function main(argv: readonly string[], io: Output, read: (file: string) =
     mutation: mutation as JobResult,
     expectMutation,
     summary: expectMutation ? read(given.get("--summary")!) : { ok: false, why: "not due" },
+    runs: expectMutation ? { ok: false, why: "not read on a full run" } : readRuns(given.get("--runs")!, read),
+    now: now(),
   });
   if (decision.alarm) {
     write(given.get("--out")!, alarmText(decision, given.get("--run-url")!));
     for (const reason of decision.reasons) io.err(`::error::${reason}`);
   }
   io.out(`alarm=${decision.alarm}`);
+  if (!decision.alarm) io.out(`full_run=${decision.fullRun?.url ?? given.get("--run-url")!}`);
   return 0;
 }
 
