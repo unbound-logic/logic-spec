@@ -16,6 +16,12 @@
 /scripts/scheduled-alarm.ts @Dancraft3746
 /test/scheduled-alarm.test.ts @Dancraft3746
 
+# The decision whether a pull request changes only Markdown documents and its tests: the pull
+# request's own copy decides whether its required checks run in full (.github/workflows/verify.yml,
+# .github/workflows/mutation-gate.yml).
+/scripts/docs-only.ts @Dancraft3746
+/test/docs-only.test.ts @Dancraft3746
+
 # The Lean proofs of the metatheory (formal-lean-sealing in docs/design-review.md). Their axiom
 # check, toolchain pin, package settings and test script decide what the formal check accepts, as
 # the mutation pipeline does for its gate; and their definitions and theorem statements fix what a
