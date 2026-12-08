@@ -10,10 +10,13 @@ name: scheduled
 #   error. The baseline of known survivors is the comments in src/ (scripts/mutation/report.mjs).
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
-# show to stand raises the alarm. An alarm opens the issue "Scheduled checks need attention", or
-# comments on it while it is open, and turns the run red. A failure of the alarm job itself, its
-# download, its decision or gh, also turns the run red, and the issue is still tried. Nothing here
-# blocks a pull request. A dispatch runs the todos, and the mutation run unless its input says not to.
+# show to stand raises the alarm. An alarm turns the run red and, on a run of `main`, opens the issue
+# "Scheduled checks need attention", or comments on it while it is open. A failure of the alarm job
+# itself, its download, its decision or gh, also turns the run red, and the issue is still tried.
+# Only a run of `main`, scheduled or started by hand, opens or comments on the issue: a run of another
+# branch, such as a test of this workflow, touches no issue, and its summary holds the alarm's text.
+# Nothing here blocks a pull request. A dispatch runs the todos, and the mutation run unless its
+# input says not to.
 
 on:
   schedule:
@@ -69,6 +72,10 @@ jobs:
     permissions:
       contents: read
       issues: write
+    env:
+      # Whether this run may open or comment on the alarm issue: a run of `main`, scheduled or started
+      # by hand.
+      ISSUES: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,14 +102,10 @@ jobs:
             --summary "$RUNNER_TEMP/report/summary.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/alarm.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt" >> "$GITHUB_OUTPUT"
-      - name: Open or comment on the alarm issue
-        id: issue
+      - name: Write the alarm's text
         # Anything but a decision of no alarm, a failed decision included, is an alarm.
         if: always() && steps.decide.outputs.alarm != 'false'
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TITLE: Scheduled checks need attention
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -111,6 +114,19 @@ jobs:
             printf 'The scheduled checks could not be decided: the alarm job failed before its decision. Its log says why.\n\nRun: %s\n' "$RUN_URL" > "$body"
           fi
           cat "$body" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ISSUES" != true ]; then
+            echo "This run is neither scheduled nor started by hand on main, so it opens and comments on no issue." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Open or comment on the alarm issue
+        id: issue
+        if: always() && steps.decide.outputs.alarm != 'false' && env.ISSUES == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Scheduled checks need attention
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/alarm.md"
           # Only an issue this workflow opened, as github-actions, is the alarm issue: anyone may open
           # one with its title on a public repository.
           number=$(gh issue list --state open --author app/github-actions --limit 200 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
@@ -132,6 +148,6 @@ jobs:
             exit 0
           fi
           if [ "$DECIDE" != success ]; then echo "::error::the alarm's decision failed: its step's log says why"; fi
-          if [ "$ALARM" = true ]; then echo "::error::the scheduled checks do not stand: the issue \"Scheduled checks need attention\" says why"; fi
-          if [ "$ISSUE" != success ]; then echo "::error::the alarm issue could not be opened or commented on: the step's log says why"; fi
+          if [ "$ALARM" = true ]; then echo "::error::the scheduled checks do not stand: the run's summary says why"; fi
+          if [ "$ISSUES" = true ] && [ "$ISSUE" != success ]; then echo "::error::the alarm issue could not be opened or commented on: the step's log says why"; fi
           exit 1
