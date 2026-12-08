@@ -11,11 +11,6 @@
       "why": "logic-spec's rules are the governance and mutation rows of docs/design-review.md and the bullets of AGENTS.md; each names its mechanism in prose, but none has a Check line that names the check holding it or says unchecked"
     },
     {
-      "rule": "verify-once",
-      "until": "verify-each-tree-once",
-      "why": "a push to main runs verify again on both Node versions, on the tree its pull request's head already passed, and a pull request that changes only Markdown runs the whole verify and the mutation plan with Stryker's dry run"
-    },
-    {
       "rule": "one-language",
       "until": "move-wfs-test-to-node",
       "why": "formal/scripts/test-wfs.sh, 37 lines of bash that the formal workflow runs, compares the Lean wfs executable's output with formal/test/*.out; every other tool is TypeScript or JavaScript on Node"

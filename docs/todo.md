@@ -2,7 +2,7 @@
 
 Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
 
-The first three entries end the exceptions that `dev-method.json` declares; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
+The first two entries end the exceptions that `dev-method.json` declares; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
 ## move-rules-to-topic-documents
 
@@ -11,14 +11,6 @@ The first three entries end the exceptions that `dev-method.json` declares; the 
 **Next:** 2026-12-21, when Norman chooses where the rules in force live
 
 The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Either the rules in force move into dev-method topic documents under `docs/rules/`, with the `decisions` module listed, or each row gains a Check sentence. Closing this entry removes the exception to `every-obligation-checked`.
-
-## verify-each-tree-once
-
-**Verify each tree once, and run only the documentation checks on a pull request that changes only Markdown.**
-
-**Next:** 2026-12-21
-
-`main` requires a branch to be up to date and merges by rebase, so the tree of a push to `main` is the tree its pull request's head already passed; the push still runs `verify` on both Node versions. A pull request that changes only `docs/` or top-level Markdown files runs the whole `npm run verify` and the mutation plan with Stryker's dry run (159 s of wall time on #72), where the documentation checks would do. The required checks must keep reporting on every pull request. Formal's build on a push to `main` publishes the Lean cache that pull requests read, so it stays. Closing this entry removes the exception to `verify-once`.
 
 ## move-wfs-test-to-node
 
