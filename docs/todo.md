@@ -2,7 +2,7 @@
 
 Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
 
-The first two entries end the exceptions that `dev-method.json` declares; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
+An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
 ## move-rules-to-topic-documents
 
@@ -39,7 +39,7 @@ Each becomes a multi-line annotation once dev-method 1.8.0 gives one; what is le
 
 **Next:** when a section of `spec/` is added, removed or renumbered
 
-A section's number moves when a section is added above it, and a citation such as "core.md §5 item 14" then names another section without anything noticing. At `982a17a` the tree holds 484 `§` citations. The change that renumbers a section rewrites the citations of the sections it moves, as links to their headings.
+A section's number moves when a section is added above it, and a citation such as "core.md §5 item 14" then names another section without anything noticing. At `982a17a` the tree holds 484 `§` citations. The change that renumbers a section rewrites the citations of the sections it moves, as links to their headings. `dev-method.json` records the section numbers as a part of `names-not-numbers` not met yet, an exception with a `part` that switches no check off. Closing this entry removes that exception.
 
 ## check-bare-slug-citations
 
