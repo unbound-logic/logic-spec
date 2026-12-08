@@ -367,12 +367,16 @@ test("a workflow's run steps are read whole, and a form the reader cannot read t
   assert.throws(() => runScripts("w.yml", ["jobs:", "  a:", "        run: npm test", ""].join("\n")), /outside a step/);
 });
 
-test("each workflow step that runs tests turns core dumps off first, a limit every process it starts inherits", () => {
-  const read = (name) => fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
+test("each step of every workflow that runs tests turns core dumps off first, a limit every process it starts inherits", () => {
+  const dir = new URL("../../.github/workflows/", import.meta.url);
+  const read = (name) => fs.readFileSync(new URL(name, dir), "utf8");
+  // Every workflow GitHub reads, so that a new one is held without being named here.
+  const workflows = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort();
+  assert.ok(workflows.includes("mutation.yml") && workflows.includes("verify.yml"), `the workflows are found: ${JSON.stringify(workflows)}`);
   // A line that runs tests: Stryker, run-tests other than for its limits, or the repository's checks.
   const runsTests = /npx stryker run|scripts\/mutation\/run-tests\.mjs(?! --limits)|npm run verify|npm test\b|node --test/;
   const found = [];
-  for (const name of ["mutation.yml", "verify.yml"]) {
+  for (const name of workflows) {
     for (const step of runScripts(name, read(name))) {
       if (!step.script.some((l) => runsTests.test(l))) continue;
       const label = `${name}: ${step.name ?? step.script.find((l) => runsTests.test(l))}`;
@@ -386,6 +390,7 @@ test("each workflow step that runs tests turns core dumps off first, a limit eve
     "mutation.yml: Mutate this shard's share",
     "mutation.yml: Rerun the kills that rest on elapsed time alone",
     "verify.yml: npm run verify",
+    "fuzz.yml: Run the fuzzing suites",
   ]) {
     assert.ok(found.includes(step), `${step} is found among the steps that run tests: ${JSON.stringify(found)}`);
   }
