@@ -756,11 +756,11 @@ function verifyRoot(
         if (agreedPol === undefined) {
           // Stryker disable next-line ObjectLiteral: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
           return {
-            // Stryker disable next-line BooleanLiteral: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
+            // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
             ok: false,
-            // Stryker disable next-line StringLiteral: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
+            // mutation-equivalent next-line StringLiteral `"unwitnessed-cover"` -> `""`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
             violation: "unwitnessed-cover",
-            // Stryker disable next-line StringLiteral: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
+            // mutation-equivalent next-line StringLiteral `"cover-glue requires at least one non-empty cell proof."` -> `""`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
             reason: "cover-glue requires at least one non-empty cell proof.",
           };
         }
@@ -1233,8 +1233,9 @@ function verifyRoot(
             ok: false,
             violation: "type-mismatch",
             reason:
-              // Stryker disable next-line ConditionalExpression: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
-              // Stryker disable next-line EqualityOperator: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
+              // mutation-equivalent next-line ConditionalExpression `occurrences.length === 0` -> `false`: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
+              // mutation-equivalent next-line ConditionalExpression `occurrences.length === 0` -> `true`: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
+              // mutation-equivalent next-line EqualityOperator `occurrences.length === 0` -> `occurrences.length !== 0`: the test only picks the reason text, both branches report type-mismatch, and no contract reads reason.
               occurrences.length === 0
                 ? `equiv-subst finds no occurrence of "${fromHandle}" to rewrite.`
                 // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the reason text, which no contract reads.
@@ -1378,18 +1379,18 @@ function verifyRoot(
 }
 
 function collectLiveGroundItems(node: ProofNode): readonly Item[] {
-  // Stryker disable next-line ArrayDeclaration: a non-item seeded into the extra items to evaluate gives no ground to any item a proof cites.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a non-item seeded into the extra items to evaluate gives no ground to any item a proof cites.
   const out: Item[] = [];
   const visit = (n: ProofNode): void => {
     switch (n.kind) {
       case "live-ground":
         out.push(n.item);
         return;
-      // Stryker disable next-line StringLiteral: assume has no premises, and a kind that no case matches visits nothing, as this case does.
+      // mutation-equivalent next-line StringLiteral `"assume"` -> `""`: assume has no premises, and a kind that no case matches visits nothing, as this case does.
       case "assume":
-      // Stryker disable next-line StringLiteral: equiv-refl has no premises, and a kind that no case matches visits nothing, as this case does.
+      // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: equiv-refl has no premises, and a kind that no case matches visits nothing, as this case does.
       case "equiv-refl":
-      // Stryker disable next-line StringLiteral: refl-intro has no premises, and a kind that no case matches visits nothing, as this case does.
+      // mutation-equivalent next-line StringLiteral `"refl-intro"` -> `""`: refl-intro has no premises, and a kind that no case matches visits nothing, as this case does.
       case "refl-intro":
         return;
       case "weaken-boundary":
@@ -1462,7 +1463,7 @@ function collectLiveGroundItems(node: ProofNode): readonly Item[] {
 export function verifyDerivation(
   engine: InquiryEngine,
   proof: ProofNode,
-  // Stryker disable next-line StringLiteral: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
+  // mutation-equivalent next-line StringLiteral `"UL-Core"` -> `""`: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
   mode: DeductionMode = "UL-Core",
 ): DerivationResult {
   // A derivation names only boundaries of 𝔅(Σ) (core.md §3 item 12), refused before the evaluation
@@ -1502,14 +1503,15 @@ const PROOF_KINDS = new Set<string>([
 
 /** Every proof node of `proof`, depth first. */
 function proofNodes(proof: ProofNode): ProofNode[] {
-  // Stryker disable next-line ArrayDeclaration: a seeded string has no kind, so neither coversUsed nor the ex-falso check of admission matches it.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded string has no kind, so neither coversUsed nor the ex-falso check of admission matches it.
   const out: ProofNode[] = [];
   const visit = (node: ProofNode): void => {
     out.push(node);
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) {
         for (const el of value) {
-          // Stryker disable next-line LogicalOperator: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
+          // mutation-equivalent next-line LogicalOperator `el !== null && typeof el === "object"` -> `el !== null || typeof el === "object"`: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
+          // mutation-equivalent next-line LogicalOperator `el !== null && typeof el === "object" && "proof" in el` -> `el !== null && typeof el === "object" || "proof" in el`: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
           // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object" && "proof" in el` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
           // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object"` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
           // mutation-equivalent next-line ConditionalExpression `el !== null` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
@@ -1538,7 +1540,7 @@ function proofNodes(proof: ProofNode): ProofNode[] {
  * in `refl-intro`, are checked by the rule itself.
  */
 function introducedItems(proof: ProofNode): readonly Item[] {
-  // Stryker disable next-line ArrayDeclaration: a seeded non-item names no boundary, so the search for an undeclared one passes over it.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded non-item names no boundary, so the search for an undeclared one passes over it.
   const out: Item[] = [];
   for (const node of proofNodes(proof)) {
     switch (node.kind) {
@@ -1587,7 +1589,7 @@ export function admitVerifiedDerivation(
   engine: InquiryEngine,
   proof: ProofNode,
   theoremId: string,
-  // Stryker disable next-line StringLiteral: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
+  // mutation-equivalent next-line StringLiteral `"UL-Core"` -> `""`: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
   mode: DeductionMode = "UL-Core",
 ): DerivationResult {
   const res = verifyDerivation(engine, proof, mode);
@@ -1615,7 +1617,7 @@ export function admitVerifiedDerivation(
   }
   // Whatever recording a theorem refuses, such as B ⊩⁺ ⊥ from an observed +(A → ⊥) under
   // UL-Minimal or an identifier already used, is verified but not admitted (core.md §3 item 12).
-  // Stryker disable next-line ArrayDeclaration: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
   const covers = res.requiredCovers ?? [];
   const refusal = engine.theoremRefusal(res.boundary, res.polarity, res.item, theoremId, res.requiredGrounds, covers);
   if (refusal !== undefined) {
