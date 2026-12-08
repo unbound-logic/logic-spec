@@ -3,7 +3,7 @@
   "method": "Dancraft3746/dev-method",
   "version": "1.8.0",
   "sha256": "2f253a4e4434b1dfc8174557d04c5526f44428c2947550185a610c8eb63f730f",
-  "modules": [],
+  "modules": ["mutation-testing"],
   "exceptions": [
     {
       "rule": "every-obligation-checked",

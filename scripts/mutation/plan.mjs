@@ -140,7 +140,7 @@ for (const { mutant, directives: ds } of twice) console.error(`${mutantKey(mutan
 for (const { directive: d, mutant, problem } of unreadable) console.error(`${at(d)}: cannot be judged against ${mutantKey(mutant)}: ${problem}`);
 if (unmatched.length + ambiguous.length + twice.length + unreadable.length > 0) {
   fail(
-    `${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores, ${ambiguous.length} name mutants whose originals differ, ${unreadable.length} point at a mutant whose text cannot be read, and ${twice.length} mutant(s) are named by more than one comment`,
+    `${unmatched.length} precise equivalence comment(s) name no mutant, ${ambiguous.length} name mutants whose originals differ, ${unreadable.length} point at a mutant whose text cannot be read, and ${twice.length} mutant(s) are named by more than one comment`,
   );
 }
 

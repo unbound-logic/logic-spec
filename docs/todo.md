@@ -20,19 +20,6 @@ The rules are the governance and mutation rows of the [design review ledger](des
 
 `formal/scripts/test-wfs.sh` runs `wfs` on each `formal/test/*.json`, compares what it prints with the `.out` file beside it, and checks that malformed input fails. It is the one tool of the repository that is not TypeScript or JavaScript on Node (or Lean). The replacement proves that it behaves the same: the same `ok` and `FAIL` lines on the same inputs, and the same failure on malformed input. Closing this entry removes the exception to `one-language`.
 
-## annotate-equivalent-mutants
-
-**Record each runnable equivalent mutant by an annotation the mutation gate still runs, then list the mutation-testing module.**
-
-**Next:** when dev-method 1.8.0 is released
-
-dev-method's mutation-testing module allows a reasoned `// Stryker disable next-line` comment only for a mutant that cannot run. `src/` holds 72 such comments whose reasons say the mutant is equivalent or unreachable, beside 331 precise annotations (`// mutation-equivalent next-line`) that name 333 mutants, which the gate and the full run run and a test may refute; full run 47958988803 ran all 333 and no test caught one. Each mutant of the 72 spans lines, and a one-line precise annotation cannot state it without quoting other comments:
-- 58 for `BlockStatement`;
-- 9 for `ConditionalExpression` on an emptied switch case, whose replacement Stryker prints with the comments above the case, so that an annotation there would have to quote itself;
-- 5 whose source holds comments: the `throw` statement in `boundary.ts`, the object literals of an unreachable return in `deduction.ts` and `specializations.ts`, and the method chains in `engine.ts` and `specializations.ts`.
-
-Each becomes a multi-line annotation once dev-method 1.8.0 gives one; what is left is settled with the method's maintainer. Then `dev-method.json` lists `mutation-testing`.
-
 ## cite-sections-by-heading
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
