@@ -397,10 +397,12 @@ open ULFormal.ND.Examples in
   nonvacuous_pi_mt8a_no_pos_bot
 
 open ULFormal.ND.ExamplesChained in
--- MT-4: the chaining of admitted derivations, a non-vacuity witness for each theorem with a premise.
+-- MT-4: the chaining of admitted derivations, the non-vacuity witnesses, one of them a record in the
+-- kernel's shape on a larger algebra.
 #check_axioms alg_meetIn alg_meetBelow meetS_overlap env_reads deriv_check deriv_admitted
-  deriv_covers bases_named state_checked nonvacuous_check_chained nonvacuous_recordOf_chained
-  nonvacuous_thmChained_of_admitted
+  deriv_covers obs_live_slot bases_named state_checked nonvacuous_check_chained
+  nonvacuous_recordOf_chained nonvacuous_thmChained_of_admitted derivK_admitted derivK_covers
+  basesK_named thmK_ne grownAlg_keeps grown_checked nonvacuous_kernel_record_chained
 
 #check_all_axioms
 
