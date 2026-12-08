@@ -371,6 +371,11 @@ open ULFormal.ND in
 -- MT-8a: NJ_min and NJ simulated in the checker.
 #check_axioms nj_simulation nj_verify
 
+open ULFormal.ND ULFormal.Pi in
+-- MT-4: every derivation the proof checker accepts is chained, and so is the theorem it records.
+#check_axioms Climb.trans Climb.mono check_chained_cells check_chained verify_chained
+  admitDerivation_chained recordOf_chained State.thmChained_of_admitted
+
 open ULFormal.Pi in
 -- MT-8a part 1: under No-Gluts a state's records are its Live ones and its rules fire.
 #check_axioms piOn₂_rec_twin piOn₂_derivable_twins piOn₂_mt8a_live_iff_record pi_mt8a_live_iff_record
