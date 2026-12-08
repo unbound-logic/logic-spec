@@ -2,13 +2,13 @@
 // docs/rules/project-records.md): docs/rules holds only topic documents in the Markdown a reader sees
 // as the check reads it, no rule line is hidden in fenced code, each rule's lines stand in the
 // template's order, a pending rule has a todo for its clock, and each Check line names, in a closed
-// grammar, checks that exist and that CI runs. The last tests run the check over this repository's
-// own tree.
+// grammar, checks that exist and that CI runs where their failure fails the run. The last tests run
+// the check over this repository's own tree.
 
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { checkLines, ciReach, commandReaches, FORGE, fsTree, readCheckValue, readYaml, ReadError, type Entry, type Tree } from "../scripts/check-lines.ts";
+import { checkLines, ciReach, commandReaches, FORGE, fsTree, readCheckValue, readYaml, ReadError, type Entry, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -49,8 +49,7 @@ const BASE: Readonly<Record<string, string>> = {
 # A comment at the top.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -77,12 +76,14 @@ jobs:
   ".github/workflows/orphan.yml": `on: workflow_call
 jobs:
   lost:
+    runs-on: ubuntu-latest
     steps:
       - run: node scripts/lost.ts
 `,
   ".github/workflows/manual.yml": `on: [workflow_dispatch]
 jobs:
   fuzz:
+    runs-on: ubuntu-latest
     steps:
       - run: node scripts/fuzz.ts
 `,
@@ -92,6 +93,7 @@ jobs:
       verify: "npm test && npm run lint && npm run dev-method",
       lint: "node scripts/lint.ts",
       prelint: "node scripts/prelint.ts",
+      postlint: "node scripts/postlint.ts",
       orphan: "node scripts/orphan.ts",
       "dev-method": "node .dev-method/1.8.0/checks/run.mjs",
     },
@@ -112,8 +114,10 @@ jobs:
   ".dev-method/1.8.0/checks/links-resolve.md": front("principle: one-source-of-truth\nmodule: core"),
   "docs/todo.md": "# Todo\n\n## wire-the-alarm\n\n**Wire the alarm.**\n\n**Next:** 2027-01-04\n\nWork.\n",
   "test/a.test.ts": "",
+  "test/.hidden.ts": "",
   "scripts/lint.ts": "",
   "scripts/prelint.ts": "",
+  "scripts/postlint.ts": "",
   "scripts/orphan.ts": "",
   "scripts/called.ts": "",
   "scripts/lost.ts": "",
@@ -154,9 +158,11 @@ test("a Check line of each kind that resolves has no finding", () => {
     "`npm run verify`",
     "`npm run lint`",
     "`npm run prelint`",
+    "`npm run postlint`",
     "`test/a.test.ts`",
     "`sub/tool.ts`",
     "`scripts/called.ts`",
+    "`scripts/postlint.ts`",
     "job `build` of `.github/workflows/ci.yml`",
     "job `inner` of `.github/workflows/called.yml`",
     "dev-method `rule-checks`",
@@ -340,6 +346,9 @@ test("a directory or file the check cannot read is a finding", () => {
     ["docs/rules", "docs/rules"],
     ["docs/rules/topic-one.md", "docs/rules/topic-one.md"],
     ["docs/todo.md", "docs/todo.md"],
+    [".github/workflows", ".github/workflows"],
+    ["package.json", "package.json"],
+    [".github/workflows/ci.yml", ".github/workflows/ci.yml"],
   ] as const) {
     const findings = checkLines(memTree(files, [], [unreadable]));
     assert.ok(findings.length >= 1, unreadable);
@@ -396,52 +405,193 @@ test("a rule's heading is its slug", () => {
   }
 });
 
+/** What a command list reaches, as `npm:<script> <args>` and the files from the root. */
+const show = (reaches: Reaches): string[] => [...reaches.scripts.map((each) => `npm:${[each.script, ...each.args].join(" ")}`), ...reaches.files];
+
 test("bash: only a command in command position runs what it names", () => {
   const tree = memTree(BASE);
-  const reaches = (source: string, cwd = ""): { scripts: readonly string[]; files: readonly string[] } => {
-    const result = commandReaches(source, cwd, tree);
-    return { scripts: result.scripts, files: result.files };
-  };
-  const none = { scripts: [], files: [] };
+  const reaches = (source: string, cwd = ""): string[] => show(commandReaches(source, cwd, tree));
   // verify.yml's own line, which names npm run verify:docs only in the text it echoes.
   const echo = (fsTree(root).file(".github/workflows/verify.yml") ?? "").split("\n").find((line) => line.includes("echo") && line.includes("npm run verify:docs"));
   assert.ok(echo !== undefined);
-  assert.deepEqual(reaches(echo), none);
-  assert.deepEqual(reaches('echo "npm run lint" && echo \'node scripts/lint.ts\''), none);
-  assert.deepEqual(reaches("# npm run lint\necho npm run lint"), none);
-  assert.deepEqual(reaches("x=$(node scripts/lint.ts --limits)"), { scripts: [], files: ["scripts/lint.ts"] });
-  assert.deepEqual(reaches('echo "$(node scripts/lint.ts)"'), { scripts: [], files: ["scripts/lint.ts"] });
-  assert.deepEqual(reaches('case "$MODE" in\n  docs) echo docs ;;\n  full) npm run verify ;;\nesac'), { scripts: ["verify"], files: [] });
-  assert.deepEqual(reaches("if true; then npm run lint; fi\nwhile false; do npm test; done"), { scripts: ["lint", "test"], files: [] });
-  assert.deepEqual(reaches("npm \\\n  run lint > out.txt 2>&1 || exit 1"), { scripts: ["lint"], files: [] });
-  assert.deepEqual(reaches("node --test-isolation=none --no-warnings scripts/lint.ts arg"), { scripts: [], files: ["scripts/lint.ts"] });
-  assert.deepEqual(reaches("node --test test/a.test.ts 'test/*.test.ts' test/none.ts"), { scripts: [], files: ["test/a.test.ts", "test/a.test.ts"] });
-  assert.deepEqual(reaches("node tool.ts", "sub"), { scripts: [], files: ["sub/tool.ts"] });
-  assert.deepEqual(reaches("gate=(--gate)\nnode scripts/lint.ts \"${gate[@]}\" $((1 + 2))"), { scripts: [], files: ["scripts/lint.ts"] });
+  assert.deepEqual(reaches(echo), []);
+  assert.deepEqual(reaches('echo "npm run lint" && echo \'node scripts/lint.ts\''), []);
+  assert.deepEqual(reaches("# npm run lint\necho npm run lint"), []);
+  assert.deepEqual(reaches('case "$MODE" in\n  docs) echo docs ;;\n  full) npm run verify ;;\nesac'), ["npm:verify"]);
+  assert.deepEqual(reaches("npm \\\n  run lint > out.txt 2>&1"), ["npm:lint"]);
+  assert.deepEqual(reaches("node tool.ts", "sub"), ["sub/tool.ts"]);
+  assert.deepEqual(reaches("gate=(--gate)\nnode scripts/lint.ts \"${gate[@]}\" $((1 + 2))"), ["scripts/lint.ts"]);
+  for (const source of ["cd sub && node tool.ts", 'node "$SCRIPT"', 'npm run "$NAME"', "npm ci", "node ../scripts/lint.ts", "echo ${{ github.ref }} && node ${{ inputs.file }}"]) {
+    assert.deepEqual(reaches(source), [], source);
+  }
+  for (const [source, why] of [
+    ["cat <<EOF\nnpm run lint\nEOF", /a here-document/],
+    ["echo `npm run lint`", /a backtick substitution/],
+    ['echo "unclosed', /an unclosed double quote/],
+    ["x=$(node scripts/lint.ts", /where \) belongs/],
+    ["diff <(node a.ts) b", /a process substitution/],
+    ["f() { npm run lint; }\nf", /a shell function/],
+    ["function f { npm run lint; }", /a shell function/],
+  ] as const) {
+    assert.throws(() => commandReaches(source, "", tree), (e) => e instanceof ReadError && why.test(e.message), source);
+  }
+});
+
+test("bash: a command counts only where its exit status fails the block", () => {
+  const tree = memTree(BASE);
+  const cases: readonly (readonly [string, readonly string[]])[] = [
+    ["npm run lint", ["npm:lint"]],
+    ["npm run lint || true", []],
+    ["npm run lint && echo ok || echo failed", []],
+    ["npm run lint | tee out.txt", []],
+    ["cat list.txt | node scripts/lint.ts", ["scripts/lint.ts"]],
+    ["npm run lint &", []],
+    ["! npm run lint", []],
+    ["if npm run lint; then echo ok; fi", []],
+    ["while npm test; do sleep 1; done", []],
+    ["until npm test; do sleep 1; done", []],
+    ["if true; then npm run lint; elif false; then npm test; else node scripts/lint.ts; fi", ["npm:lint", "npm:test", "scripts/lint.ts"]],
+    ["for f in a b; do npm run lint; done", ["npm:lint"]],
+    ["npm run lint && echo ok\necho done", []],
+    ["echo start\nnpm run lint && echo ok", ["npm:lint"]],
+    ["if true; then npm run lint && echo ok; fi\necho done", []],
+    ["{ npm run lint && echo ok; }\necho done", []],
+    ["(npm run lint && echo ok)\necho done", ["npm:lint"]],
+    ["{ npm run lint; echo ok; }", ["npm:lint"]],
+    ["! { npm run lint; }", []],
+    ["{ npm run lint; } | cat", []],
+    ["exit 0\nnpm run lint", []],
+    ["if true; then exit 0; fi\nnpm run lint", ["npm:lint"]],
+    ["set +e\nnpm run lint", []],
+    ["set -o posix\nnpm run lint", []],
+    ["set -euo pipefail\nnpm run lint", ["npm:lint"]],
+    ["trap 'exit 0' EXIT\nnpm run lint", []],
+    ["FOO=1 npm run lint", []],
+    ["FOO=1\nnpm run lint", ["npm:lint"]],
+    ["x=$(node scripts/lint.ts --limits)", ["scripts/lint.ts"]],
+    ["x=$(node scripts/lint.ts; echo done)", []],
+    ["x=$(node scripts/lint.ts) y=$(echo done)", []],
+    ["x=$(echo start) y=$(node scripts/lint.ts)", ["scripts/lint.ts"]],
+    ["x=$(node scripts/lint.ts) || true", []],
+    ['echo "$(node scripts/lint.ts)"', []],
+    // The idiom of mutation.yml's report step: the status is carried in a variable, which this check does not follow.
+    ['node scripts/lint.ts || status=$?\nexit "$status"', []],
+  ];
+  for (const [source, expected] of cases) assert.deepEqual(show(commandReaches(source, "", tree)), expected, source);
+  // Without -e, as npm runs a script, only what ends the list counts.
+  for (const [source, expected] of [
+    ["npm run lint; npm test", ["npm:test"]],
+    ["npm run lint && npm test", ["npm:lint", "npm:test"]],
+    ["npm run lint && npm test; echo done", []],
+  ] as const) {
+    assert.deepEqual(show(commandReaches(source, "", tree, false)), expected, source);
+  }
+});
+
+test("node and npm: every option is read from an allowlist, and anything else counts nothing", () => {
+  const tree = memTree({ ...BASE, "-": "", "scripts\\lint.ts": "" });
+  const reaches = (source: string): string[] => show(commandReaches(source, "", tree));
+  const cases: readonly (readonly [string, readonly string[]])[] = [
+    ["node --test-isolation=none --no-warnings scripts/lint.ts arg", ["scripts/lint.ts"]],
+    ["node --test-reporter spec --test test/a.test.ts", ["test/a.test.ts"]],
+    ["node --test-reporter=spec --test -- test/a.test.ts", ["test/a.test.ts"]],
+    ["node --test test/a.test.ts 'test/*.test.ts' test/none.ts", ["test/a.test.ts", "test/a.test.ts"]],
+    ["node --test 'test/*.ts'", ["test/a.test.ts"]],
+    ["node --test 'test/.*.ts'", ["test/.hidden.ts"]],
+    ["node scripts/lint.ts --test-only", ["scripts/lint.ts"]],
+    ["npm run-script lint", ["npm:lint"]],
+    ["npm t", ["npm:test"]],
+    ["npm test -- test/a.test.ts", ["npm:test test/a.test.ts"]],
+  ];
+  for (const [source, expected] of cases) assert.deepEqual(reaches(source), expected, source);
   for (const source of [
-    "cd sub && node tool.ts",
+    "node --test-only --test test/a.test.ts",
+    "node --test --test-only test/a.test.ts",
+    "node --test test/a.test.ts --test-only",
+    "node --test-name-pattern=x --test test/a.test.ts",
+    "node --test-name-pattern x --test test/a.test.ts",
+    "node --test-skip-pattern=x --test test/a.test.ts",
+    "node --test-shard=1/2 --test test/a.test.ts",
+    "node --frobnicate=1 scripts/lint.ts",
+    "node --no-warnings=1 scripts/lint.ts",
+    "node --test=x test/a.test.ts",
+    "node --test",
+    "node --test-reporter",
+    'node --test-reporter "$R" --test test/a.test.ts',
+    'node "$FLAG" scripts/lint.ts',
+    "node --no-warnings$MORE scripts/lint.ts",
+    "node --import ./x.ts scripts/lint.ts",
+    "node -r ./x scripts/lint.ts",
     "node -e 'x' scripts/lint.ts",
     "node --eval=x scripts/lint.ts",
-    "node --unknown scripts/lint.ts",
-    'node "$SCRIPT"',
-    "npm run \"$NAME\"",
-    "npm ci",
-    "node ../scripts/lint.ts",
-    "echo ${{ github.ref }} && node ${{ inputs.file }}",
+    "node -",
+    "node 'scripts\\lint.ts'",
+    "npm test extra",
+    "npm run lint --silent",
+    "npm run --silent lint",
+    "npm run-script",
+    'npm run lint -- "$X"',
   ]) {
-    assert.deepEqual(reaches(source), none, source);
+    assert.deepEqual(reaches(source), [], source);
   }
-  for (const source of ["cat <<EOF\nnpm run lint\nEOF", "echo `npm run lint`", 'echo "unclosed', "x=$(node scripts/lint.ts", "diff <(node a.ts) b"]) {
-    assert.throws(() => commandReaches(source, "", tree), ReadError, source);
+  // npm appends the words after -- to the script's command, so a script run with them is not the script.
+  const narrowed = (step: string, script = 'node --test "test/*.test.ts"'): { scripts: ReadonlySet<string>; files: ReadonlySet<string> } =>
+    ciReach(
+      memTree({
+        ".github/workflows/t.yml": `on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${step}\n`,
+        "package.json": JSON.stringify({ scripts: { test: script } }),
+        "test/a.test.ts": "",
+      }),
+    );
+  assert.deepEqual(reaches("npm test -- --test-only"), ["npm:test --test-only"]);
+  for (const step of ["npm test -- --test-name-pattern=x", "npm test -- test/a.test.ts"]) assert.ok(!narrowed(step).scripts.has("test"), step);
+  assert.ok(!narrowed("npm test -- --test-only").files.has("test/a.test.ts"));
+  assert.ok(narrowed("npm test -- test/a.test.ts").files.has("test/a.test.ts"));
+  assert.ok(narrowed("npm test").scripts.has("test"));
+  // npm runs a script with sh -c, without -e: only what ends it counts.
+  assert.ok(narrowed("npm test", "node --test test/a.test.ts && echo done").files.has("test/a.test.ts"));
+  assert.ok(!narrowed("npm test", "node --test test/a.test.ts; echo done").files.has("test/a.test.ts"));
+});
+
+/** A workflow with these triggers whose one job runs scripts/fuzz.ts, with lines added to the job and to the step. */
+const extra = (on: string, job = "", step = "", runner = "    runs-on: ubuntu-latest\n"): string =>
+  `on: ${on}\njobs:\n  extra:\n${runner}${job}    steps:\n      - run: node scripts/fuzz.ts\n${step}`;
+
+test("workflows: only a job that a pull request, a push or the schedule runs, and whose failure fails the run, counts", () => {
+  const runs = (workflow: string, base: Readonly<Record<string, string>> = BASE): boolean => {
+    const reach = ciReach(memTree({ ...base, ".github/workflows/extra.yml": workflow }));
+    assert.deepEqual(reach.findings, []);
+    return reach.files.has("scripts/fuzz.ts");
+  };
+  for (const on of ["push", "pull_request", "[workflow_dispatch, pull_request]", "\n  push:", "\n  pull_request:\n  workflow_dispatch:", '\n  schedule:\n    - cron: "0 3 * * *"']) {
+    assert.ok(runs(extra(on)), on);
   }
+  for (const on of ["workflow_dispatch", "workflow_call", "[workflow_dispatch]", "\n  push:\n    branches: [main]", '\n  push:\n    tags: ["v*"]', "\n  pull_request:\n    paths: [src/**]", "\n  pull_request:\n    types: [opened]", "\n  schedule: []"]) {
+    assert.ok(!runs(extra(on)), on);
+  }
+  assert.ok(runs(extra("push", "    continue-on-error: false\n")));
+  assert.ok(!runs(extra("push", "    continue-on-error: true\n")));
+  assert.ok(!runs(extra("push", "", "        continue-on-error: true\n")));
+  assert.ok(!runs(extra("push", "", "        continue-on-error: ${{ matrix.experimental }}\n")));
+  assert.ok(!runs(extra("push", "", "", "    runs-on: windows-latest\n")));
+  assert.ok(!runs(extra("push", "", "", "")));
+  assert.ok(!runs(extra("push", "", "        working-directory: ../outside\n")));
+  assertOneFinding(checkValue("job `extra` of `.github/workflows/extra.yml`", { ...BASE, ".github/workflows/extra.yml": extra("push", "    continue-on-error: true\n") }), "docs/rules/topic-one.md:10", /need not pass/);
+  // A workflow runs when a job that counts calls it, and it says workflow_call.
+  const reached = (base: Readonly<Record<string, string>>): boolean => ciReach(memTree(base)).files.has("scripts/called.ts");
+  assert.ok(reached(BASE));
+  assert.ok(!reached({ ...BASE, ".github/workflows/called.yml": BASE[".github/workflows/called.yml"]?.replace("workflow_call", "workflow_dispatch") ?? "" }));
+  assert.ok(!reached({ ...BASE, ".github/workflows/ci.yml": BASE[".github/workflows/ci.yml"]?.replace("  call:\n", "  call:\n    continue-on-error: true\n") ?? "" }));
 });
 
 test("YAML outside the subset the reader reads is a finding on its workflow", () => {
   const value = "`npm run verify`";
-  assertOneFinding(checkValue(value, { ...BASE, ".github/workflows/bad.yml": "on: {push: {}}\n" }), ".github/workflows/bad.yml:1", /starts with \{/);
-  assertOneFinding(checkValue(value, { ...BASE, ".github/workflows/bad.yml": "on: push\ndefaults:\n  run:\n    shell: pwsh\n" }), ".github/workflows/bad.yml", /defaults:/);
-  assertOneFinding(checkValue(value, { ...BASE, ".github/workflows/bad.yml": "on: push\njobs:\n  x:\n    steps:\n      - shell: pwsh\n        run: npm run orphan\n" }), ".github/workflows/bad.yml", /shell:/);
-  assertOneFinding(checkValue(value, { ...BASE, ".github/workflows/bad.yml": "on: push\njobs:\n  x:\n    steps:\n      - run: cat <<EOF\n" }), ".github/workflows/bad.yml", /a here-document/);
+  const bad = (workflow: string): string[] => checkValue(value, { ...BASE, ".github/workflows/bad.yml": workflow });
+  assertOneFinding(bad("on: {push: {}}\n"), ".github/workflows/bad.yml:1", /starts with \{/);
+  assertOneFinding(bad("on: push\ndefaults:\n  run:\n    shell: pwsh\n"), ".github/workflows/bad.yml", /defaults:/);
+  assertOneFinding(bad(extra("push", "    defaults:\n      run:\n        shell: pwsh\n")), ".github/workflows/bad.yml", /defaults: in the job extra/);
+  assertOneFinding(bad("on: push\njobs:\n  x:\n    steps:\n      - shell: pwsh\n        run: npm run orphan\n"), ".github/workflows/bad.yml", /shell:/);
+  assertOneFinding(bad("on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cat <<EOF\n"), ".github/workflows/bad.yml", /a here-document/);
   assert.deepEqual(readYaml('a: |-\n  one\n\n  two\nb: [x, "y z", \'w\'] # note\nc:\n- d: 1\n  e: "q" # note\n'), new Map<string, unknown>([
     ["a", "one\n\ntwo"],
     ["b", ["x", "y z", "w"]],
@@ -461,6 +611,8 @@ test("this repository's workflows are read, and CI runs what they name", () => {
   for (const file of ["test/check-lines.test.ts", "scripts/docs-only.ts", "scripts/mutation/confirm.mjs", ".dev-method/1.8.0/checks/run.mjs", "test/formal/lean-wfs.ts"]) {
     assert.ok(reach.files.has(file), file);
   }
+  // The report step carries report.mjs's status in a variable (`|| status=$?`), which this check does not follow.
+  assert.ok(!reach.files.has("scripts/mutation/report.mjs"));
 });
 
 test("every Check line of docs/rules names checks that CI runs", () => {
