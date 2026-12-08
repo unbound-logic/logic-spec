@@ -484,6 +484,8 @@ test("the workflow hands the job issue no text over TEXT_CAP bytes, and only the
   assert.ok(step >= 0 && start > step, "the step and its script are found");
   const end = lines.findIndex((line, i) => i >= start && line.trim() !== "" && !line.startsWith("          "));
   const script = lines.slice(start, end).map((line) => line.slice(10)).join("\n");
+  // On Windows `bash` may be WSL's, with no distribution; CI's Linux jobs run the step (as bounds.test.mjs does).
+  if (process.platform === "win32") return;
   const handedOver = (body: string): string => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alarm-step-"));
     try {
