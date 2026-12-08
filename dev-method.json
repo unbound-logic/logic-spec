@@ -1,8 +1,8 @@
 {
-  "$schema": "./.dev-method/1.7.0/schema/dev-method.schema.json",
+  "$schema": "./.dev-method/1.8.0/schema/dev-method.schema.json",
   "method": "Dancraft3746/dev-method",
-  "version": "1.7.0",
-  "sha256": "5af8ca2b6a00983b5132d4ea7bf9dc139e601a4a10f4bbaddbca6e9b13f9ca2d",
+  "version": "1.8.0",
+  "sha256": "2f253a4e4434b1dfc8174557d04c5526f44428c2947550185a610c8eb63f730f",
   "modules": [],
   "exceptions": [
     {
@@ -14,6 +14,12 @@
       "rule": "one-language",
       "until": "move-wfs-test-to-node",
       "why": "formal/scripts/test-wfs.sh, 37 lines of bash that the formal workflow runs, compares the Lean wfs executable's output with formal/test/*.out; every other tool is TypeScript or JavaScript on Node"
+    },
+    {
+      "rule": "names-not-numbers",
+      "part": "section numbers: a section of spec/ cited by its number alone, such as core.md §5 item 14",
+      "until": "cite-sections-by-heading",
+      "why": "documents, code and tests cite sections of spec/ by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
     }
   ],
   "externalIds": [
@@ -28,5 +34,10 @@
     { "definition": "^\\*\\*A[0-9]+\\. ", "why": "the oracle's readings in test/oracle/AMBIGUITIES.md, which had numbers until #73 named them reading-…" },
     { "definition": "^#### R[0-9]+:", "why": "the audit reproductions in docs/design-review.md, which had numbers until #73 named them repro-…" },
     { "definition": "^\\| \\*\\*G-[0-9]+\\*\\* \\|", "why": "the rows of the audit table in spec/metatheory.md, which had numbers until #73 named them tension-…" }
+  ],
+  "anchorSources": [
+    { "files": ["test/oracle/AMBIGUITIES.md"], "heading": "###", "why": "the oracle's readings, each a level-3 heading that is its reading- slug" },
+    { "files": ["docs/design-review.md"], "heading": "####", "why": "the audit reproductions, each a level-4 heading that is its repro- slug" },
+    { "files": ["spec/metatheory.md"], "firstColumn": "ID", "why": "the rows of the table of open tensions, each named by its tension- slug" }
   ]
 }
