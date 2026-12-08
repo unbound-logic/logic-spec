@@ -447,11 +447,32 @@ test("text from the run stands in code in the alarm's text, where it neither men
   const refuted = many.map((m) => ({ ...m, status: "Killed", comment: "c".repeat(2000) }));
   const full = summary({ stands: false, problems: huge, outcomes: { ...OUTCOMES, Survived: many.length, Timeout: many.length }, unexplained: many, timeouts: many.map((m) => ({ ...m, status: "Timeout" })), refuted });
   const big = alarmText(decide(inputs({ summary: text(full) })), RUN);
-  assert.ok(big.length <= TEXT_CAP, `${big.length} characters`);
+  assert.ok(Buffer.byteLength(big, "utf8") <= TEXT_CAP, `${Buffer.byteLength(big, "utf8")} bytes`);
   assert.match(big, /^The scheduled checks do not stand\.\n/);
   assert.match(big, /\n… The text was cut to fit an issue: the run's summary and the artifact `mutation-report` hold all of it\.\n$/);
+  // Three bytes for one UTF-16 unit, and four for two: uncut, each text is under TEXT_CAP UTF-16 units
+  // (50 problems of at most 500 characters) and over TEXT_CAP bytes, so only a cap by bytes cuts it.
+  for (const wide of ["€", "😀"]) {
+    const problems = Array.from({ length: LIST_CAP }, (_, i) => `problem ${i}: ${wide.repeat(2000)}`);
+    const cut = alarmText(decide(inputs({ summary: text(summary({ stands: false, problems })) })), RUN);
+    assert.ok(Buffer.byteLength(cut, "utf8") <= TEXT_CAP, `${Buffer.byteLength(cut, "utf8")} bytes of ${wide}`);
+    assert.match(cut, /The text was cut to fit an issue/, wide);
+  }
   const short = alarmText(decide(inputs({ todos: "failure" })), RUN);
   assert.ok(!short.includes("The text was cut"));
+});
+
+test("the workflow hands the job issue no text over TEXT_CAP bytes, and only the two steps that write it receive it", () => {
+  const lines = fs.readFileSync(new URL("../.github/workflows/scheduled.yml", import.meta.url), "utf8").split(/\r?\n/);
+  // The alarm job's step that writes the job output replaces a longer text before it hands it over.
+  assert.equal(lines.filter((line) => line === `          if [ "$(wc -c < "$body")" -gt ${TEXT_CAP} ]; then`).length, 1);
+  // TEXT is set in the env of a step, ten columns in, and nowhere else: a job's env reaches every step.
+  const text = lines.flatMap((line, i) => (/^\s*TEXT:/.test(line) ? [{ line, i }] : []));
+  assert.deepEqual(text.map(({ line }) => line), Array(2).fill("          TEXT: ${{ needs.alarm.outputs.text }}"));
+  for (const { i } of text) {
+    const parent = lines.slice(0, i).reverse().find((line) => line.trim() !== "" && !/^ {10}/.test(line));
+    assert.equal(parent, "        env:", `line ${i + 1} sits in a step's env`);
+  }
 });
 
 test("a summary of another run than the scheduled full one, or of a full run that planned nothing, raises the alarm", () => {
