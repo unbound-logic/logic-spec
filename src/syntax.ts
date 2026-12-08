@@ -552,7 +552,7 @@ export function computeItemLevel(
   switch (item.kind) {
     case "atom":
     case "bottom":
-    // Stryker disable next-line ConditionalExpression: an emptied case falls through to the ref case, which returns knownLevels.get(undefined) ?? 0 for these nameless items, and that is 0 for a map of the declared ReadonlyMap<string, number>, which has no undefined key.
+    // mutation-equivalent next-line ConditionalExpression `case "equiv": return 0;` -> `case "equiv":`: an emptied case falls through to the ref case, which returns knownLevels.get(undefined) ?? 0 for these nameless items, and that is 0 for a map of the declared ReadonlyMap<string, number>, which has no undefined key.
     case "equiv":
       return 0;
     case "ref":
@@ -670,11 +670,11 @@ export function checkRecursiveDefinitionSystem(
         // mutation-equivalent next-line StringLiteral `"bottom"` -> `""`: ⊥ holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         case "bottom":
         // mutation-equivalent next-line StringLiteral `"equiv"` -> `""`: a congruence holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
-        // Stryker disable next-line ConditionalExpression: an emptied case falls through to the ref case, which returns undefined for these nameless items, since definedNames holds only the string names of the declared RecursiveDef type.
+        // mutation-equivalent next-line ConditionalExpression `case "equiv": return undefined;` -> `case "equiv":`: an emptied case falls through to the ref case, which returns undefined for these nameless items, since definedNames holds only the string names of the declared RecursiveDef type.
         case "equiv":
           return undefined;
         case "ref": {
-          // Stryker disable next-line BlockStatement: an edge to a name the system does not define starts no path, since every edge leaves a defined name, so canReach never leads from it back to the definition and no cycle runs through it.
+          // mutation-equivalent next-line BlockStatement `{ return undefined; }` -> `{}`: an edge to a name the system does not define starts no path, since every edge leaves a defined name, so canReach never leads from it back to the definition and no cycle runs through it.
           // mutation-equivalent next-line ConditionalExpression `!definedNames.has(node.name)` -> `false`: an edge to a name the system does not define starts no path, since every edge leaves a defined name, so canReach never leads from it back to the definition and no cycle runs through it.
           if (!definedNames.has(node.name)) {
             return undefined;
@@ -758,7 +758,7 @@ export function checkRecursiveDefinitionSystem(
     const stack = [start];
     while (stack.length > 0) {
       const cur = stack.pop();
-      // Stryker disable next-line BlockStatement: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
+      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
       // mutation-equivalent next-line LogicalOperator `cur === undefined || visited.has(cur)` -> `cur === undefined && visited.has(cur)`: the stack holds only names, so the && form never skips, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
       // mutation-equivalent next-line ConditionalExpression `cur === undefined || visited.has(cur)` -> `false`: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
       // mutation-equivalent next-line ConditionalExpression `cur === undefined` -> `false`: the stack holds only names, so pop on a non-empty stack never returns undefined; the test only narrows the type.
