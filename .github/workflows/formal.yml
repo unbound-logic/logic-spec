@@ -33,6 +33,7 @@ on:
 permissions:
   contents: read
 
+# Every run step starts with `ulimit -c 0`, so no process it starts writes a core dump (mutation.yml says why).
 jobs:
   formal:
     name: formal
@@ -52,6 +53,7 @@ jobs:
       - name: Decide whether the change can affect this job
         id: scope
         run: |
+          ulimit -c 0
           set -euo pipefail
           full=true
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 3 ]; then
@@ -79,6 +81,7 @@ jobs:
       - name: Install the pinned Lean toolchain
         if: steps.scope.outputs.full == 'true'
         run: |
+          ulimit -c 0
           set -euo pipefail
           expected="leanprover/lean4:v${LEAN_VERSION}"
           actual="$(tr -d '\r\n' < formal/lean-toolchain)"
@@ -97,6 +100,7 @@ jobs:
       - name: Show the toolchain
         if: steps.scope.outputs.full == 'true'
         run: |
+          ulimit -c 0
           lean --version
           lake --version
       # Pull requests only read the cache; a pull request's run never saves one, so it cannot plant
@@ -122,6 +126,7 @@ jobs:
         env:
           LEAN_NUM_THREADS: "1"
         run: |
+          ulimit -c 0
           set -euo pipefail
           peakfile="$RUNNER_TEMP/lean-memory-peak"
           echo 0 > "$peakfile"
@@ -144,10 +149,14 @@ jobs:
       - name: Check axioms
         if: steps.scope.outputs.full == 'true'
         working-directory: formal
-        run: lake env lean scripts/AxiomCheck.lean
+        run: |
+          ulimit -c 0
+          lake env lean scripts/AxiomCheck.lean
       - name: Run the wfs test cases
         if: steps.scope.outputs.full == 'true'
-        run: bash formal/scripts/test-wfs.sh
+        run: |
+          ulimit -c 0
+          bash formal/scripts/test-wfs.sh
       # The comparison scripts import only node: modules and the repository's own TypeScript,
       # which Node 24 runs directly, so it needs no npm ci.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -156,10 +165,14 @@ jobs:
           node-version: 24
       - name: Compare the wfs models with the oracle and the kernel on the differential states
         if: steps.scope.outputs.full == 'true'
-        run: node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
+        run: |
+          ulimit -c 0
+          node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
       - name: Compare the pieval translation and models with the oracle and the kernel on the differential states
         if: steps.scope.outputs.full == 'true'
-        run: node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
+        run: |
+          ulimit -c 0
+          node test/formal/lean-pi.ts formal/.lake/build/bin/pieval
       # Reached only when every step above passed. Pushes to main never restore a cache.
       - name: Save the Lean build for pull requests
         if: github.event_name == 'push'

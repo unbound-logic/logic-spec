@@ -35,6 +35,7 @@ concurrency:
   group: scheduled
   cancel-in-progress: false
 
+# Every run step starts with `ulimit -c 0`, so no process it starts writes a core dump (mutation.yml says why).
 jobs:
   todos:
     runs-on: ubuntu-latest
@@ -49,9 +50,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: |
+          ulimit -c 0
+          npm ci
       - name: dev-method's checks, with the dates of docs/todo.md
-        run: node .dev-method/1.7.0/checks/run.mjs --scheduled
+        run: |
+          ulimit -c 0
+          node .dev-method/1.7.0/checks/run.mjs --scheduled
 
   mutation:
     # Weekly, on Sunday 18:17 UTC, and on a dispatch that asks for it. The same condition is the
@@ -91,6 +96,7 @@ jobs:
           EXPECT: ${{ (github.event_name == 'workflow_dispatch' && inputs.mutation) || github.event.schedule == '17 18 * * 0' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          ulimit -c 0
           node scripts/scheduled-alarm.ts --todos "$TODOS" --mutation "$MUTATION" --expect-mutation "$EXPECT" \
             --summary "$RUNNER_TEMP/report/summary.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/alarm.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
@@ -105,6 +111,7 @@ jobs:
           TITLE: Scheduled checks need attention
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          ulimit -c 0
           set -euo pipefail
           body="$RUNNER_TEMP/alarm.md"
           if [ ! -s "$body" ]; then
@@ -127,6 +134,7 @@ jobs:
           ISSUE: ${{ steps.issue.outcome }}
         # Green only on a decision of no alarm.
         run: |
+          ulimit -c 0
           if [ "$DECIDE" = success ] && [ "$ALARM" = false ]; then
             echo "The scheduled checks stand." >> "$GITHUB_STEP_SUMMARY"
             exit 0

@@ -89,13 +89,14 @@ env:
   # four vCPUs, and each mutant's tests run one file at a time (scripts/mutation/run-tests.mjs).
   CONCURRENCY: 4
 
-# Each step that runs tests turns core dumps off first, with `ulimit -c 0`, a limit that every
-# process it starts inherits: Stryker, its command runner, run-tests and each test file's process.
+# Every run step turns core dumps off first, with `ulimit -c 0`, a limit that every process it
+# starts inherits: Stryker, its command runner, run-tests and each test file's process.
 # An abort, such as V8's on a full heap (scripts/mutation/run-tests.mjs), would otherwise dump the
 # whole process, over a GiB at the heap cap, into its working directory, Stryker's sandbox, or to
 # the system's crash handler, which is told the limit and which on GitHub's runners took about six
-# seconds a stop (verify run 47843239841). scripts/mutation/bounds.test.mjs holds each such step
-# to it.
+# seconds a stop (verify run 47843239841). A step that runs no test starts with it too, so that no
+# list of what runs tests has to be kept complete; scripts/mutation/bounds.test.mjs holds every run
+# step of every workflow to it.
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -116,7 +117,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: |
+          ulimit -c 0
+          npm ci
       - name: Run the tests without a mutant, and time them as a shard runs them
         id: baseline
         # The command every mutant runs: once alone, for each file's time, then CONCURRENCY times at
@@ -189,6 +192,7 @@ jobs:
         # The plan's directory lies outside the checkout, so that no file of it stands in the tree
         # the tests judge.
         run: |
+          ulimit -c 0
           node scripts/mutation/plan.mjs --scope "$SCOPE" --base "$BASE" --mutate "$MUTATE" --seconds "$BASELINE" --concurrency "$CONCURRENCY" --bound-scale "$BOUND_SCALE" --out "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/plan/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -217,7 +221,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: |
+          ulimit -c 0
+          npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mutation-plan
@@ -287,6 +293,7 @@ jobs:
         # command's records beside it give the shard's margins, and confirm/ holds the rerun's
         # report, records and selection.
         run: |
+          ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           keep="$RUNNER_TEMP/shard-report/mutation-shard-$SHARD"
           mkdir -p "$keep"
@@ -346,6 +353,7 @@ jobs:
           # Set only by a caller (workflow_call); a dispatch has no such input, and reports alone.
           GATE: ${{ inputs.gate }}
         run: |
+          ulimit -c 0
           gate=()
           if [ "$GATE" = true ]; then gate=(--gate); fi
           status=0

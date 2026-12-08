@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
 
+# Every run step starts with `ulimit -c 0`, so no process it starts writes a core dump (mutation.yml says why).
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -35,7 +36,9 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci
+      - run: |
+          ulimit -c 0
+          npm ci
       # Core dumps are off for every process the checks start: the tests of the mutation test command
       # make test files abort, and on GitHub's runners each core dump took about six seconds
       # (.github/workflows/mutation.yml, the note before its jobs).
@@ -45,6 +48,8 @@ jobs:
       # A v* tag also needs every open ledger row that targets it or an earlier release closed
       # (governance-release-blockers in docs/design-review.md), so a blocker turns the tag's run red.
       - if: startsWith(github.ref, 'refs/tags/v')
-        run: npm run release-blockers -- --release "$TAG"
+        run: |
+          ulimit -c 0
+          npm run release-blockers -- --release "$TAG"
         env:
           TAG: ${{ github.ref_name }}
