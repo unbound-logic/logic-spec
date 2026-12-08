@@ -3,12 +3,13 @@
   "method": "Dancraft3746/dev-method",
   "version": "1.8.0",
   "sha256": "2f253a4e4434b1dfc8174557d04c5526f44428c2947550185a610c8eb63f730f",
-  "modules": ["mutation-testing"],
+  "modules": ["mutation-testing", "decisions"],
   "exceptions": [
     {
       "rule": "every-obligation-checked",
+      "part": "the rules not yet moved: the governance and mutation rows of docs/design-review.md and the bullets of AGENTS.md, which no topic document of docs/rules/ holds yet",
       "until": "move-rules-to-topic-documents",
-      "why": "logic-spec's rules are the governance and mutation rows of docs/design-review.md and the bullets of AGENTS.md; each names its mechanism in prose, but none has a Check line that names the check holding it or says unchecked"
+      "why": "each of those rules names its mechanism in prose, but none has a Check line that names the check holding it or says unchecked; a rule of docs/rules/ has one, which rule-checks and test/check-lines.test.ts hold"
     },
     {
       "rule": "names-not-numbers",
