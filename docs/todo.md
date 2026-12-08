@@ -1,6 +1,6 @@
 # Todo
 
-Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
+Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry for each piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
 
 The first two entries end the exceptions that `dev-method.json` declares; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
