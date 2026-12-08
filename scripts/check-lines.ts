@@ -32,20 +32,35 @@
 //              | "forge `<setting>`"                                 a setting of FORGE below
 //
 // What CI runs is read from the files alone, never from git, so that the check runs as well in
-// Stryker's sandbox, which copies the tree without .git:
-// - a workflow of .github/workflows/ runs when its `on:` names pull_request, push or schedule, or
-//   when a job of a workflow that runs calls it, `uses: ./.github/workflows/<name>.yml`, and its own
-//   `on:` names workflow_call; workflow_dispatch alone runs nothing;
-// - each `run:` block of a workflow that runs is read as bash reads it: a command substitution
-//   `$(…)` holds commands, and quoted text, a comment, an arithmetic `$((…))` and a redirection's
-//   target do not; `npm test` and `npm run <script>` run that script of package.json, with its pre
-//   and post scripts, whose commands are read the same way; `node <file>` runs the file, from the
-//   step's working-directory, and `node --test <pattern>…` runs each file a pattern names or
-//   matches, `*` in its last segment only;
-// - after a `cd`, `pushd` or `popd`, a block runs nothing more that this check counts.
-// The reading fails closed: an option of node it does not know, a word with an expansion in it, and
-// any command but node and npm run nothing it counts, and a form of YAML or bash it does not read is
-// a finding on its file, so a check is never counted as run that might not be.
+// Stryker's sandbox, which copies the tree without .git. A check counts as run only where its failure
+// fails the run:
+// - a workflow of .github/workflows/ runs when its `on:` names pull_request or push with no filter
+//   (no branches, tags, paths or types), or schedule with a cron, or when a job of a workflow that
+//   runs calls it, `uses: ./.github/workflows/<name>.yml`, and its own `on:` names workflow_call;
+//   workflow_dispatch alone runs nothing;
+// - a job or step with `continue-on-error`, and the steps of a job that runs on no `ubuntu-` runner,
+//   run nothing this check counts;
+// - each `run:` block is parsed as bash, run as `bash -e`, and an npm script as `sh -c`. A command
+//   counts only where its exit status fails the block, by -e or as the block's last status: not in a
+//   pipeline but last, after a `!`, before a `||`, in the background, in the condition of an `if`
+//   or a loop, in a command substitution but the last of an assignment, nor before the last `&&` of
+//   a list unless the list ends the block; and nothing counts after a top-level `exit`, or after a
+//   `cd`, `set +…`, `trap` or another builtin that changes how later commands run;
+// - `npm test` and `npm run <script>` run that script of package.json, with its pre and post
+//   scripts, whose commands are read the same way; `-- <args>` are appended to the script's command;
+// - `node <file>` runs the file, from the step's working-directory, and `node --test <pattern>…` runs
+//   each file a pattern names or matches, `*` in its last segment only. Every option is read from an
+//   allowlist, which holds none that narrows the tests that run;
+// - a command with an assignment before it, a word with an expansion, and any command but node and
+//   npm run nothing this check counts; a form of YAML or bash it does not read, a shell function
+//   among them, is a finding on its file.
+// What stays open, which the rule's Check line names for review:
+// - whether an `if:` of a workflow, job or step, or a shell `if`, `case` or loop, lets the check
+//   run. Every check of verify.yml and formal.yml runs under such a condition, so this check does not
+//   evaluate them;
+// - the environment a command runs in: `env:`, an `export` or assignment, what an earlier step writes
+//   to $GITHUB_ENV or $GITHUB_PATH, and the actions a job uses, which may change what node and npm run
+//   (NODE_OPTIONS, for one).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -196,7 +211,7 @@ const isList = (y: Yaml | undefined): y is readonly Yaml[] => Array.isArray(y);
 export function readYaml(source: string): Yaml {
   const lines = source.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   let at = 0;
-  const error = (index: number, why: string): ReadError => new ReadError(why, index + 1);
+  const error = (index: number, reason: string): ReadError => new ReadError(reason, index + 1);
   const spaces = (line: string): number => line.length - line.replace(/^ +/, "").length;
   const isItem = (text: string): boolean => text === "-" || text.startsWith("- ");
   const KEY = /^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?: +(.*))?$/;
@@ -406,15 +421,22 @@ export interface Step {
   readonly run: string | undefined;
   /** The step's working-directory, from the root; "" for the root. */
   readonly cwd: string;
+  /** False when a failure of the step need not fail the job: it has continue-on-error. */
+  readonly counts: boolean;
 }
 
 export interface Job {
   readonly uses: string | undefined;
   readonly steps: readonly Step[];
+  /** False when a failure of the job need not fail the run, or its steps need not run as bash: it has continue-on-error, or runs on no `ubuntu-` runner. */
+  readonly counts: boolean;
 }
 
 export interface Workflow {
-  readonly on: ReadonlySet<string>;
+  /** Whether a pull request, a push or the schedule runs it, with no filter. */
+  readonly runs: boolean;
+  /** Whether another workflow may call it. */
+  readonly callable: boolean;
   readonly jobs: ReadonlyMap<string, Job>;
 }
 
@@ -423,13 +445,22 @@ const text = (y: Yaml | undefined, what: string): string | undefined => {
   throw new ReadError(`${what} that is not text`);
 };
 
+// Whether a continue-on-error lets a failure pass: any value but none or `false`.
+const continues = (y: Yaml | undefined): boolean => y !== undefined && y !== "false";
+
 /** A workflow's triggers and jobs. `defaults:` and a step's `shell:`, which change how a step runs, throw. */
 export function readWorkflow(source: string): Workflow {
   const top = readYaml(source);
   if (!isMap(top)) throw new ReadError("a workflow that is not a mapping");
   if (top.has("defaults")) throw new ReadError("defaults:, which changes how a step runs; this check does not read it");
   const on = top.get("on");
-  const events = isMap(on) ? [...on.keys()] : isList(on) ? on.map((each) => text(each, "an event") ?? "") : [text(on, "on:") ?? ""];
+  // Each event with its settings: "" for none.
+  const events: (readonly [string, Yaml])[] = isMap(on)
+    ? [...on]
+    : isList(on)
+      ? on.map((each) => [text(each, "an event") ?? "", ""] as const)
+      : [[text(on, "on:") ?? "", ""]];
+  const runs = events.some(([event, settings]) => ((event === "pull_request" || event === "push") && settings === "") || (event === "schedule" && isList(settings) && settings.length > 0));
   const jobs = new Map<string, Job>();
   const all = top.get("jobs");
   if (all !== undefined && !isMap(all)) throw new ReadError("jobs: that is not a mapping");
@@ -442,232 +473,484 @@ export function readWorkflow(source: string): Workflow {
     for (const step of listed ?? []) {
       if (!isMap(step)) throw new ReadError(`a step of the job ${id} that is not a mapping`);
       if (step.has("shell")) throw new ReadError(`shell: in a step of the job ${id}; this check reads run blocks as bash only`);
-      steps.push({ run: text(step.get("run"), "a run:"), cwd: text(step.get("working-directory"), "a working-directory:") ?? "" });
+      steps.push({ run: text(step.get("run"), "a run:"), cwd: text(step.get("working-directory"), "a working-directory:") ?? "", counts: !continues(step.get("continue-on-error")) });
     }
-    jobs.set(id, { uses: text(job.get("uses"), "a uses:"), steps });
+    const uses = text(job.get("uses"), "a uses:");
+    const runner = job.get("runs-on");
+    const bash = uses !== undefined || (typeof runner === "string" && runner.startsWith("ubuntu-"));
+    jobs.set(id, { uses, steps, counts: bash && !continues(job.get("continue-on-error")) });
   }
-  return { on: new Set(events), jobs };
+  return { runs, callable: events.some(([event]) => event === "workflow_call"), jobs };
 }
 
 // ---------------------------------------------------------------------------------------------
-// Commands: bash, as a run block or an npm script holds it.
+// Commands: bash, as a run block or an npm script holds it, parsed to the structure that decides
+// whether a command's exit status fails the block.
 
-/** A word of a simple command: its text once quotes are removed, and where its first quote or expansion stands. */
+/** A word of a command: its text once quotes are removed, where its first quote or expansion stands, and the command substitutions in it. */
 interface Word {
   readonly text: string;
   /** The index in text where quoted or expanded text starts; text.length + 1 when there is none. */
   readonly literalUpTo: number;
   readonly dynamic: boolean;
+  readonly subs: readonly Sequence[];
 }
 
-const KEYWORDS = new Set(["if", "then", "elif", "else", "do", "while", "until", "!", "{", "time"]);
+type Sequence = readonly List[];
+interface List {
+  readonly pipelines: readonly Pipeline[];
+  /** The operators between the pipelines. */
+  readonly ops: readonly string[];
+  readonly background: boolean;
+}
+interface Pipeline {
+  readonly negated: boolean;
+  readonly commands: readonly Command[];
+}
+interface Simple {
+  readonly kind: "simple";
+  readonly assignments: readonly Word[];
+  readonly words: readonly Word[];
+  /** Whether a command before it, such as a cd, changes how it runs. */
+  readonly stopped: boolean;
+}
+/** A compound command, with the bodies whose status may be its own; its conditions are left out. */
+interface Compound {
+  readonly kind: "compound";
+  readonly bodies: readonly Sequence[];
+  /** Whether it is a subshell, `( … )`, whose failure is a failure of the shell that runs it. */
+  readonly subshell: boolean;
+}
+type Command = Simple | Compound;
+
+type Token = { readonly kind: "word"; readonly word: Word } | { readonly kind: "op"; readonly op: string } | { readonly kind: "end" };
+
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+const RESERVED = new Set(["if", "then", "elif", "else", "fi", "while", "until", "do", "done", "for", "select", "case", "esac", "{", "}", "!", "function", "time"]);
+// Builtins after which the block's commands may run elsewhere or otherwise.
+const STOPS = new Set(["cd", "pushd", "popd", "source", ".", "eval", "exec", "shopt", "alias", "enable", "builtin", "command", "hash", "trap"]);
+const SET_OPTIONS = /^(?:-[euxo]+|pipefail|errexit|nounset|xtrace)$/;
 
-/** The simple commands of a command list, each without the keywords and assignments before its name. */
-function lex(source: string): Word[][] {
-  const out: Word[][] = [];
-  list(source, 0, false, out);
-  return out;
-}
+const literal = (w: Word): boolean => w.literalUpTo > w.text.length;
 
-// Reads commands from start; in a substitution (inner), up to the `)` that closes it, returning the
-// index after it.
-function list(src: string, start: number, inner: boolean, out: Word[][]): number {
-  let i = start;
-  let words: Word[] = [];
-  let word = "";
-  let started = false;
-  let literalUpTo = Infinity;
-  let dynamic = false;
-  let target = false; // the next word is a redirection's target
-  let depth = 0; // the parentheses of subshells inside a substitution
-  const mark = (): void => {
-    literalUpTo = Math.min(literalUpTo, word.length);
-    started = true;
-  };
-  const endWord = (): void => {
-    if (started) {
-      if (target) target = false;
-      else words.push({ text: word, literalUpTo: Math.min(literalUpTo, word.length + 1), dynamic });
+class Shell {
+  private readonly src: string;
+  private i = 0;
+  private ahead: Token | undefined;
+  private depth = 0;
+  private stopped = false;
+
+  constructor(src: string) {
+    this.src = src;
+  }
+
+  script(): Sequence {
+    const body = this.sequence(new Set());
+    if (this.peek().kind !== "end") throw new ReadError(`an unexpected ${this.describe(this.peek())}`);
+    return body;
+  }
+
+  private describe(t: Token): string {
+    return t.kind === "word" ? `word ${t.word.text}` : t.kind === "op" ? `operator ${JSON.stringify(t.op)}` : "end";
+  }
+
+  private peek(): Token {
+    this.ahead ??= this.token();
+    return this.ahead;
+  }
+
+  private next(): Token {
+    const t = this.peek();
+    this.ahead = undefined;
+    return t;
+  }
+
+  private isWord(t: Token, ...texts: string[]): boolean {
+    return t.kind === "word" && literal(t.word) && texts.includes(t.word.text);
+  }
+
+  private isOp(t: Token, ...ops: string[]): boolean {
+    return t.kind === "op" && ops.includes(t.op);
+  }
+
+  private expect(text: string): void {
+    const t = this.next();
+    if (!this.isWord(t, text) && !this.isOp(t, text)) throw new ReadError(`${this.describe(t)} where ${text} belongs`);
+  }
+
+  private newlines(): void {
+    while (this.isOp(this.peek(), "\n")) this.next();
+  }
+
+  private terminates(t: Token, terms: ReadonlySet<string>): boolean {
+    return (t.kind === "word" && literal(t.word) && terms.has(t.word.text)) || (t.kind === "op" && terms.has(t.op));
+  }
+
+  private sequence(terms: ReadonlySet<string>): List[] {
+    const lists: List[] = [];
+    for (;;) {
+      this.newlines();
+      const t = this.peek();
+      if (t.kind === "end" || this.terminates(t, terms)) break;
+      const { pipelines, ops } = this.andOr();
+      const separator = this.peek();
+      const background = this.isOp(separator, "&");
+      if (this.isOp(separator, ";", "\n", "&")) this.next();
+      else if (separator.kind !== "end" && !this.terminates(separator, terms)) throw new ReadError(`an unexpected ${this.describe(separator)}`);
+      lists.push({ pipelines, ops, background });
+      // A top-level exit or return ends what the block runs.
+      const only = pipelines.length === 1 ? pipelines[0]?.commands : undefined;
+      const command = only?.length === 1 ? only[0] : undefined;
+      if (this.depth === 0 && command?.kind === "simple" && command.words.length > 0 && ["exit", "return"].includes(command.words[0]?.text ?? "")) this.stopped = true;
     }
-    word = "";
-    started = false;
-    literalUpTo = Infinity;
-    dynamic = false;
-  };
-  const endCommand = (): void => {
-    endWord();
-    if (target) throw new ReadError("a redirection with no target");
+    return lists;
+  }
+
+  private nested(terms: ReadonlySet<string>): Sequence {
+    this.depth++;
+    const body = this.sequence(terms);
+    this.depth--;
+    return body;
+  }
+
+  private andOr(): { pipelines: Pipeline[]; ops: string[] } {
+    const pipelines = [this.pipeline()];
+    const ops: string[] = [];
+    while (this.isOp(this.peek(), "&&", "||")) {
+      const t = this.next();
+      ops.push(t.kind === "op" ? t.op : "");
+      this.newlines();
+      pipelines.push(this.pipeline());
+    }
+    return { pipelines, ops };
+  }
+
+  private pipeline(): Pipeline {
+    let negated = false;
+    while (this.isWord(this.peek(), "!", "time")) {
+      const t = this.next();
+      negated ||= this.isWord(t, "!");
+    }
+    const commands = [this.command()];
+    while (this.isOp(this.peek(), "|", "|&")) {
+      this.next();
+      this.newlines();
+      commands.push(this.command());
+    }
+    return { negated, commands };
+  }
+
+  private command(): Command {
+    const t = this.peek();
+    if (this.isOp(t, "(")) {
+      this.next();
+      const body = this.nested(new Set([")"]));
+      this.expect(")");
+      return { kind: "compound", bodies: [body], subshell: true };
+    }
+    if (t.kind === "word" && literal(t.word) && RESERVED.has(t.word.text)) {
+      this.next();
+      const bodies: Sequence[] = [];
+      switch (t.word.text) {
+        case "if": {
+          let more = true;
+          while (more) {
+            this.nested(new Set(["then"]));
+            this.expect("then");
+            bodies.push(this.nested(new Set(["elif", "else", "fi"])));
+            const after = this.next();
+            if (this.isWord(after, "else")) {
+              bodies.push(this.nested(new Set(["fi"])));
+              this.expect("fi");
+              more = false;
+            } else if (!this.isWord(after, "elif")) {
+              if (!this.isWord(after, "fi")) throw new ReadError(`${this.describe(after)} where fi belongs`);
+              more = false;
+            }
+          }
+          return { kind: "compound", bodies, subshell: false };
+        }
+        case "while":
+        case "until":
+          this.nested(new Set(["do"]));
+          this.expect("do");
+          bodies.push(this.nested(new Set(["done"])));
+          this.expect("done");
+          return { kind: "compound", bodies, subshell: false };
+        case "for":
+        case "select":
+          while (this.peek().kind === "word" && !this.isWord(this.peek(), "do")) this.next();
+          if (this.isOp(this.peek(), ";", "\n")) this.next();
+          this.newlines();
+          this.expect("do");
+          bodies.push(this.nested(new Set(["done"])));
+          this.expect("done");
+          return { kind: "compound", bodies, subshell: false };
+        case "case": {
+          if (this.next().kind !== "word") throw new ReadError("a case with no word");
+          this.newlines();
+          this.expect("in");
+          for (;;) {
+            this.newlines();
+            if (this.isWord(this.peek(), "esac")) {
+              this.next();
+              return { kind: "compound", bodies, subshell: false };
+            }
+            if (this.isOp(this.peek(), "(")) this.next();
+            for (;;) {
+              const pattern = this.next();
+              if (this.isOp(pattern, ")")) break;
+              if (pattern.kind !== "word" && !this.isOp(pattern, "|")) throw new ReadError(`${this.describe(pattern)} in a case pattern`);
+            }
+            bodies.push(this.nested(new Set([";;", ";&", ";;&", "esac"])));
+            if (this.isOp(this.peek(), ";;", ";&", ";;&")) this.next();
+          }
+        }
+        case "{": {
+          const body = this.nested(new Set(["}"]));
+          this.expect("}");
+          return { kind: "compound", bodies: [body], subshell: false };
+        }
+        case "function":
+          throw new ReadError("a shell function, whose commands run only where it is called");
+        default:
+          throw new ReadError(`an unexpected word ${t.word.text}`);
+      }
+    }
+    const words: Word[] = [];
+    while (this.peek().kind === "word") {
+      const w = this.next();
+      if (w.kind === "word") words.push(w.word);
+    }
+    if (words.length === 0) throw new ReadError(`an unexpected ${this.describe(this.peek())}`);
+    if (this.isOp(this.peek(), "(")) throw new ReadError("a shell function, whose commands run only where it is called");
     let k = 0;
-    while (k < words.length) {
-      const w = words[k] as Word;
-      if (w.literalUpTo > w.text.length && KEYWORDS.has(w.text)) k++;
-      else if ((ASSIGNMENT.exec(w.text)?.[0].length ?? Infinity) <= w.literalUpTo) k++;
-      else break;
+    while (k < words.length && (ASSIGNMENT.exec((words[k] as Word).text)?.[0].length ?? Infinity) <= (words[k] as Word).literalUpTo) k++;
+    const command: Simple = { kind: "simple", assignments: words.slice(0, k), words: words.slice(k), stopped: this.stopped };
+    const [name, ...args] = command.words;
+    if (name !== undefined && (STOPS.has(name.text) || (name.text === "set" && args.some((a) => !SET_OPTIONS.test(a.text))))) this.stopped = true;
+    return command;
+  }
+
+  // ---- lexing
+
+  private token(): Token {
+    for (;;) {
+      const src = this.src;
+      while (this.i < src.length) {
+        const c = src.charAt(this.i);
+        if (c === " " || c === "\t") this.i++;
+        else if (c === "\\" && src.charAt(this.i + 1) === "\n") this.i += 2;
+        else if (c === "#") {
+          while (this.i < src.length && src.charAt(this.i) !== "\n") this.i++;
+        } else break;
+      }
+      if (this.i >= src.length) return { kind: "end" };
+      const c = src.charAt(this.i);
+      const two = src.slice(this.i, this.i + 2);
+      if (c === "\n") {
+        this.i++;
+        return { kind: "op", op: "\n" };
+      }
+      if (c === "<" || c === ">" || two === "&>") {
+        this.redirect();
+        continue;
+      }
+      if (two === "((") {
+        // An arithmetic command, which runs nothing.
+        this.i = this.closing(this.i);
+        return { kind: "word", word: { text: "((", literalUpTo: 0, dynamic: true, subs: [] } };
+      }
+      const op = /^(?:;;&|;;|;&|;|&&|&|\|\||\|&|\||\(|\))/.exec(src.slice(this.i))?.[0];
+      if (op !== undefined) {
+        this.i += op.length;
+        return { kind: "op", op };
+      }
+      const word = this.word();
+      if (literal(word) && /^[0-9]+$/.test(word.text) && /[<>]/.test(src.charAt(this.i))) {
+        // A file descriptor before a redirection.
+        this.redirect();
+        continue;
+      }
+      return { kind: "word", word };
     }
-    const command = words.slice(k);
-    if (inner && command[0]?.text === "case" && command[0].literalUpTo > 4) throw new ReadError("a case inside $(…)");
-    if (command.length > 0) out.push(command);
-    words = [];
-  };
+  }
+
   // The index after the parenthesis that closes the one at src[from].
-  const closing = (from: number): number => {
+  private closing(from: number): number {
     let level = 0;
-    for (let j = from; j < src.length; j++) {
-      const c = src.charAt(j);
+    for (let j = from; j < this.src.length; j++) {
+      const c = this.src.charAt(j);
       if (c === "\\") j++;
       else if (c === "(") level++;
       else if (c === ")" && --level === 0) return j + 1;
     }
     throw new ReadError("an unclosed (");
-  };
-  const dollar = (quotedText: boolean): void => {
-    const d = src.charAt(i + 1);
-    if (src.startsWith("$((", i)) {
-      i = closing(i + 1);
-    } else if (d === "(") {
-      i = list(src, i + 2, true, out);
-    } else if (d === "{") {
-      let level = 0;
-      let j = i + 1;
-      for (; j < src.length; j++) {
-        const c = src.charAt(j);
-        if (c === "\\") j++;
-        else if (c === "{") level++;
-        else if (c === "}" && --level === 0) break;
-      }
-      if (j >= src.length) throw new ReadError("an unclosed ${");
-      i = j + 1;
-    } else if (/[A-Za-z_]/.test(d)) {
-      i += 1 + (/^[A-Za-z0-9_]+/.exec(src.slice(i + 1))?.[0].length ?? 0);
-    } else if (/[0-9@*#?$!-]/.test(d)) {
-      i += 2;
-    } else if (!quotedText && (d === "'" || d === '"')) {
-      throw new ReadError("a $'…' or $\"…\" string");
-    } else {
-      word += "$";
-      started = true;
-      i++;
-      return;
-    }
-    mark();
-    dynamic = true;
-  };
-  const redirect = (): void => {
-    if (started && literalUpTo > word.length && /^[0-9]+$/.test(word)) {
-      word = "";
-      started = false;
-    } else endWord();
-    const op = /^(?:&>>|&>|<<<|<<-|<<|<>|<&|>>|>&|>\||<|>)/.exec(src.slice(i))?.[0] ?? "";
+  }
+
+  // A redirection, whose target is dropped: it runs nothing this check counts.
+  private redirect(): void {
+    const src = this.src;
+    const op = /^(?:&>>|&>|<<<|<<-|<<|<>|<&|>>|>&|>\||<|>)/.exec(src.slice(this.i))?.[0] ?? "";
     if (op === "<<" || op === "<<-") throw new ReadError("a here-document");
-    i += op.length;
-    if (src.charAt(i) === "(") throw new ReadError("a process substitution");
+    this.i += op.length;
+    if (src.charAt(this.i) === "(") throw new ReadError("a process substitution");
     if (op === "<&" || op === ">&") {
-      const fd = /^(?:[0-9]+|-)(?=[\s;&|()<>]|$)/.exec(src.slice(i));
+      const fd = /^(?:[0-9]+|-)(?=[\s;&|()<>]|$)/.exec(src.slice(this.i));
       if (fd !== null) {
-        i += fd[0].length;
+        this.i += fd[0].length;
         return;
       }
     }
-    target = true;
-  };
-  while (i < src.length) {
-    const c = src.charAt(i);
-    if (c === "\\") {
-      if (src.charAt(i + 1) === "\n") i += 2;
-      else {
-        mark();
-        word += src.charAt(i + 1);
-        i += 2;
-      }
-    } else if (c === "'") {
-      const end = src.indexOf("'", i + 1);
-      if (end < 0) throw new ReadError("an unclosed single quote");
-      mark();
-      word += src.slice(i + 1, end);
-      i = end + 1;
-    } else if (c === '"') {
-      mark();
-      i++;
-      for (;;) {
-        if (i >= src.length) throw new ReadError("an unclosed double quote");
-        const q = src.charAt(i);
-        if (q === '"') break;
-        if (q === "`") throw new ReadError("a backtick substitution");
-        if (q === "$") dollar(true);
-        else if (q === "\\" && src.charAt(i + 1) === "\n") i += 2;
-        else if (q === "\\" && '$`"\\'.includes(src.charAt(i + 1))) {
-          word += src.charAt(i + 1);
-          i += 2;
-        } else {
-          word += q;
-          i++;
+    while (src.charAt(this.i) === " " || src.charAt(this.i) === "\t") this.i++;
+    if (this.i >= src.length || /[\n;&|()<>]/.test(src.charAt(this.i))) throw new ReadError("a redirection with no target");
+    this.word();
+  }
+
+  private word(): Word {
+    const src = this.src;
+    let text = "";
+    let literalUpTo = Infinity;
+    let dynamic = false;
+    const subs: Sequence[] = [];
+    const mark = (): void => {
+      literalUpTo = Math.min(literalUpTo, text.length);
+    };
+    const dollar = (quotedText: boolean): void => {
+      const d = src.charAt(this.i + 1);
+      if (src.startsWith("$((", this.i)) {
+        this.i = this.closing(this.i + 1);
+      } else if (d === "(") {
+        this.i += 2;
+        subs.push(this.nested(new Set([")"])));
+        this.expect(")");
+      } else if (d === "{") {
+        let level = 0;
+        let j = this.i + 1;
+        for (; j < src.length; j++) {
+          const c = src.charAt(j);
+          if (c === "\\") j++;
+          else if (c === "{") level++;
+          else if (c === "}" && --level === 0) break;
         }
+        if (j >= src.length) throw new ReadError("an unclosed ${");
+        this.i = j + 1;
+      } else if (/[A-Za-z_]/.test(d)) {
+        this.i += 1 + (/^[A-Za-z0-9_]+/.exec(src.slice(this.i + 1))?.[0].length ?? 0);
+      } else if (/[0-9@*#?$!-]/.test(d)) {
+        this.i += 2;
+      } else if (!quotedText && (d === "'" || d === '"')) {
+        throw new ReadError("a $'…' or $\"…\" string");
+      } else {
+        text += "$";
+        this.i++;
+        return;
       }
-      i++;
-    } else if (c === "`") {
-      throw new ReadError("a backtick substitution");
-    } else if (c === "$") {
-      dollar(false);
-    } else if (c === " " || c === "\t") {
-      endWord();
-      i++;
-    } else if (c === "\n") {
-      endCommand();
-      i++;
-    } else if (c === "#" && !started) {
-      while (i < src.length && src.charAt(i) !== "\n") i++;
-    } else if (c === ";" || c === "|") {
-      endCommand();
-      i += src.charAt(i + 1) === c || (c === "|" && src.charAt(i + 1) === "&") ? 2 : 1;
-    } else if (c === "&") {
-      if (src.charAt(i + 1) === ">") redirect();
-      else {
-        endCommand();
-        i += src.charAt(i + 1) === "&" ? 2 : 1;
-      }
-    } else if (c === "<" || c === ">") {
-      redirect();
-    } else if (c === "(") {
-      if (started && literalUpTo > word.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(word)) {
+      mark();
+      dynamic = true;
+    };
+    while (this.i < src.length) {
+      const c = src.charAt(this.i);
+      if (c === "(" && literalUpTo > text.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(text)) {
         // An array assignment, name=(…), which runs nothing.
-        i = closing(i);
+        this.i = this.closing(this.i);
         mark();
         dynamic = true;
+      } else if (/[ \t\n;&|()<>]/.test(c)) {
+        break;
+      } else if (c === "\\") {
+        if (src.charAt(this.i + 1) !== "\n") {
+          mark();
+          text += src.charAt(this.i + 1);
+        }
+        this.i += 2;
+      } else if (c === "'") {
+        const end = src.indexOf("'", this.i + 1);
+        if (end < 0) throw new ReadError("an unclosed single quote");
+        mark();
+        text += src.slice(this.i + 1, end);
+        this.i = end + 1;
+      } else if (c === '"') {
+        mark();
+        this.i++;
+        for (;;) {
+          if (this.i >= src.length) throw new ReadError("an unclosed double quote");
+          const q = src.charAt(this.i);
+          if (q === '"') break;
+          if (q === "`") throw new ReadError("a backtick substitution");
+          if (q === "$") dollar(true);
+          else if (q === "\\" && src.charAt(this.i + 1) === "\n") this.i += 2;
+          else if (q === "\\" && '$`"\\'.includes(src.charAt(this.i + 1))) {
+            text += src.charAt(this.i + 1);
+            this.i += 2;
+          } else {
+            text += q;
+            this.i++;
+          }
+        }
+        this.i++;
+      } else if (c === "`") {
+        throw new ReadError("a backtick substitution");
+      } else if (c === "$") {
+        dollar(false);
       } else {
-        endCommand();
-        if (inner) depth++;
-        i++;
+        text += c;
+        this.i++;
       }
-    } else if (c === ")") {
-      endCommand();
-      i++;
-      if (inner && depth === 0) return i;
-      if (inner) depth--;
-    } else {
-      word += c;
-      started = true;
-      i++;
     }
+    return { text, literalUpTo: Math.min(literalUpTo, text.length + 1), dynamic, subs };
   }
-  if (inner) throw new ReadError("an unclosed $(");
-  endCommand();
-  return i;
 }
 
-/** What a command list runs that this check counts: npm scripts by name, and files from the root. */
+// The simple commands of seq whose exit status fails the block: ends says whether seq's last status is
+// the status the block ends with, and exits whether a failure in seq makes the shell exit, as -e does
+// where bash does not ignore it.
+function counted(seq: Sequence, ends: boolean, exits: boolean, out: Simple[]): void {
+  seq.forEach((list, k) => {
+    list.pipelines.forEach((pipeline, i) => {
+      const masked = list.background || pipeline.negated || list.ops.slice(i).includes("||");
+      // -e acts on the last pipeline of an && list alone, and the list's status is that of the pipeline that fails.
+      const exit = exits && !masked && i === list.pipelines.length - 1;
+      const end = ends && !masked && k === seq.length - 1;
+      // Without pipefail, a pipeline's status is its last command's.
+      const command = pipeline.commands[pipeline.commands.length - 1];
+      if (command?.kind === "compound") {
+        // Under -e, a failure in another compound's body has made the shell exit already; a subshell's
+        // status is a failure of the shell that runs it, even from a command where -e is ignored.
+        for (const body of command.bodies) counted(body, end || (command.subshell && exit), exit, out);
+      } else if (command !== undefined && (exit || end) && !command.stopped) {
+        if (command.words.length > 0) out.push(command);
+        else {
+          // An assignment alone: its status is its last command substitution's, which runs without -e.
+          const subs = command.assignments.flatMap((w) => w.subs);
+          const sub = subs[subs.length - 1];
+          if (sub !== undefined) counted(sub, true, false, out);
+        }
+      }
+    });
+  });
+}
+
+/** One call of an npm script: its name, and the words after `--`, which npm appends to its command. */
+export interface Invocation {
+  readonly script: string;
+  readonly args: readonly string[];
+}
+
+/** What a command list runs that this check counts: npm scripts, and files from the root. */
 export interface Reaches {
-  readonly scripts: readonly string[];
+  readonly scripts: readonly Invocation[];
   readonly files: readonly string[];
 }
 
-// The options of node that take the next word as their value.
-const NODE_VALUE_OPTIONS = new Set(
-  "-r --require --import --loader --experimental-loader --input-type --test-reporter --test-reporter-destination --test-name-pattern --test-skip-pattern --test-concurrency --test-timeout --test-shard --test-isolation --env-file --conditions -C".split(" "),
-);
-// The options of node that take no value and leave what it runs as it is.
+// The options of node that take a value, as `--name value` or `--name=value`, and change neither the
+// files nor the tests that run.
+const NODE_VALUE_OPTIONS = new Set("--test-reporter --test-reporter-destination --test-concurrency --test-timeout --test-isolation".split(" "));
+// The options of node that take no value and change neither the files nor the tests that run.
 const NODE_FLAGS = new Set(
-  "--test-only --test-force-exit --experimental-test-coverage --experimental-strip-types --experimental-transform-types --no-experimental-strip-types --no-warnings --enable-source-maps --expose-gc --trace-warnings --trace-uncaught --trace-deprecation --throw-deprecation --no-deprecation --pending-deprecation --abort-on-uncaught-exception --preserve-symlinks".split(" "),
+  "--test --test-force-exit --experimental-test-coverage --experimental-strip-types --no-warnings --enable-source-maps --expose-gc --trace-warnings --trace-uncaught --trace-deprecation --throw-deprecation --no-deprecation --pending-deprecation --abort-on-uncaught-exception".split(
+    " ",
+  ),
 );
 
 // A path from cwd, from the root; undefined when it leaves the root.
@@ -691,6 +974,7 @@ function matches(tree: Tree, pattern: string): string[] {
     .map((entry) => (dir === "" ? entry.name : `${dir}/${entry.name}`));
 }
 
+// The files node runs with these arguments: none when a word is one this check cannot classify.
 function nodeReaches(args: readonly Word[], cwd: string, tree: Tree): string[] {
   let test = false;
   let k = 0;
@@ -702,11 +986,13 @@ function nodeReaches(args: readonly Word[], cwd: string, tree: Tree): string[] {
       break;
     }
     if (!w.text.startsWith("-") || w.text === "-") break;
-    if (w.text === "--test") test = true;
-    else if (w.text.startsWith("--") && w.text.includes("=")) {
-      if (/^--(?:eval|print|check|run)=/.test(w.text)) return [];
-    } else if (NODE_VALUE_OPTIONS.has(w.text)) k++;
-    else if (!NODE_FLAGS.has(w.text)) return [];
+    const equals = w.text.indexOf("=");
+    const name = equals < 0 ? w.text : w.text.slice(0, equals);
+    if (NODE_VALUE_OPTIONS.has(name)) {
+      if (equals < 0) k++;
+      if (k >= args.length || (args[k] as Word).dynamic) return [];
+    } else if (!NODE_FLAGS.has(name) || equals >= 0) return [];
+    if (name === "--test") test = true;
   }
   const rest = args.slice(k);
   if (!test) {
@@ -715,34 +1001,57 @@ function nodeReaches(args: readonly Word[], cwd: string, tree: Tree): string[] {
     const file = fromRoot(cwd, script.text);
     return file !== undefined && tree.file(file) !== undefined ? [file] : [];
   }
+  // Every word after the options is a pattern: anything else is a form this check does not read.
+  if (rest.length === 0 || rest.some((w) => w.dynamic || w.text.startsWith("-"))) return [];
   return rest.flatMap((w) => {
-    const pattern = w.dynamic || w.text.startsWith("-") ? undefined : fromRoot(cwd, w.text);
+    const pattern = fromRoot(cwd, w.text);
     return pattern === undefined ? [] : matches(tree, pattern);
   });
 }
 
-function npmReaches(args: readonly Word[]): string[] {
-  const [verb, name] = args;
-  if (verb === undefined || verb.dynamic) return [];
-  if (verb.text === "test" || verb.text === "t") return ["test"];
-  if ((verb.text === "run" || verb.text === "run-script") && name !== undefined && !name.dynamic && !name.text.startsWith("-")) return [name.text];
-  return [];
+// The script an npm command runs, with the words npm appends to it; undefined for any other form.
+function npmReaches(args: readonly Word[]): Invocation | undefined {
+  const [verb, ...rest] = args;
+  if (verb === undefined || verb.dynamic) return undefined;
+  let script: string;
+  let after: readonly Word[];
+  if (verb.text === "test" || verb.text === "t") {
+    script = "test";
+    after = rest;
+  } else if (verb.text === "run" || verb.text === "run-script") {
+    const [name, ...more] = rest;
+    if (name === undefined || name.dynamic || name.text.startsWith("-")) return undefined;
+    script = name.text;
+    after = more;
+  } else return undefined;
+  if (after.length === 0) return { script, args: [] };
+  const [dashes, ...appended] = after;
+  if (dashes?.text !== "--" || appended.some((w) => w.dynamic)) return undefined;
+  return { script, args: appended.map((w) => w.text) };
 }
+
+const GITHUB_EXPRESSION = /\$\{\{[\s\S]*?\}\}/g;
 
 /**
  * What a command list run from cwd runs that this check counts: the npm scripts that `npm test` and
- * `npm run` name, and the files that node runs, which exist in tree. A GitHub expression `${{ … }}`
- * is read as an expansion. A form of bash this check does not read throws a ReadError.
+ * `npm run` call, and the files that node runs, which exist in tree, each from a command whose exit
+ * status fails the list, run with `-e` when errexit is set. A GitHub expression `${{ … }}` is read as
+ * an expansion. A form of bash this check does not read throws a ReadError.
  */
-export function commandReaches(source: string, cwd: string, tree: Tree): Reaches {
-  const scripts: string[] = [];
+export function commandReaches(source: string, cwd: string, tree: Tree, errexit = true): Reaches {
+  const commands: Simple[] = [];
+  counted(new Shell(source.replace(GITHUB_EXPRESSION, "$GITHUB_EXPRESSION")).script(), true, errexit, commands);
+  const scripts: Invocation[] = [];
   const files: string[] = [];
-  for (const command of lex(source.replace(/\$\{\{[\s\S]*?\}\}/g, "$GITHUB_EXPRESSION"))) {
-    const [name, ...args] = command as [Word, ...Word[]];
-    if (name.dynamic) continue;
-    if (name.text === "cd" || name.text === "pushd" || name.text === "popd") break;
-    if (name.text === "npm") scripts.push(...npmReaches(args));
-    else if (name.text === "node") files.push(...nodeReaches(args, cwd, tree));
+  for (const command of commands) {
+    // An environment set for the command alone may change what it runs.
+    if (command.assignments.length > 0) continue;
+    const [name, ...args] = command.words;
+    if (name === undefined || name.dynamic) continue;
+    if (name.text === "npm") {
+      const invocation = npmReaches(args);
+      if (invocation !== undefined) scripts.push(invocation);
+    } else if (name.text === "node") files.push(...nodeReaches(args, cwd, tree));
   }
   return { scripts, files };
 }
@@ -751,7 +1060,6 @@ export function commandReaches(source: string, cwd: string, tree: Tree): Reaches
 // What CI runs.
 
 const WORKFLOWS = ".github/workflows";
-const TRIGGERS = ["pull_request", "push", "schedule"];
 
 export interface Reach {
   /** The workflows CI runs, by file name, with their jobs. */
@@ -762,11 +1070,19 @@ export interface Reach {
   readonly findings: readonly string[];
 }
 
+const quote = (s: string): string => `'${s.replace(/'/g, "'\\''")}'`;
+
 /** The workflows, npm scripts and files that CI runs, read from the tree. */
 export function ciReach(tree: Tree): Reach {
   const findings: string[] = [];
   const all = new Map<string, Workflow>();
-  for (const entry of tree.dir(WORKFLOWS) ?? []) {
+  let entries: readonly Entry[] = [];
+  try {
+    entries = tree.dir(WORKFLOWS) ?? [];
+  } catch (e) {
+    findings.push(located(WORKFLOWS, e));
+  }
+  for (const entry of entries) {
     if (entry.kind !== "file" || !/\.ya?ml$/.test(entry.name)) continue;
     const file = `${WORKFLOWS}/${entry.name}`;
     try {
@@ -776,7 +1092,7 @@ export function ciReach(tree: Tree): Reach {
     }
   }
   const workflows = new Map<string, Workflow>();
-  const queue = [...all].filter(([, w]) => TRIGGERS.some((t) => w.on.has(t))).map(([name]) => name);
+  const queue = [...all].filter(([, w]) => w.runs).map(([name]) => name);
   while (queue.length > 0) {
     const name = queue.shift() as string;
     const workflow = all.get(name);
@@ -784,7 +1100,7 @@ export function ciReach(tree: Tree): Reach {
     workflows.set(name, workflow);
     for (const job of workflow.jobs.values()) {
       const callee = /^\.\/\.github\/workflows\/([A-Za-z0-9._-]+\.ya?ml)$/.exec(job.uses ?? "")?.[1];
-      if (callee !== undefined && all.get(callee)?.on.has("workflow_call") === true) queue.push(callee);
+      if (job.counts && callee !== undefined && all.get(callee)?.callable === true) queue.push(callee);
     }
   }
   const defined = new Map<string, string>();
@@ -799,36 +1115,41 @@ export function ciReach(tree: Tree): Reach {
   }
   const scripts = new Set<string>();
   const files = new Set<string>();
-  const pending: string[] = [];
+  const pending: Invocation[] = [];
   const add = (reaches: Reaches): void => {
     pending.push(...reaches.scripts);
     for (const file of reaches.files) files.add(file);
   };
   for (const [name, workflow] of workflows) {
     for (const [id, job] of workflow.jobs) {
+      if (!job.counts) continue;
       for (const step of job.steps) {
-        if (step.run === undefined) continue;
+        if (step.run === undefined || !step.counts) continue;
         // A working-directory that leaves the root runs nothing this check counts.
         const cwd = step.cwd === "" ? "" : fromRoot("", step.cwd);
         if (cwd === undefined) continue;
         try {
           add(commandReaches(step.run, cwd, tree));
         } catch (e) {
-          findings.push(`${WORKFLOWS}/${name}: a run block of the job ${id}: ${e instanceof Error ? e.message : String(e)}`);
+          findings.push(`${WORKFLOWS}/${name}: a run block of the job ${id}: ${why(e)}`);
         }
       }
     }
   }
+  const seen = new Set<string>();
   while (pending.length > 0) {
-    const script = pending.shift() as string;
+    const { script, args } = pending.shift() as Invocation;
     const command = defined.get(script);
-    if (command === undefined || scripts.has(script)) continue;
-    scripts.add(script);
-    for (const around of [`pre${script}`, `post${script}`]) if (defined.has(around)) pending.push(around);
+    const key = [script, ...args].join("\0");
+    if (command === undefined || seen.has(key)) continue;
+    seen.add(key);
+    // Called with arguments, the script runs another command, so only that command's reaches count.
+    if (args.length === 0) scripts.add(script);
+    for (const around of [`pre${script}`, `post${script}`]) if (defined.has(around)) pending.push({ script: around, args: [] });
     try {
-      add(commandReaches(command, "", tree));
+      add(commandReaches(args.length === 0 ? command : `${command} ${args.map(quote).join(" ")}`, "", tree, false));
     } catch (e) {
-      findings.push(`package.json: the script ${script}: ${e instanceof Error ? e.message : String(e)}`);
+      findings.push(`package.json: the script ${script}: ${why(e)}`);
     }
   }
   return { workflows, scripts, files, findings };
@@ -929,7 +1250,7 @@ function methodWhy(tree: Tree, reach: Reach, check: string): string | undefined 
   return undefined;
 }
 
-const NOT_RUN = "no workflow that a pull request, a push or the schedule starts runs it";
+const NOT_RUN = "no workflow that a pull request, a push or the schedule starts runs it where its failure fails the run";
 
 // Why a holder does not resolve; undefined when it does.
 function holderWhy(tree: Tree, reach: Reach, holder: Holder): string | undefined {
@@ -942,7 +1263,9 @@ function holderWhy(tree: Tree, reach: Reach, holder: Holder): string | undefined
     case "job": {
       const workflow = reach.workflows.get(holder.workflow);
       if (workflow === undefined) return `.github/workflows/${holder.workflow} is not run by CI: it does not exist, or ${NOT_RUN}`;
-      return workflow.jobs.has(holder.job) ? undefined : `.github/workflows/${holder.workflow} has no job ${holder.job}`;
+      const job = workflow.jobs.get(holder.job);
+      if (job === undefined) return `.github/workflows/${holder.workflow} has no job ${holder.job}`;
+      return job.counts ? undefined : `the job ${holder.job} of .github/workflows/${holder.workflow} need not pass: it has continue-on-error, or runs on no ubuntu- runner`;
     }
     case "method":
       return methodWhy(tree, reach, holder.check);
