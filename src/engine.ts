@@ -838,7 +838,7 @@ export class InquiryEngine {
         out.add(h);
       }
     }
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
+    // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(obs.item)) { out.add(h); } }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const obs of this.#baseObservations.values()) {
       // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(obs.item)) {
@@ -846,7 +846,7 @@ export class InquiryEngine {
         out.add(h);
       }
     }
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
+    // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(thm.item)) { out.add(h); } }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const thm of this.#theorems.values()) {
       // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(thm.item)) {
@@ -854,7 +854,7 @@ export class InquiryEngine {
         out.add(h);
       }
     }
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
+    // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(inc.left)) { out.add(h); } for (const h of collectHandles(inc.right)) { out.add(h); } }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
     for (const inc of this.#incompatibilities) {
       // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: trackedItems already holds every item a base observation, theorem, incompatibility or collapse names, since each transition tracks them and Retract and Withdraw untrack nothing, so the first loop adds this handle already.
       for (const h of collectHandles(inc.left)) {
@@ -2722,7 +2722,7 @@ function evaluatePi(input: PiInput): PiReport {
   // mutation-equivalent next-line ConditionalExpression `x < atomCount` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
   // mutation-equivalent next-line EqualityOperator `x < atomCount` -> `x <= atomCount`: the extra pass reads past the end of both truth arrays, where under.truth[x] === 1 fails, and below it the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
   // mutation-equivalent next-line EqualityOperator `x < atomCount` -> `x >= atomCount`: 𝔅(Σ) always holds ⊤_B and U(Σ, Q) always holds ⊥, which the engine tracks from its start, so atomCount is above 0 and the loop never runs, while the alternating fixpoint keeps under within over, since Γ is antitone, so the check never finds an atom to report either.
-  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
+  // mutation-equivalent next-line BlockStatement `{ if (under.truth[x] === 1 && over.truth[x] !== 1) {…} }` -> `{}`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
   for (let x = 0; x < atomCount; x++) {
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
     // mutation-equivalent next-line ConditionalExpression `under.truth[x] === 1 && over.truth[x] !== 1` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
@@ -3000,9 +3000,9 @@ function evaluatePi(input: PiInput): PiReport {
   // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass reads past the end of the codes and of allByKey and liveByKey, where both sides of each check are false, and below it the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
   // mutation-equivalent next-line EqualityOperator `s < nS` -> `s >= nS`: 𝔅(Σ) always holds ⊤_B and U(Σ, Q) always holds ⊥, which the engine tracks from its start, so nS is above 0 and the loop never runs, while the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and the check never fires either.
   // mutation-equivalent next-line ConditionalExpression `s < nS` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+  // mutation-equivalent next-line BlockStatement `{ for (const pi of [0, 1] as const) { const k = s * 2 + pi; if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {…} if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {…} } }` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
   for (let s = 0; s < nS; s++) {
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+    // mutation-equivalent next-line BlockStatement `{ const k = s * 2 + pi; if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {…} if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {…} }` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
     for (const pi of [0, 1] as const) {
       const k = s * 2 + pi;
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
