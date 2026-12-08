@@ -508,9 +508,9 @@ export function collectHandles(item: Item): Set<string> {
           out.add(node.right);
         }
         return;
-      // Stryker disable next-line StringLiteral: ⊥ holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
+      // mutation-equivalent next-line StringLiteral `"bottom"` -> `""`: ⊥ holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
       case "bottom":
-      // Stryker disable next-line StringLiteral: a reference holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
+      // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: a reference holds no handle, and a kind that no case matches leaves the switch and returns, as this case does.
       case "ref":
         return;
       case "flip":
@@ -654,7 +654,7 @@ export function checkRecursiveDefinitionSystem(
     allLevels.set(def.name, def.level);
   }
 
-  // Stryker disable next-line ArrayDeclaration: a seeded non-edge has no from and no violation, so neither canReach nor the cycle check reads it.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded non-edge has no from and no violation, so neither canReach nor the cycle check reads it.
   const edges: DependencyEdge[] = [];
 
   for (const def of defs) {
@@ -665,11 +665,11 @@ export function checkRecursiveDefinitionSystem(
       inDomainConstraint: boolean,
     ): WellFormedResult | undefined {
       switch (node.kind) {
-        // Stryker disable next-line StringLiteral: an atom holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
+        // mutation-equivalent next-line StringLiteral `"atom"` -> `""`: an atom holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         case "atom":
-        // Stryker disable next-line StringLiteral: ⊥ holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
+        // mutation-equivalent next-line StringLiteral `"bottom"` -> `""`: ⊥ holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         case "bottom":
-        // Stryker disable next-line StringLiteral: a congruence holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
+        // mutation-equivalent next-line StringLiteral `"equiv"` -> `""`: a congruence holds no reference, and a kind that no case matches leaves the switch and returns undefined, as this case does.
         // Stryker disable next-line ConditionalExpression: an emptied case falls through to the ref case, which returns undefined for these nameless items, since definedNames holds only the string names of the declared RecursiveDef type.
         case "equiv":
           return undefined;
@@ -759,7 +759,7 @@ export function checkRecursiveDefinitionSystem(
     while (stack.length > 0) {
       const cur = stack.pop();
       // Stryker disable next-line BlockStatement: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
-      // Stryker disable next-line LogicalOperator: the stack holds only names, so the && form never skips, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
+      // mutation-equivalent next-line LogicalOperator `cur === undefined || visited.has(cur)` -> `cur === undefined && visited.has(cur)`: the stack holds only names, so the && form never skips, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
       // mutation-equivalent next-line ConditionalExpression `cur === undefined || visited.has(cur)` -> `false`: the stack holds only names, so cur is never undefined, and a name popped again after its visit, which is not the target, only pushes names not yet visited again: the order of the work changes, not the result.
       // mutation-equivalent next-line ConditionalExpression `cur === undefined` -> `false`: the stack holds only names, so pop on a non-empty stack never returns undefined; the test only narrows the type.
       if (cur === undefined || visited.has(cur)) {
@@ -806,13 +806,13 @@ export function checkRecursiveDefinition(
 function walkItem(item: Item, visitor: (node: Item) => void): void {
   visitor(item);
   switch (item.kind) {
-    // Stryker disable next-line StringLiteral: an atom has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
+    // mutation-equivalent next-line StringLiteral `"atom"` -> `""`: an atom has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "atom":
-    // Stryker disable next-line StringLiteral: ⊥ has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
+    // mutation-equivalent next-line StringLiteral `"bottom"` -> `""`: ⊥ has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "bottom":
-    // Stryker disable next-line StringLiteral: a congruence has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
+    // mutation-equivalent next-line StringLiteral `"equiv"` -> `""`: a congruence has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "equiv":
-    // Stryker disable next-line StringLiteral: a reference has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
+    // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: a reference has no sub-item, and a kind that no case matches leaves the switch and returns, as this case does.
     case "ref":
       return;
     case "flip":
