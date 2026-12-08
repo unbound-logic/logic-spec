@@ -9,12 +9,21 @@ name: scheduled
 #   that rests on elapsed time alone and that its shard's rerun did not confirm) and no mutant in
 #   error. The baseline of known survivors is the comments in src/ (scripts/mutation/report.mjs).
 #
+# On a daily run, the alarm also checks that the newest full run stood: of this workflow's runs on
+# `main`, scheduled or started by hand, created within the last 8 days, that ran the mutation run, the
+# newest completed one must have stood, its jobs `mutation / report` and `alarm` a success. So a
+# weekly run that failed, was cancelled or never started keeps the alarm up until a full run stands
+# again. It cannot see a schedule that GitHub has switched off, as it does to the schedules of a
+# public repository after 60 days without activity: no daily run then starts either, and nothing
+# raises the alarm.
+#
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
 # of no alarm, and a failure of the job itself, its download or its decision, turns it red too. The
 # job `issue` acts on the decision: on an alarm, a failed decision included, it opens the issue
 # "Scheduled checks need attention", or comments on it while it is open. It is a job of its own so that a
-# failure of GitHub's issues turns the run red without touching the alarm job's result. Only a run of `main`, scheduled or started by hand,
+# failure of GitHub's issues turns the run red without touching the alarm job's result, which a
+# later daily run reads as the run's evidence. Only a run of `main`, scheduled or started by hand,
 # has the job `issue`: a run of another branch, such as a test of this workflow, touches no issue,
 # and its summary holds the alarm's text.
 # Nothing here blocks a pull request. A dispatch runs the todos, and the mutation run unless its
@@ -78,6 +87,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # The listing of this workflow's runs and their jobs.
+      actions: read
     outputs:
       decided: ${{ steps.decide.outcome }}
       alarm: ${{ steps.decide.outputs.alarm }}
@@ -96,6 +107,26 @@ jobs:
         with:
           name: mutation-report
           path: ${{ runner.temp }}/report
+      - name: List this workflow's runs on main of the last 8 days, with their jobs
+        # Read only. A listing that fails or stays incomplete is one the decision cannot read, and a
+        # daily run then raises the alarm; a full run reads none.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ulimit -c 0
+          set -euo pipefail
+          dir="$RUNNER_TEMP/runs"
+          mkdir -p "$dir/jobs"
+          since=$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          gh api "repos/$GH_REPO/actions/workflows/scheduled.yml/runs?branch=main&created=%3E%3D$since&per_page=100" > "$dir/runs.json"
+          ids=$(jq -r '.workflow_runs[].id' "$dir/runs.json")
+          for id in $ids; do
+            case "$id" in *[!0-9]*) echo "::error::a run's id is no number"; exit 1 ;; esac
+            gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" > "$dir/jobs/$id.json"
+          done
+          echo "Listed $(jq '.workflow_runs | length' "$dir/runs.json") run(s) of this workflow on main since $since."
       - name: Decide
         id: decide
         env:
@@ -106,7 +137,7 @@ jobs:
         run: |
           ulimit -c 0
           node scripts/scheduled-alarm.ts --todos "$TODOS" --mutation "$MUTATION" --expect-mutation "$EXPECT" \
-            --summary "$RUNNER_TEMP/report/summary.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
+            --summary "$RUNNER_TEMP/report/summary.json" --runs "$RUNNER_TEMP/runs" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt" >> "$GITHUB_OUTPUT"
       - name: Write the text for the issue
@@ -143,11 +174,12 @@ jobs:
         env:
           DECIDE: ${{ steps.decide.outcome }}
           ALARM: ${{ steps.decide.outputs.alarm }}
+          FULL_RUN: ${{ steps.decide.outputs.full_run }}
         # Green only on a decision of no alarm: this job's result is the decision alone.
         run: |
           ulimit -c 0
           if [ "$DECIDE" = success ] && [ "$ALARM" = false ]; then
-            echo "The scheduled checks stand." >> "$GITHUB_STEP_SUMMARY"
+            echo "The scheduled checks stand, on the full run $FULL_RUN." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ "$DECIDE" != success ]; then echo "::error::the alarm's decision failed: its step's log says why"; fi

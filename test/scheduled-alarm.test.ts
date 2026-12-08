@@ -7,7 +7,30 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { ERRORS, LIST_CAP, STATUSES, TEXT_CAP, alarmText, code, decide, main, parseSummary, readText, type Inputs, type JobResult, type Mutant, type Read } from "../scripts/scheduled-alarm.ts";
+import {
+  ERRORS,
+  FULL_RUN_LIMIT,
+  LIST_CAP,
+  STATUSES,
+  TEXT_CAP,
+  WORKFLOW_PATH,
+  alarmText,
+  checkFullRuns,
+  code,
+  decide,
+  main,
+  parseJobList,
+  parseRunList,
+  parseSummary,
+  readRuns,
+  readText,
+  type Inputs,
+  type JobResult,
+  type Mutant,
+  type Read,
+  type RunJob,
+  type WorkflowRun,
+} from "../scripts/scheduled-alarm.ts";
 
 const RUN = "https://github.com/unbound-logic/logic-spec/actions/runs/1";
 const OUTCOMES = Object.fromEntries(STATUSES.map((status) => [status, 0]));
@@ -45,8 +68,47 @@ function summary(changes: Record<string, unknown> = {}): Record<string, unknown>
 
 const text = (value: unknown): Read<string> => ({ ok: true, value: JSON.stringify(value) });
 
+/** The time of the decisions below: a daily run on Tuesday 2026-12-15. */
+const NOW = Date.parse("2026-12-15T00:17:00Z");
+const DAY = 24 * 60 * 60 * 1000;
+const RUNS = "https://github.com/unbound-logic/logic-spec/actions/runs";
+
+const job = (name: string, conclusion: string | null = "success", status = conclusion === null ? "in_progress" : "completed"): RunJob => ({ name, status, conclusion });
+
+/** The jobs of a full run that stood, each named in `changes` replaced by its conclusion, or left out when undefined. */
+function fullJobs(changes: Record<string, string | null | undefined> = {}): RunJob[] {
+  const names = ["todos", "mutation / plan", "mutation / shard 0", "mutation / shard 1", "mutation / report", "alarm"];
+  return names.filter((name) => !(name in changes) || changes[name] !== undefined).map((name) => job(name, name in changes ? changes[name]! : "success"));
+}
+
+/** The jobs of a daily run: its call of mutation.yml skipped. */
+const DAILY_JOBS = [job("todos"), job("mutation", "skipped"), job("alarm")];
+
+/** A scheduled full run on `main` that stood, a day before NOW, with `changes` laid over it. */
+function run(id: number, changes: Partial<WorkflowRun> = {}): WorkflowRun {
+  return { id, path: WORKFLOW_PATH, branch: "main", event: "schedule", status: "completed", conclusion: "success", created: NOW - DAY, url: `${RUNS}/${id}`, jobs: fullJobs(), ...changes };
+}
+
 function inputs(changes: Partial<Inputs> = {}): Inputs {
-  return { todos: "success", mutation: "success", expectMutation: true, summary: text(summary()), ...changes };
+  return { todos: "success", mutation: "success", expectMutation: true, summary: text(summary()), runs: { ok: true, value: [run(10)] }, now: NOW, ...changes };
+}
+
+/** A daily run's inputs, with `runs` as the runs of the workflow it reads. */
+const daily = (runs: readonly WorkflowRun[]): Inputs => inputs({ mutation: "skipped", expectMutation: false, summary: { ok: false, why: "not due" }, runs: { ok: true, value: runs } });
+
+/** GitHub's listing of the runs, as the workflow saves it in runs.json. */
+function runsJson(runs: readonly WorkflowRun[], total = runs.length): string {
+  return JSON.stringify({
+    total_count: total,
+    workflow_runs: runs.map((r) => ({ id: r.id, name: "scheduled", path: r.path, head_branch: r.branch, event: r.event, status: r.status, conclusion: r.conclusion, created_at: new Date(r.created).toISOString().replace(/\.\d{3}Z$/, "Z"), html_url: r.url, run_attempt: 1 })),
+  });
+}
+
+const jobsJson = (jobs: readonly RunJob[], total = jobs.length): string => JSON.stringify({ total_count: total, jobs: jobs.map((j) => ({ ...j, id: 1, started_at: null })) });
+
+/** The files the workflow saves for these runs, under the directory `runs`. */
+function runFiles(runs: readonly WorkflowRun[]): Record<string, string> {
+  return Object.fromEntries([[path.join("runs", "runs.json"), runsJson(runs)], ...runs.map((r) => [path.join("runs", "jobs", `${r.id}.json`), jobsJson(r.jobs)])]);
 }
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "scheduled-alarm-"));
@@ -58,11 +120,11 @@ function cli(argv: readonly string[], files: Record<string, string> = {}) {
   const err: string[] = [];
   const written = new Map<string, string>();
   const read = (file: string): Read<string> => (file in files ? { ok: true, value: files[file]! } : { ok: false, why: `${file} is missing` });
-  const code = main(argv, { out: (line) => out.push(line), err: (line) => err.push(line) }, read, (file, value) => written.set(file, value));
+  const code = main(argv, { out: (line) => out.push(line), err: (line) => err.push(line) }, read, (file, value) => written.set(file, value), () => NOW);
   return { code, out, err, written };
 }
 
-const args = (todos: string, mutation: string, expect: string) => ["--todos", todos, "--mutation", mutation, "--expect-mutation", expect, "--summary", "report/summary.json", "--run-url", RUN, "--out", "alarm.md"];
+const args = (todos: string, mutation: string, expect: string) => ["--todos", todos, "--mutation", mutation, "--expect-mutation", expect, "--summary", "report/summary.json", "--runs", "runs", "--run-url", RUN, "--out", "alarm.md"];
 
 test("a weekly run whose todos and full mutation run pass, with no unexplained survivor or Timeout, raises no alarm", () => {
   const decision = decide(inputs());
@@ -70,19 +132,160 @@ test("a weekly run whose todos and full mutation run pass, with no unexplained s
   assert.deepEqual(decision.reasons, []);
   const run = cli(args("success", "success", "true"), { "report/summary.json": JSON.stringify(summary()) });
   assert.equal(run.code, 0);
-  assert.deepEqual(run.out, ["alarm=false"]);
+  assert.deepEqual(run.out, ["alarm=false", `full_run=${RUN}`], "a full run stands on itself");
   assert.equal(run.written.size, 0, "no alarm text is written");
 });
 
-test("a daily run, with no mutation run due, stands on its todos alone and reads no summary", () => {
-  let reads = 0;
-  const code = main(args("success", "skipped", "false"), { out: () => {}, err: () => {} }, () => {
-    reads += 1;
-    return { ok: false, why: "unread" };
-  });
+test("a daily run, with no mutation run due, stands on its todos and the newest full run, and reads no summary", () => {
+  const files = runFiles([run(10)]);
+  const reads: string[] = [];
+  const out: string[] = [];
+  const code = main(args("success", "skipped", "false"), { out: (line) => out.push(line), err: () => {} }, (file) => {
+    reads.push(file);
+    return file in files ? { ok: true, value: files[file]! } : { ok: false, why: "unread" };
+  }, () => {}, () => NOW);
   assert.equal(code, 0);
-  assert.equal(reads, 0);
-  assert.equal(decide(inputs({ mutation: "skipped", expectMutation: false, summary: { ok: false, why: "unread" } })).alarm, false);
+  assert.deepEqual(out, ["alarm=false", `full_run=${RUNS}/10`], "it names the full run it stands on");
+  assert.deepEqual(reads, [path.join("runs", "runs.json"), path.join("runs", "jobs", "10.json")], "it reads the runs, never the summary");
+  const decision = decide(daily([run(10)]));
+  assert.equal(decision.alarm, false);
+  assert.equal(decision.fullRun?.id, 10);
+});
+
+test("a full run reads no listing of runs: its own summary judges it", () => {
+  const reads: string[] = [];
+  main(args("success", "success", "true"), { out: () => {}, err: () => {} }, (file) => {
+    reads.push(file);
+    return file === "report/summary.json" ? { ok: true, value: JSON.stringify(summary()) } : { ok: false, why: "unread" };
+  }, () => {}, () => NOW);
+  assert.deepEqual(reads, ["report/summary.json"]);
+  assert.equal(decide(inputs({ runs: { ok: false, why: "unread" } })).alarm, false);
+});
+
+test("the newest completed full run on main must have stood: a failure or a cancel keeps the alarm up until a newer one stands", () => {
+  const older = run(10, { created: NOW - 7 * DAY });
+  const failed = run(11, { conclusion: "failure", jobs: fullJobs({ "mutation / report": "failure", alarm: "failure" }) });
+  const failedAfterSuccess = decide(daily([failed, older]));
+  assert.equal(failedAfterSuccess.alarm, true, "the newest failed after an older success");
+  assert.match(failedAfterSuccess.reasons.join("\n"), new RegExp(`newest full run .*${RUNS}/11.*did not stand: its job \`mutation / report\` ended \`failure\`, its job \`alarm\` ended \`failure\``));
+  const stoodAfterFailure = decide(daily([run(12), run(11, { created: NOW - 3 * DAY, conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) })]));
+  assert.equal(stoodAfterFailure.alarm, false, "the newest stood after an older failure");
+  assert.equal(stoodAfterFailure.fullRun?.id, 12);
+  const running = run(13, { created: NOW - DAY / 2, status: "in_progress", conclusion: null, jobs: fullJobs({ "mutation / report": null, alarm: null }) });
+  assert.equal(decide(daily([running, older])).fullRun?.id, 10, "a run in progress leaves the newest completed one to judge");
+  assert.equal(decide(daily([running, failed])).alarm, true, "and so does it when that one failed");
+  const cancelled = run(14, { conclusion: "cancelled", jobs: fullJobs({ "mutation / report": "cancelled", alarm: "success" }) });
+  const afterCancel = decide(daily([cancelled, older]));
+  assert.equal(afterCancel.alarm, true, "the newest cancelled");
+  assert.match(afterCancel.reasons.join("\n"), /ended `cancelled`/);
+  const order = decide(daily([older, run(15, { created: NOW - 2 * DAY, conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) })]));
+  assert.equal(order.alarm, true, "the newest is found by its time, not by its place in the listing");
+  const tie = decide(daily([run(16, { created: NOW - DAY }), run(17, { created: NOW - DAY, conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) })]));
+  assert.equal(tie.alarm, true, "of two created at once, the higher id is the newer");
+});
+
+test("a full run must have its mutation report and its alarm each a success, whatever the run's own conclusion", () => {
+  for (const [jobs, why] of [
+    [fullJobs({ "mutation / report": "failure" }), /its job `mutation \/ report` ended `failure`/],
+    [fullJobs({ "mutation / report": "skipped" }), /its job `mutation \/ report` ended `skipped`/],
+    [fullJobs({ alarm: "failure" }), /its job `alarm` ended `failure`/],
+    [fullJobs({ alarm: undefined }), /it has no job `alarm`/],
+    [fullJobs({ "mutation / report": undefined }), /it has no job `mutation \/ report`/],
+  ] as const) {
+    const decision = decide(daily([run(20, { jobs })]));
+    assert.equal(decision.alarm, true, String(why));
+    assert.match(decision.reasons.join("\n"), why);
+  }
+  const issueFailed = decide(daily([run(21, { conclusion: "failure", jobs: [...fullJobs(), job("issue", "failure")] })]));
+  assert.equal(issueFailed.alarm, false, "a run whose issue job failed, its alarm job a success, stood");
+  assert.equal(issueFailed.fullRun?.id, 21);
+  assert.equal(decide(daily([run(22, { conclusion: "success", jobs: fullJobs({ alarm: "failure" }) })])).alarm, true, "a run whose alarm job failed did not stand, whatever its conclusion");
+});
+
+test("only a run of the workflow on main, scheduled or started by hand, that ran the mutation run and is at most 8 days old is a full run", () => {
+  const stood = run(30, { created: NOW - 6 * DAY });
+  for (const other of [
+    run(31, { jobs: [job("todos", "failure"), job("mutation", "skipped"), job("alarm", "failure")], conclusion: "failure" }),
+    run(32, { jobs: [job("todos"), job("alarm", "failure")], conclusion: "failure" }),
+    run(33, { branch: "todos-ci", conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) }),
+    run(34, { branch: null, conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) }),
+    run(35, { event: "push", conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) }),
+    run(36, { event: "pull_request", conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) }),
+    run(37, { path: ".github/workflows/mutation.yml", conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) }),
+    run(38, { jobs: fullJobs({ "mutation / plan": "skipped", "mutation / shard 0": "skipped", "mutation / shard 1": "skipped", "mutation / report": "skipped" }).map((j) => (j.name === "alarm" ? job("alarm", "failure") : j)), conclusion: "failure" }),
+  ]) {
+    assert.equal(decide(daily([other, stood])).alarm, false, `run ${other.id} is not judged`);
+  }
+  assert.equal(decide(daily([run(39, { event: "workflow_dispatch" })])).alarm, false, "a full run started by hand on main counts");
+  assert.equal(decide(daily([run(40, { jobs: [job("todos"), job("mutation", "failure"), job("alarm", "failure")], conclusion: "failure" }), stood])).alarm, true, "a call of mutation.yml that failed to start is a full run that did not stand");
+  assert.equal(decide(daily([run(41, { created: NOW - 8 * DAY })])).alarm, false, "a run exactly 8 days old counts");
+  for (const runs of [[], [run(42, { created: NOW - 8 * DAY - 1 })], [run(43, { event: "workflow_dispatch", jobs: DAILY_JOBS })]]) {
+    const decision = decide(daily(runs));
+    assert.equal(decision.alarm, true, JSON.stringify(runs.map((r) => r.id)));
+    assert.match(decision.reasons.join("\n"), /No full run of the scheduled checks on `main` has completed since 2026-12-07T00:17:00Z, 8 days ago/);
+  }
+});
+
+test("every alarm of the full-run check names what it cannot see, a schedule GitHub switched off", () => {
+  assert.match(FULL_RUN_LIMIT, /switched off/);
+  const unread = decide({ ...daily([]), runs: { ok: false, why: "unread" } });
+  assert.equal(unread.alarm, true);
+  assert.ok(unread.reasons.some((reason) => reason.endsWith(FULL_RUN_LIMIT)), "a listing it cannot read names it too");
+  for (const runs of [[], [run(50, { conclusion: "failure", jobs: fullJobs({ alarm: "failure" }) })]]) {
+    const check = checkFullRuns(runs, NOW);
+    assert.equal(check.reasons.length, 1);
+    assert.ok(check.reasons[0]!.endsWith(FULL_RUN_LIMIT));
+    assert.ok(alarmText(decide(daily(runs)), RUN).includes(FULL_RUN_LIMIT));
+  }
+});
+
+test("a listing of runs or jobs that cannot be read raises the alarm and says why", () => {
+  const good = run(60);
+  const listing = JSON.parse(runsJson([good]));
+  const entry = listing.workflow_runs[0];
+  const variants: readonly [unknown, RegExp][] = [
+    ["{", /not JSON/],
+    [[], /no total_count and workflow_runs/],
+    [{ ...listing, total_count: 2 }, /counts 2 run\(s\) but holds 1/],
+    [{ ...listing, workflow_runs: [7] }, /workflow_runs\[0\] is not an object/],
+    [{ ...listing, workflow_runs: [{ ...entry, id: 0 }] }, /id is not a whole number from 1/],
+    [{ ...listing, workflow_runs: [{ ...entry, path: 1 }] }, /path is not a string/],
+    [{ ...listing, workflow_runs: [{ ...entry, conclusion: undefined }] }, /conclusion is neither a string nor null/],
+    [{ ...listing, workflow_runs: [{ ...entry, head_branch: 3 }] }, /head_branch is neither a string nor null/],
+    [{ ...listing, workflow_runs: [{ ...entry, created_at: "2026-12-14T00:17:00+08:00" }] }, /created_at is no time in UTC/],
+    [{ ...listing, workflow_runs: [{ ...entry, html_url: `${RUNS}/61` }] }, /html_url is not the address of run 60/],
+    [{ ...listing, workflow_runs: [{ ...entry, html_url: "https://example.com/actions/runs/60" }] }, /html_url is not the address of run 60/],
+  ];
+  for (const [value, why] of variants) {
+    const parsed = parseRunList(typeof value === "string" ? value : JSON.stringify(value));
+    assert.equal(parsed.ok, false, JSON.stringify(value));
+    if (!parsed.ok) assert.match(parsed.why, why);
+  }
+  assert.deepEqual(parseRunList(runsJson([good])), { ok: true, value: [{ id: 60, path: WORKFLOW_PATH, branch: "main", event: "schedule", status: "completed", conclusion: "success", created: NOW - DAY, url: `${RUNS}/60` }] });
+  for (const [value, why] of [
+    ["[", /not JSON/],
+    [{ jobs: [] }, /no total_count and jobs/],
+    [{ total_count: 30, jobs: [job("alarm")] }, /counts 30 job\(s\) but holds 1/],
+    [{ total_count: 1, jobs: [{ name: "alarm", status: "completed" }] }, /jobs\[0\] has no name, status and conclusion/],
+  ] as const) {
+    const parsed = parseJobList(typeof value === "string" ? value : JSON.stringify(value));
+    assert.equal(parsed.ok, false, JSON.stringify(value));
+    if (!parsed.ok) assert.match(parsed.why, why);
+  }
+  const files = runFiles([good]);
+  const reader = (present: Record<string, string>) => (file: string): Read<string> => (file in present ? { ok: true, value: present[file]! } : { ok: false, why: `${file} is missing` });
+  assert.equal(readRuns("runs", reader(files)).ok, true);
+  const noJobs = readRuns("runs", reader({ [path.join("runs", "runs.json")]: files[path.join("runs", "runs.json")]! }));
+  assert.equal(noJobs.ok, false);
+  assert.match(noJobs.ok ? "" : noJobs.why, /60\.json is missing/);
+  const badJobs = readRuns("runs", reader({ ...files, [path.join("runs", "jobs", "60.json")]: "{}" }));
+  assert.match(badJobs.ok ? "" : badJobs.why, /^run 60: the listing of jobs has no total_count and jobs/);
+  const unread = decide(inputs({ mutation: "skipped", expectMutation: false, runs: { ok: false, why: "runs/runs.json is missing" } }));
+  assert.equal(unread.alarm, true);
+  assert.match(unread.reasons.join("\n"), /runs of the scheduled checks on `main` cannot be read, .*`runs\/runs\.json is missing`/);
+  const run2 = cli(args("success", "skipped", "false"));
+  assert.deepEqual(run2.out, ["alarm=true"]);
+  assert.match(run2.written.get("alarm.md")!, /cannot be read/);
 });
 
 test("a todo whose trigger has come, or any failure of the todos job, raises the alarm", () => {
