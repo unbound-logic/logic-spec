@@ -530,7 +530,7 @@ test("every run step of every workflow turns core dumps off first, a limit every
     "mutation.yml: Start Stryker once, running no mutant",
     "mutation.yml: Mutate this shard's share",
     "mutation.yml: Rerun the kills that rest on elapsed time alone",
-    "verify.yml: npm run verify",
+    "verify.yml: npm run verify, or only its documentation checks",
     "fuzz.yml: Run the fuzzing suites"
   ]) {
     assert.ok(found.includes(step), `${step} is read: ${JSON.stringify(found)}`);

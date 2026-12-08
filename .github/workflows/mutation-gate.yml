@@ -14,8 +14,13 @@ name: mutation gate
 # passes on its reason, which the report lists for the pull request's reviewer. A pull request that
 # changes no line of src/ holds no mutant and passes once the plan has checked the comments and
 # the Stryker configuration and Stryker has started in a dry run, which every run makes, so that a
-# dependency update that leaves Stryker unable to start fails its own pull request. The workflow runs on every pull request with no `paths:` filter: a
-# required check that never reports holds the pull request.
+# dependency update that leaves Stryker unable to start fails its own pull request. A pull request
+# that changes only Markdown documents, files under docs/ or at the top level that it adds or
+# modifies, passes without a mutation run (governance-verify-once in docs/design-review.md): it
+# holds no mutant, since no mutant spans a document, and the steps of the mutation run that read a
+# document, the tests, also run in `npm run verify:docs`. scripts/docs-only.ts decides, default-deny,
+# and a decision that fails or is missing runs the mutation run. The workflow runs on every pull
+# request with no `paths:` filter: a required check that never reports holds the pull request.
 
 on:
   pull_request:
@@ -30,7 +35,33 @@ concurrency:
 
 # Every run step starts with `ulimit -c 0`, so no process it starts writes a core dump (mutation.yml says why).
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The pull request's merge commit and its two parents, the first the tip of the base.
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Decide whether the pull request changes only Markdown documents
+        id: scope
+        # The script imports only node: modules, so it needs no npm ci. It prints docs_only=false
+        # when the checkout is not a pull request's two-parent merge commit.
+        run: |
+          ulimit -c 0
+          node scripts/docs-only.ts --event "$GITHUB_EVENT_NAME" --ref "$GITHUB_REF" >> "$GITHUB_OUTPUT"
+
   mutation:
+    needs: scope
+    # Anything but a decision that the pull request changes only Markdown documents runs it, a failed
+    # decision included.
+    if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' }}
     uses: ./.github/workflows/mutation.yml
     with:
       scope: diff
@@ -39,20 +70,27 @@ jobs:
 
   gate:
     # The one required check. GitHub counts a skipped job as passing, so this job runs whatever
-    # became of the mutation run, cancelled included, and passes only when that run succeeded. It
-    # checks out nothing and runs nothing of the tree.
+    # became of the decision and the mutation run, cancelled included, and passes only when that run
+    # succeeded, or when the decision succeeded, said that the pull request changes only Markdown
+    # documents, and the run was skipped. It checks out nothing and runs nothing of the tree.
     name: mutation gate
-    needs: mutation
+    needs: [scope, mutation]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: The mutation run passed
+      - name: The mutation run passed, or the pull request changes only Markdown documents
         env:
           RESULT: ${{ needs.mutation.result }}
+          SCOPE: ${{ needs.scope.result }}
+          DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
         # Only a result it has matched is printed.
         run: |
           ulimit -c 0
+          if [ "$RESULT" = skipped ] && [ "$SCOPE" = success ] && [ "$DOCS_ONLY" = true ]; then
+            echo "The pull request changes only Markdown documents: it holds no mutant, and the tests that read a document also run in npm run verify:docs, so the mutation gate passes without a mutation run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           case "$RESULT" in
             success) echo "The mutation gate passes." >> "$GITHUB_STEP_SUMMARY" ;;
             failure|cancelled|skipped) echo "::error::the mutation run's result is $RESULT: its report job's summary says why"; exit 1 ;;
