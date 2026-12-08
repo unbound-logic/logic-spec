@@ -425,7 +425,7 @@ export class BoundarySystem {
 
     const explicit = this.#explicitMeets.get(pairKey(a, b));
     // mutation-equivalent next-line ConditionalExpression `explicit !== undefined` -> `false`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
+    // mutation-equivalent next-line BlockStatement `{ return explicit === BOT_BOUNDARY ? { kind: "disjoint" } : { kind: "overlap", meet: explicit }; }` -> `{}`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
     if (explicit !== undefined) {
       return explicit === BOT_BOUNDARY ? { kind: "disjoint" } : { kind: "overlap", meet: explicit };
     }

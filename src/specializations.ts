@@ -70,7 +70,7 @@ export function verifyIntuitionisticSpecialization(
     return min;
   }
   const bot = bottom();
-  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused; the body never finds one.
+  // mutation-equivalent next-line BlockStatement `{ if (min.snapshot.allGrounds(b, "+", bot).length > 0) {…} }` -> `{}`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused; the body never finds one.
   for (const b of engine.boundaries.nonEmptyBoundaries()) {
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
     // mutation-equivalent next-line ConditionalExpression `min.snapshot.allGrounds(b, "+", bot).length > 0` -> `false`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused.
@@ -429,9 +429,9 @@ export function evaluateClassicalSpecialization(
         conflictReason ??= `UL-Classical valuation gives "+" to both sides of the incompatibility ${itemKey(inc.left)} ⊥ ${itemKey(inc.right)} on atomic cell "${cell}".`;
       }
     }
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: a collapse in force on a boundary above the cell excludes its item on the cell by heredity, and Σ tracks that item, so a considered one was valued on this cell by the loop over tracked items above, which set a reason wherever the valuation gives it "+"; the body never sets one first.
+    // mutation-equivalent next-line BlockStatement `{ if (engine.boundaries.refines(cell, col.boundary) && considered(col.item) && evalOnAtomicCell(cell, col.item) !== "-") { conflictReason ??= …; } }` -> `{}`: a collapse in force on a boundary above the cell excludes its item on the cell by heredity, and Σ tracks that item, so a considered one was valued on this cell by the loop over tracked items above, which set a reason wherever the valuation gives it "+"; the body never sets one first.
     for (const col of engine.collapsesInForce()) {
-      // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the loop over tracked items above has already set a reason wherever this test holds: the collapse's item is tracked, considered and excluded on the cell by heredity, and the valuation gives it "+".
+      // mutation-equivalent next-line BlockStatement `{ conflictReason ??= …; }` -> `{}`: the loop over tracked items above has already set a reason wherever this test holds: the collapse's item is tracked, considered and excluded on the cell by heredity, and the valuation gives it "+".
       // mutation-equivalent next-line ConditionalExpression `engine.boundaries.refines(cell, col.boundary) && considered(col.item) && evalOnAtomicCell(cell, col.item) !== "-"` -> `false`: where this test holds, the collapse's item is tracked, considered and excluded on the cell by heredity, and valued "+", so the loop over tracked items above has already set a reason.
       if (engine.boundaries.refines(cell, col.boundary) && considered(col.item) && evalOnAtomicCell(cell, col.item) !== "-") {
         // mutation-equivalent next-line AssignmentOperator `` conflictReason ??= `UL-Classical valuation gives "+" to ${itemKey(col.item)}, which a structural collapse excludes on atomic cell "${cell}".` `` -> `` conflictReason &&= `UL-Classical valuation gives "+" to ${itemKey(col.item)}, which a structural collapse excludes on atomic cell "${cell}".` ``: this test holds only where the loop over tracked items above has already set a reason for the same item and cell, so &&= only swaps that reason for this one; the result is refused either way, and no contract reads the reason.
