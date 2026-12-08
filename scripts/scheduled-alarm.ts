@@ -29,7 +29,14 @@
 //
 // It writes the alarm's text, with the run's address, to --out when the checks do not stand: text
 // from the run, such as a replacement or a problem, stands in code, where it neither mentions nor
-// links, and the whole text is cut to fit an issue. It also prints `alarm=true` or `alarm=false`
+// links, and the whole text is cut to fit an issue. When they stand, it writes there the comment that
+// closes the alarm issue, with the run and the full run the checks stand on.
+//
+//   node scripts/scheduled-alarm.ts --alarm-issues <path>
+//
+// reads the open issues as `gh api --paginate --slurp` saves them and prints the number of each open
+// alarm issue, oldest first, one a line (alarmIssues below); pages it cannot read exit 2 with nothing
+// on stdout. It also prints `alarm=true` or `alarm=false`
 // on stdout, for the workflow's GITHUB_OUTPUT, and with `alarm=false` the address of the full run
 // the checks stand on, `full_run=<url>`: the newest full run on a daily run, the run itself on a
 // full run. An argument it cannot read exits 2 and prints nothing on stdout, and the workflow takes
@@ -490,6 +497,59 @@ function capped(lines: readonly string[]): string {
   return `${kept}${note}`;
 }
 
+/** The title of the alarm issue, which the workflow opens. */
+export const ALARM_TITLE = "Scheduled checks need attention";
+/** The author of an issue the workflow opens with its GITHUB_TOKEN, as GitHub's REST API gives it. */
+export const ALARM_AUTHOR = { login: "github-actions[bot]", id: 41898282, type: "Bot" } as const;
+
+/**
+ * The open alarm issues, oldest first, from the pages of `GET /repos/{owner}/{repo}/issues?state=open`
+ * that `gh api --paginate --slurp` gives: each issue, not a pull request, that is open, whose title
+ * is exactly ALARM_TITLE and whose author is ALARM_AUTHOR by login, id and type. Anyone may open an
+ * issue with that title on a public repository, and a `[bot]` login is none a person can take. Every
+ * field it reads must be there with its type, or it says why the pages cannot be read.
+ */
+export function alarmIssues(text: string): Read<number[]> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    return { ok: false, why: `the issues are not JSON (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!Array.isArray(value)) return { ok: false, why: "the issues are not an array of pages" };
+  const found = new Set<number>();
+  for (const [p, page] of value.entries()) {
+    if (!Array.isArray(page)) return { ok: false, why: `page ${p} is not an array` };
+    for (const [i, issue] of page.entries()) {
+      const where = `page ${p}, issue ${i}`;
+      if (!isObject(issue)) return { ok: false, why: `${where} is not an object` };
+      if (!isPlace(issue["number"])) return { ok: false, why: `${where}: number is not a whole number from 1` };
+      if (!isText(issue["title"]) || !isText(issue["state"])) return { ok: false, why: `${where}: title or state is not a string` };
+      const user = issue["user"];
+      if (!isObject(user) || !isText(user["login"]) || !isPlace(user["id"]) || !isText(user["type"])) return { ok: false, why: `${where}: user has no login, id and type` };
+      if ("pull_request" in issue && !isObject(issue["pull_request"])) return { ok: false, why: `${where}: pull_request is not an object` };
+      if (
+        !("pull_request" in issue) &&
+        issue["state"] === "open" &&
+        issue["title"] === ALARM_TITLE &&
+        user["login"] === ALARM_AUTHOR.login &&
+        user["id"] === ALARM_AUTHOR.id &&
+        user["type"] === ALARM_AUTHOR.type
+      ) {
+        found.add(issue["number"]);
+      }
+    }
+  }
+  return { ok: true, value: [...found].sort((a, b) => a - b) };
+}
+
+/** The comment that closes the alarm issue: the run whose checks stand, and the full run they stand on. */
+export function standText(runUrl: string, fullRunUrl: string): string {
+  const lines = ["The scheduled checks stand again, so this issue is closed.", "", `Run: ${runUrl}`];
+  lines.push("", fullRunUrl === runUrl ? "This run is the full run, and it stood." : `The newest full run, which stood: ${fullRunUrl}`);
+  return `${lines.join("\n")}\n`;
+}
+
 export interface Output {
   readonly out: (line: string) => void;
   readonly err: (line: string) => void;
@@ -518,6 +578,20 @@ export function main(
   write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text),
   now: () => number = Date.now,
 ): number {
+  if (argv[0] === "--alarm-issues") {
+    if (argv.length !== 2) {
+      io.err("usage: node scripts/scheduled-alarm.ts --alarm-issues <path>");
+      return 2;
+    }
+    const text = read(argv[1]!);
+    const issues = text.ok ? alarmIssues(text.value) : text;
+    if (!issues.ok) {
+      io.err(`scheduled-alarm: the open issues cannot be read: ${issues.why}`);
+      return 2;
+    }
+    for (const number of issues.value) io.out(String(number));
+    return 0;
+  }
   const given = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]!;
@@ -557,12 +631,17 @@ export function main(
     runs: expectMutation ? { ok: false, why: "not read on a full run" } : readRuns(given.get("--runs")!, read),
     now: now(),
   });
+  const runUrl = given.get("--run-url")!;
   if (decision.alarm) {
-    write(given.get("--out")!, alarmText(decision, given.get("--run-url")!));
+    write(given.get("--out")!, alarmText(decision, runUrl));
     for (const reason of decision.reasons) io.err(`::error::${reason}`);
+    io.out("alarm=true");
+    return 0;
   }
-  io.out(`alarm=${decision.alarm}`);
-  if (!decision.alarm) io.out(`full_run=${decision.fullRun?.url ?? given.get("--run-url")!}`);
+  const fullRun = decision.fullRun?.url ?? runUrl;
+  write(given.get("--out")!, standText(runUrl, fullRun));
+  io.out("alarm=false");
+  io.out(`full_run=${fullRun}`);
   return 0;
 }
 

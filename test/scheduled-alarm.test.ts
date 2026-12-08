@@ -8,12 +8,15 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import {
+  ALARM_AUTHOR,
+  ALARM_TITLE,
   ERRORS,
   FULL_RUN_LIMIT,
   LIST_CAP,
   STATUSES,
   TEXT_CAP,
   WORKFLOW_PATH,
+  alarmIssues,
   alarmText,
   checkFullRuns,
   code,
@@ -24,6 +27,7 @@ import {
   parseSummary,
   readRuns,
   readText,
+  standText,
   type Inputs,
   type JobResult,
   type Mutant,
@@ -133,19 +137,21 @@ test("a weekly run whose todos and full mutation run pass, with no unexplained s
   const run = cli(args("success", "success", "true"), { "report/summary.json": JSON.stringify(summary()) });
   assert.equal(run.code, 0);
   assert.deepEqual(run.out, ["alarm=false", `full_run=${RUN}`], "a full run stands on itself");
-  assert.equal(run.written.size, 0, "no alarm text is written");
+  assert.deepEqual([...run.written], [["alarm.md", standText(RUN, RUN)]], "it writes the comment that closes the alarm issue, not the alarm");
 });
 
 test("a daily run, with no mutation run due, stands on its todos and the newest full run, and reads no summary", () => {
   const files = runFiles([run(10)]);
   const reads: string[] = [];
   const out: string[] = [];
+  const written = new Map<string, string>();
   const code = main(args("success", "skipped", "false"), { out: (line) => out.push(line), err: () => {} }, (file) => {
     reads.push(file);
     return file in files ? { ok: true, value: files[file]! } : { ok: false, why: "unread" };
-  }, () => {}, () => NOW);
+  }, (file, value) => written.set(file, value), () => NOW);
   assert.equal(code, 0);
   assert.deepEqual(out, ["alarm=false", `full_run=${RUNS}/10`], "it names the full run it stands on");
+  assert.deepEqual([...written], [["alarm.md", standText(RUN, `${RUNS}/10`)]], "the closing comment names this run and the full run");
   assert.deepEqual(reads, [path.join("runs", "runs.json"), path.join("runs", "jobs", "10.json")], "it reads the runs, never the summary");
   const decision = decide(daily([run(10)]));
   assert.equal(decision.alarm, false);
@@ -502,5 +508,86 @@ test("an argument the script cannot read exits 2 and prints nothing on stdout", 
     assert.deepEqual(run.out, [], argv.join(" "));
     assert.equal(run.written.size, 0, argv.join(" "));
     assert.ok(run.err.length > 0, argv.join(" "));
+  }
+});
+
+const BOT = { login: ALARM_AUTHOR.login, id: ALARM_AUTHOR.id, type: ALARM_AUTHOR.type };
+const issue = (number: number, changes: Record<string, unknown> = {}) => ({ number, title: ALARM_TITLE, state: "open", user: BOT, ...changes });
+
+test("the open alarm issues are the open issues of the workflow's bot with the alarm's exact title, oldest first", () => {
+  const pages = [
+    [
+      issue(30),
+      issue(31, { user: { login: "someone", id: 1234, type: "User" } }),
+      issue(32, { title: ALARM_TITLE.toLowerCase() }),
+      issue(33, { title: `${ALARM_TITLE} ` }),
+      issue(34, { title: `Re: ${ALARM_TITLE}` }),
+      issue(35, { pull_request: { url: "https://api.github.com/repos/o/r/pulls/35" } }),
+    ],
+    [
+      issue(36, { user: { ...BOT, id: 1 } }),
+      issue(37, { user: { ...BOT, login: "github-actions" } }),
+      issue(38, { user: { ...BOT, type: "User" } }),
+      issue(39, { state: "closed" }),
+      issue(12),
+      issue(12),
+    ],
+    [],
+  ];
+  assert.deepEqual(alarmIssues(JSON.stringify(pages)), { ok: true, value: [12, 30] });
+  assert.deepEqual(alarmIssues("[]"), { ok: true, value: [] }, "no page: no alarm issue");
+  assert.deepEqual(alarmIssues("[[]]"), { ok: true, value: [] }, "one empty page: no alarm issue");
+});
+
+test("pages of issues it cannot read, or an issue without a field it reads, say why", () => {
+  const cases: Record<string, string> = {
+    "not JSON": "[[",
+    "not an array of pages": JSON.stringify({ items: [] }),
+    "a page that is not an array": JSON.stringify([issue(1)]),
+    "an issue that is not an object": JSON.stringify([[7]]),
+    "a number that is a string": JSON.stringify([[issue(1, { number: "1" })]]),
+    "a number of 0": JSON.stringify([[issue(0)]]),
+    "a fractional number": JSON.stringify([[issue(1.5)]]),
+    "no title": JSON.stringify([[{ number: 1, state: "open", user: BOT }]]),
+    "a state that is not a string": JSON.stringify([[issue(1, { state: true })]]),
+    "no user": JSON.stringify([[issue(1, { user: null })]]),
+    "a user without an id": JSON.stringify([[issue(1, { user: { login: BOT.login, type: BOT.type } })]]),
+    "a user id that is a string": JSON.stringify([[issue(1, { user: { ...BOT, id: String(BOT.id) } })]]),
+    "a user without a type": JSON.stringify([[issue(1, { user: { login: BOT.login, id: BOT.id } })]]),
+    "a pull_request that is null": JSON.stringify([[issue(1, { pull_request: null })]]),
+    "a pull_request that is a string": JSON.stringify([[issue(1, { pull_request: "yes" })]]),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const read = alarmIssues(text);
+    assert.equal(read.ok, false, name);
+    if (!read.ok) assert.ok(read.why.length > 0, name);
+  }
+});
+
+test("the closing comment names the run whose checks stand, and the full run they stand on", () => {
+  assert.equal(standText(RUN, `${RUNS}/10`), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThe newest full run, which stood: ${RUNS}/10\n`);
+  assert.equal(standText(RUN, RUN), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThis run is the full run, and it stood.\n`);
+});
+
+test("--alarm-issues prints the open alarm issues one a line, and exits 2 with nothing on stdout on pages it cannot read", () => {
+  const listed = cli(["--alarm-issues", "issues.json"], { "issues.json": JSON.stringify([[issue(40), issue(41, { state: "closed" })], [issue(9)]]) });
+  assert.equal(listed.code, 0);
+  assert.deepEqual(listed.out, ["9", "40"]);
+  assert.equal(listed.written.size, 0);
+  const none = cli(["--alarm-issues", "issues.json"], { "issues.json": "[[]]" });
+  assert.equal(none.code, 0);
+  assert.deepEqual(none.out, []);
+  const cases: [string, readonly string[], Record<string, string>][] = [
+    ["a malformed page", ["--alarm-issues", "issues.json"], { "issues.json": JSON.stringify([[issue(1, { user: null })]]) }],
+    ["a missing file", ["--alarm-issues", "issues.json"], {}],
+    ["no path", ["--alarm-issues"], {}],
+    ["a second path", ["--alarm-issues", "issues.json", "more.json"], { "issues.json": "[[]]" }],
+  ];
+  for (const [name, argv, files] of cases) {
+    const run = cli(argv, files);
+    assert.equal(run.code, 2, name);
+    assert.deepEqual(run.out, [], name);
+    assert.equal(run.written.size, 0, name);
+    assert.ok(run.err.length > 0, name);
   }
 });
