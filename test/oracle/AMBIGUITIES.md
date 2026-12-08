@@ -360,7 +360,7 @@ The maintainer ruled on every reading after the differential comparison with the
 - Reading: `handlesOf(⊤_B)` returns the union of the declared domains, so the oracle's enumeration over `⊤_B` follows item 6 with no code change. `PiState.closedDomains` lists the closures in force: the caller leaves out a closure whose domain no longer has the handle set it witnessed, as it leaves out a withdrawn one ([`reading-withdrawn-constraints`](AMBIGUITIES.md#reading-withdrawn-constraints)), so [`reading-closures-currently-valid`](AMBIGUITIES.md#reading-closures-currently-valid) holds of every closure it passes. The differential comparison declares every boundary before the inquiry starts, so every closure it passes is in force.
 - Alternative: a closure record that carries its witnessed handle set, from which the oracle would judge the closure itself.
 
-## Readings of item 2 as amended for `audit-alpha-equivalent-items`
+## Readings of item 2 as amended for audit-alpha-equivalent-items
 
 ### reading-alpha-equivalent-items
 
