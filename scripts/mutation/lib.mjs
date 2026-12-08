@@ -2,9 +2,10 @@
 // Stryker mutant across a listing and a report, the listing itself, the plan's shards, the ignorer
 // that keeps each shard to its share, and the verdict that says why the test command stopped at a
 // test file. The report needs none of Stryker's packages, so this module imports them only when a
-// listing is asked for. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+// listing is asked for, and TypeScript only when a precise equivalence comment is read. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
 
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 /** The reason the shard ignorer gives a mutant that the plan dealt to another shard. */
@@ -155,33 +156,168 @@ export function directiveProblems(root, files) {
 // ------------------------------------------------------------------ precise equivalence comments
 
 // A Stryker disable comment ignores every mutant of its mutator on the line its comment leads, so it
-// cannot single out one equivalent mutant beside a killed one of the same mutator, and it reaches
-// only a line that starts a node of its own. A precise equivalence comment names one mutant:
+// cannot single out one equivalent mutant beside a killed one of the same mutator, it reaches only
+// a line that starts a node of its own, and the mutant it ignores never runs. A precise equivalence
+// comment, a record of dev-method's mutation-testing module, names one mutant and leaves it to run:
 //
 //   // mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>
 //
 // It names the mutants of <Mutator> that start on the first line of code below it (the next line
-// that is neither blank nor a // comment, so such comments stack), that replace the source text
-// <original> with <replacement>, both compared with each run of whitespace read as one space. The
-// plan fails on a comment that does not read so or that names no mutant; the shards run the
-// mutants it names; the report counts each as Ignored with the reason
-// "mutation-equivalent: <reason>", and fails when one of them is Killed or times out, since the
-// comment's reason then does not hold.
+// that is neither blank nor a // comment, so such comments stack), whose source text reads as
+// <original> and whose replacement reads as <replacement>. Both sides are read as TypeScript's
+// scanner reads them, as tokens with comments and whitespace dropped (codeTokens): a string that
+// holds `//` stays a string, a comment inside the mutant's lines is not quoted, and neither are the
+// comments Stryker prints into the replacement of an emptied `case`, the comment itself among them.
+// A mutant that spans lines takes a comment above the line it starts on, as any other, and its
+// <original> may shorten a balanced run of tokens as `…` (tokensMatch), as `{…}` for a block; the
+// replacement is given in full. The plan fails on a comment that does not read so, on one that
+// names no mutant, on one whose `…` names mutants with different originals, so that it stands for
+// more than one run of tokens, and on a mutant that two comments name. The shards run the mutants
+// a comment names; the report counts each as Ignored with the reason "mutation-equivalent:
+// <reason>", and fails when one of them is Killed or times out, since the comment's reason then
+// does not hold.
 //
 // <original> and <replacement> are code spans, as in Markdown: a run of N backticks opens one and
 // the next run of exactly N backticks closes it, so a span holds a shorter run of backticks; when
 // a span's text starts and ends with a space and is not all spaces, one space is taken from each
-// end, so a span can start or end with a backtick. Neither may be empty, and the reason follows
-// the closing backticks of <replacement> after ": ", so ": " and " -> " may stand in either span.
+// end, so a span can start or end with a backtick. Neither may read as no token, and the reason
+// follows the closing backticks of <replacement> after ": ", so ": " and " -> " may stand in either
+// span.
 
 /** The word that marks a precise equivalence comment. */
 export const EQUIVALENT_DIRECTIVE = "mutation-equivalent";
 /** How the report's Ignored reason starts for a mutant a precise equivalence comment names. */
 export const EQUIVALENT_REASON_PREFIX = "mutation-equivalent: ";
 const EQUIVALENT_MENTION = /mutation-equivalent/i;
+/** What a comment's original may write for a balanced run of tokens: U+2026, which starts no TypeScript token. */
+export const ELLIPSIS = "…";
 
-/** Text with each run of whitespace read as one space, as the comments compare code. */
-export const normalizeCode = (text) => String(text).replace(/\s+/g, " ").trim();
+let typescript;
+/** TypeScript's compiler API, loaded only when a comment is read, since the report needs no package. */
+function ts() {
+  typescript ??= createRequire(import.meta.url)("typescript");
+  return typescript;
+}
+
+let expressionEnds;
+/** The kinds of token after which a `/` divides, as an expression ends with them; after any other it starts a regular expression. */
+function endsExpression(kind) {
+  const K = ts().SyntaxKind;
+  expressionEnds ??= new Set([
+    K.Identifier,
+    K.PrivateIdentifier,
+    K.NumericLiteral,
+    K.BigIntLiteral,
+    K.StringLiteral,
+    K.NoSubstitutionTemplateLiteral,
+    K.TemplateTail,
+    K.RegularExpressionLiteral,
+    K.CloseParenToken,
+    K.CloseBracketToken,
+    K.CloseBraceToken,
+    K.ThisKeyword,
+    K.SuperKeyword,
+    K.TrueKeyword,
+    K.FalseKeyword,
+    K.NullKeyword,
+    K.PlusPlusToken,
+    K.MinusMinusToken,
+  ]);
+  return expressionEnds.has(kind);
+}
+
+/**
+ * The tokens of `text` as TypeScript's scanner reads them, comments and whitespace dropped:
+ * { tokens }, each { kind, text } with its exact text, so whitespace inside a literal counts, or
+ * { problem } where the scanner reports an error, such as an unterminated string. Where the scanner
+ * leaves a token to its parser, this reads it as the parser would: a `}` that closes a template's
+ * substitution as the template's middle or tail, a `/` or `/=` where an expression may start as a
+ * regular expression, and a `>` together with a `>` or `=` right after it. With `ellipsis`, each
+ * `…` outside a literal is the token { kind: "ellipsis" }.
+ */
+export function codeTokens(text, { ellipsis = false } = {}) {
+  const { createScanner, ScriptTarget, LanguageVariant, SyntaxKind: K } = ts();
+  let error;
+  const scanner = createScanner(ScriptTarget.Latest, true, LanguageVariant.Standard, String(text), (message) => {
+    error ??= message.message;
+  });
+  const tokens = [];
+  // The brace depth at which each open template substitution started.
+  const templates = [];
+  let depth = 0;
+  for (;;) {
+    error = undefined;
+    let kind = scanner.scan();
+    const problem = (at) => ({ problem: `${String(error).replace(/\.$/, "")} at ${at}` });
+    if (kind === K.EndOfFileToken) return error === undefined ? { tokens } : problem("the end");
+    if (kind === K.CloseBraceToken && templates.at(-1) === depth) {
+      kind = scanner.reScanTemplateToken(false);
+      if (kind === K.TemplateTail) templates.pop();
+    } else if (kind === K.OpenBraceToken) depth += 1;
+    else if (kind === K.CloseBraceToken) depth -= 1;
+    else if (kind === K.TemplateHead) templates.push(depth);
+    else if ((kind === K.SlashToken || kind === K.SlashEqualsToken) && !endsExpression(tokens.at(-1)?.kind)) kind = scanner.reScanSlashToken();
+    else if (kind === K.GreaterThanToken) kind = scanner.reScanGreaterToken();
+    const tokenText = scanner.getTokenText();
+    if (ellipsis && kind === K.Unknown && tokenText === ELLIPSIS) {
+      tokens.push({ kind: "ellipsis", text: ELLIPSIS });
+      continue;
+    }
+    if (error !== undefined) return problem(JSON.stringify(tokenText));
+    tokens.push({ kind, text: tokenText });
+  }
+}
+
+const isEllipsis = (t) => t?.kind === "ellipsis";
+const sameToken = (a, b) => a.kind === b.kind && a.text === b.text;
+
+/** Each end `k` at which `tokens[j..k)` is a balanced run, shortest first: brackets and template parts nest and close, and none closes what the run did not open. */
+function* balancedEnds(tokens, j) {
+  const K = ts().SyntaxKind;
+  const closer = new Map([
+    [K.OpenParenToken, K.CloseParenToken],
+    [K.OpenBracketToken, K.CloseBracketToken],
+    [K.OpenBraceToken, K.CloseBraceToken],
+    [K.TemplateHead, "template"],
+  ]);
+  const closers = new Set([K.CloseParenToken, K.CloseBracketToken, K.CloseBraceToken]);
+  const open = [];
+  yield j;
+  for (let k = j; k < tokens.length; k += 1) {
+    const { kind } = tokens[k];
+    if (closer.has(kind)) open.push(closer.get(kind));
+    else if (kind === K.TemplateMiddle || kind === K.TemplateTail) {
+      if (open.at(-1) !== "template") return;
+      if (kind === K.TemplateTail) open.pop();
+    } else if (closers.has(kind)) {
+      if (open.at(-1) !== kind) return;
+      open.pop();
+    }
+    if (open.length === 0) yield k + 1;
+  }
+}
+
+/** Whether `tokens` read as `pattern` whole, each `…` of `pattern` standing for a balanced run of them, the empty run included. */
+export function tokensMatch(pattern, tokens) {
+  const known = new Map();
+  const from = (i, j) => {
+    if (i === pattern.length) return j === tokens.length;
+    const key = i * (tokens.length + 1) + j;
+    if (known.has(key)) return known.get(key);
+    let result = false;
+    if (isEllipsis(pattern[i])) {
+      for (const k of balancedEnds(tokens, j)) {
+        if (from(i + 1, k)) {
+          result = true;
+          break;
+        }
+      }
+    } else result = j < tokens.length && sameToken(pattern[i], tokens[j]) && from(i + 1, j + 1);
+    known.set(key, result);
+    return result;
+  };
+  return from(0, 0);
+}
 
 /** The code span that starts at `text[i]`, or undefined: { value, end } with `end` after it. */
 export function codeSpan(text, i) {
@@ -215,8 +351,15 @@ export function parseEquivalentComment(line) {
   if (!replacement) return { problem: "the replacement is no closed code span" };
   const rest = /^: (\S.*)$/.exec(line.slice(replacement.end));
   if (!rest) return { problem: 'the replacement must be followed by ": " and a reason' };
-  if (normalizeCode(original.value) === "") return { problem: "the original is empty" };
-  if (normalizeCode(replacement.value) === "") return { problem: "the replacement is empty" };
+  const originalTokens = codeTokens(original.value, { ellipsis: true });
+  if (originalTokens.problem) return { problem: `the original does not read as TypeScript: ${originalTokens.problem}` };
+  const replacementTokens = codeTokens(replacement.value, { ellipsis: true });
+  if (replacementTokens.problem) return { problem: `the replacement does not read as TypeScript: ${replacementTokens.problem}` };
+  if (originalTokens.tokens.length === 0) return { problem: "the original is empty" };
+  if (replacementTokens.tokens.length === 0) return { problem: "the replacement is empty" };
+  if (replacementTokens.tokens.some(isEllipsis)) return { problem: `"${ELLIPSIS}" may shorten only the original` };
+  if (originalTokens.tokens.every(isEllipsis)) return { problem: `the original is "${ELLIPSIS}" alone, which shortens nothing` };
+  if (originalTokens.tokens.some((t, k) => isEllipsis(t) && isEllipsis(originalTokens.tokens[k + 1]))) return { problem: `two "${ELLIPSIS}" stand side by side` };
   return { mutator, original: original.value, replacement: replacement.value, reason: rest[1].trim() };
 }
 
@@ -257,7 +400,11 @@ export function originalText(lines, m) {
 
 /**
  * The mutants each precise equivalence comment names, among those no Stryker comment ignores:
- * `named` maps a mutant's key to its comment, and `unmatched` lists the comments that name none.
+ * `named` maps a mutant's key to its comment; `unmatched` lists the comments that name none;
+ * `ambiguous` lists each comment that names mutants whose originals differ as tokens, which only a
+ * `…` can do, as { directive, mutants }; and `twice` lists each mutant that more than one comment
+ * names, as { mutant, directives }. A comment may name several mutants only where its text cannot
+ * tell them apart, as two equal string literals on one line.
  */
 export function matchEquivalent(root, mutants, directives) {
   const sources = new Map();
@@ -265,19 +412,34 @@ export function matchEquivalent(root, mutants, directives) {
     if (!sources.has(file)) sources.set(file, fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/));
     return sources.get(file);
   };
-  const named = new Map();
-  const hits = directives.map(() => 0);
+  const patterns = directives.map((d) => ({ original: codeTokens(d.original, { ellipsis: true }).tokens, replacement: codeTokens(d.replacement).tokens }));
+  const hits = directives.map(() => []);
+  const namers = new Map();
   for (const m of mutants) {
     if (m.status === "Ignored") continue;
+    let replacement;
+    let original;
     directives.forEach((d, k) => {
       if (d.file !== m.file || d.target !== m.sl || d.mutator !== m.mutator) return;
-      if (normalizeCode(d.replacement) !== normalizeCode(m.replacement)) return;
-      if (normalizeCode(d.original) !== normalizeCode(originalText(linesOf(m.file), m))) return;
-      named.set(mutantKey(m), d);
-      hits[k] += 1;
+      const pattern = patterns[k];
+      if (!pattern.original || !pattern.replacement) return;
+      replacement ??= codeTokens(String(m.replacement)).tokens ?? null;
+      if (!replacement || !tokensMatch(pattern.replacement, replacement)) return;
+      original ??= codeTokens(originalText(linesOf(m.file), m)).tokens ?? null;
+      if (!original || !tokensMatch(pattern.original, original)) return;
+      hits[k].push({ m, original: JSON.stringify(original.map((t) => [t.kind, t.text])) });
+      const key = mutantKey(m);
+      if (!namers.has(key)) namers.set(key, { mutant: m, directives: [] });
+      namers.get(key).directives.push(d);
     });
   }
-  return { named, unmatched: directives.filter((_, k) => hits[k] === 0) };
+  const named = new Map([...namers].map(([key, { directives: ds }]) => [key, ds[0]]));
+  return {
+    named,
+    unmatched: directives.filter((_, k) => hits[k].length === 0),
+    ambiguous: directives.flatMap((d, k) => (new Set(hits[k].map((h) => h.original)).size > 1 ? [{ directive: d, mutants: hits[k].map((h) => h.m) }] : [])),
+    twice: [...namers.values()].filter((n) => n.directives.length > 1),
+  };
 }
 
 // ---------------------------------------------------------------------------------- listing
