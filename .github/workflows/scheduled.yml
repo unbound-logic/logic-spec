@@ -10,10 +10,15 @@ name: scheduled
 #   error. The baseline of known survivors is the comments in src/ (scripts/mutation/report.mjs).
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
-# show to stand raises the alarm. An alarm opens the issue "Scheduled checks need attention", or
-# comments on it while it is open, and turns the run red. A failure of the alarm job itself, its
-# download, its decision or gh, also turns the run red, and the issue is still tried. Nothing here
-# blocks a pull request. A dispatch runs the todos, and the mutation run unless its input says not to.
+# show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
+# of no alarm, and a failure of the job itself, its download or its decision, turns it red too. The
+# job `issue` acts on the decision: on an alarm, a failed decision included, it opens the issue
+# "Scheduled checks need attention", or comments on it while it is open. It is a job of its own so that a
+# failure of GitHub's issues turns the run red without touching the alarm job's result. Only a run of `main`, scheduled or started by hand,
+# has the job `issue`: a run of another branch, such as a test of this workflow, touches no issue,
+# and its summary holds the alarm's text.
+# Nothing here blocks a pull request. A dispatch runs the todos, and the mutation run unless its
+# input says not to.
 
 on:
   schedule:
@@ -73,7 +78,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write
+    outputs:
+      decided: ${{ steps.decide.outcome }}
+      alarm: ${{ steps.decide.outputs.alarm }}
+      text: ${{ steps.text.outputs.text }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,26 +106,84 @@ jobs:
         run: |
           ulimit -c 0
           node scripts/scheduled-alarm.ts --todos "$TODOS" --mutation "$MUTATION" --expect-mutation "$EXPECT" \
-            --summary "$RUNNER_TEMP/report/summary.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/alarm.md" > "$RUNNER_TEMP/decision.txt"
+            --summary "$RUNNER_TEMP/report/summary.json" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt" >> "$GITHUB_OUTPUT"
-      - name: Open or comment on the alarm issue
-        id: issue
-        # Anything but a decision of no alarm, a failed decision included, is an alarm.
+      - name: Write the text for the issue
+        id: text
+        # Anything but a decision of no alarm, a failed decision included, is an alarm, and the summary
+        # holds its text. The job issue reads the text from this step's output, and writes its own when
+        # there is none, so that a failure here leaves this job's result the decision alone.
         if: always() && steps.decide.outputs.alarm != 'false'
+        continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TITLE: Scheduled checks need attention
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DECIDE: ${{ steps.decide.outcome }}
+          ALARM: ${{ steps.decide.outputs.alarm }}
+          # Whether this run has the job issue, as its condition below says.
+          ISSUES: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
         run: |
           ulimit -c 0
           set -euo pipefail
-          body="$RUNNER_TEMP/alarm.md"
-          if [ ! -s "$body" ]; then
+          body="$RUNNER_TEMP/issue.md"
+          if [ "$DECIDE" != success ] || [ ! -s "$body" ]; then
             printf 'The scheduled checks could not be decided: the alarm job failed before its decision. Its log says why.\n\nRun: %s\n' "$RUN_URL" > "$body"
           fi
-          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DECIDE" != success ] || [ "$ALARM" != false ]; then
+            cat "$body" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$ISSUES" != true ]; then
+              echo "This run is neither scheduled nor started by hand on main, so it opens and comments on no issue." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          delimiter="EOF_$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+          if grep -qxF "$delimiter" "$body"; then echo "::error::the text holds this step's delimiter"; exit 1; fi
+          { echo "text<<$delimiter"; cat "$body"; echo "$delimiter"; } >> "$GITHUB_OUTPUT"
+      - name: The scheduled checks stand
+        if: always()
+        env:
+          DECIDE: ${{ steps.decide.outcome }}
+          ALARM: ${{ steps.decide.outputs.alarm }}
+        # Green only on a decision of no alarm: this job's result is the decision alone.
+        run: |
+          ulimit -c 0
+          if [ "$DECIDE" = success ] && [ "$ALARM" = false ]; then
+            echo "The scheduled checks stand." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$DECIDE" != success ]; then echo "::error::the alarm's decision failed: its step's log says why"; fi
+          if [ "$ALARM" = true ]; then echo "::error::the scheduled checks do not stand: the run's summary says why"; fi
+          exit 1
+
+  issue:
+    # Acts on the alarm job's decision, in a job of its own, so that a failure here, such as of
+    # GitHub's issues, turns the run red but leaves the alarm job's result the decision alone. Only a
+    # run of `main`, scheduled or started by hand, has it: a run of another branch, such as a test of
+    # this workflow, touches no issue. The alarm job's ISSUES repeats the condition's first part.
+    needs: alarm
+    if: ${{ always() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (needs.alarm.outputs.decided != 'success' || needs.alarm.outputs.alarm != 'false') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TEXT: ${{ needs.alarm.outputs.text }}
+    steps:
+      - name: Open or comment on the alarm issue
+        env:
+          TITLE: Scheduled checks need attention
+        run: |
+          ulimit -c 0
+          set -euo pipefail
+          body="$RUNNER_TEMP/issue.md"
+          if [ -n "$TEXT" ]; then
+            printf '%s\n' "$TEXT" > "$body"
+          else
+            printf 'The scheduled checks need attention, and the alarm job gave no text for this issue: its log says why.\n\nRun: %s\n' "$RUN_URL" > "$body"
+          fi
           # Only an issue this workflow opened, as github-actions, is the alarm issue: anyone may open
           # one with its title on a public repository.
           number=$(gh issue list --state open --author app/github-actions --limit 200 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
@@ -126,20 +192,3 @@ jobs:
           else
             gh issue create --title "$TITLE" --body-file "$body"
           fi
-      - name: The scheduled checks stand
-        if: always()
-        env:
-          DECIDE: ${{ steps.decide.outcome }}
-          ALARM: ${{ steps.decide.outputs.alarm }}
-          ISSUE: ${{ steps.issue.outcome }}
-        # Green only on a decision of no alarm.
-        run: |
-          ulimit -c 0
-          if [ "$DECIDE" = success ] && [ "$ALARM" = false ]; then
-            echo "The scheduled checks stand." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [ "$DECIDE" != success ]; then echo "::error::the alarm's decision failed: its step's log says why"; fi
-          if [ "$ALARM" = true ]; then echo "::error::the scheduled checks do not stand: the issue \"Scheduled checks need attention\" says why"; fi
-          if [ "$ISSUE" != success ]; then echo "::error::the alarm issue could not be opened or commented on: the step's log says why"; fi
-          exit 1
