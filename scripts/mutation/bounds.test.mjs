@@ -389,11 +389,16 @@ function readWorkflow(file, text) {
   return readMap(0);
 }
 
+/** The keys a step may hold. */
+const STEP_KEYS = new Set(["name", "id", "if", "uses", "with", "env", "run", "continue-on-error", "timeout-minutes", "working-directory"]);
+
 /**
  * The steps of a workflow's jobs, read by readWorkflow, each with the line of its `run:` key, its
  * name and the lines of its script. A `run` key anywhere but in a step, a `shell` key anywhere, a
  * step that uses a local action and a job that calls a workflow from outside `.github/workflows/`
  * throw: each would run a script these checks do not read, or run one in another shell than bash.
+ * A step holds only the keys of STEP_KEYS, by allowlist: any other, whether a key GitHub reads that
+ * these checks do not or a wrongly cased one, throws.
  */
 function workflowSteps(file, text) {
   const root = readWorkflow(file, text);
@@ -414,6 +419,10 @@ function workflowSteps(file, text) {
     for (const item of list.value.items) {
       if (item.value.kind !== "map") fail(item.line, "a step that is not a mapping");
       stepMaps.add(item.value);
+      for (const [key, entry] of item.value.entries) {
+        if (key === "shell") fail(entry.line, "a shell: key, where every run step takes the default shell, bash with -e");
+        if (!STEP_KEYS.has(key)) fail(entry.line, `the key ${key}: in a step, none of ${[...STEP_KEYS].join(", ")}`);
+      }
       const get = (key) => item.value.entries.get(key);
       const uses = get("uses");
       if (uses !== undefined && (uses.value.kind !== "scalar" || uses.value.text.startsWith("."))) fail(uses.line, "a step that uses a local action, whose steps these checks do not read");
@@ -464,6 +473,20 @@ test("a workflow is read in the subset of YAML it is written in, and a line outs
   ]);
   assert.deepEqual(read(["      - run: |", "          ulimit -c 0", "          npm test", "        env:", "          A: b"]), [{ line: 8, name: undefined, script: ["ulimit -c 0", "npm test"] }]);
   assert.deepEqual(read(["      - name: Last", "        run: node --test"]), [{ line: 9, name: "Last", script: ["node --test"] }]);
+  assert.deepEqual(read([
+    "      - name: Every key",
+    "        id: every",
+    "        if: always()",
+    "        env:",
+    "          A: b",
+    "        continue-on-error: true",
+    "        timeout-minutes: 5",
+    "        working-directory: formal",
+    "        run: ulimit -c 0",
+    "      - uses: actions/checkout@0123",
+    "        with:",
+    "          fetch-depth: 0",
+  ]), [{ line: 16, name: "Every key", script: ["ulimit -c 0"] }]);
   assert.deepEqual(workflowSteps("w.yml", ["on:", "  workflow_call:", "jobs:", "  a:", "    uses: ./.github/workflows/b.yml", ""].join("\n")), []);
   for (const [steps, why] of [
     [["      -   run: npm test"], /no plain, quoted or flow-list scalar/],
@@ -496,6 +519,12 @@ test("a workflow is read in the subset of YAML it is written in, and a line outs
     [["      - name: x", "        needs: [a, b: c]"], /flow list that holds more/],
     [["      - run: npm ci", "      -", "        run: npm test"], /no item of its list/],
     [["      -", "        run: npm test"], /no key of the subset/],
+    [["      - name: x", "        Run: npm test"], /w.yml:9: the key Run: in a step, none of name, id, if, uses, with, env, run, continue-on-error, timeout-minutes, working-directory/],
+    [["      - name: x", "        continue_on_error: true", "        run: npm test"], /the key continue_on_error: in a step/],
+    [["      - uses: docker://alpine@sha256:0123", "        args: npm test"], /the key args: in a step/],
+    [["      - uses: docker://alpine@sha256:0123", "        entrypoint: /bin/sh"], /the key entrypoint: in a step/],
+    [["      - run: npm test", "        RUN: npm ci"], /the key RUN: in a step/],
+    [["      - name: x", "        steps:", "          - run: npm test"], /the key steps: in a step/],
   ]) {
     assert.throws(() => read(steps), why, JSON.stringify(steps));
   }
