@@ -70,12 +70,12 @@ export function verifyIntuitionisticSpecialization(
     return min;
   }
   const bot = bottom();
-  // Stryker disable next-line BlockStatement: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused; the body never finds one.
+  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused; the body never finds one.
   for (const b of engine.boundaries.nonEmptyBoundaries()) {
-    // Stryker disable next-line BlockStatement: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
     // mutation-equivalent next-line ConditionalExpression `min.snapshot.allGrounds(b, "+", bot).length > 0` -> `false`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused.
     if (min.snapshot.allGrounds(b, "+", bot).length > 0) {
-      // Stryker disable next-line ObjectLiteral: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
+      // mutation-equivalent next-line ObjectLiteral `{…}` -> `{}`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
       return {
         // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
         ok: false,
@@ -277,7 +277,7 @@ export function evaluateClassicalSpecialization(
         }
         return;
       }
-      // Stryker disable next-line ConditionalExpression: default is the last case, so an emptied default leaves the switch and returns, as its return does.
+      // mutation-equivalent next-line ConditionalExpression `default: return;` -> `default:`: default is the last case, so an emptied default leaves the switch and returns, as its return does.
       default:
         return;
     }
@@ -324,7 +324,7 @@ export function evaluateClassicalSpecialization(
         const st = snap.localStatus(cell, item);
         return checkConsistent(st === "Grounded" ? "+" : "-");
       }
-      // Stryker disable next-line ConditionalExpression: an emptied case falls through to the equiv case, which values ⊥ "-" unless its status is Grounded; Π(Σ) records (B, -, ⊥) on every boundary, so a collision-free snapshot never has ⊥ Grounded.
+      // mutation-equivalent next-line ConditionalExpression `case "bottom": return checkConsistent("-");` -> `case "bottom":`: an emptied case falls through to the equiv case, which values ⊥ "-" unless its status is Grounded; Π(Σ) records (B, -, ⊥) on every boundary, so a collision-free snapshot never has ⊥ Grounded.
       case "bottom":
         return checkConsistent("-");
       case "equiv": {
@@ -369,7 +369,7 @@ export function evaluateClassicalSpecialization(
       }
       // mutation-equivalent next-line StringLiteral `"refl"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       case "refl":
-      // Stryker disable next-line ConditionalExpression: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
+      // mutation-equivalent next-line ConditionalExpression `case "ref": throw new Error(…);` -> `case "ref":`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       case "ref":
         // mutation-equivalent next-line StringLiteral `` `UL-Classical requires level n = 0 closed formulas; found "${item.kind}".` `` -> ``` `` ```: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
@@ -411,7 +411,7 @@ export function evaluateClassicalSpecialization(
               considered(substituteHandle(item.domainConstraint, item.variable, h.id))),
         );
       }
-      // Stryker disable next-line ConditionalExpression: default is the last case, so an emptied default returns undefined, which every caller reads as false: filter, !, && and every.
+      // mutation-equivalent next-line ConditionalExpression `default: return false;` -> `default:`: default is the last case, so an emptied default returns undefined, which every caller reads as false: filter, !, && and every.
       default:
         return false;
     }
@@ -429,9 +429,9 @@ export function evaluateClassicalSpecialization(
         conflictReason ??= `UL-Classical valuation gives "+" to both sides of the incompatibility ${itemKey(inc.left)} ⊥ ${itemKey(inc.right)} on atomic cell "${cell}".`;
       }
     }
-    // Stryker disable next-line BlockStatement: a collapse in force on a boundary above the cell excludes its item on the cell by heredity, and Σ tracks that item, so a considered one was valued on this cell by the loop over tracked items above, which set a reason wherever the valuation gives it "+"; the body never sets one first.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: a collapse in force on a boundary above the cell excludes its item on the cell by heredity, and Σ tracks that item, so a considered one was valued on this cell by the loop over tracked items above, which set a reason wherever the valuation gives it "+"; the body never sets one first.
     for (const col of engine.collapsesInForce()) {
-      // Stryker disable next-line BlockStatement: the loop over tracked items above has already set a reason wherever this test holds: the collapse's item is tracked, considered and excluded on the cell by heredity, and the valuation gives it "+".
+      // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the loop over tracked items above has already set a reason wherever this test holds: the collapse's item is tracked, considered and excluded on the cell by heredity, and the valuation gives it "+".
       // mutation-equivalent next-line ConditionalExpression `engine.boundaries.refines(cell, col.boundary) && considered(col.item) && evalOnAtomicCell(cell, col.item) !== "-"` -> `false`: where this test holds, the collapse's item is tracked, considered and excluded on the cell by heredity, and valued "+", so the loop over tracked items above has already set a reason.
       if (engine.boundaries.refines(cell, col.boundary) && considered(col.item) && evalOnAtomicCell(cell, col.item) !== "-") {
         // mutation-equivalent next-line AssignmentOperator `` conflictReason ??= `UL-Classical valuation gives "+" to ${itemKey(col.item)}, which a structural collapse excludes on atomic cell "${cell}".` `` -> `` conflictReason &&= `UL-Classical valuation gives "+" to ${itemKey(col.item)}, which a structural collapse excludes on atomic cell "${cell}".` ``: this test holds only where the loop over tracked items above has already set a reason for the same item and cell, so &&= only swaps that reason for this one; the result is refused either way, and no contract reads the reason.
@@ -459,14 +459,14 @@ export function evaluateClassicalSpecialization(
         ? "-"
         : "split";
     // Verify negation collapse: ~q and (q → ⊥) have identical polarity on every atomic cell.
-    // Stryker disable next-line MethodExpression: the valuation gives ~q "-" exactly where it gives q "+", and so does q → ⊥, since it values ⊥ "-"; the two agree on every cell, so some and every agree on the non-empty cover.
+    // mutation-equivalent next-line MethodExpression `atomicCover.every(…)` -> `atomicCover.some(cell => { const pFlip = evalOnAtomicCell(cell, flip(q)); const pImposs = evalOnAtomicCell(cell, { kind: "implies", antecedent: q, consequent: bottom() }); return pFlip === pImposs; })`: the valuation gives ~q "-" exactly where it gives q "+", and so does q → ⊥, since it values ⊥ "-"; the two agree on every cell, so some and every agree on the non-empty cover.
     const negCollapseEquivalent = atomicCover.every((cell) => {
       const pFlip = evalOnAtomicCell(cell, flip(q));
       const pImposs = evalOnAtomicCell(cell, { kind: "implies", antecedent: q, consequent: bottom() });
       // mutation-equivalent next-line ConditionalExpression `pFlip === pImposs` -> `true`: the valuation gives ~q "-" exactly where it gives q "+", and so does q → ⊥, since it values ⊥ "-", so the two always agree.
       return pFlip === pImposs;
     });
-    // Stryker disable next-line BlockStatement: unreachable, since every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is.
+    // mutation-equivalent next-line BlockStatement `{ return { ok: false, reason: conflictReason }; }` -> `{}`: unreachable, since every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is.
     // mutation-equivalent next-line ConditionalExpression `conflictReason !== undefined` -> `false`: every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is; no conflict arises here.
     if (conflictReason !== undefined) {
       // mutation-equivalent next-line ObjectLiteral `{ ok: false, reason: conflictReason }` -> `{}`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
