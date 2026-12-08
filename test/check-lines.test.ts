@@ -1,8 +1,9 @@
 // Tests of scripts/check-lines.ts, the check of every rule's Check line (check-lines-name-checks in
-// docs/rules/project-records.md): docs/rules holds only topic documents, no rule line is hidden in
-// fenced code or a comment, each rule's lines stand in the template's order, a pending rule has a
-// todo for its clock, and each Check line names, in a closed grammar, checks that exist and that CI
-// runs. The last tests run the check over this repository's own tree.
+// docs/rules/project-records.md): docs/rules holds only topic documents in the Markdown a reader sees
+// as the check reads it, no rule line is hidden in fenced code, each rule's lines stand in the
+// template's order, a pending rule has a todo for its clock, and each Check line names, in a closed
+// grammar, checks that exist and that CI runs. The last tests run the check over this repository's
+// own tree.
 
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -11,8 +12,8 @@ import { checkLines, ciReach, commandReaches, FORGE, fsTree, readCheckValue, rea
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-/** A tree of the given files, and of entries that are neither file nor directory, such as links. */
-function memTree(files: Readonly<Record<string, string>>, others: readonly string[] = []): Tree {
+/** A tree of the given files, of entries that are neither file nor directory, such as links, and of paths that cannot be read. */
+function memTree(files: Readonly<Record<string, string>>, others: readonly string[] = [], unreadable: readonly string[] = []): Tree {
   const dirs = new Map<string, Map<string, Entry["kind"]>>();
   const add = (p: string, kind: Entry["kind"]): void => {
     const parts = p.split("/");
@@ -25,9 +26,16 @@ function memTree(files: Readonly<Record<string, string>>, others: readonly strin
   };
   for (const p of Object.keys(files)) add(p, "file");
   for (const p of others) add(p, "other");
+  const guard = (p: string): void => {
+    if (unreadable.includes(p)) throw new ReadError("cannot be read: EACCES");
+  };
   return {
-    file: (p) => (Object.hasOwn(files, p) ? files[p] : undefined),
+    file: (p) => {
+      guard(p);
+      return Object.hasOwn(files, p) ? files[p] : undefined;
+    },
     dir: (p) => {
+      guard(p);
       const entries = dirs.get(p);
       return entries === undefined ? undefined : [...entries].sort().map(([name, kind]) => ({ name, kind }));
     },
@@ -131,6 +139,10 @@ const check = (files: Readonly<Record<string, string>>, base: Readonly<Record<st
 /** The findings of one rule with this Check value, whose Check line is line 10. */
 const checkValue = (value: string, base?: Readonly<Record<string, string>>): string[] => check({ "docs/rules/topic-one.md": topic(rule("some-rule", value)) }, base);
 
+/** The findings of one rule whose text, from line 12, is this, and of a second, valid rule when one is asked for. */
+const withText = (text: string, second = false): string[] =>
+  check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`", { text }), ...(second ? [rule("next-rule", "`npm run lint`")] : [])) });
+
 function assertOneFinding(findings: readonly string[], at: string, why: RegExp): void {
   assert.equal(findings.length, 1, findings.join("\n"));
   assert.ok(findings[0]?.startsWith(`${at}: `), findings[0]);
@@ -188,6 +200,9 @@ test("method: a check that dev-method's runner would not run is a finding", () =
   assertOneFinding(checkValue("dev-method `rule-checks`", upgraded), "docs/rules/topic-one.md:10", /mirrors the runner of 1.8.0 only/);
   const unrun = { ...BASE, "package.json": BASE["package.json"]?.replace(" && npm run dev-method", "") ?? "" };
   assertOneFinding(checkValue("dev-method `rule-checks`", unrun), "docs/rules/topic-one.md:10", /CI does not run .dev-method\/1.8.0\/checks\/run.mjs/);
+  // The runner reads the frontmatter byte for byte: with CRLF line ends it reads no fields.
+  const crlf = { ...BASE, ".dev-method/1.8.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions").replace(/\n/g, "\r\n") };
+  assertOneFinding(checkValue("dev-method `rule-checks`", crlf), "docs/rules/topic-one.md:10", /has no check rule-checks/);
 });
 
 test("forge: a setting outside the vocabulary is a finding, and each one says what shows it", () => {
@@ -235,10 +250,73 @@ test("nothing in docs/rules is hidden in fenced code or a comment", () => {
   const comment = topic(rule("some-rule", "`npm run verify`", { text: "Text. <!-- **Check:** `npm run verify` -->" }));
   const findings = check({ "docs/rules/topic-one.md": comment });
   assert.equal(findings.length, 2, findings.join("\n"));
-  assert.match(findings[0] ?? "", /^docs\/rules\/topic-one.md:12: an HTML comment/);
+  assert.match(findings[0] ?? "", /^docs\/rules\/topic-one.md:12: raw HTML/);
   assert.match(findings[1] ?? "", /^docs\/rules\/topic-one.md:12: a Status, Check or Depends on line out of its place/);
   const above = check({ "docs/rules/topic-one.md": `<!-- a note -->\n${topic(rule("some-rule", "`npm run verify`"))}` });
-  assertOneFinding(above, "docs/rules/topic-one.md:1", /an HTML comment/);
+  assertOneFinding(above, "docs/rules/topic-one.md:1", /raw HTML/);
+  assertOneFinding(withText("```text\n<!-- hidden -->\n```"), "docs/rules/topic-one.md:13", /an HTML comment/);
+  // A Check line quoted in a code span is still a Check line out of its place.
+  assertOneFinding(withText("Write `**Check:** x` below the title."), "docs/rules/topic-one.md:12", /out of its place/);
+});
+
+test("fenced code closes only on a run of its own character, as long or longer, with nothing after it", () => {
+  // Each body holds raw HTML that is a finding only if the fence has closed, and a second rule that
+  // is a finding only if it has not.
+  assert.deepEqual(withText("```text\ncode\n```", true), []);
+  assert.deepEqual(withText("````text\n```\n<b>code</b>\n````", true), []);
+  assert.deepEqual(withText("````text\n~~~~\n<b>code</b>\n````", true), []);
+  assert.deepEqual(withText("~~~\n```\n<b>code</b>\n~~~~~", true), []);
+  assert.deepEqual(withText("```text\n``` not a close\n<b>code</b>\n```", true), []);
+  // A line that opens with three backticks and has a backtick after them is no fence, but a code span.
+  assert.deepEqual(withText("```a`b```", true), []);
+  const unclosed = withText("```text\ncode", true);
+  assert.ok(unclosed.some((finding) => /rule heading in fenced code/.test(finding)), unclosed.join("\n"));
+});
+
+test("docs/rules holds headings, paragraphs, lists, tables and fenced code, and nothing else", () => {
+  for (const text of [
+    "Text.\n\n### A subheading\n\nMore.",
+    "- an item\n  continued\n- another\n  - nested\n    continued\n\n  after a blank\n\n1. first\n   continued\n2) second",
+    "| a | b |\n| --- | --- |\n| `x` | y |",
+    "Text with `<b>` in a code span, ``a ` <b>`` in a longer one, \\<b> escaped, and [a link](https://example.com).",
+    "```html\n<b>code</b>\n    indented in code\n```",
+  ]) {
+    assert.deepEqual(withText(text), [], text);
+  }
+  assert.deepEqual(check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`")).replace(/\n/g, "\r\n") }), [], "CRLF line ends");
+  const cases: readonly (readonly [string, string, RegExp])[] = [
+    ["\uFEFF## hidden-rule", "12", /U\+FEFF/],
+    ["Text.\rMore.", "12", /carriage return/],
+    ["Text.\u0007", "12", /U\+0007/],
+    ["Text.\tMore.", "12", /U\+0009/],
+    ["Text.\u200B", "12", /U\+200B/],
+    ["Text.\u202E", "12", /U\+202E/],
+    ["Text.\u2028", "12", /U\+2028/],
+    ["- ## hidden-rule", "12", /a heading in a list item/],
+    ["> ## hidden-rule", "12", /a block quote/],
+    ["> quoted", "12", /a block quote/],
+    ["- > quoted", "12", /a block quote/],
+    ["<script>", "12", /raw HTML/],
+    ["<pre>", "12", /raw HTML/],
+    ["Text <details> more.", "12", /raw HTML/],
+    ["Text </b> more.", "12", /raw HTML/],
+    ["Text <?php more.", "12", /raw HTML/],
+    ["Text.\n\n    indented code", "14", /continues no list item/],
+    ["Text.\n ## hidden-rule", "13", /continues no list item/],
+    ["- item\n   three spaces", "13", /continues no list item/],
+    ["1. item\n  two spaces", "13", /continues no list item/],
+    ["- item\n\nParagraph.\n  indented", "15", /continues no list item/],
+    ["- item\n\n```text\nx\n```\n  indented", "17", /continues no list item/],
+    ["Text.\n\n***", "14", /thematic break/],
+    ["Text.\n\n- - -", "14", /thematic break|another list marker/],
+    ["Text.\n===", "13", /setext/],
+    ["Other rule\n---", "13", /setext/],
+    ["[x]: https://example.com", "12", /link reference definition/],
+    ["- - x", "12", /another list marker/],
+    ["- ```js", "12", /fenced code in a list item/],
+    ["  ```text\n  x\n  ```", "12", /an indented fence/],
+  ];
+  for (const [text, line, why] of cases) assertOneFinding(withText(text), `docs/rules/topic-one.md:${line}`, why);
 });
 
 test("docs/rules holds only regular top-level files named <slug>.md", () => {
@@ -252,6 +330,25 @@ test("docs/rules holds only regular top-level files named <slug>.md", () => {
   assertOneFinding(checkLines(memTree({ ...BASE }, ["docs/rules/topic-two.md"])), "docs/rules/topic-two.md", /not a regular file/);
   assertOneFinding(check({ "docs/rules": "" }), "docs/rules", /not a directory/);
   assert.deepEqual(check({}), []);
+});
+
+test("a directory or file the check cannot read is a finding", () => {
+  const files = { ...BASE, "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`")) };
+  assert.deepEqual(checkLines(memTree(files)), []);
+  for (const [unreadable, at] of [
+    ["docs", "docs"],
+    ["docs/rules", "docs/rules"],
+    ["docs/rules/topic-one.md", "docs/rules/topic-one.md"],
+    ["docs/todo.md", "docs/todo.md"],
+  ] as const) {
+    const findings = checkLines(memTree(files, [], [unreadable]));
+    assert.ok(findings.length >= 1, unreadable);
+    assert.ok(findings.some((finding) => finding.startsWith(`${at}: cannot be read`)), `${unreadable}: ${findings.join("\n")}`);
+  }
+  assert.throws(() => fsTree(root).file("x\0y"), ReadError);
+  assert.equal(fsTree(root).file("no/such/file"), undefined);
+  assert.equal(fsTree(root).file("package.json/inside"), undefined);
+  assert.equal(fsTree(root).dir("package.json"), undefined);
 });
 
 test("a pending rule links a todo that docs/todo.md has", () => {
@@ -289,17 +386,14 @@ test("each rule's lines stand in the template's order", () => {
   assertOneFinding(statusAbove, "docs/rules/topic-one.md:1", /above the first rule/);
 });
 
-test("a rule's heading is its slug, and no other heading looks like a rule", () => {
+test("a rule's heading is its slug", () => {
   for (const heading of ["## Some rule", "## single", "## wasmtime-50", "## some-rule ##", "##\tsome-rule"]) {
     const findings = check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`").replace("## some-rule", heading)) });
-    assert.ok(findings[0]?.startsWith("docs/rules/topic-one.md:5: "), `${heading}: ${findings.join("\n")}`);
-    assert.match(findings[0] ?? "", /rule heading is `## <slug>`/);
+    assert.ok(
+      findings.some((finding) => finding.startsWith("docs/rules/topic-one.md:5: ") && /rule heading is `## <slug>`/.test(finding)),
+      `${heading}: ${findings.join("\n")}`,
+    );
   }
-  const indented = check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`", { text: "Text.\n\n ## other-rule" })) });
-  assertOneFinding(indented, "docs/rules/topic-one.md:14", /an indented heading/);
-  const setext = check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`", { text: "Other rule\n---" })) });
-  assertOneFinding(setext, "docs/rules/topic-one.md:13", /setext/);
-  assert.deepEqual(check({ "docs/rules/topic-one.md": topic(rule("some-rule", "`npm run verify`", { text: "Text.\n\n---\n\n### A subheading" })) }), []);
 });
 
 test("bash: only a command in command position runs what it names", () => {
@@ -370,5 +464,7 @@ test("this repository's workflows are read, and CI runs what they name", () => {
 });
 
 test("every Check line of docs/rules names checks that CI runs", () => {
+  const rules = fsTree(root).dir("docs/rules") ?? [];
+  assert.ok(rules.some((entry) => entry.kind === "file" && /^## [a-z]/m.test(fsTree(root).file(`docs/rules/${entry.name}`) ?? "")), "docs/rules holds a rule");
   assert.deepEqual(checkLines(fsTree(root)), []);
 });

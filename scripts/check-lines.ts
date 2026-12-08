@@ -4,9 +4,16 @@
 // dev-method 1.8.0's rule-checks accepts any `**Check:**` line with a non-space on it, wherever it
 // stands, and its runner reads only the top-level `*.md` files of docs/rules/. This check holds what
 // those leave open, default-deny:
-// - docs/rules/ holds only regular files named `<slug>.md`, the method's names of topic documents;
-// - no HTML comment stands in docs/rules/, and no `**Check:**`, `**Status:**` or `**Depends on:**`
-//   line stands in fenced code or anywhere but its place, so no rule line is hidden from a reader;
+// - docs/rules/ holds only regular files named `<slug>.md`, the method's names of topic documents,
+//   and a directory or file it cannot read is a finding;
+// - a topic document holds only the Markdown a reader sees as the check reads it: text with no
+//   control or format character and no carriage return but before a line end, and only these
+//   blocks: headings at the start of their line, paragraphs, lists of paragraphs, tables, and
+//   fenced code at the start of its line. Anything else is a finding: raw HTML, a block quote, an
+//   indented line that continues no list item, a heading in a list, a thematic break or setext
+//   underline, and a link reference definition;
+// - no `**Check:**`, `**Status:**` or `**Depends on:**` line stands in fenced code or anywhere but its
+//   place, and no `## ` line stands in fenced code;
 // - each rule is in the template's order: its `## <slug>` heading, its title in bold,
 //   `**Status:** active` or `pending`, `**Check:**` on the next line, any `**Depends on:**` lines
 //   each on the next, then a blank line and the rule's text;
@@ -49,37 +56,15 @@ export interface Entry {
   readonly kind: "file" | "dir" | "other";
 }
 
-/** The files the check reads, by paths from the repository's root with `/` between segments. */
+/**
+ * The files the check reads, by paths from the repository's root with `/` between segments. Each
+ * method gives undefined for a path that names no such thing, and throws when it cannot read one.
+ */
 export interface Tree {
-  /** A regular file's text, or undefined when the path names no regular file. */
+  /** A regular file's text. */
   file(p: string): string | undefined;
-  /** A directory's entries by name, or undefined when the path names no directory. */
+  /** A directory's entries by name. */
   dir(p: string): readonly Entry[] | undefined;
-}
-
-/** The tree on disk under root. A link is never followed: it is an entry of kind "other". */
-export function fsTree(root: string): Tree {
-  const at = (p: string): string => path.join(root, ...p.split("/"));
-  return {
-    file(p) {
-      try {
-        return fs.lstatSync(at(p)).isFile() ? fs.readFileSync(at(p), "utf8") : undefined;
-      } catch {
-        return undefined;
-      }
-    },
-    dir(p) {
-      try {
-        if (!fs.lstatSync(at(p)).isDirectory()) return undefined;
-        return fs
-          .readdirSync(at(p), { withFileTypes: true })
-          .map((d): Entry => ({ name: d.name, kind: d.isFile() ? "file" : d.isDirectory() ? "dir" : "other" }))
-          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-      } catch {
-        return undefined;
-      }
-    },
-  };
 }
 
 /** A form this check does not read, and the line of its file when it has one. */
@@ -90,6 +75,41 @@ export class ReadError extends Error {
     this.line = line;
   }
 }
+
+/** The tree on disk under root. A link is never followed: it is an entry of kind "other". */
+export function fsTree(root: string): Tree {
+  const at = (p: string): string => path.join(root, ...p.split("/"));
+  // The entry's status, or undefined when nothing is there.
+  const status = (p: string): fs.Stats | undefined => {
+    try {
+      return fs.lstatSync(at(p));
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+      throw new ReadError(`cannot be read: ${String(code)}`);
+    }
+  };
+  const read = <T>(f: () => T): T => {
+    try {
+      return f();
+    } catch (e) {
+      throw new ReadError(`cannot be read: ${String((e as { code?: unknown }).code)}`);
+    }
+  };
+  return {
+    file: (p) => (status(p)?.isFile() === true ? read(() => fs.readFileSync(at(p), "utf8")) : undefined),
+    dir: (p) =>
+      status(p)?.isDirectory() === true
+        ? read(() => fs.readdirSync(at(p), { withFileTypes: true }))
+            .map((d): Entry => ({ name: d.name, kind: d.isFile() ? "file" : d.isDirectory() ? "dir" : "other" }))
+            .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+        : undefined,
+  };
+}
+
+const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+const located = (file: string, e: unknown): string => (e instanceof ReadError && e.line !== undefined ? `${file}:${e.line}: ${why(e)}` : `${file}: ${why(e)}`);
 
 // ---------------------------------------------------------------------------------------------
 // The forge settings a Check line may name. Each was read through the GitHub App on 2026-12-08, by
@@ -742,11 +762,6 @@ export interface Reach {
   readonly findings: readonly string[];
 }
 
-const located = (file: string, e: unknown): string => {
-  const why = e instanceof Error ? e.message : String(e);
-  return e instanceof ReadError && e.line !== undefined ? `${file}:${e.line}: ${why}` : `${file}: ${why}`;
-};
-
 /** The workflows, npm scripts and files that CI runs, read from the tree. */
 export function ciReach(tree: Tree): Reach {
   const findings: string[] = [];
@@ -888,8 +903,9 @@ function methodWhy(tree: Tree, reach: Reach, check: string): string | undefined 
   if (config.version !== METHOD_VERSION) {
     return `dev-method.json pins ${String(config.version)}, and this check mirrors the runner of ${METHOD_VERSION} only: read the runner again and update the check with the upgrade`;
   }
+  // The frontmatter as the runner's checkDocs reads it, byte for byte.
   const doc = tree.file(`.dev-method/${METHOD_VERSION}/checks/${check}.md`) ?? "";
-  const front = /^---\n([\s\S]*?)\n---\n/.exec(doc.replace(/\r\n/g, "\n"));
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(doc);
   const fields = new Map<string, string>();
   for (const line of front?.[1]?.split("\n") ?? []) {
     const field = /^([a-z]+):\s*(\S+)\s*$/.exec(line);
@@ -948,49 +964,127 @@ const CHECK = /^\*\*Check:\*\* (.*)$/;
 const DEPENDS = /^\*\*Depends on:\*\* /;
 const HEADING = /^##(?:[ \t]|$)/;
 const TODO_LINK = /\]\(\.\.\/todo\.md#([a-z0-9-]+)\)/g;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const ITEM = /^([-*+]|[0-9]{1,9}[.)]) (?=\S)/;
+// A character a reader may not see: a control or format character other than a line end's, a line
+// or paragraph separator, and the replacement character of a byte that is not UTF-8.
+const HIDDEN = /(?!\r)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFFFD]/u;
 
 interface Located {
   readonly at: string;
   readonly holder: Holder;
 }
 
-function readTopic(file: string, source: string, todos: ReadonlySet<string>, holders: Located[]): string[] {
-  const findings: string[] = [];
-  const say = (index: number, why: string): void => {
-    findings.push(`${file}:${index + 1}: ${why}`);
-  };
-  const lines = source.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-  const line = (index: number): string => lines[index] ?? "";
-
-  // Which lines stand in fenced code, the fences' own lines included; an unclosed fence runs to the end.
-  const fenced: boolean[] = [];
-  let fence: { readonly char: string; readonly length: number } | undefined;
-  for (const each of lines) {
-    const mark = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(each);
-    const run = mark?.[1] ?? "";
-    if (fence === undefined) {
-      fenced.push(mark !== null && !(run.startsWith("`") && (mark[2] ?? "").includes("`")));
-      if (fenced[fenced.length - 1] === true) fence = { char: run.charAt(0), length: run.length };
+// The line with its code spans and backslash escapes blanked out: what is left is read as Markdown.
+function outsideCode(line: string): string {
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    const c = line.charAt(i);
+    if (c === "\\" && i + 1 < line.length) {
+      out += "  ";
+      i += 2;
+    } else if (c === "`") {
+      const run = /^`+/.exec(line.slice(i))?.[0] ?? "`";
+      let close = -1;
+      for (let j = line.indexOf("`", i + run.length); j >= 0; j = line.indexOf("`", j + 1)) {
+        const other = /^`+/.exec(line.slice(j))?.[0] ?? "";
+        if (other.length === run.length) {
+          close = j;
+          break;
+        }
+        j += other.length - 1;
+      }
+      if (close < 0) {
+        out += run;
+        i += run.length;
+      } else {
+        out += " ".repeat(close + run.length - i);
+        i = close + run.length;
+      }
     } else {
-      fenced.push(true);
-      if (mark !== null && run.charAt(0) === fence.char && run.length >= fence.length && (mark[2] ?? "").trim() === "") fence = undefined;
+      out += c;
+      i++;
     }
   }
+  return out;
+}
+
+// Why the content of a line, after its indent and any list marker, opens a block docs/rules does not
+// hold; undefined for a paragraph's line.
+function blockWhy(content: string): string | undefined {
+  if (/^#{1,6}(?: |$)/.test(content)) return "a heading in a list item: a heading stands at the start of its line";
+  if (content.startsWith(">")) return "a block quote: docs/rules holds headings, paragraphs, lists, tables and fenced code only";
+  const fence = /^(`{3,}|~{3,})(.*)$/.exec(content);
+  if (fence !== null && !((fence[1] ?? "").startsWith("`") && (fence[2] ?? "").includes("`"))) return "fenced code in a list item: fenced code stands at the start of its line";
+  if (/^(?:([-*_])(?: *\1){2,}|=+|-+) *$/.test(content)) return "a thematic break or a setext heading's underline: a rule's heading is `## <slug>`, and docs/rules holds no thematic break";
+  if (/^\[[^\]]*\]:/.test(content)) return "a link reference definition, which renders as nothing: write the link inline";
+  if (/^(?:[-*+]|[0-9]{1,9}[.)])(?: |$)/.test(content)) return "a list item that opens with another list marker, or holds nothing";
+  return undefined;
+}
+
+function readTopic(file: string, source: string, todos: ReadonlySet<string>, holders: Located[]): string[] {
+  const findings: string[] = [];
+  const say = (index: number, reason: string): void => {
+    findings.push(`${file}:${index + 1}: ${reason}`);
+  };
+  const lines = source.split("\n").map((each) => (each.endsWith("\r") ? each.slice(0, -1) : each));
+  const line = (index: number): string => lines[index] ?? "";
+
+  // The characters, and the blocks: fenced code, whose lines the next passes read apart, and the
+  // allowlist of every other line.
+  const fenced: boolean[] = [];
+  let fence: { readonly char: string; readonly length: number } | undefined;
+  // The content offsets of the open list items, outermost first.
+  let offsets: number[] = [];
+  lines.forEach((each, index) => {
+    if (each.includes("\r")) say(index, "a carriage return that does not end its line");
+    const hidden = HIDDEN.exec(each);
+    if (hidden !== null) say(index, `the character U+${(hidden[0].codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}, which a reader may not see: docs/rules holds printing characters, spaces and line ends only`);
+    const mark = FENCE.exec(each);
+    const run = mark?.[1] ?? "";
+    if (fence !== undefined) {
+      fenced.push(true);
+      if (each.includes("<!--")) say(index, "an HTML comment: nothing in docs/rules is hidden from a reader");
+      if (mark !== null && run.charAt(0) === fence.char && run.length >= fence.length && (mark[2] ?? "").trim() === "") fence = undefined;
+      return;
+    }
+    if (mark !== null && !(run.startsWith("`") && (mark[2] ?? "").includes("`"))) {
+      fenced.push(true);
+      if (!each.startsWith(run)) say(index, "an indented fence: fenced code stands at the start of its line");
+      fence = { char: run.charAt(0), length: run.length };
+      offsets = [];
+      return;
+    }
+    fenced.push(false);
+    if (each.trim() === "") return;
+    const indent = each.length - each.replace(/^ +/, "").length;
+    let content = each.slice(indent);
+    if (indent === 0) {
+      offsets = [];
+      if (/^#{1,6}(?: |$)/.test(content) || content.startsWith("|")) content = "";
+    } else {
+      const level = offsets.indexOf(indent);
+      if (level < 0) return say(index, "an indented line that continues no list item, which Markdown may read as code or as part of another block");
+      offsets = offsets.slice(0, level + 1);
+    }
+    const item = ITEM.exec(content);
+    if (item !== null) {
+      offsets.push(indent + item[0].length);
+      content = content.slice(item[0].length);
+    }
+    const block = blockWhy(content);
+    if (block !== undefined) say(index, block);
+    else if (/<[A-Za-z/!?]/.test(outsideCode(each))) say(index, "raw HTML, which may hide text from a reader: docs/rules holds Markdown only, and `<…>` stands in a code span");
+  });
 
   const headings: number[] = [];
   lines.forEach((each, index) => {
-    if (each.includes("<!--")) say(index, "an HTML comment: nothing in docs/rules is hidden from a reader");
-    if (HEADING.test(each)) {
-      headings.push(index);
-      if (fenced[index] === true) say(index, "a rule heading in fenced code, which dev-method's runner reads as a rule");
-      else if (!(each.startsWith("## ") && RULE_SLUG.test(each.slice(3)))) {
-        say(index, "a rule heading is `## <slug>` and nothing else: two or more words of lowercase letters and digits joined by single hyphens, starting with a letter, 3 to 40 characters, no word only digits");
-      }
-    } else if (fenced[index] !== true) {
-      if (/^ {1,3}#{1,6}(?:[ \t]|$)/.test(each)) say(index, "an indented heading: a rule's heading is `## <slug>` at the start of its line");
-      else if (/^ {0,3}(?:=+|-+)[ \t]*$/.test(each) && index > 0 && fenced[index - 1] !== true && line(index - 1).trim() !== "" && !/^ {0,3}#/.test(line(index - 1))) {
-        say(index, "a setext heading's underline: a rule's heading is `## <slug>`, and a thematic break stands after a blank line");
-      }
+    if (!HEADING.test(each)) return;
+    headings.push(index);
+    if (fenced[index] === true) say(index, "a rule heading in fenced code, which dev-method's runner reads as a rule");
+    else if (!(each.startsWith("## ") && RULE_SLUG.test(each.slice(3)))) {
+      say(index, "a rule heading is `## <slug>` and nothing else: two or more words of lowercase letters and digits joined by single hyphens, starting with a letter, 3 to 40 characters, no word only digits");
     }
   });
 
@@ -1033,41 +1127,65 @@ function readTopic(file: string, source: string, todos: ReadonlySet<string>, hol
     if (!MARKER.test(each) || accepted.has(index)) return;
     if (fenced[index] === true) say(index, "a Status, Check or Depends on line in fenced code, where it holds nothing and a reader may take it for a rule's");
     else if (index < first) say(index, "a Status, Check or Depends on line above the first rule, where it belongs to no rule");
-    else say(index, "a Status, Check or Depends on line out of its place: they stand together right below the rule's title");
+    else say(index, "a Status, Check or Depends on line out of its place, or quoted in a rule's text: they stand together right below the rule's title, and nowhere else");
   });
   return findings;
 }
 
 /**
  * Every finding of the check over tree, as `<path>:<line>: <why>` or `<path>: <why>`. A tree with no
- * docs/rules has none.
+ * docs/rules has none; one whose docs or docs/rules cannot be read has that as its finding.
  */
 export function checkLines(tree: Tree): string[] {
-  const rules = tree.dir("docs")?.find((entry) => entry.name === "rules");
+  let rules: Entry | undefined;
+  try {
+    rules = tree.dir("docs")?.find((entry) => entry.name === "rules");
+  } catch (e) {
+    return [located("docs", e)];
+  }
   if (rules === undefined) return [];
   if (rules.kind !== "dir") return [`${RULES}: not a directory; topic documents stand in the directory docs/rules`];
+  let entries: readonly Entry[] | undefined;
+  try {
+    entries = tree.dir(RULES);
+  } catch (e) {
+    return [located(RULES, e)];
+  }
+  if (entries === undefined) return [`${RULES}: cannot be listed`];
   const findings: string[] = [];
   const todos = new Set<string>();
-  for (const each of (tree.file("docs/todo.md") ?? "").split("\n")) {
-    const entry = /^## (\S+)\s*$/.exec(each);
-    if (entry !== null) todos.add(entry[1] ?? "");
+  try {
+    for (const each of (tree.file("docs/todo.md") ?? "").split("\n")) {
+      const entry = /^## (\S+)\s*$/.exec(each);
+      if (entry !== null) todos.add(entry[1] ?? "");
+    }
+  } catch (e) {
+    findings.push(located("docs/todo.md", e));
   }
   const holders: Located[] = [];
-  for (const entry of tree.dir(RULES) ?? []) {
+  for (const entry of entries) {
     const file = `${RULES}/${entry.name}`;
-    const source = entry.kind === "file" ? tree.file(file) : undefined;
-    if (entry.kind === "dir") findings.push(`${file}: a subdirectory; docs/rules holds topic documents only, each a regular file <slug>.md at its top level`);
-    else if (source === undefined) findings.push(`${file}: not a regular file; docs/rules holds topic documents only, each a regular file <slug>.md at its top level`);
-    else if (!entry.name.endsWith(".md") || !TOPIC_NAME.test(entry.name.slice(0, -3))) {
-      findings.push(`${file}: not the name of a topic document, <slug>.md: two or more words of lowercase letters and digits joined by single hyphens, starting with a letter, 3 to 40 characters`);
-    } else findings.push(...readTopic(file, source, todos, holders));
+    try {
+      const source = entry.kind === "file" ? tree.file(file) : undefined;
+      if (entry.kind === "dir") findings.push(`${file}: a subdirectory; docs/rules holds topic documents only, each a regular file <slug>.md at its top level`);
+      else if (source === undefined) findings.push(`${file}: not a regular file; docs/rules holds topic documents only, each a regular file <slug>.md at its top level`);
+      else if (!entry.name.endsWith(".md") || !TOPIC_NAME.test(entry.name.slice(0, -3))) {
+        findings.push(`${file}: not the name of a topic document, <slug>.md: two or more words of lowercase letters and digits joined by single hyphens, starting with a letter, 3 to 40 characters`);
+      } else findings.push(...readTopic(file, source, todos, holders));
+    } catch (e) {
+      findings.push(located(file, e));
+    }
   }
   if (holders.length === 0) return findings;
   const reach = ciReach(tree);
   findings.push(...reach.findings);
   for (const { at, holder } of holders) {
-    const why = holderWhy(tree, reach, holder);
-    if (why !== undefined) findings.push(`${at}: ${why}`);
+    try {
+      const reason = holderWhy(tree, reach, holder);
+      if (reason !== undefined) findings.push(`${at}: ${reason}`);
+    } catch (e) {
+      findings.push(`${at}: ${why(e)}`);
+    }
   }
   return findings;
 }
