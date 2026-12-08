@@ -17,9 +17,15 @@
     },
     {
       "rule": "names-not-numbers",
-      "part": "section numbers: a section of spec/ cited by its number alone, such as core.md §5 item 14",
+      "part": "section numbers: a section of a document cited by its number alone, such as core.md §5 item 14 or AGENTS.md §2 item 5",
       "until": "cite-sections-by-heading",
-      "why": "documents, code and tests cite sections of spec/ by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
+      "why": "documents, code and tests cite the numbered sections of spec/, AGENTS.md and docs/design-review.md by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
+    },
+    {
+      "rule": "one-source-of-truth",
+      "part": "ledger keys: the 86 rows of docs/design-review.md define slugs that anchorSources does not declare yet, so slugs-resolve does not read them, and three of the keys are longer than a slug's 40 characters",
+      "until": "anchor-ledger-rows",
+      "why": "spec-graph 0.26.0 binds a link into a row that carries an explicit anchor to the whole file; the pull request that bumps spec-graph to 0.28.0 anchors and declares the rows and renames the three keys"
     }
   ],
   "externalIds": [
