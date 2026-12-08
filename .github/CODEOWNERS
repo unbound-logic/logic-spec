@@ -28,6 +28,10 @@
 # proof proves, which Lean's kernel checks against nothing in spec/. A Lean file holds statements
 # and proofs together, so the whole directory is listed.
 /formal/ @Dancraft3746
+# The scripts the formal check runs against the Lean executables: the test cases of `wfs`, and the
+# comparisons of `wfs` and `pieval` with the oracle and the kernel. What they accept is what the
+# check accepts.
+/test/formal/ @Dancraft3746
 
 # What `npm run verify` runs: its scripts and pinned tools, the TypeScript settings of its type
 # check, and the settings of spec-graph and spec-guard, whose strictness and claim rules decide
