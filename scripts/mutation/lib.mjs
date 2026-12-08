@@ -27,7 +27,7 @@ export const SHARD_MINUTES = 30;
 export const PIECE_LIMIT = 16;
 /** The files Stryker mutates, as stryker.config.json must list them. */
 export const MUTATE_PATTERNS = ["src/**/*.ts"];
-/** Stryker 10's mutator names, which a disable comment may name. */
+/** Stryker 10's mutator names, which a precise equivalence comment may name. */
 export const MUTATOR_NAMES = [
   "ArithmeticOperator",
   "ArrayDeclaration",
@@ -133,20 +133,20 @@ export function mutatedFiles(root) {
 }
 
 /**
- * Every comment directive in the mutated files that breaks the rule. A Stryker directive must read
- * `// Stryker disable next-line <Mutator>: <reason>`, name one mutator, and give a reason; a precise
- * equivalence comment must read as parseEquivalentComment says and stand above a line of code. One
- * message a directive.
+ * Every comment directive in the mutated files that breaks the rule. No Stryker directive may stand:
+ * a Stryker disable comment keeps its mutants from running, and dev-method's mutation-testing module
+ * allows one only for a mutant that cannot run, which src/ does not hold, so every equivalent mutant
+ * takes a precise equivalence comment, which must read as parseEquivalentComment says and stand
+ * above a line of code. One message a directive.
  */
 export function directiveProblems(root, files) {
-  const strict = new RegExp(`^\\s*// Stryker disable next-line (${MUTATOR_NAMES.join("|")}): \\S.*$`);
   const problems = [];
   for (const file of files) {
     const lines = fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/);
     lines.forEach((line, i) => {
       // A precise equivalence comment is checked below, whatever its reason says.
       if (EQUIVALENT_MENTION.test(line)) return;
-      if (/Stryker\s+(disable|restore)/i.test(line) && !strict.test(line)) problems.push(`${file}:${i + 1}: ${line.trim()}`);
+      if (/Stryker\s+(disable|restore)/i.test(line)) problems.push(`${file}:${i + 1}: a Stryker directive keeps its mutants from running: ${line.trim()}`);
     });
   }
   problems.push(...equivalentDirectives(root, files).problems);
@@ -157,8 +157,9 @@ export function directiveProblems(root, files) {
 
 // A Stryker disable comment ignores every mutant of its mutator on the line its comment leads, so it
 // cannot single out one equivalent mutant beside a killed one of the same mutator, it reaches only
-// a line that starts a node of its own, and the mutant it ignores never runs. A precise equivalence
-// comment, a record of dev-method's mutation-testing module, names one mutant and leaves it to run:
+// a line that starts a node of its own, and the mutant it ignores never runs, so the plan refuses it
+// (directiveProblems). A precise equivalence comment, a record of dev-method's mutation-testing
+// module, names one mutant and leaves it to run:
 //
 //   // mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>
 //
