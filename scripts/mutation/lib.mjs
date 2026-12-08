@@ -477,7 +477,7 @@ export function originalText(lines, m) {
 }
 
 /**
- * The mutants each precise equivalence comment names, among those no Stryker comment ignores:
+ * The mutants each precise equivalence comment names, among the listed mutants that are not Ignored:
  * `named` maps a mutant's key to its comment; `unmatched` lists the comments that name none;
  * `ambiguous` lists each comment that names mutants whose originals differ as tokens, which only a
  * `…` can do, as { directive, mutants }; `twice` lists each mutant that more than one comment

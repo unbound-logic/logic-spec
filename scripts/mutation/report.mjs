@@ -1,11 +1,11 @@
 // The report of a kernel mutation run (.github/workflows/mutation.yml). It merges the shards'
 // Stryker reports, checks that together they hold every mutant of the plan exactly once, each from
 // the shard the plan dealt it to, and prints the outcomes by file. A Timeout is counted apart and
-// never as caught. "Unexplained survivors" are the Survived and NoCoverage mutants: a mutant ignored
-// by a disable comment carries its reason and is counted as Ignored, and so is a mutant that a
-// precise equivalence comment names and that survives, which the shards ran as any other; such a
-// mutant that a test catches, or that times out, fails the report, since the comment's reason then
-// does not hold. A mutant Stryker reports Killed counts as killed when the stop verdict its test
+// never as caught. "Unexplained survivors" are the Survived and NoCoverage mutants: a mutant that a
+// precise equivalence comment names and that survives, which the shards ran as any other, carries
+// its reason and is counted as Ignored; such a mutant that a test catches, or that times out, fails
+// the report, since the comment's reason then does not hold. The plan fails on a mutant a Stryker
+// comment ignores. A mutant Stryker reports Killed counts as killed when the stop verdict its test
 // command printed (scripts/mutation/run-tests.mjs) says a failure that counts as evidence stopped
 // it, or that its test file's process exhausted its capped heap, which no runner's speed brings
 // about; those heap kills are listed apart for review. A kill on a time bound, or on a failure that
@@ -51,10 +51,10 @@
 // alone says what it holds; before it, the log names each problem, up to 20, and each unconfirmed
 // kill, up to 50, with the reason, so that a run that does not stand says why without its
 // artifact, and each kill by an exhausted heap, up to 50, which counts on resource evidence and
-// is listed for review. Its baseline of known survivors is the comments in src/: a mutant a
-// disable comment ignores, or that a precise equivalence comment names and that survives, is
-// known, so every unexplained survivor is new; a comment that a test refutes, or whose mutant
-// times out, is listed under `refuted` and is also a problem of the run. Its keys:
+// is listed for review. Its baseline of known survivors is the precise equivalence comments in
+// src/: a mutant one names that survives is known, and the plan refuses every mutant a Stryker
+// comment ignores, so every unexplained survivor is new; a comment that a test refutes, or whose
+// mutant times out, is listed under `refuted` and is also a problem of the run. Its keys:
 //   format       2, the version of this shape
 //   gate         whether the run was the gate of a pull request (--gate)
 //   scope, base, commit   the plan's scope, base and commit; null when the plan did not succeed
@@ -243,7 +243,7 @@ for (let k = 0; k < plan.shards; k += 1) {
     for (const raw of entry.mutants) {
       const m = fromReport(name, raw);
       if (m.status === "Ignored") {
-        // A mutant a disable comment ignores is ignored in every shard whose ranges hold it.
+        // A mutant a Stryker comment ignores, which the plan refuses, is Ignored in each shard holding it.
         if (m.reason !== SHARD_IGNORE_REASON && !ignoredRaw.has(mutantKey(m))) ignoredRaw.set(mutantKey(m), { ...raw, id: `${k}-${raw.id}` });
         continue;
       }
@@ -259,8 +259,8 @@ for (const p of countProblems(where(plan.mutants), where(results))) problems.pus
 
 // Each shard's rerun: the report recomputes its selection from the plan and the shard's own report,
 // and checks that the rerun's report holds exactly the selected mutants and the extras placed with
-// them; the rerun's ignorer leaves every other mutant of its locations Ignored, as a disable
-// comment does, and the report skips those. It also checks that the rerun's own dry-run record
+// them; the rerun's ignorer leaves every other mutant of its locations Ignored, as a Stryker
+// comment would, and the report skips those. It also checks that the rerun's own dry-run record
 // names the plan's rerun scale and the configured timeout factor, the room a second stop on time
 // rests on (lib.mjs, rerunRoomProblem), whatever the workflow handed the rerun.
 let configuredFactor = null;
@@ -410,9 +410,9 @@ lines.push(
   ...files.map((f) => row(f, [...outcomes, ...ignored].filter((m) => m.file === f))),
   row("**All**", [...outcomes, ...ignored]),
   "",
-  "The columns count each mutant's outcome after its shard's rerun. Stryker score counts as Stryker does, every mutant counted Killed or Unconfirmed and every Timeout as caught, but after the rerun, so a kill that survived its rerun counts against it. Killed only counts only Killed: the mutants whose test command stopped on a failure that counts as evidence, its `assertion` stop verdict, or on an exhausted heap, its `heap` verdict, in the first pass or the rerun, and those that stopped on a time bound in both. Unconfirmed counts the other kills, which the rerun did not confirm, and which fail the run; like a Timeout, a mutant whose tests ran past the timeout, such a mutant is not shown to be caught. Unexplained is Survived plus NoCoverage, a mutant that survived its rerun included. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, ignored by a disable comment that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
+  "The columns count each mutant's outcome after its shard's rerun. Stryker score counts as Stryker does, every mutant counted Killed or Unconfirmed and every Timeout as caught, but after the rerun, so a kill that survived its rerun counts against it. Killed only counts only Killed: the mutants whose test command stopped on a failure that counts as evidence, its `assertion` stop verdict, or on an exhausted heap, its `heap` verdict, in the first pass or the rerun, and those that stopped on a time bound in both. Unconfirmed counts the other kills, which the rerun did not confirm, and which fail the run; like a Timeout, a mutant whose tests ran past the timeout, such a mutant is not shown to be caught. Unexplained is Survived plus NoCoverage, a mutant that survived its rerun included. Each unexplained survivor and each Timeout is to be killed by a test or, where no test can tell it from the original, recorded by a precise equivalence comment (`// mutation-equivalent next-line`) that gives its reason. Errors are CompileError, RuntimeError and mutants left without an outcome.",
   "",
-  `Ignored counts the mutants a Stryker disable comment ignores and the ${equivalentCount} mutant(s) that a precise equivalence comment (\`// mutation-equivalent next-line\`) names and that survived. Stryker itself runs the latter and reports them as Survived, so its own score counts them against the tests; this table counts them as Ignored, with the comment's reason, and neither score here counts them. The run fails when a test catches one of them, its rerun confirms a stop on time, or one times out, since the comment's reason then does not hold. One that is Unconfirmed is neither: it is listed with its comment, not counted as Ignored.`,
+  `Ignored counts the ${equivalentCount} mutant(s) that a precise equivalence comment names and that survived; the plan refuses every mutant a Stryker comment ignores. Stryker itself runs these and reports them as Survived, so its own score counts them against the tests; this table counts them as Ignored, with the comment's reason, and neither score here counts them. The run fails when a test catches one of them, its rerun confirms a stop on time, or one times out, since the comment's reason then does not hold. One that is Unconfirmed is neither: it is listed with its comment, not counted as Ignored.`,
   "",
 );
 // Every mutant Stryker reports Killed in the first pass, by its stop verdict and shard.
@@ -607,8 +607,9 @@ stops = {
   margins: marginRows,
 };
 
-// The shards' reports as one, which Stryker's report viewer reads. A mutant a disable comment
-// ignores that no shard's ranges held, and so no shard reported, comes from the plan.
+// The shards' reports as one, which Stryker's report viewer reads. A mutant a Stryker comment
+// ignores that no shard's ranges held, and so no shard reported, comes from the plan, which
+// refuses one.
 const merged = { schemaVersion: "1.0", thresholds: { high: 80, low: 60 }, files: {} };
 const fromPlan = (m, n) => ({
   id: `plan-${n}`,

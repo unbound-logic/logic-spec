@@ -20,9 +20,10 @@ name: mutation
 #
 # Before a v* tag, a diff run since the previous tag and a full run on the commit to be tagged must
 # each leave no unexplained survivor (Survived or NoCoverage) and no Timeout: each is killed by a
-# test or, where no test can tell it from the original, ignored by a
-# `// Stryker disable next-line <Mutator>: <reason>` comment. A Timeout is never counted as caught;
-# a test that runs too long fails instead (scripts/mutation/run-tests.mjs).
+# test or, where no test can tell it from the original, recorded by a
+# ``// mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>`` comment,
+# whose mutant still runs; the plan refuses every Stryker disable comment. A Timeout is never
+# counted as caught; a test that runs too long fails instead (scripts/mutation/run-tests.mjs).
 #
 # A mutant Stryker reports Killed counts as caught at once only when its test command stopped on a
 # failure that counts as evidence, or on its heap, which run-tests caps for every test file
