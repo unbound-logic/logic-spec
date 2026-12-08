@@ -3,8 +3,9 @@
 // time the tests take without a mutant as a shard runs them, deals the mutants to the shards in
 // pieces that keep each shard's count near the mean, and checks, by instrumenting each shard's
 // share as the shard will, that every mutant of the scope lies in exactly one shard. It fails on a
-// comment that reads as neither a Stryker disable comment nor a precise equivalence comment, and on
-// a precise equivalence comment that names no mutant (scripts/mutation/lib.mjs). Rules:
+// comment that reads as neither a Stryker disable comment nor a precise equivalence comment, on a
+// precise equivalence comment that names no mutant or whose "…" names mutants with different
+// originals, and on a mutant that two such comments name (scripts/mutation/lib.mjs). Rules:
 // `mutation-triage-and-sharding` in docs/design-review.md.
 //
 //   node scripts/mutation/plan.mjs --scope full|diff|list [--base REF] [--mutate PATTERNS]
@@ -115,13 +116,21 @@ const active = all.filter((m) => m.status !== "Ignored");
 const ignored = all.filter((m) => m.status === "Ignored");
 
 // The mutants each precise equivalence comment names, over the whole of src/, whatever the scope:
-// a comment that names none is stale, and fails the plan. The shards run the mutants named; the
-// report counts them as Ignored.
+// a comment that names none is stale, one whose "…" names mutants with different originals stands
+// for more than one run of tokens, and a mutant that two comments name has two reasons; each fails
+// the plan. The shards run the mutants named; the report counts them as Ignored.
 const { directives } = equivalentDirectives(root, files);
-const { named, unmatched } = matchEquivalent(root, all, directives);
-if (unmatched.length > 0) {
-  for (const d of unmatched) console.error(`${d.file}:${d.line}: names no mutant: ${d.mutator} \`${d.original}\` -> \`${d.replacement}\` on line ${d.target}`);
-  fail(`${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores`);
+const { named, unmatched, ambiguous, twice } = matchEquivalent(root, all, directives);
+const at = (d) => `${d.file}:${d.line}`;
+for (const d of unmatched) console.error(`${at(d)}: names no mutant: ${d.mutator} \`${d.original}\` -> \`${d.replacement}\` on line ${d.target}`);
+for (const { directive: d, mutants } of ambiguous) {
+  console.error(`${at(d)}: names ${mutants.length} mutants whose originals differ, so its "…" stands for more than one run of tokens: ${mutants.map((m) => mutantKey(m)).join("; ")}`);
+}
+for (const { mutant, directives: ds } of twice) console.error(`${mutantKey(mutant)}: named by ${ds.length} comments: ${ds.map(at).join(", ")}`);
+if (unmatched.length + ambiguous.length + twice.length > 0) {
+  fail(
+    `${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores, ${ambiguous.length} name mutants whose originals differ, and ${twice.length} mutant(s) are named by more than one comment`,
+  );
 }
 
 // The run's scope.

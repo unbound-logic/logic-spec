@@ -1,6 +1,7 @@
 // Tests of the precise equivalence comments of the mutation pipeline (scripts/mutation/lib.mjs):
-// how a comment is read, which line of code it names, which mutants it names, and how it stands
-// beside Stryker's own disable comments in the plan's check.
+// how a comment is read, which line of code it names, which mutants it names by TypeScript's
+// tokens, how a "…" shortens its original, and how it stands beside Stryker's own disable comments
+// in the plan's check.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,11 +10,14 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   codeSpan,
+  codeTokens,
   directiveProblems,
   equivalentDirectives,
   matchEquivalent,
+  mutantKey,
   originalText,
   parseEquivalentComment,
+  tokensMatch,
 } from "./lib.mjs";
 
 /** A root with `src/a.ts` holding `lines`. */
@@ -124,4 +128,140 @@ test("a comment names the mutants of its mutator, original and replacement on it
 test("the original of a mutant that spans lines joins them", () => {
   const lines = ["  return bounds", "    .map((h) => h.id)", "    .sort();"];
   assert.equal(originalText(lines, { sl: 1, sc: 9, el: 3, ec: 11 }), "bounds\n    .map((h) => h.id)\n    .sort()");
+});
+
+/** The texts of the tokens `text` reads as. */
+const texts = (text, options) => codeTokens(text, options).tokens.map((t) => t.text);
+/** Whether `text` reads as the comment's original `pattern`, "…" included. */
+const reads = (pattern, text) => tokensMatch(codeTokens(pattern, { ellipsis: true }).tokens, codeTokens(text).tokens);
+
+test("code reads as TypeScript's tokens: whitespace between them and comments drop out, and a literal keeps its own", () => {
+  assert.ok(reads("a===b", "a  ===\n  b"));
+  assert.ok(reads("f(x)", "f( // a reason\n  x /* a note */)"));
+  assert.ok(!reads('"a b"', '"a  b"'));
+  assert.ok(!reads("'a'", '"a"'));
+  // A string that holds "//" stays a string.
+  assert.deepEqual(texts('g("http://x") // a comment'), ["g", "(", '"http://x"', ")"]);
+  // ">" reads with a ">" or "=" right after it, as the parser reads it, so ">>" and "> >" differ.
+  assert.ok(!reads("a > > b", "a >> b"));
+  assert.ok(reads("x >= 1", "x>=1"));
+});
+
+test("a template's substitutions and a regular expression read as TypeScript's parser reads them", () => {
+  assert.deepEqual(texts("`a ${ {b: 1}.b } c ${d}`"), ["`a ${", "{", "b", ":", "1", "}", ".", "b", "} c ${", "d", "}`"]);
+  assert.deepEqual(texts('const r = /[\\s"()]/g;'), ["const", "r", "=", '/[\\s"()]/g', ";"]);
+  assert.deepEqual(texts("a / b / c"), ["a", "/", "b", "/", "c"]);
+  assert.ok(!reads("x = /a b/", "x = /a  b/"));
+});
+
+test('text the scanner cannot read is a problem, and "…" is a token only where asked for, outside a literal', () => {
+  assert.match(codeTokens('"open').problem, /Unterminated string literal/);
+  assert.match(codeTokens("/* open").problem, /at the end$/);
+  assert.match(codeTokens("a … b").problem, /Invalid character/);
+  assert.deepEqual(codeTokens("a … b", { ellipsis: true }).tokens.map((t) => t.kind === "ellipsis"), [false, true, false]);
+  assert.deepEqual(texts('"…"', { ellipsis: true }), ['"…"']);
+});
+
+test('a "…" in the original stands for a balanced run of tokens, the empty run included', () => {
+  assert.ok(reads("{…}", "{ if (a) { b(); } return `x${c}y`; }"));
+  assert.ok(reads("f(…)", "f()"));
+  assert.ok(reads("f(…, z)", "f(g(x, [y]), z)"));
+  assert.ok(reads("`a${…}b`", "`a${x + y}b`"));
+  assert.ok(reads('case "ref": throw new Error(…);', 'case "ref":\n  // a reason\n  throw new Error(`no ${x}`);'));
+  // A run closes nothing it did not open.
+  assert.ok(!reads("f(…)", "f(a))"));
+  assert.ok(!reads("{…}", "{ a; } b; }"));
+  assert.ok(!reads("{…}", "{ a; } { b; }"));
+});
+
+test('a "…" shortens only the original, never stands alone or beside another, and each span reads as TypeScript', () => {
+  const problem = (line) => parseEquivalentComment(line).problem;
+  assert.match(problem("// mutation-equivalent next-line BlockStatement `{…}` -> `{…}`: r."), /may shorten only the original/);
+  assert.match(problem("// mutation-equivalent next-line BlockStatement `…` -> `{}`: r."), /alone, which shortens nothing/);
+  assert.match(problem("// mutation-equivalent next-line CallExpression `f(……)` -> `f()`: r."), /side by side/);
+  assert.match(problem('// mutation-equivalent next-line StringLiteral `"open` -> `""`: r.'), /the original does not read as TypeScript: Unterminated string literal/);
+  assert.match(problem("// mutation-equivalent next-line StringLiteral `a` -> `/* only a comment */`: r."), /replacement is empty/);
+  assert.equal(problem("// mutation-equivalent next-line CallExpression `f(…, …)` -> `f()`: r."), undefined);
+  assert.equal(problem("// mutation-equivalent next-line BlockStatement `{ f(…); }` -> `{}`: r."), undefined);
+});
+
+test("a comment names a mutant that spans lines by its tokens, with the comments inside it and in its replacement dropped", () => {
+  const root = rootWith([
+    "function f(kind) {",
+    "  switch (kind) {",
+    '    // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: a kind no case matches does the same.',
+    '    // mutation-equivalent next-line ConditionalExpression `case "ref": break;` -> `case "ref":`: this is the last case.',
+    '    case "ref":',
+    "      break;",
+    "  }",
+    "  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: this branch is never taken.",
+    '  if (kind === "x") {',
+    "    // a comment inside",
+    '    throw new Error("x");',
+    "  }",
+    "}",
+  ]);
+  const { directives, problems } = equivalentDirectives(root, ["src/a.ts"]);
+  assert.deepEqual(problems, []);
+  const lines = fs.readFileSync(path.join(root, "src/a.ts"), "utf8").split(/\r?\n/);
+  const mutant = (sl, sc, el, ec, mutator, replacement) => ({ file: "src/a.ts", sl, sc, el, ec, mutator, replacement, status: "Pending" });
+  // Stryker prints an emptied case with the comments above it, the comment that names it among them.
+  const emptied = mutant(5, 4, 6, 12, "ConditionalExpression", `${lines[2].trim()}\n${lines[3].trim()}\ncase "ref":`);
+  const literal = mutant(5, 9, 5, 14, "StringLiteral", '""');
+  const block = mutant(9, 20, 12, 3, "BlockStatement", "{}");
+  assert.equal(originalText(lines, emptied), 'case "ref":\n      break;');
+  assert.equal(originalText(lines, block), '{\n    // a comment inside\n    throw new Error("x");\n  }');
+  const { named, unmatched, ambiguous, twice } = matchEquivalent(root, [emptied, literal, block], directives);
+  assert.deepEqual([...named.values()].map((d) => d.line).sort((a, b) => a - b), [3, 4, 8]);
+  assert.deepEqual([unmatched.length, ambiguous.length, twice.length], [0, 0, 0]);
+});
+
+test('a comment whose "…" names mutants with different originals is ambiguous, and a mutant two comments name is named twice', () => {
+  const root = rootWith([
+    "// mutation-equivalent next-line BlockStatement `{…}` -> `{}`: too short to tell the two blocks apart.",
+    "if (a) { b(); } else { c(); }",
+    '// mutation-equivalent next-line StringLiteral `"x"` -> `""`: one reason.',
+    '// mutation-equivalent next-line StringLiteral `"x"` -> `""`: another reason.',
+    'f("x", "x");',
+    '// mutation-equivalent next-line StringLiteral `"y"` -> `""`: one reason for two equal literals.',
+    'g("y", "y");',
+  ]);
+  const { directives } = equivalentDirectives(root, ["src/a.ts"]);
+  const mutant = (sl, sc, el, ec, mutator, replacement) => ({ file: "src/a.ts", sl, sc, el, ec, mutator, replacement, status: "Pending" });
+  const mutants = [
+    mutant(2, 7, 2, 15, "BlockStatement", "{}"),
+    mutant(2, 21, 2, 29, "BlockStatement", "{}"),
+    mutant(5, 2, 5, 5, "StringLiteral", '""'),
+    mutant(5, 7, 5, 10, "StringLiteral", '""'),
+    mutant(7, 2, 7, 5, "StringLiteral", '""'),
+    mutant(7, 7, 7, 10, "StringLiteral", '""'),
+  ];
+  const { named, unmatched, ambiguous, twice } = matchEquivalent(root, mutants, directives);
+  assert.deepEqual(ambiguous.map((a) => [a.directive.line, a.mutants.map((m) => m.sc)]), [[1, [7, 21]]]);
+  assert.deepEqual(twice.map((t) => [t.mutant.sl, t.mutant.sc, t.directives.map((d) => d.line)]), [
+    [5, 2, [3, 4]],
+    [5, 7, [3, 4]],
+  ]);
+  // One comment may name two mutants that its text cannot tell apart.
+  assert.deepEqual(mutants.slice(4).map((m) => named.get(mutantKey(m))?.line), [6, 6]);
+  assert.equal(unmatched.length, 0);
+});
+
+test("a comment that quotes another comment in its original names nothing, since a comment is no token; its code alone names the mutant", () => {
+  const root = rootWith([
+    '// mutation-equivalent next-line BlockStatement `` { throw new Error( // mutation-equivalent next-line StringLiteral `"x"` -> `""`: r. "x" ); } `` -> `{}`: quotes a comment.',
+    "// mutation-equivalent next-line BlockStatement `{…}` -> `{}`: quotes the code alone.",
+    "if (a) {",
+    "  throw new Error(",
+    '    // mutation-equivalent next-line StringLiteral `"x"` -> `""`: r.',
+    '    "x"',
+    "  );",
+    "}",
+  ]);
+  const { directives, problems } = equivalentDirectives(root, ["src/a.ts"]);
+  assert.deepEqual(problems, []);
+  const mutant = (sl, sc, el, ec, mutator, replacement) => ({ file: "src/a.ts", sl, sc, el, ec, mutator, replacement, status: "Pending" });
+  const { named, unmatched } = matchEquivalent(root, [mutant(3, 7, 8, 1, "BlockStatement", "{}"), mutant(6, 4, 6, 7, "StringLiteral", '""')], directives);
+  assert.deepEqual([...named.values()].map((d) => d.line), [2, 5]);
+  assert.deepEqual(unmatched.map((d) => d.line), [1]);
 });
