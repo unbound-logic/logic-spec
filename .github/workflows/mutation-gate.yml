@@ -28,6 +28,7 @@ concurrency:
   group: mutation-gate-${{ github.ref }}
   cancel-in-progress: true
 
+# Every run step starts with `ulimit -c 0`, so no process it starts writes a core dump (mutation.yml says why).
 jobs:
   mutation:
     uses: ./.github/workflows/mutation.yml
@@ -51,6 +52,7 @@ jobs:
           RESULT: ${{ needs.mutation.result }}
         # Only a result it has matched is printed.
         run: |
+          ulimit -c 0
           case "$RESULT" in
             success) echo "The mutation gate passes." >> "$GITHUB_STEP_SUMMARY" ;;
             failure|cancelled|skipped) echo "::error::the mutation run's result is $RESULT: its report job's summary says why"; exit 1 ;;
