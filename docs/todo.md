@@ -45,9 +45,19 @@ A section's number moves when a section is added above it, and a citation such a
 
 **Check that every slug cited outside Markdown names a reading, a reproduction, a tension or a ledger row.**
 
-**Next:** when dev-method 1.8.0 is released
+**Next:** 2027-01-04
 
-Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the anchor sources that dev-method 1.8.0 plans: a project declares the headings of a level, or the rows of a table by their first column with an explicit anchor before the slug, as the anchors that define slugs, which is the shape of the ledger's rows and of the register headings. The check's design is reviewed before it is written.
+Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method 1.8.0, which logic-spec follows, reads the slugs a project declares as anchor sources in one namespace with its own, and its `[[slug]]` form can cite them: `dev-method.json` declares the oracle's readings, the audit reproductions and the rows of the table of open tensions, and the ledger's rows join them with [`anchor-ledger-rows`](#anchor-ledger-rows). The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no anchor; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the declared anchor sources, reading the anchors as the method reads them rather than a second list. Its design is reviewed before any of it is written, the choice between `[[slug]]` citations that the method checks and a check of logic-spec's own that reads the bare slugs among them.
+
+## anchor-ledger-rows
+
+**Give each row of the design review ledger an explicit anchor, and declare the ledger's tables as an anchor source.**
+
+**Next:** when spec-graph binds a link to a register row's explicit anchor to that row
+
+GitHub and Forgejo render no anchor for a table row, so a link to a row of the [design review ledger](design-review.md), such as [`governance-pr-flow`](design-review.md#governance-pr-flow), reaches nothing there, though spec-graph binds it to its row; at `ffb2d94`, 292 Markdown links reach a row. dev-method 1.8.0 reads a declared table's rows as anchors when each first cell is an explicit anchor and its slug, `<a id="governance-pr-flow"></a>` followed by `` `governance-pr-flow` ``. The work: the 86 rows of the ledger's ten tables take that form, and `dev-method.json` declares the anchor source `{ "files": ["docs/design-review.md"], "firstColumn": "Key", … }`. Three keys are longer than the 40 characters a slug may have, and are renamed first, in every file that cites them, `src/engine.ts` included; their names are decided then. Proposed are `layer4-conjunction-disjunction-and-covers` → `layer4-conjunction-disjunction-covers`, `audit-refinement-universal-foreign-handles` → `audit-refine-universal-foreign-handles` and `audit-query-undeclared-boundary-divergence` → `audit-query-undeclared-divergence`.
+
+It waits for spec-graph. Version 0.26.0, like 0.27.0, binds a link `design-review.md#S` to the whole file once the file holds `<a id="S">`, before it looks at the register's rows, and names the row by its whole cell, tag included. At `ffb2d94` that moves all 226 relations that enter a row to the file, 8 of them `depends-on`, `assumes` or `delegates-to`, so `ghost-handover` and `stale-premise` would judge the file instead of the row; every check still passes. The change is done when `spec-graph diff` between the graphs before and after it shows no document and no relation changed.
 
 ## bound-the-rerun-time
 
