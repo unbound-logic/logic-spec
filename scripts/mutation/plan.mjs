@@ -3,9 +3,10 @@
 // time the tests take without a mutant as a shard runs them, deals the mutants to the shards in
 // pieces that keep each shard's count near the mean, and checks, by instrumenting each shard's
 // share as the shard will, that every mutant of the scope lies in exactly one shard. It fails on a
-// Stryker disable or restore comment, on a precise equivalence comment that does not read as one,
-// names no mutant, or whose "…" names mutants with different
-// originals, and on a mutant that two such comments name (scripts/mutation/lib.mjs). Rules:
+// Stryker disable or restore comment, on any mutant a Stryker directive ignores, on a precise
+// equivalence comment that does not read as one, names no mutant, or whose "…" names mutants with
+// different originals, on a mutant whose text such a comment cannot be judged against, and on a
+// mutant that two such comments name (scripts/mutation/lib.mjs). Rules:
 // `mutation-triage-and-sharding` in docs/design-review.md.
 //
 //   node scripts/mutation/plan.mjs --scope full|diff|list [--base REF] [--mutate PATTERNS]
@@ -41,6 +42,7 @@ import {
   dealPieces,
   directiveProblems,
   equivalentDirectives,
+  ignoredProblems,
   inDiff,
   instrument,
   matchEquivalent,
@@ -110,26 +112,35 @@ if (badDirectives.length > 0) {
   );
 }
 
-// Every mutant, as `stryker run` lists it over the whole of src/.
+// Every mutant, as `stryker run` lists it over the whole of src/, with no ignorer, so a mutant is
+// Ignored here only by a Stryker directive, as Stryker's own parser reads one. The line check above
+// refuses every comment that reads as one; this refuses one in any form it cannot see.
 const all = await instrument(root, config, new Map(files.map((f) => [f, true])));
 const active = all.filter((m) => m.status !== "Ignored");
 const ignored = all.filter((m) => m.status === "Ignored");
+const ignoredByDirectives = ignoredProblems(all);
+if (ignoredByDirectives.length > 0) {
+  for (const p of ignoredByDirectives) console.error(p);
+  fail(`${ignoredByDirectives.length} mutant(s) are ignored by a Stryker directive, which keeps them from running`);
+}
 
 // The mutants each precise equivalence comment names, over the whole of src/, whatever the scope:
 // a comment that names none is stale, one whose "…" names mutants with different originals stands
-// for more than one run of tokens, and a mutant that two comments name has two reasons; each fails
-// the plan. The shards run the mutants named; the report counts them as Ignored.
+// for more than one run of tokens, one aimed at a mutant whose text cannot be read cannot be
+// judged, and a mutant that two comments name has two reasons; each fails the plan. The shards run
+// the mutants named; the report counts them as Ignored.
 const { directives } = equivalentDirectives(root, files);
-const { named, unmatched, ambiguous, twice } = matchEquivalent(root, all, directives);
+const { named, unmatched, ambiguous, twice, unreadable } = matchEquivalent(root, all, directives);
 const at = (d) => `${d.file}:${d.line}`;
 for (const d of unmatched) console.error(`${at(d)}: names no mutant: ${d.mutator} \`${d.original}\` -> \`${d.replacement}\` on line ${d.target}`);
 for (const { directive: d, mutants } of ambiguous) {
   console.error(`${at(d)}: names ${mutants.length} mutants whose originals differ, so its "…" stands for more than one run of tokens: ${mutants.map((m) => mutantKey(m)).join("; ")}`);
 }
 for (const { mutant, directives: ds } of twice) console.error(`${mutantKey(mutant)}: named by ${ds.length} comments: ${ds.map(at).join(", ")}`);
-if (unmatched.length + ambiguous.length + twice.length > 0) {
+for (const { directive: d, mutant, problem } of unreadable) console.error(`${at(d)}: cannot be judged against ${mutantKey(mutant)}: ${problem}`);
+if (unmatched.length + ambiguous.length + twice.length + unreadable.length > 0) {
   fail(
-    `${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores, ${ambiguous.length} name mutants whose originals differ, and ${twice.length} mutant(s) are named by more than one comment`,
+    `${unmatched.length} precise equivalence comment(s) name no mutant that no Stryker comment ignores, ${ambiguous.length} name mutants whose originals differ, ${unreadable.length} point at a mutant whose text cannot be read, and ${twice.length} mutant(s) are named by more than one comment`,
   );
 }
 

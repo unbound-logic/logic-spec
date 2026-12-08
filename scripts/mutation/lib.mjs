@@ -2,7 +2,8 @@
 // Stryker mutant across a listing and a report, the listing itself, the plan's shards, the ignorer
 // that keeps each shard to its share, and the verdict that says why the test command stopped at a
 // test file. The report needs none of Stryker's packages, so this module imports them only when a
-// listing is asked for, and TypeScript only when a precise equivalence comment is read. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+// listing is asked for, and TypeScript only when a precise equivalence comment is read. Rules:
+// `mutation-triage-and-sharding` in docs/design-review.md.
 
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -137,7 +138,9 @@ export function mutatedFiles(root) {
  * a Stryker disable comment keeps its mutants from running, and dev-method's mutation-testing module
  * allows one only for a mutant that cannot run, which src/ does not hold, so every equivalent mutant
  * takes a precise equivalence comment, which must read as parseEquivalentComment says and stand
- * above a line of code. One message a directive.
+ * above a line of code. One message a directive. This line check is the second guard: the plan's
+ * listing refuses every mutant a Stryker directive ignores, in whatever form Stryker reads it
+ * (ignoredProblems), and this also refuses a directive that ignores no mutant yet.
  */
 export function directiveProblems(root, files) {
   const problems = [];
@@ -158,25 +161,28 @@ export function directiveProblems(root, files) {
 // A Stryker disable comment ignores every mutant of its mutator on the line its comment leads, so it
 // cannot single out one equivalent mutant beside a killed one of the same mutator, it reaches only
 // a line that starts a node of its own, and the mutant it ignores never runs, so the plan refuses it
-// (directiveProblems). A precise equivalence comment, a record of dev-method's mutation-testing
-// module, names one mutant and leaves it to run:
+// (directiveProblems, ignoredProblems). A precise equivalence comment, a record of dev-method's
+// mutation-testing module, names one mutant and leaves it to run:
 //
 //   // mutation-equivalent next-line <Mutator> `<original>` -> `<replacement>`: <reason>
 //
 // It names the mutants of <Mutator> that start on the first line of code below it (the next line
 // that is neither blank nor a // comment, so such comments stack), whose source text reads as
-// <original> and whose replacement reads as <replacement>. Both sides are read as TypeScript's
-// scanner reads them, as tokens with comments and whitespace dropped (codeTokens): a string that
-// holds `//` stays a string, a comment inside the mutant's lines is not quoted, and neither are the
-// comments Stryker prints into the replacement of an emptied `case`, the comment itself among them.
-// A mutant that spans lines takes a comment above the line it starts on, as any other, and its
-// <original> may shorten a balanced run of tokens as `…` (tokensMatch), as `{…}` for a block; the
-// replacement is given in full. The plan fails on a comment that does not read so, on one that
-// names no mutant, on one whose `…` names mutants with different originals, so that it stands for
-// more than one run of tokens, and on a mutant that two comments name. The shards run the mutants
-// a comment names; the report counts each as Ignored with the reason "mutation-equivalent:
-// <reason>", and fails when one of them is Killed or times out, since the comment's reason then
-// does not hold.
+// <original> and whose replacement reads as <replacement>, compared as tokens with whitespace and
+// comments dropped. The mutant's source text is read as TypeScript's parser reads its whole file
+// (parsedTokens), so a string that holds `//` stays a string, a `/` divides or starts a regular
+// expression as the parser decides, and a comment inside the mutant's lines is not quoted. The
+// comment's spans and Stryker's printed replacement are fragments, read by TypeScript's scanner
+// (codeTokens): a span may hold no comment, and the comments Stryker prints into the replacement
+// of an emptied `case`, the comment itself among them, are not quoted. A mutant that spans lines
+// takes a comment above the line it starts on, as any other, and its <original> may shorten a
+// balanced run of tokens as `…` (tokensMatch), as `{…}` for a block; the replacement is given in
+// full. The plan fails on a comment that does not read so, on one that names no mutant, on one
+// whose `…` names mutants with different originals, so that it stands for more than one run of
+// tokens, on a mutant it points at whose text cannot be read, and on a mutant that two comments
+// name. The shards run the mutants a comment names; the report counts each as Ignored with the
+// reason "mutation-equivalent: <reason>", and fails when one of them is Killed or times out, since
+// the comment's reason then does not hold.
 //
 // <original> and <replacement> are code spans, as in Markdown: a run of N backticks opens one and
 // the next run of exactly N backticks closes it, so a span holds a shorter run of backticks; when
@@ -201,8 +207,14 @@ function ts() {
 }
 
 let expressionEnds;
-/** The kinds of token after which a `/` divides, as an expression ends with them; after any other it starts a regular expression. */
-function endsExpression(kind) {
+/**
+ * Whether a token of `kind` ends an expression, so that a `/` after it divides, where after any
+ * other it starts a regular expression; `before` says whether the token before it ended one. A `!`
+ * after an expression's end is TypeScript's non-null `!`, which ends it again; a contextual keyword,
+ * such as `type`, `of` or `undefined`, is a name as often as not; and a `…` stands for a run that
+ * ends one.
+ */
+function endsExpression(kind, before) {
   const K = ts().SyntaxKind;
   expressionEnds ??= new Set([
     K.Identifier,
@@ -224,55 +236,117 @@ function endsExpression(kind) {
     K.PlusPlusToken,
     K.MinusMinusToken,
   ]);
+  if (kind === "ellipsis") return true;
+  if (kind === K.ExclamationToken) return before;
+  if (kind >= K.FirstContextualKeyword && kind <= K.LastContextualKeyword && kind !== K.AwaitKeyword) return true;
   return expressionEnds.has(kind);
 }
 
 /**
- * The tokens of `text` as TypeScript's scanner reads them, comments and whitespace dropped:
- * { tokens }, each { kind, text } with its exact text, so whitespace inside a literal counts, or
- * { problem } where the scanner reports an error, such as an unterminated string. Where the scanner
- * leaves a token to its parser, this reads it as the parser would: a `}` that closes a template's
- * substitution as the template's middle or tail, a `/` or `/=` where an expression may start as a
- * regular expression, and a `>` together with a `>` or `=` right after it. With `ellipsis`, each
- * `…` outside a literal is the token { kind: "ellipsis" }.
+ * The tokens of a fragment of code, `text`, as TypeScript's scanner reads them, whitespace dropped:
+ * { tokens, comments }, each token { kind, text } with its exact text, so whitespace inside a
+ * literal counts, and `comments` the number of comments dropped; or { problem } where the scanner
+ * reports an error, such as an unterminated string. A fragment has no parser around it, so where
+ * the scanner leaves a token to the parser this decides as the parser mostly would: a `}` that
+ * closes a template's substitution is the template's middle or tail, and a `/` or `/=` starts a
+ * regular expression unless the token before it ends an expression (endsExpression). A `>` stays a
+ * token of its own, as the scanner gives it, so `>>` and `>=` read as `>` `>` and `>` `=`;
+ * parsedTokens splits them so. With `ellipsis`, each `…` outside a literal is the token
+ * { kind: "ellipsis" }. This reads a comment's own spans and Stryker's printed replacements; a
+ * mutant's original is read from its parsed file instead (parsedTokens), where every such choice
+ * is the parser's own.
  */
 export function codeTokens(text, { ellipsis = false } = {}) {
   const { createScanner, ScriptTarget, LanguageVariant, SyntaxKind: K } = ts();
   let error;
-  const scanner = createScanner(ScriptTarget.Latest, true, LanguageVariant.Standard, String(text), (message) => {
+  const scanner = createScanner(ScriptTarget.Latest, false, LanguageVariant.Standard, String(text), (message) => {
     error ??= message.message;
   });
   const tokens = [];
+  let comments = 0;
   // The brace depth at which each open template substitution started.
   const templates = [];
   let depth = 0;
+  let ends = false;
   for (;;) {
     error = undefined;
     let kind = scanner.scan();
     const problem = (at) => ({ problem: `${String(error).replace(/\.$/, "")} at ${at}` });
-    if (kind === K.EndOfFileToken) return error === undefined ? { tokens } : problem("the end");
+    if (kind === K.EndOfFileToken) return error === undefined ? { tokens, comments } : problem("the end");
+    if (error === undefined && (kind === K.WhitespaceTrivia || kind === K.NewLineTrivia)) continue;
+    if (error === undefined && (kind === K.SingleLineCommentTrivia || kind === K.MultiLineCommentTrivia || kind === K.ShebangTrivia || kind === K.ConflictMarkerTrivia)) {
+      comments += 1;
+      continue;
+    }
     if (kind === K.CloseBraceToken && templates.at(-1) === depth) {
       kind = scanner.reScanTemplateToken(false);
       if (kind === K.TemplateTail) templates.pop();
     } else if (kind === K.OpenBraceToken) depth += 1;
     else if (kind === K.CloseBraceToken) depth -= 1;
     else if (kind === K.TemplateHead) templates.push(depth);
-    else if ((kind === K.SlashToken || kind === K.SlashEqualsToken) && !endsExpression(tokens.at(-1)?.kind)) kind = scanner.reScanSlashToken();
-    else if (kind === K.GreaterThanToken) kind = scanner.reScanGreaterToken();
+    else if ((kind === K.SlashToken || kind === K.SlashEqualsToken) && !ends) kind = scanner.reScanSlashToken();
     const tokenText = scanner.getTokenText();
-    if (ellipsis && kind === K.Unknown && tokenText === ELLIPSIS) {
-      tokens.push({ kind: "ellipsis", text: ELLIPSIS });
-      continue;
-    }
-    if (error !== undefined) return problem(JSON.stringify(tokenText));
+    if (ellipsis && kind === K.Unknown && tokenText === ELLIPSIS) kind = "ellipsis";
+    else if (error !== undefined) return problem(JSON.stringify(tokenText));
     tokens.push({ kind, text: tokenText });
+    ends = endsExpression(kind, ends);
   }
 }
 
-const isEllipsis = (t) => t?.kind === "ellipsis";
-const sameToken = (a, b) => a.kind === b.kind && a.text === b.text;
+/**
+ * The tokens of a whole file, `text`, as TypeScript's parser reads it: { tokens, problem }, each
+ * token a leaf of its syntax tree, JSDoc aside, as { kind, text, start, end } in source order, and
+ * `problem` the parser's first error, if any. The parser has decided every token whose reading
+ * depends on context, such as a regular expression after `)` or a `/` after a non-null `!`. A token
+ * made of `>` and `=` is split into its characters, as codeTokens reads a fragment, so a `>>` that
+ * shifts and the `> >` that closes two type arguments read alike, and so do `Set<T>>` and
+ * `Set<T> >`.
+ */
+export function parsedTokens(text, fileName = "file.ts") {
+  const t = ts();
+  const K = t.SyntaxKind;
+  const sf = t.createSourceFile(fileName, text, t.ScriptTarget.Latest, true, t.ScriptKind.TS);
+  const tokens = [];
+  const walk = (node) => {
+    if (node.kind >= K.FirstJSDocNode && node.kind <= K.LastJSDocNode) return;
+    const children = node.getChildren(sf);
+    if (children.length > 0) return void children.forEach(walk);
+    if (node.kind === K.EndOfFileToken || node.kind === K.SyntaxList) return;
+    const start = node.getStart(sf);
+    const tokenText = text.slice(start, node.end);
+    if (/^>[>=]+$/.test(tokenText)) {
+      [...tokenText].forEach((c, i) => tokens.push({ kind: c === ">" ? K.GreaterThanToken : K.EqualsToken, text: c, start: start + i, end: start + i + 1 }));
+    } else tokens.push({ kind: node.kind, text: tokenText, start, end: node.end });
+  };
+  walk(sf);
+  const first = (sf.parseDiagnostics ?? [])[0];
+  return { sf, tokens, problem: first ? `${t.flattenDiagnosticMessageText(first.messageText, " ").replace(/\.$/, "")} at position ${first.start}` : undefined };
+}
 
-/** Each end `k` at which `tokens[j..k)` is a balanced run, shortest first: brackets and template parts nest and close, and none closes what the run did not open. */
+/**
+ * The tokens of a parsed file (parsedTokens) that lie within the mutant `m`'s location: { tokens },
+ * or { problem } where the location cuts a token, so that its text is not a run of whole tokens.
+ */
+export function mutantTokens(parsed, m) {
+  const start = parsed.sf.getPositionOfLineAndCharacter(m.sl - 1, m.sc);
+  const end = parsed.sf.getPositionOfLineAndCharacter(m.el - 1, m.ec);
+  const cut = parsed.tokens.find((t) => t.start < end && t.end > start && (t.start < start || t.end > end));
+  if (cut) return { problem: `its location cuts the token ${JSON.stringify(cut.text)}` };
+  return { tokens: parsed.tokens.filter((t) => t.start >= start && t.end <= end) };
+}
+
+const isEllipsis = (t) => t?.kind === "ellipsis";
+// Tokens compare by their text: the parser gives a contextual keyword used as a name, such as
+// `type` in `x.type`, the kind of an identifier where the scanner gives a keyword's kind, and a
+// token's text already tells a literal, a template part or a regular expression from any other.
+const sameToken = (a, b) => a.text === b.text;
+
+/**
+ * Each end `k` at which `tokens[j..k)` is a balanced run, shortest first: brackets and template
+ * parts nest and close, and none closes what the run did not open. Angle brackets are not tracked,
+ * since `<` and `>` compare as often as they enclose type arguments, so `f<…>(x)` also reads
+ * `f<A<B>(x)`; a `…` that so names two mutants with different originals is `ambiguous`.
+ */
 function* balancedEnds(tokens, j) {
   const K = ts().SyntaxKind;
   const closer = new Map([
@@ -358,6 +432,9 @@ export function parseEquivalentComment(line) {
   if (replacementTokens.problem) return { problem: `the replacement does not read as TypeScript: ${replacementTokens.problem}` };
   if (originalTokens.tokens.length === 0) return { problem: "the original is empty" };
   if (replacementTokens.tokens.length === 0) return { problem: "the replacement is empty" };
+  // A comment inside a span would show text that is not compared.
+  if (originalTokens.comments > 0) return { problem: "the original holds a comment, which is not compared" };
+  if (replacementTokens.comments > 0) return { problem: "the replacement holds a comment, which is not compared" };
   if (replacementTokens.tokens.some(isEllipsis)) return { problem: `"${ELLIPSIS}" may shorten only the original` };
   if (originalTokens.tokens.every(isEllipsis)) return { problem: `the original is "${ELLIPSIS}" alone, which shortens nothing` };
   if (originalTokens.tokens.some((t, k) => isEllipsis(t) && isEllipsis(originalTokens.tokens[k + 1]))) return { problem: `two "${ELLIPSIS}" stand side by side` };
@@ -403,32 +480,43 @@ export function originalText(lines, m) {
  * The mutants each precise equivalence comment names, among those no Stryker comment ignores:
  * `named` maps a mutant's key to its comment; `unmatched` lists the comments that name none;
  * `ambiguous` lists each comment that names mutants whose originals differ as tokens, which only a
- * `…` can do, as { directive, mutants }; and `twice` lists each mutant that more than one comment
- * names, as { mutant, directives }. A comment may name several mutants only where its text cannot
- * tell them apart, as two equal string literals on one line.
+ * `…` can do, as { directive, mutants }; `twice` lists each mutant that more than one comment
+ * names, as { mutant, directives }; and `unreadable` lists each mutant that a comment's file, line
+ * and mutator point at but whose text cannot be read, as { directive, mutant, problem }, since a
+ * comment cannot be judged against it. A comment may name several mutants only where its text
+ * cannot tell them apart, as two equal string literals on one line. A mutant's original is read
+ * from its file as TypeScript's parser reads it (parsedTokens), its printed replacement and the
+ * comment's spans by codeTokens.
  */
 export function matchEquivalent(root, mutants, directives) {
-  const sources = new Map();
-  const linesOf = (file) => {
-    if (!sources.has(file)) sources.set(file, fs.readFileSync(path.join(root, file), "utf8").split(/\r?\n/));
-    return sources.get(file);
+  const parsed = new Map();
+  const parsedOf = (file) => {
+    if (!parsed.has(file)) parsed.set(file, parsedTokens(fs.readFileSync(path.join(root, file), "utf8"), file));
+    return parsed.get(file);
   };
   const patterns = directives.map((d) => ({ original: codeTokens(d.original, { ellipsis: true }).tokens, replacement: codeTokens(d.replacement).tokens }));
   const hits = directives.map(() => []);
   const namers = new Map();
+  const unreadable = [];
   for (const m of mutants) {
     if (m.status === "Ignored") continue;
-    let replacement;
-    let original;
+    let read;
     directives.forEach((d, k) => {
       if (d.file !== m.file || d.target !== m.sl || d.mutator !== m.mutator) return;
       const pattern = patterns[k];
       if (!pattern.original || !pattern.replacement) return;
-      replacement ??= codeTokens(String(m.replacement)).tokens ?? null;
-      if (!replacement || !tokensMatch(pattern.replacement, replacement)) return;
-      original ??= codeTokens(originalText(linesOf(m.file), m)).tokens ?? null;
-      if (!original || !tokensMatch(pattern.original, original)) return;
-      hits[k].push({ m, original: JSON.stringify(original.map((t) => [t.kind, t.text])) });
+      if (read === undefined) {
+        const file = parsedOf(m.file);
+        const original = file.problem ? undefined : mutantTokens(file, m);
+        const replacement = codeTokens(String(m.replacement));
+        if (file.problem) read = { problem: `its file does not parse as TypeScript: ${file.problem}` };
+        else if (original.problem) read = { problem: original.problem };
+        else if (replacement.problem) read = { problem: `its replacement does not read as TypeScript: ${replacement.problem}` };
+        else read = { original: original.tokens, replacement: replacement.tokens };
+      }
+      if (read.problem) return void unreadable.push({ directive: d, mutant: m, problem: read.problem });
+      if (!tokensMatch(pattern.replacement, read.replacement) || !tokensMatch(pattern.original, read.original)) return;
+      hits[k].push({ m, original: JSON.stringify(read.original.map((t) => t.text)) });
       const key = mutantKey(m);
       if (!namers.has(key)) namers.set(key, { mutant: m, directives: [] });
       namers.get(key).directives.push(d);
@@ -440,7 +528,19 @@ export function matchEquivalent(root, mutants, directives) {
     unmatched: directives.filter((_, k) => hits[k].length === 0),
     ambiguous: directives.flatMap((d, k) => (new Set(hits[k].map((h) => h.original)).size > 1 ? [{ directive: d, mutants: hits[k].map((h) => h.m) }] : [])),
     twice: [...namers.values()].filter((n) => n.directives.length > 1),
+    unreadable,
   };
+}
+
+/**
+ * The problems of a listing made as the plan makes it, with no ignorer and a configuration that
+ * readConfig accepts: there a mutant is Ignored only by a Stryker directive, as Stryker's own parser
+ * reads one, whatever form it takes, even one that directiveProblems' line check cannot see, such
+ * as a directive opened inside a precise equivalence comment's reason that closes a block comment.
+ * One message a mutant.
+ */
+export function ignoredProblems(listing) {
+  return listing.filter((m) => m.status === "Ignored").map((m) => `${mutantKey(m)}: ignored by a Stryker directive, which keeps it from running: ${m.reason}`);
 }
 
 // ---------------------------------------------------------------------------------- listing
