@@ -23,6 +23,9 @@
 //   names a tension: an `id` or `name` attribute that holds `tension-`, in any tag, case or
 //   quoting, fenced or not, stands only as a row's anchor, and the text `tension-` stands, outside
 //   fenced code, only in a row's first cell.
+// - In all three files, no heading, no `id` or `name` attribute and no first cell of the audit table
+//   holds a character reference, decimal, hexadecimal or named: GitHub decodes one into the name it
+//   renders, so `&#116;ension-…` would name a tension that no check reads.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -173,9 +176,33 @@ const LOOKS_COMMIT = /^[ \t>]*At commit\b/i;
 /** A reproduction's commit line, strictly. */
 const COMMIT = /^At commit `[0-9a-f]{7,40}`\.[ \t]*$/;
 
+/**
+ * A character reference: `&#` and whatever follows, since HTML decodes a numeric reference even
+ * without its semicolon, or a named reference such as `&dash;`.
+ */
+const CHARACTER_REFERENCE = /&(?:#|[A-Za-z][A-Za-z0-9]*;)/;
+
+/**
+ * Holds that no name a home file renders is spelled with a character reference: no heading of any
+ * shape, the line above a setext underline included, and no `id` or `name` attribute, fenced or
+ * not, holds one.
+ */
+function holdReferences(path: string, parsed: Parsed): void {
+  const refused: string[] = [];
+  parsed.lines.forEach((text, index) => {
+    const line = index + 1;
+    const below = parsed.lines[index + 1];
+    const heading = !parsed.skipped.has(line) && (ATX.test(text) || NESTED.test(text) || HTML.test(text) || (text.trim() !== "" && below !== undefined && SETEXT.test(below)));
+    const named = [...text.matchAll(ID_ATTRIBUTE)].some((match) => CHARACTER_REFERENCE.test(match[1] ?? match[2] ?? match[3] ?? ""));
+    if ((heading && CHARACTER_REFERENCE.test(text)) || named) refused.push(`${line}: ${text.trim()}`);
+  });
+  assert.deepEqual(refused, [], `${path}: a heading or an id or name attribute that holds a character reference, which GitHub decodes into the name it renders`);
+}
+
 /** The readings of AMBIGUITIES.md, after its headings pass: its level-3 sections. */
 function holdReadings(path: string, parsed: Parsed): void {
   const { sections: all, skipped } = parsed;
+  holdReferences(path, parsed);
   holdHeadings(path, parsed, (section, parents) => {
     if (section.level === 2) return /^(?:Universe|Rules|Reporting)$/.test(section.text) || /^Readings of /.test(section.text);
     if (section.level === 3) return parents[0]?.level === 2;
@@ -199,6 +226,7 @@ function holdReadings(path: string, parsed: Parsed): void {
 /** The reproductions of design-review.md, after its headings pass: its level-4 sections. */
 function holdReproductions(path: string, parsed: Parsed): void {
   const { sections: all, skipped } = parsed;
+  holdReferences(path, parsed);
   holdHeadings(path, parsed, (section, parents) => {
     if (section.level === 2) return /^[0-9]+\. ./.test(section.text) || section.text === "Status & Entry Rules";
     if (section.level === 3) return section.text === "Audit Reproductions" && parents[0]?.level === 2;
@@ -224,6 +252,7 @@ function holdReproductions(path: string, parsed: Parsed): void {
 
 /** The audit table of spec/metatheory.md: the rows of its section, which no heading divides. */
 function holdTensions(path: string, parsed: Parsed): void {
+  holdReferences(path, parsed);
   const all = parsed.sections;
   const found = all.filter((section) => section.level === 2 && section.text.includes("Open Metatheoretic Tensions"));
   assert.equal(found.length, 1, `${path}: ${found.length} sections are called Open Metatheoretic Tensions, not one`);
@@ -242,6 +271,7 @@ function holdTensions(path: string, parsed: Parsed): void {
   const entries = table.slice(2).map(({ line, text }) => {
     const cell = parsed.skipped.has(line) ? null : TENSION_ROW.exec(text);
     assert.ok(cell, `${path}:${line}: a line of the audit table's section that is not one of its rows, each an explicit anchor and its slug in a code span in its ID cell, with no blank line or other text among or after them`);
+    assert.ok(!CHARACTER_REFERENCE.test(cell[0]), `${path}:${line}: a row of the audit table whose ID cell holds a character reference`);
     assert.equal(cell[1], cell[2], `${path}:${line}: a row of the audit table whose anchor's id is not its slug`);
     return { slug: cell[2]!, line, cell: cell[0].length };
   });
@@ -328,6 +358,13 @@ test("an entry written in any shape but its register's own fails, the reviewer's
     ["a tension anchor in prose", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", 'Text <a id="tension-new-case"></a> more.'), /an id or name that holds tension-/],
     ["a tension name attribute in fenced code", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "```html", "<a name='tension-new-case'></a>", "```"), /an id or name that holds tension-/],
     ["a second tension anchor in another cell of an audit row", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| <a id="tension-a-case"></a>\`tension-a-case\` | <a id="tension-b-case"></a> | y | z |\n`, /an id or name that holds tension-/],
+    ["a tension anchor spelled with a decimal character reference", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", 'Text <a id="&#116;ension-new-case"></a> more.'), /holds a character reference/],
+    ["a tension anchor spelled with a decimal reference that has no semicolon", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "Text <a name='&#116ension-new-case'></a> more."), /holds a character reference/],
+    ["a tension heading spelled with a hexadecimal character reference", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "### &#x74;ension-new-case"), /holds a character reference/],
+    ["a tension heading under a setext underline, spelled with a character reference", holdTensions, METATHEORY, inserted(METATHEORY, "## 6.", "&#116;ension-new-case", "---"), /holds a character reference/],
+    ["a row of the audit table whose ID cell holds a named character reference", holdTensions, METATHEORY, `${read(METATHEORY).replace(/\s*$/, "")}\n| <a id="tension-new-case"></a>\`tension&dash;new-case\` | x |\n`, /whose ID cell holds a character reference/],
+    ["a section of the readings spelled with a character reference", holdReadings, AMBIGUITIES, appended(AMBIGUITIES, "## Readings of &#114;eading-new-case"), /holds a character reference/],
+    ["a reproduction's anchor spelled with a character reference", holdReproductions, LEDGER, inserted(LEDGER, "## 9.", '<a id="&#114;epro-new-case"></a>'), /holds a character reference/],
   ];
   for (const [name, hold, path, source, why] of cases) {
     assert.throws(() => hold(path, parse(path, source)), { message: why }, name);
