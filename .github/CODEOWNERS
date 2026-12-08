@@ -22,6 +22,11 @@
 /scripts/docs-only.ts @Dancraft3746
 /test/docs-only.test.ts @Dancraft3746
 
+# The check of the rules' Check lines and its tests (check-lines-name-checks in
+# docs/rules/project-records.md): what it accepts decides whether a rule names a check that CI runs.
+/scripts/check-lines.ts @Dancraft3746
+/test/check-lines.test.ts @Dancraft3746
+
 # The Lean proofs of the metatheory (formal-lean-sealing in docs/design-review.md). Their axiom
 # check, toolchain pin, package settings and test script decide what the formal check accepts, as
 # the mutation pipeline does for its gate; and their definitions and theorem statements fix what a
@@ -57,9 +62,11 @@
 /CITATION.cff @Dancraft3746
 
 # The normative files, which change only with the maintainer's ratification (AGENTS.md §4): the
-# specification, the design review ledger, the terminology registry, and the oracle's ratified
-# readings of the specification.
+# specification, the rules in force and the records of decisions, the design review ledger, the
+# terminology registry, and the oracle's ratified readings of the specification.
 /spec/ @Dancraft3746
+/docs/rules/ @Dancraft3746
+/docs/records/ @Dancraft3746
 /docs/design-review.md @Dancraft3746
 /docs/glossary.md @Dancraft3746
 /test/oracle/AMBIGUITIES.md @Dancraft3746
