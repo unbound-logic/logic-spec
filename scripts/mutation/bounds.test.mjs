@@ -6,7 +6,9 @@
 // run is at most timeoutFactor times slower than its dry run, the deadline cuts no file's own bound
 // short, at the scale of a shard's run and of a confirmation rerun. The margins a run's ratio record
 // gives feed only a warning, so a line that cannot be read is skipped, never fatal. The heap cap is
-// checked against the mutation workflow's concurrency and a runner's memory.
+// checked against the mutation workflow's concurrency and a runner's memory. Each workflow step that
+// runs tests turns core dumps off first, and the steps are read default-deny: a `run:` in a form the
+// reader does not read fails the test rather than leave its step unchecked.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -270,24 +272,112 @@ test("a heap reporter's line reads as a whole number of bytes, and anything else
   }
 });
 
+/**
+ * The script of each step of a workflow that has a `run:` key, read default-deny, so that no step is
+ * skipped because its form went unread: every line that holds a `run:` key is the key of a step, at
+ * 6 spaces with the step's dash or at 8 without; its value is one plain line, or `|` with a block
+ * whose first line is indented 10 spaces; and the line after the value or the block is the step's
+ * next key, the next step, a comment or a line of the job or above. Anything else throws, naming the
+ * file and line. A block's lines indented past 10 spaces stay in its script.
+ */
+function runScripts(file, text) {
+  const lines = text.split(/\r?\n/);
+  const at = (i) => `${file}:${i + 1}`;
+  const blank = (l) => /^\s*$/.test(l);
+  const follows = (l) => /^ {6}- \S|^ {8}[A-Za-z_][\w-]*:(?:\s|$)|^ {0,8}#|^ {0,4}\S/.test(l);
+  const nextLine = (from) => {
+    let j = from;
+    while (j < lines.length && blank(lines[j])) j += 1;
+    return j;
+  };
+  const steps = [];
+  for (const [i, line] of lines.entries()) {
+    if (!/^\s*(?:- )?run:(?:\s|$)/.test(line)) continue;
+    const key = /^ {6}(?:- | {2})run:(?: (.*))?$/.exec(line);
+    if (key === null) throw new Error(`${at(i)}: a run: key that is not a step's, at 6 spaces with its dash or 8 without`);
+    let start = i;
+    while (start >= 0 && !/^ {6}- /.test(lines[start])) {
+      if (start < i && /^ {0,5}\S/.test(lines[start])) throw new Error(`${at(i)}: a run: key outside a step`);
+      start -= 1;
+    }
+    if (start < 0) throw new Error(`${at(i)}: a run: key outside a step`);
+    let end = i + 1;
+    while (end < lines.length && !/^ {6}- |^ {0,4}\S/.test(lines[end])) end += 1;
+    const value = key[1] ?? "";
+    let script;
+    let after;
+    if (value === "|") {
+      const first = nextLine(i + 1);
+      if (first >= lines.length || !/^ {10}\S/.test(lines[first])) throw new Error(`${at(first)}: the first line of a run: | block is not indented 10 spaces`);
+      script = [];
+      let j = first;
+      for (; j < lines.length && (blank(lines[j]) || lines[j].startsWith(" ".repeat(10))); j += 1) {
+        if (!blank(lines[j])) script.push(lines[j].trim());
+      }
+      after = nextLine(j);
+    } else if (/^[A-Za-z0-9./$_]/.test(value) && !/\s#/.test(value)) {
+      script = [value.trim()];
+      after = nextLine(i + 1);
+    } else {
+      throw new Error(`${at(i)}: run: ${JSON.stringify(value)} is neither one plain line nor a | block`);
+    }
+    if (after < lines.length && !follows(lines[after])) {
+      throw new Error(`${at(after)}: a line after a run: value that is neither in its block nor the step's next key, the next step, a comment or a line of the job`);
+    }
+    const name = lines.slice(start, end).map((l) => /^ {6}(?:- | {2})name: (.*)$/.exec(l)?.[1]).find(Boolean);
+    steps.push({ line: i + 1, name, script });
+  }
+  return steps;
+}
+
+test("a workflow's run steps are read whole, and a form the reader cannot read throws instead of being skipped", () => {
+  const job = (steps) => ["jobs:", "  a:", "    runs-on: ubuntu-latest", "    steps:", ...steps, ""].join("\n");
+  const read = (steps) => runScripts("w.yml", job(steps));
+  assert.deepEqual(read(["      - run: npm ci", "      - name: Check", "        env:", "          A: b", "        run: |", "          ulimit -c 0", "          if [ -n \"$A\" ]; then", "            npm test", "          fi", "", "      # A comment.", "      - uses: x"]), [
+    { line: 5, name: undefined, script: ["npm ci"] },
+    { line: 9, name: "Check", script: ["ulimit -c 0", "if [ -n \"$A\" ]; then", "npm test", "fi"] },
+  ]);
+  assert.deepEqual(read(["      - run: |", "          ulimit -c 0", "          npm test", "        env:", "          A: b"]), [{ line: 5, name: undefined, script: ["ulimit -c 0", "npm test"] }]);
+  assert.deepEqual(read(["      - name: Last", "        run: node --test"]), [{ line: 6, name: "Last", script: ["node --test"] }]);
+  for (const [steps, why] of [
+    [["      - run: |", "            ulimit -c 0", "            npm test"], /not indented 10 spaces/],
+    [["      - run: |", "         npm test"], /not indented 10 spaces/],
+    [["      - run: |", "          ulimit -c 0", "         npm test"], /a line after a run: value/],
+    [["      - run: |", "          ulimit -c 0", "\tnpm test"], /a line after a run: value/],
+    [["      - run: >", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: >-", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: |-", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: |+", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: |2", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: | ", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: \"npm test\""], /neither one plain line nor a \| block/],
+    [["      - run: 'npm test'"], /neither one plain line nor a \| block/],
+    [["      - run:", "          npm test"], /neither one plain line nor a \| block/],
+    [["      - run: echo a # npm test"], /neither one plain line nor a \| block/],
+    [["      - run: echo a", "          npm test"], /a line after a run: value/],
+    [["      - name: x", "          run: npm test"], /not a step's/],
+    [["        - run: npm test"], /not a step's/],
+    [["      - name: x", "        with:", "          run: npm test"], /not a step's/],
+    [["      - name: x", "        run: |"], /not indented 10 spaces/],
+  ]) {
+    assert.throws(() => read(steps), why, JSON.stringify(steps));
+  }
+  assert.throws(() => runScripts("w.yml", ["defaults:", "  run:", "    shell: bash", ""].join("\n")), /not a step's/);
+  assert.throws(() => runScripts("w.yml", ["jobs:", "  a:", "    run: npm test", ""].join("\n")), /not a step's/);
+  assert.throws(() => runScripts("w.yml", ["jobs:", "  a:", "        run: npm test", ""].join("\n")), /outside a step/);
+});
+
 test("each workflow step that runs tests turns core dumps off first, a limit every process it starts inherits", () => {
   const read = (name) => fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
   // A line that runs tests: Stryker, run-tests other than for its limits, or the repository's checks.
   const runsTests = /npx stryker run|scripts\/mutation\/run-tests\.mjs(?! --limits)|npm run verify|npm test\b|node --test/;
   const found = [];
   for (const name of ["mutation.yml", "verify.yml"]) {
-    const lines = read(name).split(/\r?\n/);
-    const starts = lines.flatMap((l, i) => (/^ {6}- /.test(l) ? [i] : []));
-    for (const [n, start] of starts.entries()) {
-      const step = lines.slice(start, starts[n + 1] ?? lines.length);
-      const at = step.findIndex((l) => /^ {6}(- | {2})run: /.test(l));
-      if (at < 0) continue;
-      const value = step[at].replace(/^ {6}(- | {2})run: /, "");
-      const script = (value === "|" ? step.slice(at + 1).filter((l) => /^ {10}\S/.test(l)) : [value]).map((l) => l.trim());
-      if (!script.some((l) => runsTests.test(l))) continue;
-      const label = `${name}: ${step.map((l) => /^ {6}(- | {2})name: (.*)$/.exec(l)?.[2]).find(Boolean) ?? script.find((l) => runsTests.test(l))}`;
+    for (const step of runScripts(name, read(name))) {
+      if (!step.script.some((l) => runsTests.test(l))) continue;
+      const label = `${name}: ${step.name ?? step.script.find((l) => runsTests.test(l))}`;
       found.push(label);
-      assert.equal(script[0], "ulimit -c 0", `${label} turns core dumps off before anything else`);
+      assert.equal(step.script[0], "ulimit -c 0", `${label} turns core dumps off before anything else`);
     }
   }
   for (const step of [
