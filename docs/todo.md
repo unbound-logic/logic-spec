@@ -6,11 +6,11 @@ The first two entries end the exceptions that `dev-method.json` declares; the ru
 
 ## move-rules-to-topic-documents
 
-**Give each rule of logic-spec a Check line that names the check holding it, or says unchecked.**
+**Move the rules in force into dev-method topic documents under `docs/rules/`, each with a Check line, and record later decisions as dated records under `docs/records/`.**
 
-**Next:** 2026-12-21, when Norman chooses where the rules in force live
+**Next:** 2027-01-04
 
-The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Either the rules in force move into dev-method topic documents under `docs/rules/`, with the `decisions` module listed, or each row gains a Check sentence. Closing this entry removes the exception to `every-obligation-checked`.
+The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Norman chose on 2026-12-08 where they live: the rules in force move into dev-method topic documents under `docs/rules/`, each rule with a Check line that names the check holding it or says unchecked, and `dev-method.json` lists the `decisions` module; decisions taken from then on become dated records under `docs/records/`. The move is a pull request of its own. Closing this entry removes the exception to `every-obligation-checked`.
 
 ## move-wfs-test-to-node
 
@@ -45,9 +45,9 @@ A section's number moves when a section is added above it, and a citation such a
 
 **Check that every slug cited outside Markdown names a reading, a reproduction, a tension or a ledger row.**
 
-**Next:** 2026-12-21
+**Next:** when dev-method 1.8.0 is released
 
-Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check's design is reviewed before it is written.
+Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method's `[[slug]]` form cannot name them yet, since its `slugs-resolve` check knows only rules, todos, quantities, principles and decision records. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no heading; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the anchor sources that dev-method 1.8.0 plans: a project declares the headings of a level, or the rows of a table by their first column with an explicit anchor before the slug, as the anchors that define slugs, which is the shape of the ledger's rows and of the register headings. The check's design is reviewed before it is written.
 
 ## bound-the-rerun-time
 
