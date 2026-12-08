@@ -405,3 +405,31 @@ test("a file's parse problems are read through a program of that one file, TypeS
   assert.match(parsedTokens('f("x";\n', "src/a.ts").problem, /^'\)' expected at position 5$/);
   assert.match(parsedTokens("import { a } from './missing';\nconst x: Missing = a;\n", "src/b.ts").problem ?? "none", /^none$/, "no import is resolved and no type is checked");
 });
+
+test("a mutant whose location lies outside its file is unreadable, whatever TypeScript's conversion of it would give", () => {
+  const parsed = parsedTokens("const a = 1;\r\nconst bb = 22;\n");
+  const at = (sl, sc, el, ec) => mutantTokens(parsed, { sl, sc, el, ec });
+  assert.deepEqual(at(2, 11, 2, 13).tokens.map((t) => t.text), ["22"]);
+  assert.deepEqual(at(1, 0, 1, 12).tokens.map((t) => t.text), ["const", "a", "=", "1", ";"], "a column at its line's end, before the line break");
+  assert.deepEqual(at(3, 0, 3, 0).tokens, [], "the empty last line after the final line break");
+  assert.deepEqual(at(1, 5, 1, 5).tokens, [], "an empty location between tokens");
+  for (const [sl, sc, el, ec, why] of [
+    [4, 0, 4, 1, "a line past the end"],
+    [0, 0, 1, 1, "line 0"],
+    [1, 13, 1, 13, "a column past its line's end, onto its line break"],
+    [2, 0, 2, 15, "a column past its line's end"],
+    [1, -1, 1, 3, "a negative column"],
+    [1, 1.5, 1, 3, "a fractional column"],
+    [1.5, 0, 2, 0, "a fractional line"],
+    [2, 3, 1, 4, "an end on an earlier line"],
+    [1, 5, 1, 4, "an end before the start on its line"],
+    [undefined, 0, 1, 1, "no line"],
+  ]) {
+    assert.deepEqual(at(sl, sc, el, ec), { problem: `its location ${sl}:${sc}-${el}:${ec} lies outside the file` }, why);
+  }
+  // In the plan, such a mutant that a comment points at is unreadable, which fails the plan, rather than a crash.
+  const root = rootWith(["// mutation-equivalent next-line StringLiteral `\"x\"` -> `\"\"`: r.", 'f("x");']);
+  const past = pending(2, 2, 2, 40, "StringLiteral", '""');
+  const { unreadable } = matchEquivalent(root, [past], equivalentDirectives(root, ["src/a.ts"]).directives);
+  assert.deepEqual(unreadable.map((u) => u.problem), ["its location 2:2-2:40 lies outside the file"]);
+});
