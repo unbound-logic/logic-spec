@@ -128,52 +128,67 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 
 // ---------------------------------------------------------------------------------------------
 // The forge settings a Check line may name. Each was read through the GitHub App on 2026-12-08, by
-// the call in shownBy. The App cannot read the Actions policy of the repository or the organization
-// (both calls answer 403), so no setting of it is here: a rule it holds says unchecked until the
-// maintainer confirms it.
+// the call in shownBy; the todo compare-forge-settings in docs/todo.md compares them with GitHub on a
+// schedule. The App cannot read the Actions policy of the repository or the organization (both calls
+// answer 403), so no setting of it is here: a rule it holds says unchecked until the maintainer
+// confirms it.
 
 export interface ForgeSetting {
-  /** What the setting makes true. */
+  /** What the setting makes true, no more than shownBy shows. */
   readonly says: string;
   /** The read-only call that shows it, and the fields to look at. */
   readonly shownBy: string;
+  /** "yes" when the App reads the whole setting; "partly" when part of it, named in unread, is hidden from the App. */
+  readonly readable: "yes" | "partly";
+  readonly unread?: string;
 }
 
 const MAIN_RULES = "GET repos/unbound-logic/logic-spec/rules/branches/main";
 
 export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSetting>([
-  ["main-requires-pull-request", { says: "a change reaches main only through a pull request", shownBy: `${MAIN_RULES}: a rule of type pull_request` }],
+  ["main-requires-pull-request", { says: "a change reaches main only through a pull request", shownBy: `${MAIN_RULES}: a rule of type pull_request`, readable: "yes" }],
   [
     "main-requires-code-owner-review",
-    { says: "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves it", shownBy: `${MAIN_RULES}: pull_request, require_code_owner_review true` },
+    {
+      says: "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves it",
+      shownBy: `${MAIN_RULES}: pull_request, require_code_owner_review true`,
+      readable: "yes",
+    },
   ],
   [
     "main-requires-checks",
     {
       says: "a pull request merges only when verify (22), verify (24), mutation gate and formal pass",
       shownBy: `${MAIN_RULES}: required_status_checks, with the contexts verify (22), verify (24), mutation gate and formal`,
+      readable: "yes",
     },
   ],
   [
     "main-requires-up-to-date",
-    { says: "the required checks pass on the pull request brought up to date with main", shownBy: `${MAIN_RULES}: required_status_checks, strict_required_status_checks_policy true` },
+    {
+      says: "the required checks pass on the pull request brought up to date with main",
+      shownBy: `${MAIN_RULES}: required_status_checks, strict_required_status_checks_policy true`,
+      readable: "yes",
+    },
   ],
-  ["main-requires-linear-history", { says: "main holds no merge commit", shownBy: `${MAIN_RULES}: a rule of type required_linear_history` }],
-  ["main-blocks-force-push", { says: "main is never force-pushed", shownBy: `${MAIN_RULES}: a rule of type non_fast_forward` }],
-  ["main-blocks-deletion", { says: "main is never deleted", shownBy: `${MAIN_RULES}: a rule of type deletion` }],
+  ["main-requires-linear-history", { says: "main holds no merge commit", shownBy: `${MAIN_RULES}: a rule of type required_linear_history`, readable: "yes" }],
+  ["main-blocks-force-push", { says: "main is never force-pushed", shownBy: `${MAIN_RULES}: a rule of type non_fast_forward`, readable: "yes" }],
+  ["main-blocks-deletion", { says: "main is never deleted", shownBy: `${MAIN_RULES}: a rule of type deletion`, readable: "yes" }],
   [
     "merge-method-rebase",
     {
       says: "a pull request merges by rebase only",
       shownBy: `GET repos/unbound-logic/logic-spec: allow_rebase_merge true, allow_squash_merge false, allow_merge_commit false; and ${MAIN_RULES}: pull_request, allowed_merge_methods [rebase]`,
+      readable: "yes",
     },
   ],
   [
     "release-tags-restricted",
     {
-      says: "a v* tag is created only by a bypass actor of the ruleset release-tags-create, the GitHub App among them",
-      shownBy:
-        "GET repos/unbound-logic/logic-spec/rulesets/28298545: enforcement active, a rule of type creation on refs/tags/v*, and current_user_can_bypass always when the App reads it; the App cannot read the other bypass actors",
+      says: "creating a v* tag needs a bypass of the active ruleset release-tags-create, and the GitHub App has one",
+      shownBy: "GET repos/unbound-logic/logic-spec/rulesets/28298545: enforcement active, a rule of type creation on refs/tags/v*, and current_user_can_bypass always when the App reads it",
+      readable: "partly",
+      unread: "the ruleset's other bypass actors, which the App cannot list",
     },
   ],
   [
@@ -181,6 +196,7 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
     {
       says: "a v* tag is never moved or deleted",
       shownBy: "GET repos/unbound-logic/logic-spec/rulesets/28298503: enforcement active, rules of type deletion, non_fast_forward and update on refs/tags/v*",
+      readable: "yes",
     },
   ],
 ]);
