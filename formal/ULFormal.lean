@@ -50,6 +50,7 @@ import ULFormal.ND.NJ
 import ULFormal.ND.Chained
 import ULFormal.Pi.MT8a
 import ULFormal.ND.Examples
+import ULFormal.ND.ExamplesChained
 
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
