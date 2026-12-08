@@ -1,7 +1,7 @@
 // Tests of the precise equivalence comments of the mutation pipeline (scripts/mutation/lib.mjs):
 // how a comment is read, which line of code it names, which mutants it names by TypeScript's
-// tokens, how a "…" shortens its original, and how it stands beside Stryker's own disable comments
-// in the plan's check.
+// tokens, how a "…" shortens its original, and that the plan's check refuses Stryker's own disable
+// comments beside them.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -89,7 +89,7 @@ test("stacked comments name the first line of code below them; a comment above n
   assert.match(problems[0], /src\/a\.ts:8: a precise equivalence comment stands above no line of code/);
 });
 
-test("the plan's check reads Stryker comments and precise equivalence comments side by side", () => {
+test("the plan's check refuses every Stryker directive, a well-formed one included, and reads each precise equivalence comment", () => {
   const root = rootWith([
     "// Stryker disable next-line StringLiteral: a well-formed Stryker comment.",
     'const a = "x";',
@@ -98,11 +98,14 @@ test("the plan's check reads Stryker comments and precise equivalence comments s
     "// Stryker disable all",
     "// mutation-equivalent next-line StringLiteral \"z\" -> \"\": no code spans.",
     'const c = "z";',
+    "/* Stryker restore StringLiteral */",
   ]);
   const problems = directiveProblems(root, ["src/a.ts"]);
-  assert.equal(problems.length, 2);
-  assert.match(problems[0], /src\/a\.ts:5: \/\/ Stryker disable all/);
-  assert.match(problems[1], /src\/a\.ts:6: the original is no closed code span/);
+  assert.equal(problems.length, 4);
+  assert.match(problems[0], /src\/a\.ts:1: a Stryker directive keeps its mutants from running: \/\/ Stryker disable next-line StringLiteral/);
+  assert.match(problems[1], /src\/a\.ts:5: a Stryker directive keeps its mutants from running: \/\/ Stryker disable all/);
+  assert.match(problems[2], /src\/a\.ts:8: a Stryker directive keeps its mutants from running: \/\* Stryker restore/);
+  assert.match(problems[3], /src\/a\.ts:6: the original is no closed code span/);
 });
 
 test("a comment names the mutants of its mutator, original and replacement on its line, whitespace aside", () => {

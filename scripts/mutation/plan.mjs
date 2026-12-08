@@ -3,8 +3,8 @@
 // time the tests take without a mutant as a shard runs them, deals the mutants to the shards in
 // pieces that keep each shard's count near the mean, and checks, by instrumenting each shard's
 // share as the shard will, that every mutant of the scope lies in exactly one shard. It fails on a
-// comment that reads as neither a Stryker disable comment nor a precise equivalence comment, on a
-// precise equivalence comment that names no mutant or whose "…" names mutants with different
+// Stryker disable or restore comment, on a precise equivalence comment that does not read as one,
+// names no mutant, or whose "…" names mutants with different
 // originals, and on a mutant that two such comments name (scripts/mutation/lib.mjs). Rules:
 // `mutation-triage-and-sharding` in docs/design-review.md.
 //
@@ -93,8 +93,8 @@ if (boundScale === undefined) {
 }
 const rerunScale = confirmScale(boundScale);
 
-// The rules, before anything is listed: no exclusion in the configuration, each disable comment
-// names one mutator and gives its reason, and each precise equivalence comment reads as one.
+// The rules, before anything is listed: no exclusion in the configuration, no Stryker disable or
+// restore comment, and each precise equivalence comment reads as one.
 let config;
 try {
   config = readConfig(root);
@@ -106,7 +106,7 @@ const badDirectives = directiveProblems(root, files);
 if (badDirectives.length > 0) {
   for (const p of badDirectives) console.error(p);
   fail(
-    `${badDirectives.length} comment(s) read neither "// Stryker disable next-line <Mutator>: <reason>" nor "// mutation-equivalent next-line <Mutator> \`<original>\` -> \`<replacement>\`: <reason>" above a line of code`,
+    `${badDirectives.length} comment(s) are a Stryker disable or restore comment, which keeps its mutants from running, or do not read as "// mutation-equivalent next-line <Mutator> \`<original>\` -> \`<replacement>\`: <reason>" above a line of code`,
   );
 }
 
