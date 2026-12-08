@@ -3,6 +3,7 @@
 // result, a summary or an argument the script cannot read raises the alarm or exits 2.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -472,6 +473,41 @@ test("the workflow hands the job issue no text over TEXT_CAP bytes, and only the
   for (const { i } of text) {
     const parent = lines.slice(0, i).reverse().find((line) => line.trim() !== "" && !/^ {10}/.test(line));
     assert.equal(parent, "        env:", `line ${i + 1} sits in a step's env`);
+  }
+  // Those two lines are the only places that read the text, so no other variable carries it.
+  assert.equal(lines.filter((line) => line.includes("needs.alarm.outputs.text")).length, 2);
+
+  // The step itself, run as GitHub runs it, hands over a text of up to TEXT_CAP bytes unchanged and
+  // replaces a longer one, whatever its characters.
+  const step = lines.indexOf("      - name: Write the text for the issue");
+  const start = lines.indexOf("        run: |", step) + 1;
+  assert.ok(step >= 0 && start > step, "the step and its script are found");
+  const end = lines.findIndex((line, i) => i >= start && line.trim() !== "" && !line.startsWith("          "));
+  const script = lines.slice(start, end).map((line) => line.slice(10)).join("\n");
+  const handedOver = (body: string): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "alarm-step-"));
+    try {
+      fs.writeFileSync(path.join(dir, "step.sh"), script);
+      fs.writeFileSync(path.join(dir, "issue.md"), body);
+      for (const file of ["output", "summary"]) fs.writeFileSync(path.join(dir, file), "");
+      const env = { ...process.env, RUNNER_TEMP: dir, GITHUB_OUTPUT: path.join(dir, "output"), GITHUB_STEP_SUMMARY: path.join(dir, "summary"), RUN_URL: RUN, DECIDE: "success", ALARM: "true", ISSUES: "false" };
+      const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", path.join(dir, "step.sh")], { env, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+      const output = fs.readFileSync(path.join(dir, "output"), "utf8").split("\n");
+      const delimiter = output[0]!.replace(/^text<</, "");
+      assert.ok(delimiter.startsWith("EOF_"), output[0]);
+      return output.slice(1, output.lastIndexOf(delimiter)).join("\n");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const atCap = `${"a".repeat(TEXT_CAP - 5)}😀\n`;
+  assert.equal(Buffer.byteLength(atCap, "utf8"), TEXT_CAP);
+  assert.equal(`${handedOver(atCap)}\n`, atCap);
+  for (const over of [`${"a".repeat(TEXT_CAP - 4)}😀\n`, `${"😀".repeat(17_500)}\n`]) {
+    const text = handedOver(over);
+    assert.match(text, /^The text for this issue was over 60000 bytes, too long to hand over: the summary of the run holds it\.\n\nRun: /);
+    assert.ok(Buffer.byteLength(text, "utf8") <= TEXT_CAP);
   }
 });
 
