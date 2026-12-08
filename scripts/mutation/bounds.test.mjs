@@ -6,7 +6,9 @@
 // run is at most timeoutFactor times slower than its dry run, the deadline cuts no file's own bound
 // short, at the scale of a shard's run and of a confirmation rerun. The margins a run's ratio record
 // gives feed only a warning, so a line that cannot be read is skipped, never fatal. The heap cap is
-// checked against the mutation workflow's concurrency and a runner's memory.
+// checked against the mutation workflow's concurrency and a runner's memory. Each workflow step that
+// runs tests turns core dumps off first. The workflows are read in the subset of YAML they are
+// written in, and a line outside it fails the test rather than leave a step unread.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -270,24 +272,256 @@ test("a heap reporter's line reads as a whole number of bytes, and anything else
   }
 });
 
+/**
+ * A workflow read as a tree, in the subset of YAML the workflows are written in, so that no step
+ * escapes the checks below by a form they do not read. Every line is a blank line, a comment, a key,
+ * a list item or a line of a `|` block, and any other line throws, naming the file and line:
+ * - a key is `name:` at the indentation of its mapping, its name made of letters, digits, `_` and
+ *   `-`, followed by nothing (a block nested deeper on the next lines, or no value), by ` |` (a
+ *   block of the lines indented deeper than the key, the first setting the block's indentation), or
+ *   by a space and a scalar;
+ * - a list item is `- ` at the indentation of its list, followed by a key, which starts a mapping
+ *   whose keys sit two columns further in, or by a scalar;
+ * - a scalar, with an optional comment after it, is plain, starting with a letter, a digit or one of
+ *   `$ _ . / ( ~` and holding no `: ` and no final `:`; or quoted, single or double, closed on its
+ *   line; or a flow list `[…]` of plain words or double-quoted strings.
+ * So a flow mapping, a quoted or explicit (`? `) key, a space before a key's colon, more than one
+ * space after a dash, a tab, an anchor, alias or tag, a block other than `|`, a plain scalar that
+ * runs on to the next line and a list item at the indentation of a mapping's keys all throw, and so
+ * does a key given twice in one mapping. A form the workflows come to need is added here, by name.
+ */
+function readWorkflow(file, text) {
+  const source = text.split(/\r?\n/);
+  if (source.at(-1) === "") source.pop();
+  const lines = [...source];
+  let i = 0;
+  const fail = (why, at = i) => {
+    throw new Error(`${file}:${at + 1}: ${why}: ${JSON.stringify(source[at] ?? "")}`);
+  };
+  const indent = (line) => /^ */.exec(line)[0].length;
+  const skip = () => {
+    while (i < lines.length && /^ *(?:#.*)?$/.test(lines[i])) i += 1;
+  };
+  const KEY = /^([A-Za-z_][\w-]*):(?: (.*))?$/;
+  const scalar = (text, at) => {
+    const quoted = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')(?: +#.*)?$/.exec(text);
+    if (quoted !== null) return { kind: "scalar", text: quoted[1].slice(1, -1), line: at + 1 };
+    const flow = /^\[([^[\]{}]*)\](?: +#.*)?$/.exec(text);
+    if (flow !== null) {
+      const items = flow[1].split(",").map((item) => item.trim());
+      if (!items.every((item) => /^[\w./*-]+$|^"[^"\\]*"$/.test(item))) fail("a flow list that holds more than plain words and double-quoted strings", at);
+      return { kind: "flow", items, line: at + 1 };
+    }
+    const plain = /^(.*?)(?: +#.*)?$/.exec(text)[1];
+    if (!/^[A-Za-z0-9$_./(~]/.test(plain) || /: |:$|\t/.test(plain)) fail("a value that is no plain, quoted or flow-list scalar of the subset", at);
+    return { kind: "scalar", text: plain.trimEnd(), line: at + 1 };
+  };
+  const readBlock = (ind, at) => {
+    const text = [];
+    let inner;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^ *$/.test(line)) {
+        text.push("");
+        i += 1;
+        continue;
+      }
+      const n = indent(line);
+      if (inner === undefined) {
+        if (n <= ind) break;
+        inner = n;
+      }
+      if (n < inner) {
+        if (n > ind) fail("a line of a | block indented less than its first line");
+        break;
+      }
+      text.push(line.slice(inner));
+      i += 1;
+    }
+    if (inner === undefined) fail("a | block with no line", at);
+    while (text.at(-1) === "") text.pop();
+    return { kind: "block", lines: text, line: at + 1 };
+  };
+  const readValue = (rest, ind, at) => {
+    if (rest === undefined) {
+      skip();
+      if (i >= lines.length || indent(lines[i]) <= ind) return { kind: "empty", line: at + 1 };
+      const inner = indent(lines[i]);
+      return lines[i].slice(inner).startsWith("- ") ? readList(inner) : readMap(inner);
+    }
+    if (rest === "|") return readBlock(ind, at);
+    return scalar(rest, at);
+  };
+  const readMap = (ind) => {
+    const entries = new Map();
+    for (;;) {
+      skip();
+      if (i >= lines.length || indent(lines[i]) < ind) break;
+      if (indent(lines[i]) > ind) fail("a line indented deeper than the keys of its mapping");
+      const key = KEY.exec(lines[i].slice(ind));
+      if (key === null) fail(lines[i].slice(ind).startsWith("- ") ? "a list item at the indentation of a mapping's keys" : "a line that is no key of the subset");
+      if (entries.has(key[1])) fail(`the key ${key[1]} given twice in one mapping`);
+      const at = i;
+      i += 1;
+      entries.set(key[1], { line: at + 1, value: readValue(key[2], ind, at) });
+    }
+    return { kind: "map", entries };
+  };
+  const readList = (ind) => {
+    const items = [];
+    for (;;) {
+      skip();
+      if (i >= lines.length || indent(lines[i]) < ind) break;
+      if (indent(lines[i]) > ind) fail("a line indented deeper than the items of its list");
+      const rest = lines[i].slice(ind);
+      if (!rest.startsWith("- ")) fail("a line that is no item of its list");
+      const at = i;
+      if (KEY.test(rest.slice(2))) {
+        lines[i] = " ".repeat(ind + 2) + rest.slice(2);
+        items.push({ line: at + 1, value: readMap(ind + 2) });
+      } else {
+        items.push({ line: at + 1, value: scalar(rest.slice(2), at) });
+        i += 1;
+      }
+    }
+    return { kind: "list", items };
+  };
+  return readMap(0);
+}
+
+/**
+ * The steps of a workflow's jobs, read by readWorkflow, each with the line of its `run:` key, its
+ * name and the lines of its script. A `run` key anywhere but in a step, a `shell` key anywhere, a
+ * step that uses a local action and a job that calls a workflow from outside `.github/workflows/`
+ * throw: each would run a script these checks do not read, or run one in another shell than bash.
+ */
+function workflowSteps(file, text) {
+  const root = readWorkflow(file, text);
+  const fail = (line, why) => {
+    throw new Error(`${file}:${line}: ${why}`);
+  };
+  const stepMaps = new Set();
+  const steps = [];
+  const jobs = root.entries.get("jobs");
+  if (jobs !== undefined && jobs.value.kind !== "map") fail(jobs.line, "jobs: that is not a mapping");
+  for (const [name, job] of jobs?.value.entries ?? []) {
+    if (job.value.kind !== "map") fail(job.line, `the job ${name} is not a mapping`);
+    const calls = job.value.entries.get("uses");
+    if (calls !== undefined && !(calls.value.kind === "scalar" && calls.value.text.startsWith("./.github/workflows/"))) fail(calls.line, `the job ${name} calls a workflow these checks do not read`);
+    const list = job.value.entries.get("steps");
+    if (list === undefined) continue;
+    if (list.value.kind !== "list") fail(list.line, `the steps of the job ${name} are not a block list`);
+    for (const item of list.value.items) {
+      if (item.value.kind !== "map") fail(item.line, "a step that is not a mapping");
+      stepMaps.add(item.value);
+      const get = (key) => item.value.entries.get(key);
+      const uses = get("uses");
+      if (uses !== undefined && (uses.value.kind !== "scalar" || uses.value.text.startsWith("."))) fail(uses.line, "a step that uses a local action, whose steps these checks do not read");
+      const run = get("run");
+      if (run === undefined) continue;
+      if (run.value.kind !== "block" && run.value.kind !== "scalar") fail(run.line, "a run: that is neither a scalar nor a | block");
+      const label = get("name");
+      steps.push({ line: run.line, name: label?.value.kind === "scalar" ? label.value.text : undefined, script: run.value.kind === "block" ? run.value.lines : [run.value.text] });
+    }
+  }
+  const walk = (node) => {
+    if (node.kind === "map") {
+      for (const [key, entry] of node.entries) {
+        if (key === "shell") fail(entry.line, "a shell: key, where every run step takes the default shell, bash with -e");
+        if (key === "run" && !stepMaps.has(node)) fail(entry.line, "a run: key that is not a step's");
+        walk(entry.value);
+      }
+    }
+    if (node.kind === "list") for (const item of node.items) walk(item.value);
+  };
+  walk(root);
+  return steps;
+}
+
+test("a workflow is read in the subset of YAML it is written in, and a line outside that subset throws, naming its file and line", () => {
+  const job = (steps) => ["on:", "  push:", "    branches: [main] # a comment", "jobs:", "  a:", "    runs-on: ubuntu-latest", "    steps:", ...steps, ""].join("\n");
+  const read = (steps) => workflowSteps("w.yml", job(steps));
+  assert.deepEqual(read([
+    "      - run: npm ci",
+    "      # A comment.",
+    "      - name: \"Check: all\"",
+    "        env:",
+    "          A: ${{ github.token }}",
+    "          B: 'it''s'",
+    "        run: |",
+    "          ulimit -c 0",
+    "          if [ -n \"$A\" ]; then",
+    "",
+    "            npm test # in the script",
+    "          fi",
+    "",
+    "      - uses: actions/checkout@0123 # v4",
+    "        with:",
+    "          fetch-depth: 0",
+  ]), [
+    { line: 8, name: undefined, script: ["npm ci"] },
+    { line: 14, name: "Check: all", script: ["ulimit -c 0", "if [ -n \"$A\" ]; then", "", "  npm test # in the script", "fi"] },
+  ]);
+  assert.deepEqual(read(["      - run: |", "          ulimit -c 0", "          npm test", "        env:", "          A: b"]), [{ line: 8, name: undefined, script: ["ulimit -c 0", "npm test"] }]);
+  assert.deepEqual(read(["      - name: Last", "        run: node --test"]), [{ line: 9, name: "Last", script: ["node --test"] }]);
+  assert.deepEqual(workflowSteps("w.yml", ["on:", "  workflow_call:", "jobs:", "  a:", "    uses: ./.github/workflows/b.yml", ""].join("\n")), []);
+  for (const [steps, why] of [
+    [["      -   run: npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - \"run\": npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - name: x", "        'run': npm test"], /no key of the subset/],
+    [["      - run : npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - { run: npm test }"], /no plain, quoted or flow-list scalar/],
+    [["      - ? run", "        : npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: >", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: >-", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: |-", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: |+", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: |2", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: | ", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: \"npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run: ", "          npm test"], /no plain, quoted or flow-list scalar/],
+    [["      - run:", "          npm test"], /no key of the subset/],
+    [["      - run: echo a", "          npm test"], /deeper than the keys/],
+    [["      - run: |", "            ulimit -c 0", "          npm test"], /indented less than its first line/],
+    [["      - run: |", "          ulimit -c 0", "\tnpm test"], /no key of the subset/],
+    [["      - name: x", "        run: |"], /a \| block with no line/],
+    [["      - name: x", "        run: a", "        run: b"], /given twice/],
+    [["      - name: x", "        shell: bash", "        run: npm test"], /a shell: key/],
+    [["      - name: x", "        with:", "          run: npm test"], /not a step's/],
+    [["      - *step"], /no plain, quoted or flow-list scalar/],
+    [["      - name: &a x"], /no plain, quoted or flow-list scalar/],
+    [["      - name: !!str x"], /no plain, quoted or flow-list scalar/],
+    [["      - uses: ./.github/actions/test"], /local action/],
+    [["      - name: x", "        needs: [a, {run: b}]"], /no plain, quoted or flow-list scalar/],
+    [["      - name: x", "        needs: [a, b: c]"], /flow list that holds more/],
+    [["      - run: npm ci", "      -", "        run: npm test"], /no item of its list/],
+    [["      -", "        run: npm test"], /no key of the subset/],
+  ]) {
+    assert.throws(() => read(steps), why, JSON.stringify(steps));
+  }
+  const workflow = (lines) => () => workflowSteps("w.yml", [...lines, ""].join("\n"));
+  assert.throws(workflow(["jobs:", "  a:", "    steps: [{run: npm test}]"]), /no plain, quoted or flow-list scalar|not a block list/);
+  assert.throws(workflow(["jobs:", "  a:", "    steps: [npm]"]), /not a block list/);
+  assert.throws(workflow(["defaults:", "  run:", "    shell: bash"]), /not a step's|a shell: key/);
+  assert.throws(workflow(["jobs:", "  a:", "    run: npm test"]), /not a step's/);
+  assert.throws(workflow(["jobs:", "  a:", "    uses: o/r/.github/workflows/x.yml@v1"]), /calls a workflow these checks do not read/);
+  assert.throws(workflow(["jobs:", "  a:", "    steps:", "    - run: npm test"]), /a list item at the indentation of a mapping's keys/);
+  assert.throws(workflow(["jobs:", "  a:", "    steps:", "      - run: npm test", "       - run: npm ci"]), /deeper than the items/);
+  assert.throws(workflow(["---", "jobs:"]), /no key of the subset/);
+  assert.throws(workflow(["\"jobs\":", "  a:"]), /w\.yml:1: a line that is no key of the subset/);
+});
+
 test("each workflow step that runs tests turns core dumps off first, a limit every process it starts inherits", () => {
   const read = (name) => fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
   // A line that runs tests: Stryker, run-tests other than for its limits, or the repository's checks.
   const runsTests = /npx stryker run|scripts\/mutation\/run-tests\.mjs(?! --limits)|npm run verify|npm test\b|node --test/;
   const found = [];
   for (const name of ["mutation.yml", "verify.yml"]) {
-    const lines = read(name).split(/\r?\n/);
-    const starts = lines.flatMap((l, i) => (/^ {6}- /.test(l) ? [i] : []));
-    for (const [n, start] of starts.entries()) {
-      const step = lines.slice(start, starts[n + 1] ?? lines.length);
-      const at = step.findIndex((l) => /^ {6}(- | {2})run: /.test(l));
-      if (at < 0) continue;
-      const value = step[at].replace(/^ {6}(- | {2})run: /, "");
-      const script = (value === "|" ? step.slice(at + 1).filter((l) => /^ {10}\S/.test(l)) : [value]).map((l) => l.trim());
-      if (!script.some((l) => runsTests.test(l))) continue;
-      const label = `${name}: ${step.map((l) => /^ {6}(- | {2})name: (.*)$/.exec(l)?.[2]).find(Boolean) ?? script.find((l) => runsTests.test(l))}`;
+    for (const step of workflowSteps(name, read(name))) {
+      if (!step.script.some((l) => runsTests.test(l))) continue;
+      const label = `${name}: ${step.name ?? step.script.find((l) => runsTests.test(l))}`;
       found.push(label);
-      assert.equal(script[0], "ulimit -c 0", `${label} turns core dumps off before anything else`);
+      assert.equal(step.script[0], "ulimit -c 0", `${label} turns core dumps off before anything else`);
     }
   }
   for (const step of [
@@ -295,7 +529,7 @@ test("each workflow step that runs tests turns core dumps off first, a limit eve
     "mutation.yml: Start Stryker once, running no mutant",
     "mutation.yml: Mutate this shard's share",
     "mutation.yml: Rerun the kills that rest on elapsed time alone",
-    "verify.yml: npm run verify",
+    "verify.yml: npm run verify"
   ]) {
     assert.ok(found.includes(step), `${step} is found among the steps that run tests: ${JSON.stringify(found)}`);
   }
