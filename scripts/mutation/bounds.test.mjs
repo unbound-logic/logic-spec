@@ -389,7 +389,7 @@ test("each step of every workflow that runs tests turns core dumps off first, a 
     "mutation.yml: Start Stryker once, running no mutant",
     "mutation.yml: Mutate this shard's share",
     "mutation.yml: Rerun the kills that rest on elapsed time alone",
-    "verify.yml: npm run verify",
+    "verify.yml: npm run verify, or only its documentation checks",
     "fuzz.yml: Run the fuzzing suites",
   ]) {
     assert.ok(found.includes(step), `${step} is found among the steps that run tests: ${JSON.stringify(found)}`);

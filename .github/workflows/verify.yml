@@ -2,17 +2,26 @@ name: verify
 
 # `npm run verify` on Node 22 and 24. Its jobs, "verify (22)" and "verify (24)", are required checks
 # of `main` (governance-pr-flow in docs/design-review.md), so it runs on every pull request with no
-# `paths:` filter: a required check that never reports holds the pull request. A branch's pushes
-# are checked by its pull request, on the merge GitHub makes with the base: a push run of the same
-# commit would report checks of the same names and could stand in for that run's. Pushes to main
-# and v* tags are checked as they land.
+# `paths:` filter: a required check that never reports holds the pull request.
+#
+# Each tree is verified once (governance-verify-once in docs/design-review.md). A pull request is
+# checked on the merge GitHub makes of it and its base, and `main` requires a branch to be up to date
+# before it merges by rebase, so the tree a merge pushes to `main` is the tree that merge's run
+# passed: a push to `main` runs nothing here. A branch's pushes are checked by its pull request: a
+# push run of the same commit would report checks of the same names and could stand in for that
+# run's. A `v*` tag names a commit of `main`, so its run checks only what the tag adds, the release
+# check below.
+#
+# A pull request that changes only Markdown documents, files under docs/ or at the top level that
+# it adds or modifies, runs the documentation checks, `npm run verify:docs`: every check of `npm run
+# verify` but the typecheck, which reads only TypeScript. scripts/docs-only.ts decides, default-deny:
+# any other change, and anything it cannot read, runs `npm run verify` in full.
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
-  # Lets a run be started by hand when a push event never triggered one.
+  # Lets a full run be started by hand.
   workflow_dispatch:
 
 permissions:
@@ -28,21 +37,36 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # spec-graph looks up the commits that design-review.md cites.
+          # spec-graph looks up the commits that design-review.md cites, and the decision below
+          # compares a pull request's merge commit with its first parent; the whole history holds both.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - name: Decide whether the pull request changes only Markdown documents
+        id: scope
+        # The script imports only node: modules, so it runs before npm ci. It prints docs_only=false,
+        # never an error, when the checkout is not a pull request's two-parent merge commit.
+        run: node scripts/docs-only.ts --event "$GITHUB_EVENT_NAME" >> "$GITHUB_OUTPUT"
       - run: npm ci
       # Core dumps are off for every process the checks start: the tests of the mutation test command
       # make test files abort, and on GitHub's runners each core dump took about six seconds
       # (.github/workflows/mutation.yml, the note before its jobs).
-      - run: |
+      - name: npm run verify, or only its documentation checks
+        if: github.ref_type != 'tag'
+        env:
+          DOCS_ONLY: ${{ steps.scope.outputs.docs_only }}
+        run: |
           ulimit -c 0
-          npm run verify
-      # A v* tag also needs every open ledger row that targets it or an earlier release closed
+          if [ "$DOCS_ONLY" = true ]; then
+            echo "The pull request changes only Markdown documents, so this job runs the documentation checks, npm run verify:docs: every check of npm run verify but the typecheck." >> "$GITHUB_STEP_SUMMARY"
+            npm run verify:docs
+          else
+            npm run verify
+          fi
+      # A v* tag needs every open ledger row that targets it or an earlier release closed
       # (governance-release-blockers in docs/design-review.md), so a blocker turns the tag's run red.
       - if: startsWith(github.ref, 'refs/tags/v')
         run: npm run release-blockers -- --release "$TAG"
