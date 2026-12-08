@@ -441,7 +441,12 @@ export function decide(inputs: Inputs): Decision {
 
 /** The most entries of one list the alarm's text shows; the report artifact holds them all. */
 export const LIST_CAP = 50;
-/** The most characters of the alarm's text, below the 65,536 of an issue's body or comment. */
+/**
+ * The most bytes of the alarm's text in UTF-8. No character takes fewer bytes than UTF-16 units, so
+ * the text also stays below the 65,536 characters of an issue's body or comment, and it stays far
+ * below the 128 KiB that Linux allows one environment string, as the job issue of scheduled.yml
+ * receives it. The workflow hands that job no text over this many bytes.
+ */
 export const TEXT_CAP = 60_000;
 
 /**
@@ -488,14 +493,17 @@ export function alarmText(decision: Decision, runUrl: string): string {
   return capped(lines);
 }
 
-/** The lines as one text of at most TEXT_CAP characters, cut at a line with a note that says so. */
+/** The lines as one text of at most TEXT_CAP bytes in UTF-8, cut at a line with a note that says so. */
 function capped(lines: readonly string[]): string {
+  const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
   const text = `${lines.join("\n")}\n`;
-  if (text.length <= TEXT_CAP) return text;
+  if (bytes(text) <= TEXT_CAP) return text;
   const note = "\n… The text was cut to fit an issue: the run's summary and the artifact `mutation-report` hold all of it.\n";
   let kept = "";
+  let size = bytes(note);
   for (const line of lines) {
-    if (kept.length + line.length + 1 + note.length > TEXT_CAP) break;
+    size += bytes(line) + 1;
+    if (size > TEXT_CAP) break;
     kept += `${line}\n`;
   }
   return `${kept}${note}`;
