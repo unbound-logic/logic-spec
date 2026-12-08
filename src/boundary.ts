@@ -141,7 +141,7 @@ export class BoundarySystem {
     for (let i = 0; i < parentList.length; i++) {
       const pi = parentList[i];
       // mutation-equivalent next-line ConditionalExpression `pi === undefined` -> `false`: i stays below parentList.length, so pi is one of the declared strings; the guard only narrows its type.
-      // Stryker disable next-line BlockStatement: i stays below parentList.length, so pi is one of the declared strings and the guard never skips.
+      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: i stays below parentList.length, so pi is one of the declared strings and the guard never skips.
       if (pi === undefined) {
         continue;
       }
@@ -278,7 +278,7 @@ export class BoundarySystem {
     this.#explicitMeets.set(key, meetId);
     this.#upCache.clear();
     // mutation-equivalent next-line ConditionalExpression `meetId === BOT_BOUNDARY` -> `false`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
-    // Stryker disable next-line BlockStatement: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
+    // mutation-equivalent next-line BlockStatement `{ this.#version += 1; return; }` -> `{}`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
     if (meetId === BOT_BOUNDARY) {
       this.#version += 1;
       return;
@@ -307,7 +307,7 @@ export class BoundarySystem {
     for (const x of this.#defined) {
       // ⊤_B is checked as any other boundary: nothing but ⊤_B may lie above it (audit-top-boundary-meet).
       // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
-      // Stryker disable next-line BlockStatement: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
+      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
       if (x === BOT_BOUNDARY) {
         continue;
       }
@@ -381,7 +381,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line ConditionalExpression `sub === TOP_BOUNDARY` -> `false`: the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B, so #up(sub).has(sup) below answers false for sub = ⊤_B and sup ≠ ⊤_B too.
     // mutation-equivalent next-line ConditionalExpression `sup === BOT_BOUNDARY || sub === TOP_BOUNDARY` -> `false`: #up(sub).has(sup) below answers false for both: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
     // mutation-equivalent next-line LogicalOperator `sup === BOT_BOUNDARY || sub === TOP_BOUNDARY` -> `sup === BOT_BOUNDARY && sub === TOP_BOUNDARY`: #up(sub).has(sup) below answers false for both disjuncts: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
-    // Stryker disable next-line BlockStatement: #up(sub).has(sup) below answers false for both disjuncts: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
+    // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: #up(sub).has(sup) below answers false for both disjuncts: ⊥_B is in no up-set, and the up-set of ⊤_B is {⊤_B}, since only a meet of the pair (⊤_B, ⊤_B) could add to it and defineMeet accepts that meet only as ⊤_B.
     if (sup === BOT_BOUNDARY || sub === TOP_BOUNDARY) {
       return false;
     }
@@ -413,19 +413,19 @@ export class BoundarySystem {
       return { kind: "disjoint" };
     }
     // mutation-equivalent next-line ConditionalExpression `this.refines(a, b)` -> `false`: for a ⊑ b the next check answers a = b, and otherwise the code below reaches overlap a: a meet registered for the pair can only be a (defineMeet refuses any meet below a, which would refine a back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(a), which holds up(b); and a is the one maximal common sub-boundary.
-    // Stryker disable next-line BlockStatement: for a ⊑ b the next check answers a = b, and otherwise the code below reaches overlap a: a meet registered for the pair can only be a (defineMeet refuses any meet below a, which would refine a back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(a), which holds up(b); and a is the one maximal common sub-boundary.
+    // mutation-equivalent next-line BlockStatement `{ return { kind: "overlap", meet: a }; }` -> `{}`: for a ⊑ b the next check answers a = b, and otherwise the code below reaches overlap a: a meet registered for the pair can only be a (defineMeet refuses any meet below a, which would refine a back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(a), which holds up(b); and a is the one maximal common sub-boundary.
     if (this.refines(a, b)) {
       return { kind: "overlap", meet: a };
     }
     // mutation-equivalent next-line ConditionalExpression `this.refines(b, a)` -> `false`: for b ⊑ a, a ⋢ b, the code below reaches overlap b: a meet registered for the pair can only be b (defineMeet refuses any meet below b, which would refine b back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(b), which holds up(a); and b is the one maximal common sub-boundary.
-    // Stryker disable next-line BlockStatement: for b ⊑ a, a ⋢ b, the code below reaches overlap b: a meet registered for the pair can only be b (defineMeet refuses any meet below b, which would refine b back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(b), which holds up(a); and b is the one maximal common sub-boundary.
+    // mutation-equivalent next-line BlockStatement `{ return { kind: "overlap", meet: b }; }` -> `{}`: for b ⊑ a, a ⋢ b, the code below reaches overlap b: a meet registered for the pair can only be b (defineMeet refuses any meet below b, which would refine b back, ⊤_B included, and refuses ⊥_B for a pair one of which refines the other); no declared disjoint pair lies within up(b), which holds up(a); and b is the one maximal common sub-boundary.
     if (this.refines(b, a)) {
       return { kind: "overlap", meet: b };
     }
 
     const explicit = this.#explicitMeets.get(pairKey(a, b));
     // mutation-equivalent next-line ConditionalExpression `explicit !== undefined` -> `false`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
-    // Stryker disable next-line BlockStatement: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: neither refines the other here, so the code below reaches the same status: a ⊥_B meet's pair is a declared disjoint pair, and a registered meet is inferred above every common sub-boundary, which makes it the one maximal one.
     if (explicit !== undefined) {
       return explicit === BOT_BOUNDARY ? { kind: "disjoint" } : { kind: "overlap", meet: explicit };
     }
@@ -478,7 +478,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line CallExpression `this.#assertDefined(b);` -> `;`: the filter below asks refines(⊤_B, b) first, which throws the same error for an undefined b.
     this.#assertDefined(b);
     // mutation-equivalent next-line ConditionalExpression `b === BOT_BOUNDARY` -> `false`: no boundary other than ⊥_B refines ⊥_B, so the filter below returns [] for it too.
-    // Stryker disable next-line BlockStatement: no boundary other than ⊥_B refines ⊥_B, so the filter below returns [] for it too.
+    // mutation-equivalent next-line BlockStatement `{ return []; }` -> `{}`: no boundary other than ⊥_B refines ⊥_B, so the filter below returns [] for it too.
     if (b === BOT_BOUNDARY) {
       return [];
     }
@@ -575,7 +575,7 @@ export class BoundarySystem {
    */
   #assessCover(target: string, cells: readonly string[], mode: "full" | "invalidity"): CoverValidity {
     // mutation-equivalent next-line ConditionalExpression `target === BOT_BOUNDARY` -> `false`: ⊥_B has no non-empty sub-boundary, so the loop below finds nothing and the cover is valid for it too.
-    // Stryker disable next-line BlockStatement: ⊥_B has no non-empty sub-boundary, so the loop below finds nothing and the cover is valid for it too.
+    // mutation-equivalent next-line BlockStatement `{ return { kind: "valid" }; }` -> `{}`: ⊥_B has no non-empty sub-boundary, so the loop below finds nothing and the cover is valid for it too.
     if (target === BOT_BOUNDARY) {
       return { kind: "valid" };
     }
@@ -690,7 +690,7 @@ export class BoundarySystem {
           for (const [idx, cell] of cover.entries()) {
             for (const subCover of [...covers.get(cell)!.values()]) {
               // mutation-equivalent next-line ConditionalExpression `subCover.length === 1 && subCover[0] === cell` -> `false`: replacing a cell by its identity cover rebuilds the same cover, which admit finds already present.
-              // Stryker disable next-line BlockStatement: replacing a cell by its identity cover rebuilds the same cover, which admit finds already present.
+              // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: replacing a cell by its identity cover rebuilds the same cover, which admit finds already present.
               if (subCover.length === 1 && subCover[0] === cell) {
                 continue;
               }
@@ -708,7 +708,7 @@ export class BoundarySystem {
           // mutation-equivalent next-line ConditionalExpression `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `false`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           // mutation-equivalent next-line LogicalOperator `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `baseChanged.has(key) && cover.length === 1 && cover[0] === b`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           // mutation-equivalent next-line ConditionalExpression `cover.length === 1 && cover[0] === b` -> `false`: the base change of the identity cover {b} to B' is {B'}, the identity cover already present.
-          // Stryker disable next-line BlockStatement: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
+          // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
           if (baseChanged.has(key) || (cover.length === 1 && cover[0] === b)) {
             continue;
           }
@@ -716,7 +716,7 @@ export class BoundarySystem {
           baseChanged.add(key);
           for (const sub of this.nonEmptySubBoundaries(b)) {
             // mutation-equivalent next-line ConditionalExpression `sub === b` -> `false`: every cell refines b, so the base change to b itself is the cover itself, already present.
-            // Stryker disable next-line BlockStatement: every cell refines b, so the base change to b itself is the cover itself, already present.
+            // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: every cell refines b, so the base change to b itself is the cover itself, already present.
             if (sub === b) {
               continue;
             }
@@ -731,9 +731,8 @@ export class BoundarySystem {
               ...new Set(statuses.flatMap((st) => (st.kind === "overlap" ? [st.meet] : []))),
             ];
             // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
-            // Stryker disable next-line BlockStatement: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
+            // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
-              // Stryker disable next-line CallExpression: admit keeps no invalid cover, so pulled is never empty and this throw is never reached.
               throw new Error(
                 // mutation-equivalent next-line StringLiteral `` `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.` `` -> ``` `` ```: admit keeps no invalid cover, so pulled is never empty and this message is never built.
                 `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
@@ -869,7 +868,7 @@ export class BoundarySystem {
       while (stack.length > 0) {
         const cur = stack.pop()!;
         // mutation-equivalent next-line ConditionalExpression `res.has(cur)` -> `false`: climbing a boundary again adds members already in the set; the parents graph is acyclic (a parent is defined before its child), so the climb still ends.
-        // Stryker disable next-line BlockStatement: climbing a boundary again adds members already in the set; the parents graph is acyclic (a parent is defined before its child), so the climb still ends.
+        // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: climbing a boundary again adds members already in the set; the parents graph is acyclic (a parent is defined before its child), so the climb still ends.
         if (res.has(cur)) {
           continue;
         }
