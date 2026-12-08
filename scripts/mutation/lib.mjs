@@ -334,9 +334,24 @@ export function parsedTokens(text, fileName = "file.ts") {
 
 /**
  * The tokens of a parsed file (parsedTokens) that lie within the mutant `m`'s location: { tokens },
- * or { problem } where the location cuts a token, so that its text is not a run of whole tokens.
+ * or { problem } where the location lies outside the file, or cuts a token, so that its text is not
+ * a run of whole tokens. A location lies within the file when its lines are whole numbers from 1 to
+ * the file's last line, its columns whole numbers from 0 to the length of their line, its line break
+ * aside, and its end comes no earlier than its start; TypeScript's conversion of a line and column
+ * to a position checks none of this.
  */
 export function mutantTokens(parsed, m) {
+  const text = parsed.sf.text;
+  const starts = parsed.sf.getLineStarts();
+  const lineLength = (line) => {
+    const from = starts[line - 1];
+    const to = line < starts.length ? starts[line] : text.length;
+    return text.slice(from, to).replace(/(?:\r\n|[\r\n\u2028\u2029])$/, "").length;
+  };
+  const lineOk = (line) => Number.isInteger(line) && line >= 1 && line <= starts.length;
+  const columnOk = (line, column) => Number.isInteger(column) && column >= 0 && column <= lineLength(line);
+  const inside = lineOk(m.sl) && lineOk(m.el) && columnOk(m.sl, m.sc) && columnOk(m.el, m.ec) && (m.sl < m.el || (m.sl === m.el && m.sc <= m.ec));
+  if (!inside) return { problem: `its location ${m.sl}:${m.sc}-${m.el}:${m.ec} lies outside the file` };
   const start = parsed.sf.getPositionOfLineAndCharacter(m.sl - 1, m.sc);
   const end = parsed.sf.getPositionOfLineAndCharacter(m.el - 1, m.ec);
   const cut = parsed.tokens.find((t) => t.start < end && t.end > start && (t.start < start || t.end > end));
