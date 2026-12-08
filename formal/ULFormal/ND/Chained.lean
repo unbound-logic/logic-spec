@@ -12,7 +12,7 @@ checker in `ND/Check.lean`, that every derivation the checker accepts meets it.
 
 * `Env.Reads env A`: the `Env` the checker reads from `Σ` reads the boundary algebra `A` of
   `ULFormal.Pi`: its declared boundaries lie in `𝔅(Σ)`, and its refinements and known meets are
-  those of `A`. The moves through a meet also need two laws of item 4 that `BoundaryAlgebra` does not
+  among those of `A`. The moves through a meet also need two laws of item 4 that `BoundaryAlgebra` does not
   state, taken as hypotheses as MT-4 and MT-5 take them: `MeetIn` (the meet of a known overlap lies in
   `𝔅(Σ)`, which `evalPi` checks) and `MeetBelow` (it refines both boundaries).
 * `check_chained`: a derivation `check` accepts concludes on a boundary of `𝔅(Σ)`; each ground it
@@ -22,17 +22,24 @@ checker in `ND/Check.lean`, that every derivation the checker accepts meets it.
   Implies-Elim, And-Intro and Equiv-Subst move up to a boundary the current one refines, Cover-Glue
   and Or-Cover-Intro move into a cell of the cover they use, and every other rule keeps its boundary.
   `verify_chained` and `admitDerivation_chained` are its forms for `verify` and `admitDerivation`.
-* `recordOf_chained`: the theorem `recordTheorem` records from a derivation `admitDerivation`
-  admits (`recordOf`) is chained, when the base observations it names are those the derivation's
-  base identifiers name, each a `Live` entry only on its own slot (`BasesNamed`).
+* `recorded_chained`: a theorem recorded from a derivation `admitDerivation` admits is chained,
+  when the base observations it names are those the derivation's base identifiers name, each a
+  `Live` entry only on its own slot (`BasesNamed`). It reads the record's lists by membership
+  only (`Climb.covs_sub`), so it holds of the kernel's record, which de-duplicates and sorts them,
+  as of `recordOf`, which copies the model's lists (`recordOf_chained`).
 * `Climb.mono`: a climb stays one in an algebra that keeps the boundaries of the first and the
   refinements among them (`BoundaryAlgebra.Keeps`), so a theorem admitted at an earlier stage stays
   chained; `State.thmChained_of_admitted`: a state whose recorded theorems were all so admitted
-  meets `State.ThmChained`.
+  (`RecordedTheorem.Admitted`) meets `State.ThmChained`.
 
 That `check` and `admitDerivation` decide as the kernel does is tested by the derivations suite of
-`test/formal/lean-pi.ts`, not proved; so is the reading of the kernel's `Env` that `Env.Reads` and
-`BasesNamed` state.
+`test/formal/lean-pi.ts`, not proved. `Env.Reads` and `BasesNamed` are readings of the kernel,
+not proved: the comparison reads the `Env` and the algebra from one boundary system, and the kernel
+emits a base entry only at its observation's boundary (`src/engine.ts`) and gives a base identifier
+to one observation for the life of the inquiry. `test/theorem-chained.test.ts` checks the chaining
+they yield on the theorems the kernel records. That the algebra of a later stage keeps the earlier
+ones is a reading of `src/boundary.ts` with one exception, a meet that `defineMeet` replaces
+(MT-4).
 -/
 
 namespace ULFormal.Pi
@@ -60,6 +67,19 @@ theorem Climb.mono {A A₀ : BoundaryAlgebra N} {covs : List (N × List N)} {c e
   | refl => exact .refl
   | up hd he hr ih => exact .up ih (hk.1 _ he) (hk.2 _ (hd.mem hc) _ he hr)
   | cell _ hcv hcell he ih => exact .cell ih hcv hcell (hk.1 _ he)
+
+/-- **A climb reads its covers by membership.** A climb through `covs` is one through every list
+`covs'` that holds, for each cover `(d, cells)` of `covs`, a cover of `d` whose cells include
+`cells`: the order and repetition of covers and of their cells do not count. -/
+theorem Climb.covs_sub {A : BoundaryAlgebra N} {covs covs' : List (N × List N)} {c e : N}
+    (hs : ∀ cv ∈ covs, ∃ cs, (cv.1, cs) ∈ covs' ∧ ∀ x ∈ cv.2, x ∈ cs)
+    (h : Climb A covs c e) : Climb A covs' c e := by
+  induction h with
+  | refl => exact .refl
+  | up _ he hr ih => exact .up ih he hr
+  | cell _ hcv hcell he ih =>
+    obtain ⟨cs, hcs, hsub⟩ := hs _ hcv
+    exact .cell ih hcs (hsub _ hcell) he
 
 end ULFormal.Pi
 
@@ -526,8 +546,11 @@ theorem admitDerivation_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.
 /-! ## The recorded theorem -/
 
 /-- The theorem the kernel's `recordTheorem` records from a derivation `n` admitted with conclusion
-`c` (`admitVerifiedDerivation`): its judgment, the base observations `bases` it names, the grounds
-it requires and the covers the derivation uses. -/
+`c` (`admitVerifiedDerivation`), up to the order and repetition of its lists: its judgment, the base
+observations `bases` it names, the grounds it requires and the covers the derivation uses, each list
+as the model gives it. The kernel de-duplicates the grounds and the base identifiers, and sorts and
+de-duplicates the covers and the cells of each; `recorded_chained` and
+`RecordedTheorem.Admitted` read the lists by membership, so they cover both forms. -/
 def recordOf (c : Concl N) (n : Proof N) (bases : List (Observation N)) : RecordedTheorem N :=
   ⟨c.b, c.p, c.item, bases, c.grounds.map fun g => ⟨g.b, g.p, g.item⟩, n.covers⟩
 
@@ -540,17 +563,24 @@ def BasesNamed (env : Env N) (ident : Nat → N) (c : Concl N) (bases : List (Ob
   ∀ o ∈ bases, ident o.id ∈ c.ids ∧
     ∀ b p a ids, env.live b p a = some ids → ident o.id ∈ ids → o.b = b
 
-/-- **A theorem recorded from an admitted derivation is chained.** Each premise of its rule, the
-record of a base observation it names or a ground it requires, lies on a boundary that its boundary
-reaches by `Climb` through the covers it names. -/
-theorem recordOf_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A)
+/-- **A theorem recorded from an admitted derivation is chained, whatever the order and repetition
+of its lists.** A recorded theorem `t` on the boundary of the conclusion of an admitted derivation,
+naming the base observations of `BasesNamed`, each of whose grounds lies on the boundary of a
+ground the derivation requires, and naming, for each cover the derivation uses, a cover of the same
+boundary with at least its cells, is chained: each premise of its rule, the record of a base
+observation it names or a ground it requires, lies on a boundary that its boundary reaches by
+`Climb` through the covers it names. -/
+theorem recorded_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A)
     (hin : A.MeetIn) (hbelow : A.MeetBelow) {m : Mode} {n : Proof N} {c : Concl N}
-    {ident : Nat → N} {bases : List (Observation N)} (h : admitDerivation env m n = .ok c)
-    (hb : BasesNamed env ident c bases) :
-    ∀ pr ∈ (recordOf c n bases).prems,
-      Climb A (recordOf c n bases).covers (recordOf c n bases).b pr.b := by
+    {ident : Nat → N} {t : RecordedTheorem N} (h : admitDerivation env m n = .ok c)
+    (hb : BasesNamed env ident c t.bases) (htb : t.b = c.b)
+    (hgr : ∀ g ∈ t.grounds, ∃ g' ∈ c.grounds, g.b = g'.b)
+    (hcv : ∀ cv ∈ n.covers, ∃ cs, (cv.1, cs) ∈ t.covers ∧ ∀ x ∈ cv.2, x ∈ cs) :
+    ∀ pr ∈ t.prems, Climb A t.covers t.b pr.b := by
   obtain ⟨-, hg, hids⟩ := admitDerivation_chained hr hin hbelow h
   intro pr hpr
+  rw [htb]
+  refine Climb.covs_sub hcv ?_
   rcases List.mem_append.mp hpr with hpr | hpr
   · obtain ⟨o, ho, rfl⟩ := List.mem_map.mp hpr
     obtain ⟨hoi, hol⟩ := hb o ho
@@ -558,9 +588,34 @@ theorem recordOf_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A
     show Climb A n.covers c.b o.b
     rw [hol _ _ _ _ hl hi]
     exact hg g hgm
-  · obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hpr
-    obtain ⟨g, hgm, rfl⟩ := List.mem_map.mp hg'
-    exact hg g hgm
+  · obtain ⟨g, hgt, rfl⟩ := List.mem_map.mp hpr
+    obtain ⟨g', hg', hgb⟩ := hgr g hgt
+    show Climb A n.covers c.b g.b
+    rw [hgb]
+    exact hg g' hg'
+
+omit [DecidableEq N] [Ord N] in
+/-- Each ground of `recordOf` lies on the boundary of a ground of the conclusion. -/
+theorem recordOf_grounds {c : Concl N} {n : Proof N} {bases : List (Observation N)} :
+    ∀ g ∈ (recordOf c n bases).grounds, ∃ g' ∈ c.grounds, g.b = g'.b := by
+  intro g hg
+  obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hg
+  exact ⟨g', hg', rfl⟩
+
+omit [DecidableEq N] [Ord N] in
+/-- `recordOf` names each cover the derivation uses. -/
+theorem recordOf_covers {c : Concl N} {n : Proof N} {bases : List (Observation N)} :
+    ∀ cv ∈ n.covers, ∃ cs, (cv.1, cs) ∈ (recordOf c n bases).covers ∧ ∀ x ∈ cv.2, x ∈ cs :=
+  fun cv hcv => ⟨cv.2, hcv, fun _ hx => hx⟩
+
+/-- **The theorem `recordOf` gives from an admitted derivation is chained.** -/
+theorem recordOf_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A)
+    (hin : A.MeetIn) (hbelow : A.MeetBelow) {m : Mode} {n : Proof N} {c : Concl N}
+    {ident : Nat → N} {bases : List (Observation N)} (h : admitDerivation env m n = .ok c)
+    (hb : BasesNamed env ident c bases) :
+    ∀ pr ∈ (recordOf c n bases).prems,
+      Climb A (recordOf c n bases).covers (recordOf c n bases).b pr.b :=
+  recorded_chained hr hin hbelow h hb rfl recordOf_grounds recordOf_covers
 
 end ULFormal.ND
 
@@ -571,11 +626,24 @@ open ULFormal.ND
 variable {N : Type} [DecidableEq N] [Ord N]
 
 /-- The recorded theorem `t` was recorded from a derivation that the model of the proof checker
-admits against an `Env` that reads the boundary algebra `A₀` of its stage. -/
+admits against an `Env` that reads the boundary algebra `A₀` of its stage: it lies on the
+boundary of the derivation's conclusion, names the base observations of `BasesNamed`, each of its
+grounds lies on the boundary of a ground the derivation requires, and it names, for each cover the
+derivation uses, a cover of the same boundary with at least its cells. It reads only what
+`State.ThmChained` reads, by membership, so it holds of the kernel's record, whose lists are
+de-duplicated and sorted, as of `recordOf`'s (`recordOf_admitted`). -/
 def RecordedTheorem.Admitted (A₀ : BoundaryAlgebra N) (t : RecordedTheorem N) : Prop :=
   ∃ (env : Env N) (m : Mode) (n : Proof N) (c : Concl N) (ident : Nat → N),
     env.Reads A₀ ∧ admitDerivation env m n = .ok c ∧ BasesNamed env ident c t.bases ∧
-      t = recordOf c n t.bases
+      t.b = c.b ∧ (∀ g ∈ t.grounds, ∃ g' ∈ c.grounds, g.b = g'.b) ∧
+      ∀ cv ∈ n.covers, ∃ cs, (cv.1, cs) ∈ t.covers ∧ ∀ x ∈ cv.2, x ∈ cs
+
+/-- The theorem `recordOf` gives from an admitted derivation is admitted. -/
+theorem recordOf_admitted {A₀ : BoundaryAlgebra N} {env : Env N} {m : Mode} {n : Proof N}
+    {c : Concl N} {ident : Nat → N} {bases : List (Observation N)} (hr : env.Reads A₀)
+    (h : admitDerivation env m n = .ok c) (hb : BasesNamed env ident c bases) :
+    (recordOf c n bases).Admitted A₀ :=
+  ⟨env, m, n, c, ident, hr, h, hb, rfl, recordOf_grounds, recordOf_covers⟩
 
 /-- **`State.ThmChained` holds of admitted theorems.** A state each of whose recorded theorems was
 admitted against an algebra whose known meets lie in it and refine both boundaries, and whose
@@ -586,11 +654,8 @@ theorem State.thmChained_of_admitted {σ : State N}
       A₀.MeetIn ∧ A₀.MeetBelow ∧ t.Admitted A₀ ∧ σ.alg.Keeps A₀) :
     σ.ThmChained := by
   intro t ht pr hpr
-  obtain ⟨A₀, hin, hbelow, ⟨env, m, n, c, ident, hr, hadm, hb, heq⟩, hk⟩ := h t ht
-  have hcl := recordOf_chained hr hin hbelow hadm hb
-  rw [← heq] at hcl
-  have htb : t.b = c.b := by rw [heq]; rfl
+  obtain ⟨A₀, hin, hbelow, ⟨env, m, n, c, ident, hr, hadm, hb, htb, hgr, hcv⟩, hk⟩ := h t ht
   have hc : t.b ∈ A₀.bounds := by rw [htb]; exact (admitDerivation_chained hr hin hbelow hadm).1
-  exact Climb.mono hk hc (hcl pr hpr)
+  exact Climb.mono hk hc (recorded_chained hr hin hbelow hadm hb htb hgr hcv pr hpr)
 
 end ULFormal.Pi

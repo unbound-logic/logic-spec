@@ -373,8 +373,9 @@ open ULFormal.ND in
 
 open ULFormal.ND ULFormal.Pi in
 -- MT-4: every derivation the proof checker accepts is chained, and so is the theorem it records.
-#check_axioms Climb.trans Climb.mono check_chained_cells check_chained verify_chained
-  admitDerivation_chained recordOf_chained State.thmChained_of_admitted
+#check_axioms Climb.trans Climb.mono Climb.covs_sub check_chained_cells check_chained verify_chained
+  admitDerivation_chained recorded_chained recordOf_grounds recordOf_covers recordOf_chained
+  recordOf_admitted State.thmChained_of_admitted
 
 open ULFormal.Pi in
 -- MT-8a part 1: under No-Gluts a state's records are its Live ones and its rules fire.

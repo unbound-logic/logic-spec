@@ -180,8 +180,7 @@ against `alg`, which the state's algebra keeps. -/
 theorem nonvacuous_thmChained_of_admitted : state.ThmChained := by
   refine State.thmChained_of_admitted fun t ht => ?_
   rw [List.mem_singleton.mp ht]
-  exact ⟨alg, alg_meetIn, alg_meetBelow,
-    ⟨env, .core, deriv, concl, id, env_reads, deriv_admitted, bases_named, rfl⟩,
+  exact ⟨alg, alg_meetIn, alg_meetBelow, recordOf_admitted env_reads deriv_admitted bases_named,
     ⟨fun _ h => h, fun _ _ _ _ h => h⟩⟩
 
 end ULFormal.ND.ExamplesChained
