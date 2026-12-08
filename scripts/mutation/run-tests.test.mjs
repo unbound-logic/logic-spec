@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts } from "./lib.mjs";
+import { HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts, readVerdictRecord } from "./lib.mjs";
 
 const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
 const timeouts = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8"));
@@ -30,7 +30,7 @@ const HEAD = 'import { test, before } from "node:test";\nimport assert from "nod
  * to its exit code, its output, the verdict its output holds, what it left in its temporary
  * directory, and what the root held when it ended; the root is then removed.
  */
-function run(files, { env = {}, args = [], head = HEAD, record, capture, ratios } = {}) {
+function run(files, { env = {}, args = [], head = HEAD, record, capture, ratios, verdicts } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mutation-run-tests-"));
   const tmp = path.join(root, "tmp");
   fs.mkdirSync(path.join(root, "test"));
@@ -49,6 +49,10 @@ function run(files, { env = {}, args = [], head = HEAD, record, capture, ratios 
   const ratioFile = path.join(root, "ratios.jsonl");
   delete childEnv.MUTATION_RATIO_FILE;
   if (ratios) childEnv.MUTATION_RATIO_FILE = ratioFile;
+  // With `verdicts`, MUTATION_VERDICT_FILE names a file in the root, whose text the result holds.
+  const verdictFile = path.join(root, "verdicts.jsonl");
+  delete childEnv.MUTATION_VERDICT_FILE;
+  if (verdicts) childEnv.MUTATION_VERDICT_FILE = verdictFile;
   Object.assign(childEnv, env);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [RUN_TESTS, ...args], { cwd: root, env: childEnv });
@@ -62,7 +66,8 @@ function run(files, { env = {}, args = [], head = HEAD, record, capture, ratios 
         const verdict = parseStopVerdict(`${stdout}\n${stderr}`);
         const recorded = capture && fs.existsSync(recordFile) ? fs.readFileSync(recordFile, "utf8") : undefined;
         const ratioText = ratios && fs.existsSync(ratioFile) ? fs.readFileSync(ratioFile, "utf8") : undefined;
-        const result = { status, stdout, stderr, verdict, root, recorded, ratioText, left: fs.readdirSync(tmp), held: fs.readdirSync(root), last: stdout.trimEnd().split("\n").at(-1) };
+        const verdictText = verdicts && fs.existsSync(verdictFile) ? fs.readFileSync(verdictFile, "utf8") : undefined;
+        const result = { status, stdout, stderr, verdict, root, recorded, ratioText, verdictText, left: fs.readdirSync(tmp), held: fs.readdirSync(root), last: stdout.trimEnd().split("\n").at(-1) };
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
         resolve(result);
       } catch (error) {
@@ -273,6 +278,21 @@ test("run-tests records each file's time in a dry run and bounds a mutant run's 
       assert.equal(JSON.parse(passes.ratioText).passed, 2);
       const dryRun = await run({ "a.test.ts": 'test("passes", () => {});', "b.test.ts": 'test("passes too", () => {});' }, { capture: true, ratios: true });
       assert.equal(dryRun.ratioText, undefined, "a dry run appends nothing");
+    }),
+    t.test("a mutant run with a verdict record appends its verdict there with its mutant's id, before it prints it; a run that passes or a dry run appends nothing", async () => {
+      const env = { __STRYKER_ACTIVE_MUTANT__: "7" };
+      const record = formatDryRun(new Map([["test/a.test.ts", 100]]), 100);
+      const stops = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { record, verdicts: true, env });
+      stopped(stops, "assertion", "fails");
+      const read = readVerdictRecord(stops.verdictText);
+      assert.deepEqual(read.problems, []);
+      assert.deepEqual([...read.verdicts], [["7", [stops.last]]], "the line it prints last");
+      const passes = await run({ "a.test.ts": 'test("passes", () => {});' }, { record, verdicts: true, env });
+      assert.equal(passes.status, 0, passes.stderr);
+      assert.equal(passes.verdictText, undefined);
+      const dryRun = await run({ "a.test.ts": 'test("fails", () => { assert.equal(1, 2); });' }, { verdicts: true });
+      stopped(dryRun, "assertion", "fails");
+      assert.equal(dryRun.verdictText, undefined, "only a mutant run appends");
     }),
     t.test("a mutant run without a record takes the floors, as a run by hand does", async () => {
       const r = await run(loops, { env: { __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_BOUND_SCALE: "0.1" } });

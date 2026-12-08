@@ -24,7 +24,10 @@
 // bounds only the mutant runs.
 // A mutant run whose record is missing or does not match the test files is refused, as below. When
 // MUTATION_RATIO_FILE names a file too, each mutant run appends how close it came to its bounds, the
-// shard's margins, which the report tabulates (lib.mjs, "margins").
+// shard's margins, which the report tabulates (lib.mjs, "margins"). When MUTATION_VERDICT_FILE names
+// a file, each mutant run appends its verdict there with its active mutant's id before it prints
+// the verdict, since Stryker may stop reading the output before the verdict line comes (lib.mjs,
+// "verdict record").
 //
 // Each file's process runs with its old generation capped at HEAP_CAP_MB, whatever the scale, so
 // that a mutant that allocates without end exhausts its own heap within seconds rather than the
@@ -78,6 +81,7 @@ import {
   formatDryRun,
   formatRatio,
   formatStopVerdict,
+  formatVerdictRecord,
   heapExhausted,
   mib,
   parseBoundScale,
@@ -85,6 +89,7 @@ import {
   parseHeapPeak,
   wholeLines,
   RATIO_FILE_ENV,
+  VERDICT_FILE_ENV,
   parseRecords,
   readTimeouts,
   removeQuietly,
@@ -224,6 +229,21 @@ function main() {
     }
   };
 
+  // A mutant run appends its verdict to the verdict record, if one is named, before it prints it; a
+  // failed append warns, and changes neither the verdict nor the exit.
+  const verdictFile = process.env[VERDICT_FILE_ENV] || undefined;
+  const emitVerdict = (stop) => {
+    const line = formatStopVerdict(stop);
+    if (verdictFile && mutant) {
+      try {
+        fs.appendFileSync(verdictFile, formatVerdictRecord(process.env[ACTIVE_MUTANT_ENV], line));
+      } catch (error) {
+        console.error(`warning: could not append to the verdict record ${verdictFile}: ${error.message}`);
+      }
+    }
+    process.stdout.write(`\n${line}\n`);
+  };
+
   const times = process.argv.find((a) => a.startsWith("--times="))?.slice("--times=".length);
   if (times) fs.writeFileSync(times, "");
 
@@ -250,7 +270,7 @@ function main() {
       removeQuietly(dir);
       note();
       console.error(`✖ ${file} not started: ${Math.max(left, 0)} ms were left before the command's deadline`);
-      process.stdout.write(`\n${formatStopVerdict(classifyStop([], { killed: true, file }))}\n`);
+      emitVerdict(classifyStop([], { killed: true, file }));
       process.exitCode = 1;
       return;
     }
@@ -311,7 +331,7 @@ function main() {
     const stop = classifyStop(readRecords(records), { killed, heap, file });
     removeQuietly(dir);
     note();
-    process.stdout.write(`\n${formatStopVerdict(stop)}\n`);
+    emitVerdict(stop);
     process.exitCode = 1;
     return;
   }

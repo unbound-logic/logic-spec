@@ -6,24 +6,28 @@
 // recomputes the selection from the plan and the shard's report, and reads only the rerun's
 // outcomes. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
 //
-//   node scripts/mutation/confirm.mjs --plan DIR --shard K --report FILE --out DIR
+//   node scripts/mutation/confirm.mjs --plan DIR --shard K --report FILE --verdicts FILE --out DIR
 //
-// --plan is the plan's directory (plan.json), --report the shard's own mutation.json. It writes
+// --plan is the plan's directory (plan.json), --report the shard's own mutation.json, --verdicts
+// the verdict record of that run (MUTATION_VERDICT_FILE), from which it reads each Killed mutant's
+// stop before its output (lib.mjs, stopOf); a line of the record that does not read is left to the
+// report, which names it as a problem, and the mutant's output decides for this selection. It writes
 // confirm.json (the share, for MUTATION_SHARD_FILE), confirm.mutate (the ranges) and selection.json
 // (the keys of the selected mutants, of those past the limit, and of the extras the rerun also
-// places) into --out, and prints `count=N`, the number of mutants selected, for the workflow. A plan
-// or report it cannot read fails it, and so the shard.
+// places) into --out, and prints `count=N`, the number of mutants selected, for the workflow. A plan,
+// report or verdict record it cannot read fails it, and so the shard.
 
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { CONFIRM_LIMIT, SHARD_IGNORE_REASON, confirmationShare, fromReport, mutantKey } from "./lib.mjs";
+import { CONFIRM_LIMIT, SHARD_IGNORE_REASON, confirmationShare, fromReport, mutantKey, readVerdictRecord, stopOf } from "./lib.mjs";
 
 const { values: args } = parseArgs({
   options: {
     plan: { type: "string" },
     shard: { type: "string" },
     report: { type: "string" },
+    verdicts: { type: "string" },
     out: { type: "string" },
   },
 });
@@ -32,13 +36,14 @@ if (!/^(0|[1-9][0-9]*)$/.test(args.shard ?? "")) {
   console.error(`::error::the shard is no whole number: '${args.shard}'`);
   process.exit(1);
 }
-if (!args.plan || !args.report || !args.out) {
-  console.error("::error::confirm.mjs needs --plan, --report and --out");
+if (!args.plan || !args.report || !args.verdicts || !args.out) {
+  console.error("::error::confirm.mjs needs --plan, --report, --verdicts and --out");
   process.exit(1);
 }
 const shard = Number(args.shard);
 const plan = JSON.parse(fs.readFileSync(path.join(args.plan, "plan.json"), "utf8"));
 const report = JSON.parse(fs.readFileSync(args.report, "utf8"));
+const { verdicts } = readVerdictRecord(fs.readFileSync(args.verdicts, "utf8"));
 
 // The shard's first-pass results, by mutant: what its ignorer left to other shards is not its own.
 const results = new Map();
@@ -46,7 +51,7 @@ for (const [name, entry] of Object.entries(report.files ?? {})) {
   for (const raw of entry.mutants ?? []) {
     const m = fromReport(name, raw);
     if (m.status === "Ignored" && m.reason === SHARD_IGNORE_REASON) continue;
-    results.set(mutantKey(m), { status: m.status, reason: m.reason });
+    results.set(mutantKey(m), { status: m.status, stop: m.status === "Killed" ? stopOf(m, verdicts) : null });
   }
 }
 
