@@ -555,7 +555,7 @@ test("a kill on an exhausted heap counts as caught in either pass, without a rer
   assert.match(named.summary, /and the run reports it Killed, by an exhausted heap: the comment's reason does not hold/);
 });
 
-test("the outcome after a rerun has a row for every first stop it reruns and every way its rerun can end, and every stop kind counts at once or is rerun", () => {
+test("the outcome after a rerun has a row for every first stop it reruns and every way its rerun can end, and every stop kind counts at once, is rerun or ran no test", () => {
   assert.deepEqual([...CAUGHT_KINDS, ...RERUN_KINDS, ...UNRUN_KINDS].sort(), [...STOP_KINDS].sort(), "the three lists part the stop kinds, each kind in one");
   const carried = ["Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeError", "Pending"];
   // Each way a rerun can end: a Killed rerun with each kind of verdict or none, each status passed

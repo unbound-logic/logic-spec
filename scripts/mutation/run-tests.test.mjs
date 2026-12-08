@@ -52,6 +52,7 @@ function run(files, { env = {}, args = [], head = HEAD, record, capture, ratios,
   // With `verdicts`, MUTATION_VERDICT_FILE names a file in the root, whose text the result holds.
   const verdictFile = path.join(root, "verdicts.jsonl");
   delete childEnv.MUTATION_VERDICT_FILE;
+  delete childEnv.MUTATION_RUN_DEADLINE;
   if (verdicts) childEnv.MUTATION_VERDICT_FILE = verdictFile;
   Object.assign(childEnv, env);
   return new Promise((resolve, reject) => {
@@ -345,7 +346,7 @@ test("run-tests refuses a Node whose failure records were not measured, with exi
   assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
 });
 
-test("a mutant run starts its files only when Stryker's timeout for it ends before its shard's deadline", { skip, concurrency: true }, async (t) => {
+test("a mutant run starts its files only when its own deadline plus the margin ends by its shard's deadline", { skip, concurrency: true }, async (t) => {
   const record = formatDryRun(new Map([["test/a.test.ts", 100]]), 100);
   const passes = { "a.test.ts": 'test("passes", () => {});' };
   const env = (deadline) => ({ __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_RUN_DEADLINE: deadline });
@@ -355,13 +356,13 @@ test("a mutant run starts its files only when Stryker's timeout for it ends befo
       assert.equal(r.status, 1, r.stderr);
       assert.equal(r.last, "mutation-stop: budget - -");
       assert.deepEqual(r.verdict, { kind: "budget", file: "-", test: null });
-      assert.match(r.stderr, /✖ not started: Stryker's timeout for this mutant run, [0-9]+ s, would end after its shard's deadline, 0 s from now/);
+      assert.match(r.stderr, /✖ not started: this mutant run's deadline plus the margin, [0-9]+ s, would end after its shard's deadline, 0 s from now/);
       assert.doesNotMatch(r.stdout, /✔ passes/);
       assert.deepEqual([...readVerdictRecord(r.verdictText).verdicts], [["7", ["mutation-stop: budget - -"]]]);
       assert.deepEqual(r.left, [], "nothing was started, so nothing is left");
     }),
-    t.test("a deadline just short of Stryker's timeout runs nothing either", async () => {
-      // At scale 0.3 Stryker's timeout is the factor times 100 ms at that scale, plus its fixed part.
+    t.test("a deadline just short of the run's own deadline plus the margin runs nothing either", async () => {
+      // At scale 0.3 that sum is the factor times 100 ms at that scale, plus Stryker's fixed part.
       const stryker = strykerTimeouts(timeouts, 0.3);
       const r = await run(passes, { record, env: env(String(Date.now() + commandDeadline(stryker, 100) + DEADLINE_MARGIN_MS - 2000)) });
       assert.equal(r.verdict.kind, "budget", r.stderr);

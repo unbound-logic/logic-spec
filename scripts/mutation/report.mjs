@@ -363,7 +363,7 @@ const ran = new Map(results.map((m) => [`${mutantKey(m)} in shard ${m.shard}`, m
  * never rerun, since its kind is not one of RERUN_KINDS.
  */
 const UNRUN_ROWS = {
-  budget: () => ({ status: "Unconfirmed", unrun: true, why: "not run: its shard's deadline came before this mutant run could end" }),
+  budget: () => ({ status: "Unconfirmed", why: "not run: its shard's deadline came before this mutant run could end" }),
 };
 const unrowed = UNRUN_KINDS.filter((k) => typeof UNRUN_ROWS[k] !== "function");
 if (unrowed.length > 0 || Object.keys(UNRUN_ROWS).length !== UNRUN_KINDS.length) throw new Error(`the first pass's table of runs that ran no test has no row for ${JSON.stringify(unrowed)}, or a row for no kind`);
@@ -404,7 +404,7 @@ const RERUN_ROWS = {
   "test-time": (first) => afterTime(first, "test-time"),
   "file-time": (first) => afterTime(first, "file-time"),
   unclassified: (first) => ({ status: "Unconfirmed", why: first === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${first}` }),
-  budget: () => ({ status: "Unconfirmed", unrun: true, why: "not rerun: its shard's deadline came before this rerun could end" }),
+  budget: () => ({ status: "Unconfirmed", why: "not rerun: its shard's deadline came before this rerun could end" }),
 };
 /** A rerun's stop on a time bound: a second after a first confirms; after `unclassified`, it is one. */
 const afterTime = (first, kind) =>

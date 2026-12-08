@@ -616,7 +616,7 @@ test("the shard job stamps its start first, both Stryker steps take the deadline
   }
 });
 
-test("a shard deadline reads as a whole number of milliseconds at most 360 minutes ahead, and a run fits it only when Stryker's timeout ends by it", () => {
+test("a shard deadline reads as a whole number of milliseconds at most 360 minutes ahead, and a run fits it only when its own deadline plus the margin ends by it", () => {
   const now = 1_800_000_000_000;
   assert.equal(parseRunDeadline(undefined, now), null, "unset: no deadline, as by hand");
   assert.equal(parseRunDeadline("", now), null);
@@ -626,10 +626,12 @@ test("a shard deadline reads as a whole number of milliseconds at most 360 minut
   assert.equal(MAX_DEADLINE_AHEAD_MS, 360 * 60000);
   for (const bad of [String(now + MAX_DEADLINE_AHEAD_MS + 1), "1.5", "-1", "01", " 1", "1e12", "abc", "9".repeat(20)]) assert.equal(parseRunDeadline(bad, now), undefined, bad);
   const stryker = strykerTimeouts({ factor: 10, ms: 60000 }, 1);
-  const hardCap = commandDeadline(stryker, 2000) + DEADLINE_MARGIN_MS;
-  assert.equal(hardCap, 10 * 2000 + 60000, "Stryker's timeout for the run");
-  assert.equal(fitsDeadline(now, stryker, 2000, now + hardCap), true);
-  assert.equal(fitsDeadline(now, stryker, 2000, now + hardCap - 1), false);
+  // The run's own deadline plus the margin: Stryker's timeout for the run at a net time equal to the
+  // dry run's and no overhead, a lower bound of it.
+  const bound = commandDeadline(stryker, 2000) + DEADLINE_MARGIN_MS;
+  assert.equal(bound, 10 * 2000 + 60000, "the factor times the dry run's time, plus Stryker's fixed part");
+  assert.equal(fitsDeadline(now, stryker, 2000, now + bound), true, "ending by the deadline fits");
+  assert.equal(fitsDeadline(now, stryker, 2000, now + bound - 1), false);
   assert.equal(formatStopVerdict(BUDGET_STOP), "mutation-stop: budget - -");
   assert.deepEqual(parseStopVerdict(formatStopVerdict(BUDGET_STOP)), { kind: "budget", file: "-", test: null });
 });
