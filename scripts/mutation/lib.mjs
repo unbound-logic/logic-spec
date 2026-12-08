@@ -297,7 +297,8 @@ export function codeTokens(text, { ellipsis = false } = {}) {
 /**
  * The tokens of a whole file, `text`, as TypeScript's parser reads it: { tokens, problem }, each
  * token a leaf of its syntax tree, JSDoc aside, as { kind, text, start, end } in source order, and
- * `problem` the parser's first error, if any. The parser has decided every token whose reading
+ * `problem` the parser's first error, if any, read through a program of that one file, TypeScript's
+ * public API for a file's syntactic diagnostics. The parser has decided every token whose reading
  * depends on context, such as a regular expression after `)` or a `/` after a non-null `!`. A token
  * made of `>` and `=` is split into its characters, as codeTokens reads a fragment, so a `>>` that
  * shifts and the `> >` that closes two type arguments read alike, and so do `Set<T>>` and
@@ -320,7 +321,14 @@ export function parsedTokens(text, fileName = "file.ts") {
     } else tokens.push({ kind: node.kind, text: tokenText, start, end: node.end });
   };
   walk(sf);
-  const first = (sf.parseDiagnostics ?? [])[0];
+  // A program of this one file, which resolves no import and loads no library, so that its host reads
+  // nothing from disk; the guard makes sure the program holds this very source file.
+  const options = { noResolve: true, noLib: true, target: t.ScriptTarget.Latest };
+  const host = t.createCompilerHost(options);
+  host.getSourceFile = (name) => (name === fileName ? sf : undefined);
+  const program = t.createProgram({ rootNames: [fileName], options, host });
+  if (program.getSourceFile(fileName) !== sf) throw new Error(`the program of ${fileName} does not hold its parsed source file`);
+  const first = program.getSyntacticDiagnostics(sf)[0];
   return { sf, tokens, problem: first ? `${t.flattenDiagnosticMessageText(first.messageText, " ").replace(/\.$/, "")} at position ${first.start}` : undefined };
 }
 

@@ -399,3 +399,9 @@ test("a comment that quotes another comment in its original is refused, since a 
   assert.deepEqual([...named.values()].map((d) => d.line), [2, 5]);
   assert.deepEqual(unmatched, []);
 });
+
+test("a file's parse problems are read through a program of that one file, TypeScript's public API", () => {
+  assert.equal(parsedTokens("const x = f(1);\n", "src/a.ts").problem, undefined);
+  assert.match(parsedTokens('f("x";\n', "src/a.ts").problem, /^'\)' expected at position 5$/);
+  assert.match(parsedTokens("import { a } from './missing';\nconst x: Missing = a;\n", "src/b.ts").problem ?? "none", /^none$/, "no import is resolved and no type is checked");
+});
