@@ -211,14 +211,16 @@ test("method: a check that dev-method's runner would not run is a finding", () =
   assertOneFinding(checkValue("dev-method `rule-checks`", crlf), "docs/rules/topic-one.md:10", /has no check rule-checks/);
 });
 
-test("forge: a setting outside the vocabulary is a finding, and each one says what shows it", () => {
+test("forge: a setting outside the vocabulary is a finding, and each one says what shows it and how much of it the App reads", () => {
   assertOneFinding(checkValue("forge `actions-pinned-by-sha`"), "docs/rules/topic-one.md:10", /not a setting of FORGE/);
   assert.ok(FORGE.size > 0);
   for (const [name, setting] of FORGE) {
     assert.match(name, /^[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)+$/);
     assert.match(setting.shownBy, /^GET repos\/unbound-logic\/logic-spec/);
     assert.ok(setting.says.length > 0);
+    assert.ok(setting.readable === "yes" ? setting.unread === undefined : (setting.unread ?? "").length > 0, name);
   }
+  assert.equal(FORGE.get("release-tags-restricted")?.readable, "partly");
 });
 
 test("a Check line outside the grammar is a finding", () => {

@@ -12,6 +12,14 @@ An entry that ends an exception of `dev-method.json` says so; the runner refuses
 
 The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Norman chose on 2026-12-08 where they live: the rules in force move into dev-method topic documents under `docs/rules/`, each rule with a Check line that names the check holding it or says unchecked, and `dev-method.json` lists the `decisions` module; decisions taken from then on become dated records under `docs/records/`. The move is a pull request of its own. Closing this entry removes the exception to `every-obligation-checked`.
 
+## compare-forge-settings
+
+**Compare each forge setting that a rule names with what GitHub shows, on the daily scheduled run.**
+
+**Next:** 2027-01-04
+
+A rule's Check line may name a setting of the forge, such as `forge main-requires-checks`, from the vocabulary `FORGE` in `scripts/check-lines.ts`, where each setting says what it makes true, the read-only call that shows it, and whether the GitHub App can read all of it or only a part, which it names. `test/check-lines.test.ts` holds only that the name is in the vocabulary; nothing yet holds that GitHub still has the setting. Norman chose on 2026-12-08 how that is closed: the scheduled run of `.github/workflows/scheduled.yml` reads each setting the App can read and fails on one that is missing or differs, and a setting or part of one that the App cannot read is confirmed by Norman, or its rule says `unchecked:` for it. The work adds that comparison to the scheduled workflow, with a test of it on recorded answers of each call.
+
 ## cite-sections-by-heading
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
