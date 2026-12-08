@@ -18,7 +18,10 @@
 // first, counts as caught; a rerun that survives makes a survivor, and one that times out a
 // Timeout; any other rerun, a kill past the shard's limit and a kill without a verdict leave the
 // mutant Unconfirmed, which fails the report, since the run then cannot say whether a test catches
-// it. A diff run lists
+// it. So does a mutant run that its shard's deadline left unstarted, the `budget` verdict, in either
+// pass, and each shard whose deadline did so is a problem of its own, with the count
+// (scripts/mutation/lib.mjs, "shard deadline"); each shard's time left before its job's limit is
+// printed with its margins, warned of under half its reserve. A diff run lists
 // each unexplained survivor and each Timeout, which the release rule needs at none. The score is
 // reported, not a gate: survivors and timeouts never fail the job; a shard that failed, a report
 // that does not match the plan, or an unconfirmed kill does. With --gate, the report is the diff
@@ -32,9 +35,9 @@
 //        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
-// mutation-shard-K, with Stryker's mutation.json and the records its test command left, dry-run.json,
-// ratios.jsonl and verdicts.jsonl, and, when the shard reran kills, the same four of its rerun in
-// confirm/. A Killed mutant's stop verdict is read from its run's verdict record when the record
+// mutation-shard-K, with Stryker's mutation.json, the records its test command left, dry-run.json,
+// ratios.jsonl and verdicts.jsonl, and time-left.json, which its keep step wrote, and, when the
+// shard reran kills, the first four of its rerun in confirm/. A Killed mutant's stop verdict is read from its run's verdict record when the record
 // holds its id, and from its output otherwise (scripts/mutation/lib.mjs, "verdict record"); a
 // record missing from a run that was to place kills, a line of one that does not read, and an id
 // that names no mutant of its run's report are problems. From the records the report prints each
@@ -95,12 +98,14 @@ import {
   EQUIVALENT_REASON_PREFIX,
   SHARD_IGNORE_REASON,
   STOP_KINDS,
+  UNRUN_KINDS,
   confirmationShare,
   countProblems,
   formatMargins,
   fromReport,
   margins,
   mutantKey,
+  parseTimeLeft,
   readTimeouts,
   readVerdictRecord,
   rerunRoomProblem,
@@ -302,6 +307,8 @@ const rerunOf = new Map();
 // The kills past a shard's limit, which it did not rerun.
 const pastLimit = new Set();
 const selectedIn = [];
+// The mutant runs of each shard's rerun that its deadline left unstarted.
+const rerunUnstarted = Array.from({ length: plan.shards }, () => 0);
 for (let k = 0; k < plan.shards; k += 1) {
   const { selected, over, extras } = confirmationShare(plan, k, firstPass[k]);
   selectedIn.push(selected.length);
@@ -330,6 +337,16 @@ for (let k = 0; k < plan.shards; k += 1) {
     problems.push(`shard ${k} left no report of its rerun, which was to confirm ${selected.length} kill(s) that rest on elapsed time alone`);
   }
   for (const m of selected) rerunOf.set(mutantKey(m), found.get(mutantKey(m)) ?? null);
+  rerunUnstarted[k] = [...found.values()].filter((r) => r.stop?.kind === "budget").length;
+}
+
+// Each shard whose deadline left mutant runs unstarted, in either pass, is a problem of the run, with
+// the count; each of their mutants stays Unconfirmed and is listed with why.
+for (let k = 0; k < plan.shards; k += 1) {
+  const first = results.filter((m) => m.shard === k && m.stop?.kind === "budget").length;
+  if (first + rerunUnstarted[k] > 0) {
+    problems.push(`shard ${k}'s deadline left ${first + rerunUnstarted[k]} mutant run(s) unstarted (first pass ${first}, rerun ${rerunUnstarted[k]}): its mutant runs did not fit in the shard job's time limit less its reserve`);
+  }
 }
 
 // The outcomes of the planned mutants, by file.
@@ -338,14 +355,25 @@ const output = (r) => JSON.stringify(String(r.reason ?? "").slice(-300));
 const ran = new Map(results.map((m) => [`${mutantKey(m)} in shard ${m.shard}`, m]));
 // The first pass: a Killed mutant is killed on an `assertion` verdict, a stop that shows a test told
 // it apart, or on a `heap` verdict, an exhausted heap that the mutant's own allocation brought
-// about; any other kill is Unconfirmed until its rerun, with its stop, and one without a verdict is
-// a problem, which no rerun repairs.
+// about; one whose run ran no test takes its row from UNRUN_ROWS; any other kill is Unconfirmed
+// until its rerun, with its stop, and one without a verdict is a problem, which no rerun repairs.
+/**
+ * The closed table of a first-pass kill whose run ran no test, one row for each kind of
+ * UNRUN_KINDS: a kind without one stops the report before it judges anything. Such a mutant is
+ * never rerun, since its kind is not one of RERUN_KINDS.
+ */
+const UNRUN_ROWS = {
+  budget: () => ({ status: "Unconfirmed", unrun: true, why: "not run: its shard's deadline came before this mutant run could end" }),
+};
+const unrowed = UNRUN_KINDS.filter((k) => typeof UNRUN_ROWS[k] !== "function");
+if (unrowed.length > 0 || Object.keys(UNRUN_ROWS).length !== UNRUN_KINDS.length) throw new Error(`the first pass's table of runs that ran no test has no row for ${JSON.stringify(unrowed)}, or a row for no kind`);
 const judged = (p) => {
   const r = ran.get(`${mutantKey(p)} in shard ${p.shard}`);
   const m = { ...p, status: r?.status ?? "Pending" };
   if (m.status !== "Killed") return m;
   const stop = r.stop;
   if (CAUGHT_KINDS.includes(stop.kind)) return { ...m, stop };
+  if (UNRUN_KINDS.includes(stop.kind)) return { ...m, stop, ...UNRUN_ROWS[stop.kind]() };
   if (!stop.problem) return { ...m, status: "Unconfirmed", stop };
   problems.push(`${describe(m)} in shard ${m.shard} is Killed, but its test command left ${stop.problem}: run-tests did not stop as designed, so the kill is not counted. Its output ends: ${output(r)}`);
   return { ...m, status: "Unconfirmed", stop: { kind: "no-verdict", file: null, test: null, problem: stop.problem }, why: `its test command left ${stop.problem}` };
@@ -363,6 +391,7 @@ const CARRIED = ["Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeEr
  *   rerun Killed on a time bound, after one             Killed, confirmed by time
  *   rerun Killed on a time bound, after `unclassified`  Unconfirmed: one stop on time is not two
  *   rerun Killed `unclassified`                         Unconfirmed
+ *   rerun Killed `budget`, which ran no test            Unconfirmed: not rerun
  *   rerun Killed without a verdict                      Unconfirmed, and a problem of its own
  *   rerun Survived, NoCoverage, Timeout or in error     that status
  *   any other status, or no rerun result                Unconfirmed
@@ -375,6 +404,7 @@ const RERUN_ROWS = {
   "test-time": (first) => afterTime(first, "test-time"),
   "file-time": (first) => afterTime(first, "file-time"),
   unclassified: (first) => ({ status: "Unconfirmed", why: first === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${first}` }),
+  budget: () => ({ status: "Unconfirmed", unrun: true, why: "not rerun: its shard's deadline came before this rerun could end" }),
 };
 /** A rerun's stop on a time bound: a second after a first confirms; after `unclassified`, it is one. */
 const afterTime = (first, kind) =>
@@ -419,7 +449,7 @@ const outcomes = plan.mutants.map((p) => {
 const unconfirmed = outcomes.filter((m) => m.status === "Unconfirmed");
 if (unconfirmed.length > 0) {
   problems.push(
-    `${unconfirmed.length} kill(s) stay unconfirmed: Stryker reports them Killed, but neither a failure that counts as evidence, nor an exhausted heap, nor a second stop on time shows that a test catches them, so the run cannot say whether one does; each is listed with the reason under "Unconfirmed kills"`,
+    `${unconfirmed.length} kill(s) stay unconfirmed: Stryker reports them Killed, but neither a failure that counts as evidence, nor an exhausted heap, nor a second stop on time shows that a test catches them, or their run started no test before its shard's deadline, so the run cannot say whether one does; each is listed with the reason under "Unconfirmed kills"`,
   );
 }
 const equivalentCount = outcomes.filter((m) => m.equivalent).length;
@@ -456,7 +486,7 @@ lines.push(
   ...shardStops.map((s) => stopRow(s.shard, s)),
   stopRow("**All**", byKind(killed)),
   "",
-  "Each mutant Stryker reports Killed in its shard's first pass, by why its test command stopped (scripts/mutation/run-tests.mjs): `assertion`, a failure that counts as evidence before any time bound, which counts as caught at once; `heap`, the test file's process exhausted its heap, capped at the same size in every run, which counts as caught at once too and is listed below; `test-time` and `file-time`, the test or file bound, which a slow runner reaches as surely as a loop; `unclassified`, a failure that counts as neither; `no verdict`, a test command that stated none, which fails the run. Those stopped on a bound or unclassified are rerun, below. merged.json, which Stryker's report viewer reads, keeps the first pass's own statuses, so it shows each of these mutants as `Killed`; stops.json holds their verdicts and reruns.",
+  "Each mutant Stryker reports Killed in its shard's first pass, by why its test command stopped (scripts/mutation/run-tests.mjs): `assertion`, a failure that counts as evidence before any time bound, which counts as caught at once; `heap`, the test file's process exhausted its heap, capped at the same size in every run, which counts as caught at once too and is listed below; `test-time` and `file-time`, the test or file bound, which a slow runner reaches as surely as a loop; `unclassified`, a failure that counts as neither; `budget`, a run that started no test, since Stryker's timeout for it would have ended after its shard's deadline, which leaves the mutant Unconfirmed and fails the run; `no verdict`, a test command that stated none, which fails the run. Those stopped on a bound or unclassified are rerun, below. merged.json, which Stryker's report viewer reads, keeps the first pass's own statuses, so it shows each of these mutants as `Killed`; stops.json holds their verdicts and reruns.",
   "",
 );
 // How each rerun ended, by shard: the outcomes of the mutants selected, and the kills past the limit.
@@ -492,7 +522,7 @@ lines.push(
   ...rerunShards.map((c) => rerunRow(c.shard, c)),
   rerunRow("**All**", rerunAll),
   "",
-  `Right after its own Stryker run, each shard reran the kills of its first pass that stopped on a time bound or unclassified, at most ${CONFIRM_LIMIT}, in a Stryker run that placed only them, with run-tests' bounds and Stryker's timeout ${CONFIRM_FACTOR} times wider${summary.confirmation.scale === null ? "" : `, at scale ${summary.confirmation.scale}`}: \`assertion\`, a failure that counts as evidence, \`heap\`, an exhausted heap, and \`time\`, a second stop on a time bound after a first, count as caught; a mutant that survived the rerun is a survivor, one that timed out a Timeout, and one in error is counted so. The rest, \`unconfirmed\` and those past the limit, which were not rerun, stay Unconfirmed and fail the run.`,
+  `Right after its own Stryker run, each shard reran the kills of its first pass that stopped on a time bound or unclassified, at most ${CONFIRM_LIMIT}, in a Stryker run that placed only them, with run-tests' bounds and Stryker's timeout ${CONFIRM_FACTOR} times wider${summary.confirmation.scale === null ? "" : `, at scale ${summary.confirmation.scale}`}: \`assertion\`, a failure that counts as evidence, \`heap\`, an exhausted heap, and \`time\`, a second stop on a time bound after a first, count as caught; a mutant that survived the rerun is a survivor, one that timed out a Timeout, and one in error is counted so. The rest, \`unconfirmed\`, a rerun its shard's deadline left unstarted among them, and those past the limit, which were not rerun, stay Unconfirmed and fail the run.`,
   "",
 );
 // How close each Stryker run came to its bounds, from the records its test command left
@@ -508,18 +538,27 @@ const readOptional = (file) => {
 const marginRows = [];
 for (let k = 0; k < plan.shards; k += 1) {
   const dir = path.join(args.reports ?? "", `mutation-shard-${k}`);
-  marginRows.push({ shard: k, pass: "first", ...margins(readOptional(path.join(dir, "dry-run.json")), readOptional(path.join(dir, "ratios.jsonl"))) });
+  // The time the shard had left before its job's time limit when its mutant runs ended, which its
+  // keep step records (lib.mjs, "shard deadline"), on the first pass's row.
+  const timeLeft = parseTimeLeft(readOptional(path.join(dir, "time-left.json")));
+  marginRows.push({ shard: k, pass: "first", ...margins(readOptional(path.join(dir, "dry-run.json")), readOptional(path.join(dir, "ratios.jsonl"))), timeLeft });
   if (selectedIn[k] > 0) {
     marginRows.push({ shard: k, pass: "rerun", ...margins(readOptional(path.join(dir, "confirm", "dry-run.json")), readOptional(path.join(dir, "confirm", "ratios.jsonl"))) });
   }
 }
 const passName = (m) => (m.pass === "first" ? "first pass" : "rerun");
 const marginLines = marginRows.map((m) => formatMargins(`shard ${m.shard} ${passName(m)}`, m));
+for (const m of marginRows.filter((row) => row.timeLeft)) marginLines.push(`shard ${m.shard} time left: ${m.timeLeft.left} s before the job's time limit, reserve ${m.timeLeft.reserve} s`);
 for (const m of marginRows) {
   const label = `shard ${m.shard}, ${passName(m)}`;
   if (m.tight) {
     notices.push(
       `::warning title=Mutation margin::${label}: a mutant run took ${Math.max(m.max?.ratio ?? 0, m.maxElapsed ?? 0)} times its dry run, more than half the room of its bounds, ${m.room} times (factor ${m.factor} at scale ${m.scale ?? 1}), a margin below 2`,
+    );
+  }
+  if (m.timeLeft && 2 * m.timeLeft.left < m.timeLeft.reserve) {
+    notices.push(
+      `::warning title=Shard reserve::shard ${m.shard} had ${m.timeLeft.left} s left before its job's time limit when its mutant runs ended, under half its reserve of ${m.timeLeft.reserve} s: the reserve may not cover what follows the last mutant run`,
     );
   }
   if (m.skipped > 0) notices.push(`::warning title=Ratio record::${label}: ${m.skipped} line(s) of the ratio record could not be read and were skipped`);
@@ -532,7 +571,7 @@ lines.push(
   ...marginLines,
   "```",
   "",
-  "Each Stryker run of a shard, its first pass and its rerun, from the records its test command left: D, the dry run's time, which runs no mutant on the run's instrumented code; the slowest file in it and that file's bound; the largest ratio of a file's time in a mutant run to its dry-run time, among the files that passed whose bound is relative, the factor times their dry-run time above the test floor; the largest ratio of a mutant run's time to D; and heap, the largest peak of a file's old generation in the dry run, against the peak above which the dry run refuses to run, the heap cap over its room (scripts/mutation/lib.mjs, \"heap cap\"). A file's bound is the scale times the larger of its floor and the factor times its dry-run time, so a ratio past half the factor times the scale, the room of the bounds, leaves a margin below 2, which the run warns of and does not fail on.",
+  "Each Stryker run of a shard, its first pass and its rerun, from the records its test command left: D, the dry run's time, which runs no mutant on the run's instrumented code; the slowest file in it and that file's bound; the largest ratio of a file's time in a mutant run to its dry-run time, among the files that passed whose bound is relative, the factor times their dry-run time above the test floor; the largest ratio of a mutant run's time to D; and heap, the largest peak of a file's old generation in the dry run, against the peak above which the dry run refuses to run, the heap cap over its room (scripts/mutation/lib.mjs, \"heap cap\"). A shard's time left is the time before its job's time limit when its keep step ran, after its mutant runs, against the reserve its deadline kept back for what follows them (scripts/mutation/lib.mjs, \"shard deadline\"); under half the reserve, the run warns of it and does not fail. A file's bound is the scale times the larger of its floor and the factor times its dry-run time, so a ratio past half the factor times the scale, the room of the bounds, leaves a margin below 2, which the run warns of and does not fail on.",
   "",
 );
 

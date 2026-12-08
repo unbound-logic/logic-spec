@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CAUGHT_KINDS, RERUN_KINDS, SHARD_IGNORE_REASON, STOP_KINDS, formatDryRun, formatStopVerdict, formatVerdictRecord, mutantKey, readTimeouts, readVerdictRecord, stopOf } from "./lib.mjs";
+import { BUDGET_STOP, CAUGHT_KINDS, RERUN_KINDS, SHARD_IGNORE_REASON, STOP_KINDS, UNRUN_KINDS, formatDryRun, formatStopVerdict, formatVerdictRecord, mutantKey, parseTimeLeft, readTimeouts, readVerdictRecord, stopOf } from "./lib.mjs";
 import { parseSummary } from "../scheduled-alarm.ts";
 
 const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
@@ -32,8 +32,8 @@ const planned = (line, replacement = "false", shard = 0) => ({ file: "src/a.ts",
 
 /** The stops.json of a run that judged no mutant. */
 const noStops = {
-  kinds: ["assertion", "heap", "test-time", "file-time", "unclassified", "no-verdict"],
-  all: { assertion: 0, heap: 0, "test-time": 0, "file-time": 0, unclassified: 0, "no-verdict": 0 },
+  kinds: ["assertion", "heap", "test-time", "file-time", "unclassified", "budget", "no-verdict"],
+  all: { assertion: 0, heap: 0, "test-time": 0, "file-time": 0, unclassified: 0, budget: 0, "no-verdict": 0 },
   shards: [],
   rerunShards: [],
   reruns: [],
@@ -254,7 +254,7 @@ test("a kill that rests on elapsed time alone counts by its rerun: a failure or 
   assert.match(report.summary, /### Unconfirmed kills, which fail the run\n\nNone\./);
   assert.doesNotMatch(report.summary, /### Problems/);
   // The kills by stop verdict stay as the first pass stopped them.
-  assert.deepEqual(report.stops.all, { assertion: 1, heap: 0, "test-time": 3, "file-time": 4, unclassified: 1, "no-verdict": 0 });
+  assert.deepEqual(report.stops.all, { assertion: 1, heap: 0, "test-time": 3, "file-time": 4, unclassified: 1, budget: 0, "no-verdict": 0 });
   assert.deepEqual(
     report.stops.reruns.map((r) => [r.mutant.split(" ")[0], r.outcome, r.status]),
     [
@@ -439,10 +439,10 @@ test("kills are counted by stop verdict in each shard, and their reruns by outco
     { scope: "full" },
   );
   assert.equal(result.status, 0, result.summary);
-  assert.match(result.summary, /### Kills by stop verdict\n\n.*\n.*\n\| 0 \| 1 \| 0 \| 0 \| 1 \| 0 \| 0 \|\n\| 1 \| 0 \| 0 \| 1 \| 0 \| 0 \| 0 \|\n\| \*\*All\*\* \| 1 \| 0 \| 1 \| 1 \| 0 \| 0 \|/);
+  assert.match(result.summary, /### Kills by stop verdict\n\n.*\n.*\n\| 0 \| 1 \| 0 \| 0 \| 1 \| 0 \| 0 \| 0 \|\n\| 1 \| 0 \| 0 \| 1 \| 0 \| 0 \| 0 \| 0 \|\n\| \*\*All\*\* \| 1 \| 0 \| 1 \| 1 \| 0 \| 0 \| 0 \|/);
   assert.deepEqual(result.stops.shards, [
-    { shard: 0, assertion: 1, heap: 0, "test-time": 0, "file-time": 1, unclassified: 0, "no-verdict": 0 },
-    { shard: 1, assertion: 0, heap: 0, "test-time": 1, "file-time": 0, unclassified: 0, "no-verdict": 0 },
+    { shard: 0, assertion: 1, heap: 0, "test-time": 0, "file-time": 1, unclassified: 0, budget: 0, "no-verdict": 0 },
+    { shard: 1, assertion: 0, heap: 0, "test-time": 1, "file-time": 0, unclassified: 0, budget: 0, "no-verdict": 0 },
   ]);
   assert.deepEqual(
     result.stops.reruns.map((r) => [r.key, r.shard, r.outcome]),
@@ -508,7 +508,7 @@ test("a kill on an exhausted heap counts as caught in either pass, without a rer
   assert.equal(result.json.outcomes.Killed, 4);
   assert.equal(result.json.heap, 1);
   assert.deepEqual(result.json.confirmation, { scale: 4, limit: 64, rerun: 2, assertion: 0, heap: 2, time: 0, survived: 0, timeouts: 0, errors: 0, unconfirmed: 0, over: 0 });
-  assert.deepEqual(result.stops.all, { assertion: 1, heap: 1, "test-time": 0, "file-time": 1, unclassified: 1, "no-verdict": 0 });
+  assert.deepEqual(result.stops.all, { assertion: 1, heap: 1, "test-time": 0, "file-time": 1, unclassified: 1, budget: 0, "no-verdict": 0 });
   assert.deepEqual(
     result.stops.reruns.map((r) => [r.mutant.split(" ")[0], r.outcome, r.status]),
     [
@@ -556,7 +556,7 @@ test("a kill on an exhausted heap counts as caught in either pass, without a rer
 });
 
 test("the outcome after a rerun has a row for every first stop it reruns and every way its rerun can end, and every stop kind counts at once or is rerun", () => {
-  assert.deepEqual([...CAUGHT_KINDS, ...RERUN_KINDS].sort(), [...STOP_KINDS].sort());
+  assert.deepEqual([...CAUGHT_KINDS, ...RERUN_KINDS, ...UNRUN_KINDS].sort(), [...STOP_KINDS].sort(), "the three lists part the stop kinds, each kind in one");
   const carried = ["Survived", "NoCoverage", "Timeout", "CompileError", "RuntimeError", "Pending"];
   // Each way a rerun can end: a Killed rerun with each kind of verdict or none, each status passed
   // on, another status, and none.
@@ -566,6 +566,7 @@ test("the outcome after a rerun has a row for every first stop it reruns and eve
     if (end === "assertion" || end === "heap") return ["Killed", end];
     if (end === "test-time" || end === "file-time") return first === "unclassified" ? ["Unconfirmed", `stopped unclassified, then on ${end} in the rerun: one stop on time is not two`] : ["Killed", "time"];
     if (end === "unclassified") return ["Unconfirmed", first === "unclassified" ? "the rerun stopped unclassified too" : `the rerun stopped unclassified, after a stop on ${first}`];
+    if (end === "budget") return ["Unconfirmed", "not rerun: its shard's deadline came before this rerun could end"];
     if (end === "no verdict") return ["Unconfirmed", "the rerun left no stop verdict"];
     if (carried.includes(end)) return [end, null];
     if (end === "Weird") return ["Unconfirmed", 'the rerun reports it "Weird"'];
@@ -868,7 +869,7 @@ test("a Killed mutant's stop is read from its run's verdict record before its ou
   );
   assert.equal(result.status, 0, result.summary);
   assert.deepEqual(result.json.problems, []);
-  assert.deepEqual(result.stops.all, { assertion: 1, heap: 0, "test-time": 0, "file-time": 1, unclassified: 0, "no-verdict": 0 });
+  assert.deepEqual(result.stops.all, { assertion: 1, heap: 0, "test-time": 0, "file-time": 1, unclassified: 0, budget: 0, "no-verdict": 0 });
   assert.equal(result.stops.reruns.length, 1, "the record's file-time selects the rerun");
   assert.equal(result.stops.reruns[0].rerun.stop.kind, "assertion", "and the rerun's record confirms it");
 });
@@ -927,4 +928,57 @@ test("a verdict record reads only lines of { mutant, verdict } with one verdict,
   assert.deepEqual(stopOf({ id: "4", reason: "" }, twice.verdicts), { kind: "heap", file: "test/a.test.ts", test: null });
   assert.deepEqual(stopOf({ id: "5", reason: `${line}\n` }, twice.verdicts), { kind: "heap", file: "test/a.test.ts", test: null }, "no line for it: its output decides");
   assert.deepEqual(stopOf({ id: "5", reason: "" }, twice.verdicts), { problem: "no stop verdict" });
+});
+
+test("a mutant run its shard's deadline left unstarted stays Unconfirmed, is never rerun, and each such shard is a problem with the count", () => {
+  const budget = `${formatStopVerdict(BUDGET_STOP)}\n`;
+  assert.equal(budget, "mutation-stop: budget - -\n");
+  const result = run(
+    [
+      [planned(3), "Killed", budget],
+      [planned(5), "Killed", output("file-time"), ["Killed", budget]],
+      [planned(7), "Killed", output("assertion")],
+      [planned(9, "false", 1), "Killed", budget],
+    ],
+    { scope: "full" },
+  );
+  assert.equal(result.status, 1, result.summary);
+  assert.deepEqual(
+    result.json.unconfirmed.map((m) => [m.line, m.why]),
+    [
+      [3, "not run: its shard's deadline came before this mutant run could end"],
+      [5, "not rerun: its shard's deadline came before this rerun could end"],
+      [9, "not run: its shard's deadline came before this mutant run could end"],
+    ],
+  );
+  assert.deepEqual(result.stops.reruns.map((r) => r.key), [mutantKey(planned(5))], "a first stop on budget is not rerun");
+  assert.equal(result.stops.all.budget, 2);
+  const deadline = result.json.problems.filter((p) => /deadline left/.test(p));
+  assert.deepEqual(deadline, [
+    "shard 0's deadline left 2 mutant run(s) unstarted (first pass 1, rerun 1): its mutant runs did not fit in the shard job's time limit less its reserve",
+    "shard 1's deadline left 1 mutant run(s) unstarted (first pass 1, rerun 0): its mutant runs did not fit in the shard job's time limit less its reserve",
+  ]);
+  assert.ok(result.json.problems.some((p) => /^3 kill\(s\) stay unconfirmed/.test(p)), JSON.stringify(result.json.problems));
+});
+
+test("the report prints each shard's time left and warns, never fails, when it is under half the reserve", () => {
+  const left = (text) => run([[planned(3), "Killed"]], { records: { 0: { "time-left.json": text } } });
+  const ample = left('{"left":600,"reserve":900}\n');
+  assert.equal(ample.status, 0, ample.summary);
+  assert.match(ample.summary, /shard 0 time left: 600 s before the job's time limit, reserve 900 s/);
+  assert.match(ample.stderr, /margins: shard 0 time left: 600 s/);
+  assert.doesNotMatch(ample.stderr, /Shard reserve/);
+  assert.deepEqual(ample.stops.margins[0].timeLeft, { left: 600, reserve: 900 });
+  const short = left('{"left":449,"reserve":900}\n');
+  assert.equal(short.status, 0, short.summary);
+  assert.match(short.stderr, /::warning title=Shard reserve::shard 0 had 449 s left before its job's time limit when its mutant runs ended, under half its reserve of 900 s/);
+  const past = left('{"left":-20,"reserve":900}\n');
+  assert.match(past.stderr, /::warning title=Shard reserve::shard 0 had -20 s left/);
+  for (const text of ["{", "null", '{"left":1.5,"reserve":900}', '{"left":600,"reserve":0}', '{"left":600}']) {
+    const r = left(text);
+    assert.equal(r.status, 0, r.summary);
+    assert.doesNotMatch(`${r.summary}${r.stderr}`, /shard 0 time left|Shard reserve/, text);
+    assert.equal(r.stops.margins[0].timeLeft, null, text);
+  }
+  assert.equal(parseTimeLeft(undefined), null);
 });
