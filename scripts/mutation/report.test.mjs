@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CAUGHT_KINDS, RERUN_KINDS, SHARD_IGNORE_REASON, STOP_KINDS, formatDryRun, formatStopVerdict, mutantKey, readTimeouts } from "./lib.mjs";
+import { CAUGHT_KINDS, RERUN_KINDS, SHARD_IGNORE_REASON, STOP_KINDS, formatDryRun, formatStopVerdict, formatVerdictRecord, mutantKey, readTimeouts, readVerdictRecord, stopOf } from "./lib.mjs";
 import { parseSummary } from "../scheduled-alarm.ts";
 
 const REPORT = fileURLToPath(new URL("./report.mjs", import.meta.url));
@@ -72,7 +72,8 @@ const digestOf = (list) =>
  * rerun, [status, reason, shard]: the rerun report of `shard`, by default the mutant's own, then lists
  * it with that status and statusReason. A shard's rerun report is written when a pair puts a mutant
  * in it, beside a mutant its ignorer left Ignored, which the report skips, with the rerun's dry-run
- * record at the plan's rerun scale. `records` maps a shard to the files its test commands left, by
+ * record at the plan's rerun scale. Each Stryker run leaves an empty verdict record, so that each
+ * stop is read from its output. `records` maps a shard to the files its test commands left, by
  * name under the shard's directory, null removing one. Returns the exit code,
  * summary, output, stops.json and summary.json; the run's directory is then removed.
  */
@@ -104,12 +105,14 @@ function run(pairs, { gate, ignored = [], equivalent = [], planResult = "success
     fs.mkdirSync(dir, { recursive: true });
     const listed = pairs.filter(([m, status]) => m.shard === k && status !== null).map(([m, status, reason], n) => reported(m, status, n, reason));
     fs.writeFileSync(path.join(dir, "mutation.json"), JSON.stringify({ files: { "src/a.ts": { language: "typescript", source: "", mutants: listed } } }));
+    fs.writeFileSync(path.join(dir, "verdicts.jsonl"), "");
     const reran = pairs.filter(([m, , , r]) => r !== undefined && (r[2] ?? m.shard) === k).map(([m, , , [status, reason]], n) => reported(m, status, `c${n}`, reason));
     if (reran.length > 0) {
       fs.mkdirSync(path.join(dir, "confirm"));
       const placed = [...reran, reported(planned(999), "Ignored", "c-ignored", SHARD_IGNORE_REASON)];
       fs.writeFileSync(path.join(dir, "confirm", "mutation.json"), JSON.stringify({ files: { "src/a.ts": { language: "typescript", source: "", mutants: placed } } }));
       fs.writeFileSync(path.join(dir, "confirm", "dry-run.json"), rerunRecord());
+      fs.writeFileSync(path.join(dir, "confirm", "verdicts.jsonl"), "");
     }
     for (const [name, text] of Object.entries(records[k] ?? {})) {
       fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
@@ -847,4 +850,81 @@ test("a rerun whose own dry-run record shows another room than the plan's rerun 
     assert.equal(r.json.stands, false, why);
     assert.deepEqual(r.json.problems, [`the rerun of shard 0 ${why}, so its stops on time do not show the room a second stop needs`]);
   }
+});
+
+test("a Killed mutant's stop is read from its run's verdict record before its output, in the first pass and the rerun", () => {
+  const line = (kind) => formatStopVerdict({ kind, file: "test/a.test.ts", test: null });
+  const record = (...pairs) => pairs.map(([id, kind]) => formatVerdictRecord(id, line(kind))).join("");
+  // Mutant 0's output lost its verdict, as when Stryker settles before reading it; mutant 1's output
+  // says assertion, its record file-time; mutant 2 survived, so its line is ignored; the line
+  // repeated is one verdict.
+  const result = run(
+    [
+      [planned(3), "Killed", "✖ fails (2ms)\n"],
+      [planned(5), "Killed", output("assertion"), ["Killed", "✖ fails (2ms)\n"]],
+      [planned(7), "Survived"],
+    ],
+    { scope: "full", records: { 0: { "verdicts.jsonl": record(["0", "assertion"], ["1", "file-time"], ["1", "file-time"], ["2", "test-time"]), "confirm/verdicts.jsonl": record(["c0", "assertion"]) } } },
+  );
+  assert.equal(result.status, 0, result.summary);
+  assert.deepEqual(result.json.problems, []);
+  assert.deepEqual(result.stops.all, { assertion: 1, heap: 0, "test-time": 0, "file-time": 1, unclassified: 0, "no-verdict": 0 });
+  assert.equal(result.stops.reruns.length, 1, "the record's file-time selects the rerun");
+  assert.equal(result.stops.reruns[0].rerun.stop.kind, "assertion", "and the rerun's record confirms it");
+});
+
+test("two distinct verdicts of one mutant in its record are no verdict, and the run does not stand", () => {
+  const line = (kind) => formatStopVerdict({ kind, file: "test/a.test.ts", test: null });
+  const result = run([[planned(3), "Killed", output("assertion")]], { records: { 0: { "verdicts.jsonl": `${formatVerdictRecord("0", line("assertion"))}${formatVerdictRecord("0", line("file-time"))}` } } });
+  assert.equal(result.status, 1, result.summary);
+  assert.match(result.summary, /is Killed, but its test command left 2 distinct stop verdicts in its verdict record/);
+  assert.equal(result.stops.all["no-verdict"], 1);
+});
+
+test("a verdict record missing, a line of one that does not read, and an id that names no mutant of its run are problems", () => {
+  const line = formatStopVerdict({ kind: "assertion", file: "test/a.test.ts", test: null });
+  const cases = [
+    [{ 0: { "verdicts.jsonl": null } }, [[planned(3), "Killed"]], /the first pass of shard 0 left no verdict record, so the stops of its kills rest on their output alone/],
+    [{ 0: { "verdicts.jsonl": `{"mutant":"0","verdict":"mutation-st\n` } }, [[planned(3), "Killed"]], /the verdict record of the first pass of shard 0: line 1 does not read as a verdict/],
+    [{ 0: { "verdicts.jsonl": formatVerdictRecord("0", line).trimEnd() } }, [[planned(3), "Killed"]], /the verdict record of the first pass of shard 0: its last line has no line break/],
+    [{ 0: { "verdicts.jsonl": formatVerdictRecord("9", line) } }, [[planned(3), "Killed"]], /the verdict record of the first pass of shard 0 names 1 mutant id\(s\) that its report does not hold: "9"/],
+    [{ 0: { "confirm/verdicts.jsonl": null } }, [[planned(3), "Killed", output("file-time"), ["Killed", output("assertion")]]], /the rerun of shard 0 left no verdict record/],
+    [{ 0: { "confirm/verdicts.jsonl": formatVerdictRecord("0", line) } }, [[planned(3), "Killed", output("file-time"), ["Killed", output("assertion")]]], /the verdict record of the rerun of shard 0 names 1 mutant id\(s\) that its report does not hold: "0"/],
+  ];
+  for (const [records, pairs, problem] of cases) {
+    const result = run(pairs, { records });
+    assert.equal(result.status, 1, result.summary);
+    assert.match(result.summary, problem);
+  }
+  // A shard with no kill to confirm ran no rerun, and was to leave no rerun record.
+  const none = run([[planned(3), "Killed"]], {});
+  assert.equal(none.status, 0, none.summary);
+});
+
+test("a verdict record reads only lines of { mutant, verdict } with one verdict, each line ended by a line break", () => {
+  const line = formatStopVerdict({ kind: "heap", file: "test/a.test.ts", test: null });
+  assert.equal(formatVerdictRecord("4", line), `{"mutant":"4","verdict":${JSON.stringify(line)}}\n`);
+  for (const bad of [["", line], [4, line], ["4", "no verdict"], ["4", `${line}\n${line}`]]) assert.throws(() => formatVerdictRecord(...bad), JSON.stringify(bad));
+  assert.deepEqual(readVerdictRecord(""), { verdicts: new Map(), problems: [] });
+  const twice = readVerdictRecord(`${formatVerdictRecord("4", line)}${formatVerdictRecord("4", line)}`);
+  assert.deepEqual([...twice.verdicts], [["4", [line]]]);
+  const unread = [
+    "\n",
+    "null\n",
+    "[]\n",
+    `{"mutant":"4"}\n`,
+    `{"mutant":"","verdict":${JSON.stringify(line)}}\n`,
+    `{"mutant":4,"verdict":${JSON.stringify(line)}}\n`,
+    `{"mutant":"4","verdict":${JSON.stringify(line)},"extra":1}\n`,
+    `{"mutant":"4","verdict":"mutation-stop: heap test/a.test.ts"}\n`,
+    `{"mutant":"4","verdict":${JSON.stringify(`${line}\n${line}`)}}\n`,
+  ];
+  for (const text of unread) {
+    const r = readVerdictRecord(text);
+    assert.equal(r.verdicts.size, 0, JSON.stringify(text));
+    assert.match(r.problems[0], /^line 1 does not read as a verdict/, JSON.stringify(text));
+  }
+  assert.deepEqual(stopOf({ id: "4", reason: "" }, twice.verdicts), { kind: "heap", file: "test/a.test.ts", test: null });
+  assert.deepEqual(stopOf({ id: "5", reason: `${line}\n` }, twice.verdicts), { kind: "heap", file: "test/a.test.ts", test: null }, "no line for it: its output decides");
+  assert.deepEqual(stopOf({ id: "5", reason: "" }, twice.verdicts), { problem: "no stop verdict" });
 });

@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatDryRun, formatStopVerdict, mutantKey, parseFirstScale, rerunRoomProblem, rerunStop, shardIgnorer } from "./lib.mjs";
+import { CONFIRM_FACTOR, MAX_BOUND_SCALE, MAX_FIRST_SCALE, SHARD_IGNORE_REASON, confirmScale, confirmationShare, formatDryRun, formatStopVerdict, formatVerdictRecord, mutantKey, parseFirstScale, rerunRoomProblem, rerunStop, shardIgnorer, stopOf } from "./lib.mjs";
 
 const CONFIRM = fileURLToPath(new URL("./confirm.mjs", import.meta.url));
 
@@ -18,16 +18,19 @@ const CONFIRM = fileURLToPath(new URL("./confirm.mjs", import.meta.url));
 const output = (kind) => `✖ x\n${formatStopVerdict({ kind, file: "test/a.test.ts", test: null })}\n`;
 /** A planned mutant of src/a.ts at the location given, dealt to `shard`. */
 const at = (sl, sc, el, ec, { mutator = "BooleanLiteral", replacement = "false", shard = 0 } = {}) => ({ file: "src/a.ts", sl, sc, el, ec, mutator, replacement, shard });
+/** A first-pass result of `status` whose output is `reason`, its stop read as confirm.mjs reads it, with no record line. */
+const result = (status, reason) => ({ status, stop: status === "Killed" ? stopOf({ reason }, new Map()) : null });
 /** The first-pass results of `pairs`, [mutant, status, verdict kind or undefined], by key. */
-const results = (pairs) => new Map(pairs.map(([m, status, kind]) => [mutantKey(m), { status, reason: kind === undefined ? undefined : output(kind) }]));
+const results = (pairs) => new Map(pairs.map(([m, status, kind]) => [mutantKey(m), result(status, kind === undefined ? undefined : output(kind))]));
 
 test("a rerun confirms a Killed mutant whose verdict rests on time or on no evidence, and nothing else", () => {
-  for (const kind of ["test-time", "file-time", "unclassified"]) assert.equal(rerunStop({ status: "Killed", reason: output(kind) })?.kind, kind);
-  assert.equal(rerunStop({ status: "Killed", reason: output("assertion") }), null);
-  assert.equal(rerunStop({ status: "Killed", reason: output("heap") }), null, "a heap stop needs no rerun");
-  assert.equal(rerunStop({ status: "Killed", reason: "no verdict here" }), null, "a kill without a verdict is a problem of its own");
-  assert.equal(rerunStop({ status: "Killed", reason: `${output("file-time")}${output("file-time")}` }), null, "nor one with two");
-  for (const status of ["Survived", "Timeout", "NoCoverage", "RuntimeError", "Ignored"]) assert.equal(rerunStop({ status, reason: output("file-time") }), null, status);
+  for (const kind of ["test-time", "file-time", "unclassified"]) assert.equal(rerunStop(result("Killed", output(kind)))?.kind, kind);
+  assert.equal(rerunStop(result("Killed", output("assertion"))), null);
+  assert.equal(rerunStop(result("Killed", output("heap"))), null, "a heap stop needs no rerun");
+  assert.equal(rerunStop(result("Killed", "no verdict here")), null, "a kill without a verdict is a problem of its own");
+  assert.equal(rerunStop(result("Killed", `${output("file-time")}${output("file-time")}`)), null, "nor one with two");
+  for (const status of ["Survived", "Timeout", "NoCoverage", "RuntimeError", "Ignored"]) assert.equal(rerunStop({ status, stop: result("Killed", output("file-time")).stop }), null, status);
+  assert.equal(rerunStop({ status: "Killed" }), null, "a Killed result without a stop read");
   assert.equal(rerunStop(undefined), null);
 });
 
@@ -113,10 +116,15 @@ test("confirm.mjs writes the rerun's share, ranges and selection, and prints how
   fs.writeFileSync(path.join(root, "plan", "plan.json"), JSON.stringify({ shards: 1, mutants: [killed, kept], equivalent: [] }));
   const raw = (m, status, reason, id) => ({ id: String(id), mutatorName: m.mutator, replacement: m.replacement, location: { start: { line: m.sl, column: m.sc + 1 }, end: { line: m.el, column: m.ec + 1 } }, status, statusReason: reason });
   const dealt = { ...at(9, 4, 9, 9), shard: 1 };
-  const report = { files: { "src/a.ts": { mutants: [raw(killed, "Killed", output("file-time"), 1), raw(kept, "Killed", output("assertion"), 2), raw(dealt, "Ignored", SHARD_IGNORE_REASON, 3)] } } };
+  // The record decides over the output: mutant 1's output lost its verdict, and mutant 2's record
+  // says assertion whatever its output says; a torn line is left to the report.
+  const report = { files: { "src/a.ts": { mutants: [raw(killed, "Killed", "✖ x\n", 1), raw(kept, "Killed", output("file-time"), 2), raw(dealt, "Ignored", SHARD_IGNORE_REASON, 3)] } } };
   fs.writeFileSync(path.join(root, "mutation.json"), JSON.stringify(report));
+  const verdict = (kind) => formatStopVerdict({ kind, file: "test/a.test.ts", test: null });
+  fs.writeFileSync(path.join(root, "verdicts.jsonl"), `${formatVerdictRecord("1", verdict("file-time"))}${formatVerdictRecord("2", verdict("assertion"))}{"mutant":"3","ver\n`);
   const out = path.join(root, "out");
-  const r = spawnSync(process.execPath, [CONFIRM, "--plan", path.join(root, "plan"), "--shard", "0", "--report", path.join(root, "mutation.json"), "--out", out], { encoding: "utf8" });
+  const args = (shard, report, verdicts = path.join(root, "verdicts.jsonl")) => [CONFIRM, "--plan", path.join(root, "plan"), "--shard", shard, "--report", report, "--verdicts", verdicts, "--out", out];
+  const r = spawnSync(process.execPath, args("0", path.join(root, "mutation.json")), { encoding: "utf8" });
   try {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, "count=1\n");
@@ -124,11 +132,16 @@ test("confirm.mjs writes the rerun's share, ranges and selection, and prints how
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "confirm.json"), "utf8")), { shard: 0, mutate: ["src/a.ts:5:4-5:9"], keep: ["src/a.ts:5:4-5:9"], units: [] });
     assert.equal(fs.readFileSync(path.join(out, "confirm.mutate"), "utf8"), "src/a.ts:5:4-5:9");
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, "selection.json"), "utf8")).selected, [mutantKey(killed)]);
-    const bad = spawnSync(process.execPath, [CONFIRM, "--plan", path.join(root, "plan"), "--shard", "x", "--report", path.join(root, "mutation.json"), "--out", out], { encoding: "utf8" });
+    const bad = spawnSync(process.execPath, args("x", path.join(root, "mutation.json")), { encoding: "utf8" });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /the shard is no whole number: 'x'/);
-    const missing = spawnSync(process.execPath, [CONFIRM, "--plan", path.join(root, "plan"), "--shard", "0", "--report", path.join(root, "none.json"), "--out", out], { encoding: "utf8" });
+    const missing = spawnSync(process.execPath, args("0", path.join(root, "none.json")), { encoding: "utf8" });
     assert.notEqual(missing.status, 0, "a report it cannot read fails it");
+    const noRecord = spawnSync(process.execPath, args("0", path.join(root, "mutation.json"), path.join(root, "none.jsonl")), { encoding: "utf8" });
+    assert.notEqual(noRecord.status, 0, "a verdict record it cannot read fails it");
+    const unnamed = spawnSync(process.execPath, [CONFIRM, "--plan", path.join(root, "plan"), "--shard", "0", "--report", path.join(root, "mutation.json"), "--out", out], { encoding: "utf8" });
+    assert.equal(unnamed.status, 1);
+    assert.match(unnamed.stderr, /confirm\.mjs needs --plan, --report, --verdicts and --out/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }

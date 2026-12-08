@@ -75,9 +75,10 @@ export function fromApi(root, m) {
   };
 }
 
-/** The location and identity of a mutant from Stryker's JSON report. */
+/** The location and identity of a mutant from Stryker's JSON report, with its id in that report. */
 export function fromReport(file, m) {
   return {
+    id: m.id,
     file,
     sl: m.location.start.line,
     sc: m.location.start.column - 1,
@@ -993,6 +994,75 @@ export function parseStopVerdict(text) {
   return typeof test === "string" ? { kind: m[1], file: m[2], test } : malformed;
 }
 
+// The verdict record. Stryker's command runner settles a mutant run on its process's `exit` event
+// and stops listening to its output then, so a verdict line the command wrote last may be missing
+// from the statusReason (Stryker's command-test-runner.js). So when MUTATION_VERDICT_FILE names a
+// file, each mutant run also appends its verdict there with the id of its active mutant, before it
+// writes the verdict to stdout, and the report and the rerun's selection read a Killed mutant's stop
+// from that record first, and from its output only when the record holds no line for it. Stryker
+// may run a mutant again, as after a worker crash, so the same line twice is one verdict; two
+// distinct lines for one mutant are none.
+
+/** The environment variable that names the verdict record of a Stryker run. */
+export const VERDICT_FILE_ENV = "MUTATION_VERDICT_FILE";
+
+/** The line a mutant run appends to the verdict record: its active mutant's id and its verdict. */
+export function formatVerdictRecord(mutant, verdict) {
+  if (typeof mutant !== "string" || mutant === "") throw new Error(`a verdict record needs a mutant id, not ${JSON.stringify(mutant)}`);
+  if (parseStopVerdict(verdict).problem !== undefined || verdict.includes("\n")) throw new Error(`no verdict line: ${JSON.stringify(verdict)}`);
+  return `${JSON.stringify({ mutant, verdict })}\n`;
+}
+
+/**
+ * A verdict record's lines: { verdicts, problems }, `verdicts` mapping each mutant id to its
+ * distinct verdict lines in the order first seen, `problems` naming each line that does not read as
+ * { mutant, verdict } with a non-empty id and one verdict line, such as one a killed run left torn.
+ * Every line ends with a line break; an empty record has none. Never throws.
+ */
+export function readVerdictRecord(text) {
+  const verdicts = new Map();
+  const problems = [];
+  const lines = String(text).split("\n");
+  if (lines.at(-1) !== "") problems.push(`its last line has no line break: ${JSON.stringify(lines.at(-1).slice(0, 200))}`);
+  for (const [n, line] of lines.slice(0, -1).entries()) {
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      record = undefined;
+    }
+    const keys = record !== null && typeof record === "object" && !Array.isArray(record) ? Object.keys(record).sort() : [];
+    const valid =
+      keys.length === 2 &&
+      keys[0] === "mutant" &&
+      keys[1] === "verdict" &&
+      typeof record.mutant === "string" &&
+      record.mutant !== "" &&
+      typeof record.verdict === "string" &&
+      !record.verdict.includes("\n") &&
+      parseStopVerdict(record.verdict).problem === undefined;
+    if (!valid) {
+      problems.push(`line ${n + 1} does not read as a verdict: ${JSON.stringify(line.slice(0, 200))}`);
+      continue;
+    }
+    const seen = verdicts.get(record.mutant) ?? [];
+    if (!seen.includes(record.verdict)) verdicts.set(record.mutant, [...seen, record.verdict]);
+  }
+  return { verdicts, problems };
+}
+
+/**
+ * The stop of a Killed mutant's result ({ id, reason }), read from `verdicts`, a verdict record's
+ * map (readVerdictRecord), when it holds the mutant's id, and from its output otherwise: { kind,
+ * file, test }, or { problem }, as parseStopVerdict gives it.
+ */
+export function stopOf(result, verdicts) {
+  const lines = typeof result?.id === "string" ? verdicts?.get(result.id) : undefined;
+  if (lines === undefined) return parseStopVerdict(result?.reason);
+  if (lines.length > 1) return { problem: `${lines.length} distinct stop verdicts in its verdict record` };
+  return parseStopVerdict(lines[0]);
+}
+
 /**
  * MUTATION_BOUND_SCALE as the factor of run-tests' time bounds: 1 when it is unset or empty, else a
  * number above 0 and at most MAX_BOUND_SCALE. Undefined for any other value.
@@ -1352,11 +1422,14 @@ export function rerunRoomProblem(text, { scale, factor }) {
   return null;
 }
 
-/** The first-pass stop of a Stryker result ({ status, reason }) that a rerun is to confirm, or null. */
+/**
+ * The first-pass stop of a Stryker result ({ status, stop }, `stop` read by stopOf) that a rerun is
+ * to confirm, or null.
+ */
 export function rerunStop(result) {
   if (result?.status !== "Killed") return null;
-  const stop = parseStopVerdict(result.reason);
-  return RERUN_KINDS.includes(stop.kind) ? stop : null;
+  const stop = result.stop;
+  return stop && RERUN_KINDS.includes(stop.kind) ? stop : null;
 }
 
 const bySource = (a, b) => a.file.localeCompare(b.file) || a.sl - b.sl || a.sc - b.sc || a.el - b.el || a.ec - b.ec;
@@ -1364,7 +1437,7 @@ const byIdentity = (a, b) => bySource(a, b) || a.mutator.localeCompare(b.mutator
 
 /**
  * The rerun of shard `shard` of `plan` (plan.json), from `results`, a Map from each mutant's key to
- * its first-pass result ({ status, reason }): { selected, over, extras, share }.
+ * its first-pass result ({ status, stop }, `stop` read by stopOf): { selected, over, extras, share }.
  * - selected: the planned mutants of the shard that a rerun confirms, grouped by location, the
  *   groups that hold a named mutant first, then in source order, as many whole groups as `limit`
  *   holds;

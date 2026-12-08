@@ -32,9 +32,13 @@
 //        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
 //
 // --plan is the plan's directory (plan.json); --reports holds one directory a shard,
-// mutation-shard-K, with Stryker's mutation.json and the records its test command left, dry-run.json
-// and ratios.jsonl, and, when the shard reran kills, the same three of its rerun in confirm/. From
-// the records the report prints each Stryker run's margins, warning when one is below 2. --out
+// mutation-shard-K, with Stryker's mutation.json and the records its test command left, dry-run.json,
+// ratios.jsonl and verdicts.jsonl, and, when the shard reran kills, the same four of its rerun in
+// confirm/. A Killed mutant's stop verdict is read from its run's verdict record when the record
+// holds its id, and from its output otherwise (scripts/mutation/lib.mjs, "verdict record"); a
+// record missing from a run that was to place kills, a line of one that does not read, and an id
+// that names no mutant of its run's report are problems. From the records the report prints each
+// Stryker run's margins, warning when one is below 2. --out
 // receives summary.md, stops.json (the Killed mutants of the first pass by stop verdict and shard,
 // each rerun with its outcome, each unconfirmed kill with the reason, and each run's margins; empty
 // when the plan failed or holds no mutant) and summary.json on every run it judges, a failed plan
@@ -97,9 +101,10 @@ import {
   fromReport,
   margins,
   mutantKey,
-  parseStopVerdict,
   readTimeouts,
+  readVerdictRecord,
   rerunRoomProblem,
+  stopOf,
   tally,
 } from "./lib.mjs";
 
@@ -226,7 +231,27 @@ if (plan.mutants.length === 0) {
 }
 if (args["shards-result"] !== "success") problems.push(`the plan made ${plan.shards} shard(s), and their result is ${args["shards-result"]}`);
 
-// Each shard's results: the mutants it ran, without those its ignorer left to other shards.
+// The verdict record of a Stryker run, beside its report: a Map from each mutant id to its distinct
+// verdict lines. A record missing from a run that `required` it, a line that does not read and an id
+// that names no mutant of `report` are problems, and the stops of a run without a record rest on
+// their output alone.
+const verdictRecord = (file, label, report, required) => {
+  if (!fs.existsSync(file)) {
+    if (required) problems.push(`${label} left no verdict record, so the stops of its kills rest on their output alone`);
+    return new Map();
+  }
+  const { verdicts, problems: unread } = readVerdictRecord(fs.readFileSync(file, "utf8"));
+  for (const p of unread) problems.push(`the verdict record of ${label}: ${p}`);
+  const ids = new Set(Object.values(report.files ?? {}).flatMap((each) => (each.mutants ?? []).map((m) => m.id)));
+  const strangers = [...verdicts.keys()].filter((id) => !ids.has(id));
+  if (strangers.length > 0) {
+    problems.push(`the verdict record of ${label} names ${strangers.length} mutant id(s) that its report does not hold: ${strangers.slice(0, 5).map((id) => JSON.stringify(id)).join(", ")}${strangers.length > 5 ? ", …" : ""}`);
+  }
+  return verdicts;
+};
+
+// Each shard's results: the mutants it ran, without those its ignorer left to other shards, each
+// Killed one with its stop as its verdict record or its output gives it.
 const results = [];
 const sources = new Map();
 const rawByKey = new Map();
@@ -238,6 +263,7 @@ for (let k = 0; k < plan.shards; k += 1) {
     continue;
   }
   const report = JSON.parse(fs.readFileSync(file, "utf8"));
+  const verdicts = verdictRecord(path.join(args.reports ?? "", `mutation-shard-${k}`, "verdicts.jsonl"), `the first pass of shard ${k}`, report, true);
   for (const [name, entry] of Object.entries(report.files ?? {})) {
     if (!sources.has(name)) sources.set(name, { language: entry.language, source: entry.source });
     for (const raw of entry.mutants) {
@@ -247,7 +273,7 @@ for (let k = 0; k < plan.shards; k += 1) {
         if (m.reason !== SHARD_IGNORE_REASON && !ignoredRaw.has(mutantKey(m))) ignoredRaw.set(mutantKey(m), { ...raw, id: `${k}-${raw.id}` });
         continue;
       }
-      results.push({ ...m, shard: k });
+      results.push({ ...m, shard: k, stop: m.status === "Killed" ? stopOf(m, verdicts) : null });
       rawByKey.set(mutantKey(m), { ...raw, id: `${k}-${raw.id}` });
     }
   }
@@ -270,7 +296,7 @@ try {
   problems.push(`stryker.config.json gives no timeout factor to check each rerun's room against: ${error.message}`);
 }
 const firstPass = Array.from({ length: plan.shards }, () => new Map());
-for (const m of results) firstPass[m.shard].set(mutantKey(m), { status: m.status, reason: m.reason });
+for (const m of results) firstPass[m.shard].set(mutantKey(m), { status: m.status, stop: m.stop });
 // The rerun's result of each selected mutant, or null when the rerun's report does not hold it.
 const rerunOf = new Map();
 // The kills past a shard's limit, which it did not rerun.
@@ -284,13 +310,15 @@ for (let k = 0; k < plan.shards; k += 1) {
   const found = new Map();
   if (fs.existsSync(file)) {
     const report = JSON.parse(fs.readFileSync(file, "utf8"));
+    // A rerun that had kills to confirm placed them, so it was to leave a verdict record.
+    const verdicts = verdictRecord(path.join(args.reports ?? "", `mutation-shard-${k}`, "confirm", "verdicts.jsonl"), `the rerun of shard ${k}`, report, selected.length > 0);
     const listed = [];
     for (const [name, each] of Object.entries(report.files ?? {})) {
       for (const raw of each.mutants ?? []) {
         const m = fromReport(name, raw);
         if (m.status === "Ignored") continue;
         listed.push(mutantKey(m));
-        found.set(mutantKey(m), { status: m.status, reason: m.reason });
+        found.set(mutantKey(m), { status: m.status, reason: m.reason, stop: m.status === "Killed" ? stopOf(m, verdicts) : null });
       }
     }
     const label = (key) => `${key} in the rerun of shard ${k}`;
@@ -316,7 +344,7 @@ const judged = (p) => {
   const r = ran.get(`${mutantKey(p)} in shard ${p.shard}`);
   const m = { ...p, status: r?.status ?? "Pending" };
   if (m.status !== "Killed") return m;
-  const stop = parseStopVerdict(r.reason);
+  const stop = r.stop;
   if (CAUGHT_KINDS.includes(stop.kind)) return { ...m, stop };
   if (!stop.problem) return { ...m, status: "Unconfirmed", stop };
   problems.push(`${describe(m)} in shard ${m.shard} is Killed, but its test command left ${stop.problem}: run-tests did not stop as designed, so the kill is not counted. Its output ends: ${output(r)}`);
@@ -359,7 +387,7 @@ const outcome = (m) => {
   if (!rerunOf.has(key)) return m;
   const r = rerunOf.get(key);
   if (r === null) return { ...m, status: "Unconfirmed", rerun: null, why: "not rerun: its shard's rerun report does not hold it" };
-  const rerun = { status: r.status, stop: r.status === "Killed" ? parseStopVerdict(r.reason) : null };
+  const rerun = { status: r.status, stop: r.status === "Killed" ? r.stop : null };
   const at = { ...m, rerun };
   if (r.status === "Killed") {
     const s = rerun.stop;
