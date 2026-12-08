@@ -12,14 +12,6 @@ An entry that ends an exception of `dev-method.json` says so; the runner refuses
 
 The rules are the governance and mutation rows of the [design review ledger](design-review.md) (such as [`governance-pr-flow`](design-review.md#governance-pr-flow) and [`mutation-triage-and-sharding`](design-review.md#mutation-triage-and-sharding)) and the bullets of [AGENTS.md](../AGENTS.md). Each names its mechanism in prose, and none says on a Check line which check holds it. Norman chose on 2026-12-08 where they live: the rules in force move into dev-method topic documents under `docs/rules/`, each rule with a Check line that names the check holding it or says unchecked, and `dev-method.json` lists the `decisions` module; decisions taken from then on become dated records under `docs/records/`. The move is a pull request of its own. Closing this entry removes the exception to `every-obligation-checked`.
 
-## move-wfs-test-to-node
-
-**Compare the output of the Lean `wfs` executable in Node instead of bash.**
-
-**Next:** 2027-01-04
-
-`formal/scripts/test-wfs.sh` runs `wfs` on each `formal/test/*.json`, compares what it prints with the `.out` file beside it, and checks that malformed input fails. It is the one tool of the repository that is not TypeScript or JavaScript on Node (or Lean). The replacement proves that it behaves the same: the same `ok` and `FAIL` lines on the same inputs, and the same failure on malformed input. Closing this entry removes the exception to `one-language`.
-
 ## cite-sections-by-heading
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
