@@ -32,9 +32,14 @@ The rules are the governance and mutation rows of the [design review ledger](des
 
 **Record each runnable equivalent mutant by an annotation the mutation gate still runs, then list the mutation-testing module.**
 
-**Next:** 2026-12-21
+**Next:** when dev-method 1.8.0 is released
 
-dev-method's mutation-testing module allows a reasoned `// Stryker disable next-line` comment only for a mutant that cannot run. At `982a17a`, `src/` holds 197 such comments whose reasons say the mutant is equivalent or unreachable: 58 for `BlockStatement`, whose mutant usually spans lines and cannot be written as a one-line precise annotation, and 139 for other mutators, whose mutants usually can. Every disable whose mutant a precise annotation (`// mutation-equivalent next-line`) can state becomes that annotation, which the gate and the full run then run and a test may refute; what is left is settled with the method's maintainer. Then `dev-method.json` lists `mutation-testing`.
+dev-method's mutation-testing module allows a reasoned `// Stryker disable next-line` comment only for a mutant that cannot run. `src/` holds 72 such comments whose reasons say the mutant is equivalent or unreachable, beside 331 precise annotations (`// mutation-equivalent next-line`) that name 333 mutants, which the gate and the full run run and a test may refute; full run 47958988803 ran all 333 and no test caught one. Each mutant of the 72 spans lines, and a one-line precise annotation cannot state it without quoting other comments:
+- 58 for `BlockStatement`;
+- 9 for `ConditionalExpression` on an emptied switch case, whose replacement Stryker prints with the comments above the case, so that an annotation there would have to quote itself;
+- 5 whose source holds comments: the `throw` statement in `boundary.ts`, the object literals of an unreachable return in `deduction.ts` and `specializations.ts`, and the method chains in `engine.ts` and `specializations.ts`.
+
+Each becomes a multi-line annotation once dev-method 1.8.0 gives one; what is left is settled with the method's maintainer. Then `dev-method.json` lists `mutation-testing`.
 
 ## cite-sections-by-heading
 
