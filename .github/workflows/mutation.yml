@@ -33,8 +33,9 @@ name: mutation
 # on time counts as caught, a mutant that survives the rerun is a survivor, and one left unconfirmed
 # is a problem of the run (mutation-triage-and-sharding in docs/design-review.md). A dispatch's
 # bound_scale, a test input, scales the bounds of the first pass's mutant runs, and those of its dry
-# run, which records each file's time, only above 4; the final outcomes do not depend on it, only
-# how many kills are rerun.
+# run, which records each file's time, only above 4; while no shard has more kills to rerun than its
+# limit, the final outcomes do not depend on it, only how many kills are rerun; past the limit, the
+# kills not rerun stay Unconfirmed, a problem of the run, so a small scale needs a small scope.
 #
 # The plan job lists the mutants with Stryker's own instrumenter, times the tests without a mutant
 # as a shard runs them, four at once, starts Stryker once in a dry run that runs no mutant, so that
@@ -213,10 +214,11 @@ jobs:
     timeout-minutes: 120
     env:
       # The shard deadline (scripts/mutation/lib.mjs, "shard deadline"): each mutant run of either
-      # pass starts only when Stryker's timeout for it ends before the job's start plus
-      # SHARD_MINUTES less R_MINUTES, the reserve for GitHub's job setup, which comes before the
-      # stamp below, and for what follows the last mutant run: Stryker writing its report, the
-      # rerun's selection, start and dry run, the keep step and the upload.
+      # pass starts only when its own deadline plus a margin, a lower bound of Stryker's timeout for
+      # it, ends by the job's start plus SHARD_MINUTES less R_MINUTES, the reserve for GitHub's job
+      # setup, which comes before the stamp below, for the excess of Stryker's timeout over that
+      # bound, and for what follows the last mutant run: Stryker writing its report, the rerun's
+      # selection, start and dry run, the keep step and the upload.
       SHARD_MINUTES: 120
       R_MINUTES: 15
     strategy:
@@ -256,8 +258,8 @@ jobs:
         # the deadline assumes (scripts/mutation/run-tests.mjs --limits). Each mutant run appends its
         # stop verdict to the verdict record, created empty first, from which the report reads it
         # before the mutant's output (scripts/mutation/lib.mjs, "verdict record"), and starts only
-        # when it can end before the shard's deadline, which the step derives from the stamp. Core
-        # dumps are off, as the note before the jobs says.
+        # when its own deadline plus a margin ends by the shard's deadline, which the step derives
+        # from the stamp. Core dumps are off, as the note before the jobs says.
         run: |
           ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
@@ -323,7 +325,9 @@ jobs:
         # command's records beside it give the shard's margins and its stop verdicts, and confirm/
         # holds the rerun's report, records and selection. time-left.json holds the seconds left
         # before the job's time limit now that the mutant runs have ended, and the reserve, which
-        # the report warns of when under half of it.
+        # the report warns of when under half of it. It overstates the time left by the job's setup
+        # before the stamp and by the upload and post-job steps after it, seconds each, and a shard
+        # without it is silent: it feeds only that warning.
         run: |
           ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac

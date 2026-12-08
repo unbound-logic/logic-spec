@@ -321,9 +321,10 @@ export function parsedTokens(text, fileName = "file.ts") {
     } else tokens.push({ kind: node.kind, text: tokenText, start, end: node.end });
   };
   walk(sf);
-  // A program of this one file, which resolves no import and loads no library, so that its host reads
-  // nothing from disk; the guard makes sure the program holds this very source file.
-  const options = { noResolve: true, noLib: true, target: t.ScriptTarget.Latest };
+  // A program of this one file, which resolves no import and loads no library or type package, so
+  // that its host reads nothing from disk; the guard makes sure the program holds this very source
+  // file.
+  const options = { noResolve: true, noLib: true, types: [], target: t.ScriptTarget.Latest };
   const host = t.createCompilerHost(options);
   host.getSourceFile = (name) => (name === fileName ? sf : undefined);
   const program = t.createProgram({ rootNames: [fileName], options, host });
@@ -843,8 +844,8 @@ export function countProblems(expected, actual) {
 // bound; `file-time` when the file bound killed the file without such evidence; `test-time` when
 // the test bound failed a test without such evidence; `heap` when, without either, the file's
 // process exhausted its capped heap (`heapExhausted` below); `unclassified` when the file failed
-// with none of these; `budget` when the mutant run started nothing, since it could not end before
-// its shard's deadline ("shard deadline" below), with `-` for both <file> and <test>. <file> is the
+// with none of these; `budget` when the mutant run started nothing, since its own deadline plus the
+// margin would end after its shard's deadline ("shard deadline" below), with `-` for both <file> and <test>. <file> is the
 // stopping test file, and <test> the test named, as a JSON string with each `:` escaped, or `-`.
 // An `assertion` or `heap` verdict counts a mutant as caught at once; `test-time`, `file-time` and
 // `unclassified` rest on elapsed time or on nothing, and are rerun; `budget` ran no test, so its
@@ -1197,12 +1198,16 @@ export function commandDeadline(stryker, totalMs) {
 // nothing else bounded its mutant runs as a whole: sixty-four reruns at four times the room, four
 // at once, could pass it, and the job then died without naming why. So the job records when it
 // started, as its first step, and each Stryker step gives its test command MUTATION_RUN_DEADLINE,
-// the job's start plus its limit less a reserve for what follows the last mutant run
-// (.github/workflows/mutation.yml). A mutant run starts its test files only when Stryker's timeout
-// for it, which kills it and counts from its spawn, ends by that deadline when counted from now,
-// which is no earlier than the spawn: `fitsDeadline`. One that cannot fit runs nothing and stops
-// with the verdict `budget`, so that every run that starts ends before the deadline, at any
-// concurrency. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+// the job's start plus its limit less a reserve for GitHub's job setup, which comes before the
+// stamp, and for what follows the last mutant run (.github/workflows/mutation.yml). A mutant run
+// starts its test files only when its own deadline, counted from now, plus the margin ends by that
+// deadline: `fitsDeadline`. The command stops its files by its own deadline, which so falls at
+// least the margin before the shard's, at any concurrency. That sum is a lower bound of Stryker's
+// timeout for the run, not its hard cap: Stryker counts from its spawn, before `now`, and adds its
+// own overhead, so its kill, a backstop, can come later by the timeout factor times the command's
+// start-up and that overhead, tens of milliseconds times the factor on GitHub's runners, which the
+// reserve covers. One that cannot fit runs nothing and stops with the verdict `budget`. Rules:
+// `mutation-triage-and-sharding` in docs/design-review.md.
 
 /** The environment variable that gives a mutant run its shard's deadline, in ms since the epoch. */
 export const RUN_DEADLINE_ENV = "MUTATION_RUN_DEADLINE";
@@ -1225,8 +1230,8 @@ export function parseRunDeadline(value, now) {
 }
 
 /**
- * Whether a mutant run that starts at `now` ends by `deadline` at the latest, when Stryker's timeout
- * for it, the command's deadline for the dry run's time `totalMs` plus the margin, kills it.
+ * Whether a mutant run that starts at `now` fits `deadline`: whether its own deadline for the dry
+ * run's time `totalMs` plus the margin, a lower bound of Stryker's timeout for it, ends by then.
  */
 export function fitsDeadline(now, stryker, totalMs, deadline) {
   return now + commandDeadline(stryker, totalMs) + DEADLINE_MARGIN_MS <= deadline;

@@ -253,18 +253,19 @@ function main() {
     process.stdout.write(`\n${line}\n`);
   };
 
-  // The shard's deadline: a mutant run starts its files only when Stryker's timeout for it, counted
-  // from now, ends by then (lib.mjs, "shard deadline"). A deadline that does not read is refused in
+  // The shard's deadline: a mutant run starts its files only when its own deadline, counted from
+  // now, plus the margin, a lower bound of Stryker's timeout for it, ends by then (lib.mjs, "shard
+  // deadline"). A deadline that does not read is refused in
   // any run, so that Stryker's dry run fails on it before a mutant runs.
   const runDeadline = parseRunDeadline(process.env[RUN_DEADLINE_ENV], Date.now());
   if (runDeadline === undefined) {
     return refuse(`${RUN_DEADLINE_ENV} must be a whole number of milliseconds since the epoch, at most ${MAX_DEADLINE_AHEAD_MS / 60000} minutes ahead, not ${JSON.stringify(process.env[RUN_DEADLINE_ENV])}`);
   }
   if (runDeadline !== null && mutant) {
-    if (dry === undefined) return refuse(`${RUN_DEADLINE_ENV} is set, but this mutant run has no dry-run record, so Stryker's timeout for it is unknown`);
+    if (dry === undefined) return refuse(`${RUN_DEADLINE_ENV} is set, but this mutant run has no dry-run record, so its own deadline is unknown`);
     if (!fitsDeadline(Date.now(), stryker, dry.total, runDeadline)) {
       const timeoutS = Math.ceil((commandDeadline(stryker, dry.total) + DEADLINE_MARGIN_MS) / 1000);
-      console.error(`✖ not started: Stryker's timeout for this mutant run, ${timeoutS} s, would end after its shard's deadline, ${Math.max(0, Math.floor((runDeadline - Date.now()) / 1000))} s from now`);
+      console.error(`✖ not started: this mutant run's deadline plus the margin, ${timeoutS} s, would end after its shard's deadline, ${Math.max(0, Math.floor((runDeadline - Date.now()) / 1000))} s from now`);
       emitVerdict(BUDGET_STOP);
       process.exitCode = 1;
       return;
@@ -278,6 +279,10 @@ function main() {
   // it reports to a parent runner in V8's binary form and ignores the reporters given below.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
+  // Only this command writes the verdict record and reads the deadline; a test file's process keeps
+  // __STRYKER_ACTIVE_MUTANT__, which activates the mutant in the instrumented code.
+  delete env[VERDICT_FILE_ENV];
+  delete env[RUN_DEADLINE_ENV];
   const reporter = new URL("./stop-reporter.mjs", import.meta.url).href;
   const heapReporter = new URL("./heap-reporter.mjs", import.meta.url).href;
   // Each file's process inherits this process's core dump limit, which every workflow step that runs
