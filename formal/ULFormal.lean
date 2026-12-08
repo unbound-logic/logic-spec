@@ -47,6 +47,7 @@ import ULFormal.ND.Derives
 import ULFormal.ND.Kripke
 import ULFormal.ND.MT8a
 import ULFormal.ND.NJ
+import ULFormal.ND.Chained
 import ULFormal.Pi.MT8a
 import ULFormal.ND.Examples
 
