@@ -27,7 +27,9 @@
 // shard's margins, which the report tabulates (lib.mjs, "margins"). When MUTATION_VERDICT_FILE names
 // a file, each mutant run appends its verdict there with its active mutant's id before it prints
 // the verdict, since Stryker may stop reading the output before the verdict line comes (lib.mjs,
-// "verdict record").
+// "verdict record"). When MUTATION_RUN_DEADLINE gives its shard's deadline, a mutant run whose
+// Stryker timeout, counted from its start, would end after it runs nothing and prints the verdict
+// `mutation-stop: budget - -` (lib.mjs, "shard deadline").
 //
 // Each file's process runs with its old generation capped at HEAP_CAP_MB, whatever the scale, so
 // that a mutant that allocates without end exhausts its own heap within seconds rather than the
@@ -51,8 +53,9 @@
 // were measured on (MEASURED_NODE_MAJORS), or one without --test-isolation (under process isolation
 // a killed file reads as a failed test), a test file whose path a verdict cannot hold, an invalid
 // MUTATION_BOUND_SCALE, timeout settings in stryker.config.json that leave no room for the deadline,
-// or, in a mutant run, a dry-run record it cannot read or that names other test files; a dry run
-// that cannot write its record fails too.
+// a MUTATION_RUN_DEADLINE that is not a whole number of milliseconds or lies more than 360 minutes
+// ahead, or, in a mutant run, a dry-run record it cannot read or that names other test files, or
+// none while a deadline is set; a dry run that cannot write its record fails too.
 //
 // With --times=FILE, it writes each file's time to FILE; with --limits, it prints the floors of the
 // two bounds, the factor, and the timeout settings Stryker is to be given at the scale
@@ -65,6 +68,10 @@ import os from "node:os";
 import path from "node:path";
 import {
   ACTIVE_MUTANT_ENV,
+  BUDGET_STOP,
+  DEADLINE_MARGIN_MS,
+  MAX_DEADLINE_AHEAD_MS,
+  RUN_DEADLINE_ENV,
   DRY_RUN_FILE_ENV,
   HEAP_CAP_MB,
   HEAP_PEAK_LIMIT,
@@ -80,11 +87,13 @@ import {
   fileBounds,
   formatDryRun,
   formatRatio,
+  fitsDeadline,
   formatStopVerdict,
   formatVerdictRecord,
   heapExhausted,
   mib,
   parseBoundScale,
+  parseRunDeadline,
   parseDryRun,
   parseHeapPeak,
   wholeLines,
@@ -243,6 +252,24 @@ function main() {
     }
     process.stdout.write(`\n${line}\n`);
   };
+
+  // The shard's deadline: a mutant run starts its files only when Stryker's timeout for it, counted
+  // from now, ends by then (lib.mjs, "shard deadline"). A deadline that does not read is refused in
+  // any run, so that Stryker's dry run fails on it before a mutant runs.
+  const runDeadline = parseRunDeadline(process.env[RUN_DEADLINE_ENV], Date.now());
+  if (runDeadline === undefined) {
+    return refuse(`${RUN_DEADLINE_ENV} must be a whole number of milliseconds since the epoch, at most ${MAX_DEADLINE_AHEAD_MS / 60000} minutes ahead, not ${JSON.stringify(process.env[RUN_DEADLINE_ENV])}`);
+  }
+  if (runDeadline !== null && mutant) {
+    if (dry === undefined) return refuse(`${RUN_DEADLINE_ENV} is set, but this mutant run has no dry-run record, so Stryker's timeout for it is unknown`);
+    if (!fitsDeadline(Date.now(), stryker, dry.total, runDeadline)) {
+      const timeoutS = Math.ceil((commandDeadline(stryker, dry.total) + DEADLINE_MARGIN_MS) / 1000);
+      console.error(`✖ not started: Stryker's timeout for this mutant run, ${timeoutS} s, would end after its shard's deadline, ${Math.max(0, Math.floor((runDeadline - Date.now()) / 1000))} s from now`);
+      emitVerdict(BUDGET_STOP);
+      process.exitCode = 1;
+      return;
+    }
+  }
 
   const times = process.argv.find((a) => a.startsWith("--times="))?.slice("--times=".length);
   if (times) fs.writeFileSync(times, "");

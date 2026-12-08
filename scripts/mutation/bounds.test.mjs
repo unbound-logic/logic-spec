@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { test } from "node:test";
 import {
+  BUDGET_STOP,
   DEADLINE_MARGIN_MS,
   DRY_RUN_SCALE,
   FILE_FLOOR_MS,
@@ -22,18 +23,24 @@ import {
   HEAP_OVERHEAD_MB,
   HEAP_PEAK_LIMIT,
   HEAP_ROOM,
+  MAX_DEADLINE_AHEAD_MS,
   RUNNER_MEMORY_MB,
   TEST_FLOOR_MS,
   commandDeadline,
   dryRunScale,
   fileBounds,
+  fitsDeadline,
   formatDryRun,
   formatMargins,
   formatRatio,
+  formatStopVerdict,
   margins,
   parseDryRun,
   parseHeapPeak,
   parseRatios,
+  parseRunDeadline,
+  parseStopVerdict,
+  parseTimeLeft,
   readTimeouts,
   strykerTimeouts,
 } from "./lib.mjs";
@@ -557,6 +564,7 @@ test("every run step of every workflow turns core dumps off first, a limit every
   for (const step of [
     "mutation.yml: Run the tests without a mutant, and time them as a shard runs them",
     "mutation.yml: Start Stryker once, running no mutant",
+    "mutation.yml: Stamp the shard's start",
     "mutation.yml: Mutate this shard's share",
     "mutation.yml: Rerun the kills that rest on elapsed time alone",
     "verify.yml: npm run verify, or only its documentation checks",
@@ -564,4 +572,70 @@ test("every run step of every workflow turns core dumps off first, a limit every
   ]) {
     assert.ok(found.includes(step), `${step} is read: ${JSON.stringify(found)}`);
   }
+});
+
+test("the shard job stamps its start first, both Stryker steps take the deadline from it, and SHARD_MINUTES is the job's limit", () => {
+  const job = readWorkflow("mutation.yml", WORKFLOW).entries.get("jobs").value.entries.get("mutate").value;
+  const scalarOf = (map, key) => {
+    const entry = map.entries.get(key);
+    assert.equal(entry?.value.kind, "scalar", `${key} is a scalar`);
+    return entry.value.text;
+  };
+  const env = job.entries.get("env").value;
+  const minutes = scalarOf(env, "SHARD_MINUTES");
+  const reserve = scalarOf(env, "R_MINUTES");
+  assert.equal(minutes, scalarOf(job, "timeout-minutes"), "SHARD_MINUTES repeats the job's time limit");
+  assert.match(reserve, /^[1-9][0-9]*$/);
+  assert.ok(Number(reserve) < Number(minutes) / 2, "the reserve leaves most of the job to the mutant runs");
+  // The stamp is the job's first step, before checkout, and runs nothing else.
+  const first = job.entries.get("steps").value.items[0].value;
+  assert.equal(first.entries.get("uses"), undefined);
+  assert.deepEqual(first.entries.get("run").value.lines, ["ulimit -c 0", 'echo "MUTATION_SHARD_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"']);
+  // Each Stryker step refuses a missing stamp, then exports the deadline before it runs Stryker.
+  const guard = `case "$MUTATION_SHARD_STARTED_MS" in ''|*[!0-9]*) echo "::error::the shard job recorded no start: '$MUTATION_SHARD_STARTED_MS'"; exit 1 ;; esac`;
+  const deadline = "export MUTATION_RUN_DEADLINE=$((MUTATION_SHARD_STARTED_MS + (SHARD_MINUTES - R_MINUTES) * 60000))";
+  const strykerSteps = job.entries
+    .get("steps")
+    .value.items.map((item) => item.value.entries.get("run")?.value.lines ?? [])
+    .filter((lines) => lines.some((l) => l.startsWith("npx stryker run ")));
+  assert.equal(strykerSteps.length, 2, "the first pass and the rerun");
+  for (const lines of strykerSteps) {
+    const at = lines.indexOf(guard);
+    const stryker = lines.findIndex((l) => l.startsWith("npx stryker run "));
+    assert.ok(at >= 0 && lines[at + 1] === deadline && at + 1 < stryker, JSON.stringify(lines));
+  }
+  if (process.platform === "win32") return;
+  // The deadline the two lines give, from a stamp, and their refusal of none.
+  const script = `${guard}\n${deadline}\necho "$MUTATION_RUN_DEADLINE"`;
+  const ok = spawnSync("bash", ["-c", script], { env: { ...process.env, MUTATION_SHARD_STARTED_MS: "1800000000000", SHARD_MINUTES: minutes, R_MINUTES: reserve }, encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout.trim(), String(1800000000000 + (Number(minutes) - Number(reserve)) * 60000));
+  for (const stamp of ["", "17e11", "x"]) {
+    const r = spawnSync("bash", ["-c", script], { env: { ...process.env, MUTATION_SHARD_STARTED_MS: stamp, SHARD_MINUTES: minutes, R_MINUTES: reserve }, encoding: "utf8" });
+    assert.equal(r.status, 1, `stamp ${JSON.stringify(stamp)}: ${r.stdout}`);
+  }
+});
+
+test("a shard deadline reads as a whole number of milliseconds at most 360 minutes ahead, and a run fits it only when Stryker's timeout ends by it", () => {
+  const now = 1_800_000_000_000;
+  assert.equal(parseRunDeadline(undefined, now), null, "unset: no deadline, as by hand");
+  assert.equal(parseRunDeadline("", now), null);
+  assert.equal(parseRunDeadline(String(now + 60000), now), now + 60000);
+  assert.equal(parseRunDeadline(String(now - 60000), now), now - 60000, "a deadline already past is a deadline");
+  assert.equal(parseRunDeadline(String(now + MAX_DEADLINE_AHEAD_MS), now), now + MAX_DEADLINE_AHEAD_MS);
+  assert.equal(MAX_DEADLINE_AHEAD_MS, 360 * 60000);
+  for (const bad of [String(now + MAX_DEADLINE_AHEAD_MS + 1), "1.5", "-1", "01", " 1", "1e12", "abc", "9".repeat(20)]) assert.equal(parseRunDeadline(bad, now), undefined, bad);
+  const stryker = strykerTimeouts({ factor: 10, ms: 60000 }, 1);
+  const hardCap = commandDeadline(stryker, 2000) + DEADLINE_MARGIN_MS;
+  assert.equal(hardCap, 10 * 2000 + 60000, "Stryker's timeout for the run");
+  assert.equal(fitsDeadline(now, stryker, 2000, now + hardCap), true);
+  assert.equal(fitsDeadline(now, stryker, 2000, now + hardCap - 1), false);
+  assert.equal(formatStopVerdict(BUDGET_STOP), "mutation-stop: budget - -");
+  assert.deepEqual(parseStopVerdict(formatStopVerdict(BUDGET_STOP)), { kind: "budget", file: "-", test: null });
+});
+
+test("a shard's time left reads as whole seconds and a positive reserve, and anything else as none", () => {
+  assert.deepEqual(parseTimeLeft('{"left":600,"reserve":900}'), { left: 600, reserve: 900 });
+  assert.deepEqual(parseTimeLeft('{"left":-30,"reserve":900}'), { left: -30, reserve: 900 });
+  for (const bad of [undefined, "", "{", "null", "[]", '{"left":"600","reserve":900}', '{"left":1.5,"reserve":900}', '{"left":600,"reserve":0}', '{"reserve":900}']) assert.equal(parseTimeLeft(bad), null, String(bad));
 });

@@ -208,13 +208,29 @@ jobs:
     # GitHub runs no job of an empty matrix: a plan of no mutant skips the shards.
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    # The plan sizes each shard to 30 minutes of mutants if no test caught any.
+    # The plan sizes each shard to 30 minutes of mutants if no test caught any. SHARD_MINUTES
+    # repeats this limit, which scripts/mutation/bounds.test.mjs holds equal.
     timeout-minutes: 120
+    env:
+      # The shard deadline (scripts/mutation/lib.mjs, "shard deadline"): each mutant run of either
+      # pass starts only when Stryker's timeout for it ends before the job's start plus
+      # SHARD_MINUTES less R_MINUTES, the reserve for GitHub's job setup, which comes before the
+      # stamp below, and for what follows the last mutant run: Stryker writing its report, the
+      # rerun's selection, start and dry run, the keep step and the upload.
+      SHARD_MINUTES: 120
+      R_MINUTES: 15
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
+      - name: Stamp the shard's start
+        # The first step, so that the deadline counts from as close to the job's start as a step
+        # can; GitHub's timeout-minutes counts from the job's start, its setup included, which
+        # R_MINUTES covers.
+        run: |
+          ulimit -c 0
+          echo "MUTATION_SHARD_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -239,8 +255,9 @@ jobs:
         # by it, under a deadline that falls before Stryker's timeout, which is given the settings
         # the deadline assumes (scripts/mutation/run-tests.mjs --limits). Each mutant run appends its
         # stop verdict to the verdict record, created empty first, from which the report reads it
-        # before the mutant's output (scripts/mutation/lib.mjs, "verdict record"). Core dumps are
-        # off, as the note before the jobs says.
+        # before the mutant's output (scripts/mutation/lib.mjs, "verdict record"), and starts only
+        # when it can end before the shard's deadline, which the step derives from the stamp. Core
+        # dumps are off, as the note before the jobs says.
         run: |
           ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
@@ -249,6 +266,8 @@ jobs:
           export MUTATION_RATIO_FILE="$RUNNER_TEMP/ratios.jsonl"
           export MUTATION_VERDICT_FILE="$RUNNER_TEMP/verdicts.jsonl"
           : > "$MUTATION_VERDICT_FILE"
+          case "$MUTATION_SHARD_STARTED_MS" in ''|*[!0-9]*) echo "::error::the shard job recorded no start: '$MUTATION_SHARD_STARTED_MS'"; exit 1 ;; esac
+          export MUTATION_RUN_DEADLINE=$((MUTATION_SHARD_STARTED_MS + (SHARD_MINUTES - R_MINUTES) * 60000))
           export MUTATION_BOUND_SCALE="$BOUND_SCALE"
           limits=$(node scripts/mutation/run-tests.mjs --limits)
           timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
@@ -265,7 +284,7 @@ jobs:
         # own dry run setting each file's bound; named mutants go first, at most 64 a shard
         # (scripts/mutation/confirm.mjs), each stop read from the first pass's verdict record before
         # its output; the rerun keeps a verdict record of its own. The report takes their outcomes
-        # from this run. The plan's
+        # from this run, under the same shard deadline as the first pass. The plan's
         # rerun scale is refused unless it is a number, so that a missing one never runs the rerun at
         # scale 1, the scale run-tests takes when none is given. Core dumps are off, as the note
         # before the jobs says.
@@ -286,6 +305,8 @@ jobs:
           export MUTATION_RATIO_FILE="$confirm/ratios.jsonl"
           export MUTATION_VERDICT_FILE="$confirm/verdicts.jsonl"
           : > "$MUTATION_VERDICT_FILE"
+          case "$MUTATION_SHARD_STARTED_MS" in ''|*[!0-9]*) echo "::error::the shard job recorded no start: '$MUTATION_SHARD_STARTED_MS'"; exit 1 ;; esac
+          export MUTATION_RUN_DEADLINE=$((MUTATION_SHARD_STARTED_MS + (SHARD_MINUTES - R_MINUTES) * 60000))
           export MUTATION_BOUND_SCALE="$CONFIRM_SCALE"
           limits=$(node scripts/mutation/run-tests.mjs --limits)
           timeout_factor=$(echo "$limits" | sed -n 's/^timeout_factor=//p')
@@ -300,12 +321,18 @@ jobs:
         # into one directory, finds each shard's report in its own directory whether one shard ran
         # or many: download-artifact extracts a lone artifact into its path itself. The test
         # command's records beside it give the shard's margins and its stop verdicts, and confirm/
-        # holds the rerun's report, records and selection.
+        # holds the rerun's report, records and selection. time-left.json holds the seconds left
+        # before the job's time limit now that the mutant runs have ended, and the reserve, which
+        # the report warns of when under half of it.
         run: |
           ulimit -c 0
           case "$SHARD" in ''|*[!0-9]*) echo "::error::the shard the matrix gave is no number"; exit 1 ;; esac
           keep="$RUNNER_TEMP/shard-report/mutation-shard-$SHARD"
           mkdir -p "$keep"
+          case "${MUTATION_SHARD_STARTED_MS:-}" in ''|*[!0-9]*) ;; *)
+            left=$(( (MUTATION_SHARD_STARTED_MS + SHARD_MINUTES * 60000 - $(date +%s%3N)) / 1000 ))
+            echo "{\"left\":$left,\"reserve\":$((R_MINUTES * 60))}" > "$keep/time-left.json" ;;
+          esac
           if [ -d "$RUNNER_TEMP/first-pass" ]; then
             cp -R "$RUNNER_TEMP/first-pass/." "$keep/"
           elif [ -d reports/mutation ]; then

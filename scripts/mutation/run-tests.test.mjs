@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts, readVerdictRecord } from "./lib.mjs";
+import { DEADLINE_MARGIN_MS, HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, commandDeadline, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts, readVerdictRecord, strykerTimeouts } from "./lib.mjs";
 
 const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
 const timeouts = readTimeouts(fs.readFileSync(new URL("../../stryker.config.json", import.meta.url), "utf8"));
@@ -343,4 +343,58 @@ test("run-tests refuses a Node whose failure records were not measured, with exi
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /a stop verdict needs Node 24 with --test-isolation, the majors its failure records were measured on/);
   assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+});
+
+test("a mutant run starts its files only when Stryker's timeout for it ends before its shard's deadline", { skip, concurrency: true }, async (t) => {
+  const record = formatDryRun(new Map([["test/a.test.ts", 100]]), 100);
+  const passes = { "a.test.ts": 'test("passes", () => {});' };
+  const env = (deadline) => ({ __STRYKER_ACTIVE_MUTANT__: "7", MUTATION_RUN_DEADLINE: deadline });
+  await Promise.all([
+    t.test("a deadline already past runs nothing and stops on budget, in the record too", async () => {
+      const r = await run(passes, { record, verdicts: true, env: env(String(Date.now() - 1000)) });
+      assert.equal(r.status, 1, r.stderr);
+      assert.equal(r.last, "mutation-stop: budget - -");
+      assert.deepEqual(r.verdict, { kind: "budget", file: "-", test: null });
+      assert.match(r.stderr, /✖ not started: Stryker's timeout for this mutant run, [0-9]+ s, would end after its shard's deadline, 0 s from now/);
+      assert.doesNotMatch(r.stdout, /✔ passes/);
+      assert.deepEqual([...readVerdictRecord(r.verdictText).verdicts], [["7", ["mutation-stop: budget - -"]]]);
+      assert.deepEqual(r.left, [], "nothing was started, so nothing is left");
+    }),
+    t.test("a deadline just short of Stryker's timeout runs nothing either", async () => {
+      // At scale 0.3 Stryker's timeout is the factor times 100 ms at that scale, plus its fixed part.
+      const stryker = strykerTimeouts(timeouts, 0.3);
+      const r = await run(passes, { record, env: env(String(Date.now() + commandDeadline(stryker, 100) + DEADLINE_MARGIN_MS - 2000)) });
+      assert.equal(r.verdict.kind, "budget", r.stderr);
+    }),
+    t.test("a deadline far enough ahead runs the files as without one", async () => {
+      const r = await run(passes, { record, env: env(String(Date.now() + 30 * 60000)) });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /✔ passes/);
+    }),
+    ...[
+      ["is no number", "soon"],
+      ["is fractional", `${Date.now() + 60000}.5`],
+      ["lies more than 360 minutes ahead", String(Date.now() + 361 * 60000)],
+      ["is negative", "-5"],
+    ].map(([what, deadline]) =>
+      t.test(`a deadline that ${what} is refused, in a mutant run and in the dry run`, async () => {
+        for (const options of [{ record, env: env(deadline) }, { capture: true, env: { MUTATION_RUN_DEADLINE: deadline } }]) {
+          const r = await run(passes, options);
+          assert.equal(r.status, 2, r.stderr);
+          assert.match(r.stderr, /MUTATION_RUN_DEADLINE must be a whole number of milliseconds since the epoch, at most 360 minutes ahead/);
+          assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+        }
+      }),
+    ),
+    t.test("a deadline in a mutant run without a dry-run record is refused", async () => {
+      const r = await run(passes, { env: env(String(Date.now() + 30 * 60000)) });
+      assert.equal(r.status, 2, r.stderr);
+      assert.match(r.stderr, /MUTATION_RUN_DEADLINE is set, but this mutant run has no dry-run record/);
+      assert.doesNotMatch(`${r.stdout}${r.stderr}`, /mutation-stop:/);
+    }),
+    t.test("the dry run checks no deadline beyond its form", async () => {
+      const r = await run(passes, { capture: true, env: { MUTATION_RUN_DEADLINE: String(Date.now() - 1000) } });
+      assert.equal(r.status, 0, r.stderr);
+    }),
+  ]);
 });

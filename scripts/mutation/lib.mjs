@@ -820,9 +820,12 @@ export function countProblems(expected, actual) {
 // bound; `file-time` when the file bound killed the file without such evidence; `test-time` when
 // the test bound failed a test without such evidence; `heap` when, without either, the file's
 // process exhausted its capped heap (`heapExhausted` below); `unclassified` when the file failed
-// with none of these. <file> is the stopping test file, and <test> the test named, as a JSON string
-// with each `:` escaped, or `-`. An `assertion` or `heap` verdict counts a mutant as caught at once;
-// the others rest on elapsed time or on nothing, and are rerun (scripts/mutation/report.mjs). Stryker joins the pieces of stdout and stderr in the order it read
+// with none of these; `budget` when the mutant run started nothing, since it could not end before
+// its shard's deadline ("shard deadline" below), with `-` for both <file> and <test>. <file> is the
+// stopping test file, and <test> the test named, as a JSON string with each `:` escaped, or `-`.
+// An `assertion` or `heap` verdict counts a mutant as caught at once; `test-time`, `file-time` and
+// `unclassified` rest on elapsed time or on nothing, and are rerun; `budget` ran no test, so its
+// mutant stays Unconfirmed (scripts/mutation/report.mjs). Stryker joins the pieces of stdout and stderr in the order it read
 // them, so the report takes the one line of the output that starts as a verdict, wherever it lies,
 // and requires exactly one. The grammar is closed: the last field is required and every `:` in it
 // is escaped, so a verdict cut by a line break, which Stryker inserts wherever its output was read
@@ -832,7 +835,7 @@ export function countProblems(expected, actual) {
 /** How the verdict line of the mutation test command starts. */
 export const STOP_PREFIX = "mutation-stop:";
 /** The kinds of stop a verdict states. */
-export const STOP_KINDS = ["assertion", "heap", "test-time", "file-time", "unclassified"];
+export const STOP_KINDS = ["assertion", "heap", "test-time", "file-time", "unclassified", "budget"];
 /** A test file a verdict can name: no whitespace and no double quote. */
 export const STOP_FILE = /^[^\s"]+$/;
 /**
@@ -1167,6 +1170,62 @@ export function commandDeadline(stryker, totalMs) {
   return stryker.factor * totalMs + stryker.ms - DEADLINE_MARGIN_MS;
 }
 
+// The shard deadline. A shard job ends at its time limit, which counts from the job's start, and
+// nothing else bounded its mutant runs as a whole: sixty-four reruns at four times the room, four
+// at once, could pass it, and the job then died without naming why. So the job records when it
+// started, as its first step, and each Stryker step gives its test command MUTATION_RUN_DEADLINE,
+// the job's start plus its limit less a reserve for what follows the last mutant run
+// (.github/workflows/mutation.yml). A mutant run starts its test files only when Stryker's timeout
+// for it, which kills it and counts from its spawn, ends by that deadline when counted from now,
+// which is no earlier than the spawn: `fitsDeadline`. One that cannot fit runs nothing and stops
+// with the verdict `budget`, so that every run that starts ends before the deadline, at any
+// concurrency. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+
+/** The environment variable that gives a mutant run its shard's deadline, in ms since the epoch. */
+export const RUN_DEADLINE_ENV = "MUTATION_RUN_DEADLINE";
+/** How far ahead a deadline may lie: GitHub's longest job, so that a unit error is refused. */
+export const MAX_DEADLINE_AHEAD_MS = 360 * 60000;
+/** The stop of a mutant run that its shard's deadline left unstarted. */
+export const BUDGET_STOP = Object.freeze({ kind: "budget", file: "-", test: null });
+
+/**
+ * MUTATION_RUN_DEADLINE as a deadline, at `now` (ms since the epoch): null when it is unset or empty,
+ * which sets none, as in a run by hand; else a whole number of milliseconds no more than
+ * MAX_DEADLINE_AHEAD_MS after `now`. Undefined for any other value, which the test command refuses.
+ * A deadline already past is a deadline, which no mutant run fits.
+ */
+export function parseRunDeadline(value, now) {
+  if (value === undefined || value === "") return null;
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)$/.test(value)) return undefined;
+  const deadline = Number(value);
+  return Number.isSafeInteger(deadline) && deadline <= now + MAX_DEADLINE_AHEAD_MS ? deadline : undefined;
+}
+
+/**
+ * Whether a mutant run that starts at `now` ends by `deadline` at the latest, when Stryker's timeout
+ * for it, the command's deadline for the dry run's time `totalMs` plus the margin, kills it.
+ */
+export function fitsDeadline(now, stryker, totalMs, deadline) {
+  return now + commandDeadline(stryker, totalMs) + DEADLINE_MARGIN_MS <= deadline;
+}
+
+/**
+ * The time a shard had left at the end of its mutant runs, from the text of time-left.json that
+ * its keep step writes: { left, reserve }, the seconds left before the job's time limit and the
+ * reserve, in seconds, the deadline kept back from it; null when it cannot be read. Never throws.
+ */
+export function parseTimeLeft(text) {
+  let record;
+  try {
+    record = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (record === null || typeof record !== "object" || Array.isArray(record)) return null;
+  const { left, reserve } = record;
+  return Number.isSafeInteger(left) && Number.isSafeInteger(reserve) && reserve > 0 ? { left, reserve } : null;
+}
+
 /**
  * The text of a dry-run record: each test file's time and the command's own, in milliseconds, the
  * factor and scale the mutant runs bound the files with, for the report's margins, and each file's
@@ -1388,9 +1447,12 @@ export const MAX_FIRST_SCALE = MAX_BOUND_SCALE / CONFIRM_FACTOR;
 export const RERUN_KINDS = ["test-time", "file-time", "unclassified"];
 /**
  * The stop verdicts that count a Killed mutant as caught in either pass: a failure that counts as
- * evidence, and an exhausted heap. Together with RERUN_KINDS they are STOP_KINDS, each once.
+ * evidence, and an exhausted heap. Together with RERUN_KINDS and UNRUN_KINDS they are STOP_KINDS,
+ * each once.
  */
 export const CAUGHT_KINDS = ["assertion", "heap"];
+/** The stop verdicts of a mutant run that ran no test: neither caught nor rerun, so Unconfirmed. */
+export const UNRUN_KINDS = ["budget"];
 
 /**
  * The first pass's scale from a test dispatch's input: 1 when empty, else a number above 0 and at
