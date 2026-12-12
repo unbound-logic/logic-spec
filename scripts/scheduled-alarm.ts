@@ -2,18 +2,22 @@
 // [[weekly-mutation-run]]).
 //
 //   node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false
-//                                   --summary <path> --runs <dir> --run-url <url> --out <path>
+//                                   --summary <path> --runs <dir> --forge <dir> --run-url <url> --out <path>
 //
 // --todos and --mutation are the results GitHub gives the workflow's jobs `todos`, which runs
 // dev-method's checks with its clock, and `mutation`, the full mutation run: success, failure,
 // cancelled or skipped. --expect-mutation says whether the run was due, as the workflow decides it.
 // --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs). --runs
 // is the directory where the workflow saved GitHub's listing of its runs of the last FULL_RUN_DAYS
-// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`.
+// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`. --forge is the directory
+// where it saved the answer of each call of FORGE_CALLS (scripts/check-lines.ts), `<call>.json`,
+// written only when the call succeeded.
 //
 // The decision is default-deny: the scheduled checks stand only when each of these is shown, and
 // anything else, a result or a summary this script cannot read included, raises the alarm:
 // - todos is `success`;
+// - on every run, each forge setting that a rule's Check line names, FORGE of
+//   scripts/check-lines.ts, shows in the saved answer of its call (forgeReasons below);
 // - when the mutation run was due, mutation is `success`, and summary.json is a well-formed
 //   summary of format 2 of a full run at bound scale 1, not a gate, that stands and plans at least
 //   one mutant, with no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted
@@ -430,6 +434,8 @@ export interface Inputs {
   readonly summary: Read<string>;
   /** The runs of the workflow on `main` of the last FULL_RUN_DAYS days, with their jobs, or why they could not be read. */
   readonly runs: Read<readonly WorkflowRun[]>;
+  /** The saved answers of the calls that show the forge settings (readForge). */
+  readonly forge: ForgeAnswers;
   /** The time of the decision, in milliseconds since the epoch. */
   readonly now: number;
 }
@@ -449,6 +455,7 @@ export function decide(inputs: Inputs): Decision {
   if (inputs.todos !== "success") {
     reasons.push(`The job \`todos\`, dev-method's checks with the dates of docs/todo.md, ended \`${inputs.todos}\`: its log says which todo's trigger has come or which check failed.`);
   }
+  reasons.push(...forgeReasons(inputs.forge));
   if (!inputs.expectMutation) {
     if (inputs.mutation !== "skipped") {
       reasons.push(`The full mutation run was not due, yet the job \`mutation\` ended \`${inputs.mutation}\`, not \`skipped\`.`);
@@ -608,10 +615,11 @@ export function alarmIssues(text: string): Read<number[]> {
   return { ok: true, value: [...found].sort((a, b) => a - b) };
 }
 
-/** The comment that closes the alarm issue: the run whose checks stand, and the full run they stand on. */
+/** The comment that closes the alarm issue: the run whose checks stand, the full run they stand on, and the forge settings. */
 export function standText(runUrl: string, fullRunUrl: string): string {
   const lines = ["The scheduled checks stand again, so this issue is closed.", "", `Run: ${runUrl}`];
   lines.push("", fullRunUrl === runUrl ? "This run is the full run, and it stood." : `The newest full run, which stood: ${fullRunUrl}`);
+  lines.push("", `Each of the ${FORGE.size} forge settings that rules name matches what GitHub shows.`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -620,8 +628,8 @@ export interface Output {
   readonly err: (line: string) => void;
 }
 
-const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --runs <dir> --run-url <url> --out <path>";
-const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--runs", "--run-url", "--out"] as const;
+const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --runs <dir> --forge <dir> --run-url <url> --out <path>";
+const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--runs", "--forge", "--run-url", "--out"] as const;
 
 const isJobResult = (value: string): value is JobResult => (JOB_RESULTS as readonly string[]).includes(value);
 
@@ -702,6 +710,7 @@ export function main(
     expectMutation,
     summary: expectMutation ? read(given.get("--summary")!) : { ok: false, why: "not due" },
     runs: expectMutation ? { ok: false, why: "not read on a full run" } : readRuns(given.get("--runs")!, read),
+    forge: readForge(given.get("--forge")!, read),
     now: now(),
   });
   const runUrl = given.get("--run-url")!;

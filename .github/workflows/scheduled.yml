@@ -16,6 +16,12 @@ name: scheduled
 # public repository after 60 days without activity: no daily run then starts either, and nothing
 # raises the alarm.
 #
+# On every run, the alarm also compares each forge setting that a rule's Check line names (FORGE of
+# scripts/check-lines.ts) with what GitHub shows: a step reads each call that the decision lists, with
+# the job's own token, and a setting that is missing or differs, or an answer the step could not
+# save, raises the alarm. That token cannot read the repository's merge methods, a bypass of the
+# GitHub App or the Actions policy, so FORGE holds none of them.
+#
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
 # of no alarm, and a failure of the job itself, its download or its decision, turns it red too. The
@@ -128,6 +134,32 @@ jobs:
             gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" > "$dir/jobs/$id.json"
           done
           echo "Listed $(jq '.workflow_runs | length' "$dir/runs.json") run(s) of this workflow on main since $since."
+      - name: Read the forge settings that rules name
+        # Read only, with this job's own token: each call that scripts/scheduled-alarm.ts --forge-calls
+        # lists, which show the settings of FORGE in scripts/check-lines.ts. An answer is written only
+        # when its call succeeds, and the decision raises the alarm on one that is missing. Each answer
+        # is printed to the log: the settings are public.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ulimit -c 0
+          set -euo pipefail
+          dir="$RUNNER_TEMP/forge"
+          mkdir -p "$dir"
+          node scripts/scheduled-alarm.ts --forge-calls > "$RUNNER_TEMP/forge-calls.txt"
+          while read -r name call; do
+            case "$name" in ''|*[!a-z0-9-]*) echo "::error::a forge call's name is not a slug"; exit 1 ;; esac
+            case "$call" in ''|*[!A-Za-z0-9/._?=-]*) echo "::error::a forge call's path holds a character it may not"; exit 1 ;; esac
+            if gh api "$call" > "$dir/$name.part"; then
+              mv "$dir/$name.part" "$dir/$name.json"
+              echo "GET $call:"
+              cat "$dir/$name.json"
+              echo
+            else
+              echo "::warning::GET $call failed, so the decision raises the alarm"
+            fi
+          done < "$RUNNER_TEMP/forge-calls.txt"
       - name: Decide
         id: decide
         env:
@@ -139,7 +171,7 @@ jobs:
         run: |
           ulimit -c 0
           node scripts/scheduled-alarm.ts --todos "$TODOS" --mutation "$MUTATION" --expect-mutation "$EXPECT" \
-            --summary "$RUNNER_TEMP/report/summary.json" --runs "$RUNNER_TEMP/runs" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
+            --summary "$RUNNER_TEMP/report/summary.json" --runs "$RUNNER_TEMP/runs" --forge "$RUNNER_TEMP/forge" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt" >> "$GITHUB_OUTPUT"
       - name: Write the text for the issue
