@@ -7,7 +7,7 @@ How a release is made: the confirmation and the checks before a `v*` tag, the re
 **A tag, a change of settings and a change outside a pull request each need the maintainer's confirmation.**
 
 **Status:** active
-**Check:** forge `release-tags-restricted`; forge `release-tags-immutable`; unchecked: the maintainer's confirmation of each
+**Check:** forge `release-tags-restricted`; forge `release-tags-immutable`; unchecked: the maintainer's confirmation of each, and the bypass list of the ruleset `release-tags-create` and the bypass list of the ruleset `release-tags-immutable`, which the scheduled run cannot read (on 2026-12-13 Norman confirmed that the first holds only `unbound-logic-agent`, and the App read that it cannot bypass the second)
 
 A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time.
 

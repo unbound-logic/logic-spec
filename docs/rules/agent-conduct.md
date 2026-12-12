@@ -7,7 +7,7 @@ How agents and people work on this repository: the confirmation each change need
 **No file, commit or push without the maintainer's explicit confirmation.**
 
 **Status:** active
-**Check:** forge `main-requires-pull-request`; unchecked: that the maintainer confirmed the work
+**Check:** forge `main-requires-pull-request`; unchecked: that the maintainer confirmed the work, and the bypass list of the ruleset `main`, which the scheduled run cannot read
 
 Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation. Changes reach `main` only through pull requests ([`work-on-own-branch`](agent-conduct.md#work-on-own-branch)), and confirmation maps onto them as follows ([`merge-flow`](merge-flow.md)):
 
@@ -18,7 +18,7 @@ Do not create files, scaffold empty directories, record formal axioms into the r
 **Agents act only as the GitHub App unbound-logic-agent.**
 
 **Status:** active
-**Check:** forge `main-requires-pull-request`; unchecked: that no agent uses a personal token
+**Check:** forge `main-requires-pull-request`; unchecked: that no agent uses a personal token, and the bypass list of the ruleset `main`, which the scheduled run cannot read
 
 Agents push branches and open pull requests as a GitHub App, `unbound-logic-agent`, which the maintainer creates and installs on this repository; no agent pushes to `main`, and no agent uses a personal token. A pull request the App opens is authored by its bot, so the maintainer can approve it as code owner.
 
@@ -27,7 +27,7 @@ Agents push branches and open pull requests as a GitHub App, `unbound-logic-agen
 **Each change is committed on a branch of its own and proposed by a pull request.**
 
 **Status:** active
-**Check:** forge `main-requires-pull-request`; unchecked: that no agent uses a personal token
+**Check:** forge `main-requires-pull-request`; unchecked: that no agent uses a personal token, and the bypass list of the ruleset `main`, which the scheduled run cannot read
 
 Commit on a branch of your own, never on `main`; push that branch, not `main`, and open a pull request against `main` as the GitHub App `unbound-logic-agent`, never with a personal token.
 
