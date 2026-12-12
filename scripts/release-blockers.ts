@@ -109,6 +109,29 @@ export function statusWord(rawStatus: string): string {
   return (rawStatus.trim().split(/[\s:;,(]/)[0] ?? "").toLowerCase();
 }
 
+/**
+ * A key cell's text without the anchor it may open with, as spec-graph 0.28.0's `leadingAnchor`
+ * reads it: an empty element closed by its own end tag at the start of the cell, carrying an `id`,
+ * or a `name` on an `<a>`, as in `<a id="k"></a>` before `k` in backticks. GitHub and Forgejo give
+ * a table row no anchor, so the ledger writes one into each row's key cell, and the key is what the
+ * cell shows. Any other cell is its text as it was.
+ */
+export function keyText(cell: string): string {
+  const element = LEADING_EMPTY_ELEMENT.exec(cell);
+  if (element === null) return cell;
+  const tag = element[1]!.toLowerCase();
+  for (const attribute of (element[2] ?? "").matchAll(ANCHOR_ATTRIBUTE)) {
+    if (attribute[1]!.toLowerCase() === "name" && tag !== "a") continue;
+    return cell.slice(element[0].length).trim();
+  }
+  return cell;
+}
+
+/** An empty element at the start of a cell, its end tag named as its start tag is. */
+const LEADING_EMPTY_ELEMENT = /^<([A-Za-z][\w-]*)(\s[^<>]*)><\/\1>/i;
+/** An `id` or `name` attribute of a tag, quoted either way or not at all. */
+const ANCHOR_ATTRIBUTE = /\s(id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+
 /** A cell's text as spec-graph reads it: link labels rather than links, no `*_~` or code marks. */
 export function flatCell(text: string): string {
   return text.replace(LINK, "$1").replace(/[`*_~]/g, "").replace(/\s+/g, " ").trim();
@@ -258,7 +281,7 @@ export function parseRegister(text: string, file: string): Ledger {
       if (keyColumn === -1 || statusColumn === -1) continue;
       const keyCell = cells[keyColumn];
       if (keyCell === undefined) continue;
-      const key = flatCell(keyCell);
+      const key = flatCell(keyText(keyCell));
       if (!NAMES.test(key) || EMPTY_CELL.test(key)) continue;
       const said = flatCell(cells[statusColumn] ?? "");
       const rawStatus = EMPTY_CELL.test(said) ? "" : said;

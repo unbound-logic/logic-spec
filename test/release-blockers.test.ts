@@ -12,6 +12,7 @@ import {
   compareVersions,
   gitLastChange,
   isMajorRelease,
+  keyText,
   main,
   parseRegister,
   parseVersion,
@@ -139,6 +140,24 @@ test("the parser reads the key and status of each register row, as spec-graph fi
   );
   assert.equal(rows[0]!.file, "docs/x.md");
   assert.deepEqual(warnings, []);
+});
+
+test("a key cell that opens with an explicit anchor is named by the key it shows, as spec-graph 0.28.0 names it", () => {
+  const { rows } = parseRegister(
+    table(
+      '| <a id="k-anchored"></a>`k-anchored` | x | y | decided (before v0.7.0) |',
+      "| <span id='k-span'></span>`k-span` | x | y | open |",
+      '| <a name="k-name"></a>`k-name` | x | y | open |',
+      '| <b name="b-name"></b>`k-bold` | x | y | open |',
+      '| <a href="#x"></a>`k-href` | x | y | open |',
+    ),
+    "f.md",
+  );
+  // A `name` on any element but `<a>`, or no anchor at all, is no row anchor: the cell is read whole.
+  assert.deepEqual(keysOf(rows), ["k-anchored", "k-span", "k-name", '<b name="b-name"></b>k-bold', '<a href="#x"></a>k-href']);
+  assert.deepEqual(rows[0]!.target, { major: 0, minor: 7, patch: 0 });
+  assert.equal(keyText('<a id="k"></a> `k`'), "`k`");
+  assert.equal(keyText("`k`"), "`k`");
 });
 
 test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
