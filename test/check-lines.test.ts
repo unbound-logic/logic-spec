@@ -875,3 +875,14 @@ test("every Check line of docs/rules names checks that CI runs", () => {
   assert.ok(rules.some((entry) => entry.kind === "file" && /^## [a-z]/m.test(fsTree(root).file(`docs/rules/${entry.name}`) ?? "")), "docs/rules holds a rule");
   assert.deepEqual(checkLines(fsTree(root)), []);
 });
+
+test("every setting of FORGE is named by a Check line of docs/rules, so the vocabulary holds none for nothing", () => {
+  const named = new Set<string>();
+  for (const entry of fsTree(root).dir("docs/rules") ?? []) {
+    for (const line of (fsTree(root).file(`docs/rules/${entry.name}`) ?? "").split(/\r?\n/)) {
+      const value = /^\*\*Check:\*\* (.*)$/.exec(line)?.[1];
+      for (const holder of value === undefined ? [] : readCheckValue(value).holders) if (holder.kind === "forge") named.add(holder.setting);
+    }
+  }
+  assert.deepEqual([...named].sort(), [...FORGE.keys()].sort());
+});
