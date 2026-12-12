@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   ALARM_AUTHOR,
   ALARM_TITLE,
@@ -709,14 +710,93 @@ test("readForge reads <dir>/<call>.json for each call of FORGE_CALLS", () => {
   assert.deepEqual(FORGE_CALL_NAMES, Object.keys(FORGE_CALLS));
 });
 
+/** The script of a step of .github/workflows/scheduled.yml, named `name`, as GitHub runs it. */
+function stepScript(name: string): string {
+  const lines = fs.readFileSync(new URL("../.github/workflows/scheduled.yml", import.meta.url), "utf8").split(/\r?\n/);
+  const step = lines.indexOf(`      - name: ${name}`);
+  const start = lines.indexOf("        run: |", step) + 1;
+  assert.ok(step >= 0 && start > step, `the step ${name} and its script are found`);
+  const end = lines.findIndex((line, i) => i >= start && line.trim() !== "" && !line.startsWith("          "));
+  return lines.slice(start, end).map((line) => line.slice(10)).join("\n");
+}
+
+const FORGE_STEP = "Read the forge settings that rules name";
+
 test("--forge-calls prints each call of FORGE_CALLS as its name and its path, one a line, which the workflow's step accepts", () => {
   const listed = cli(["--forge-calls"]);
   assert.equal(listed.code, 0);
   assert.deepEqual(listed.out, Object.entries(FORGE_CALLS).map(([call, path]) => `${call} ${path}`));
-  for (const line of listed.out) assert.match(line, /^[a-z0-9-]+ [A-Za-z0-9/._?=-]+$/);
+  // The characters the step accepts in a name and in a path, read from its `case` patterns.
+  const script = stepScript(FORGE_STEP);
+  assert.match(script, /^while read -r name call; do$/m);
+  const accepts = (variable: string): RegExp => {
+    const pattern = new RegExp(String.raw`^  case "\$${variable}" in ''\|\*\[!([^\]]+)\]\*\) echo "::error::[^"]*"; exit 1 ;; esac$`, "m").exec(script);
+    assert.ok(pattern?.[1] !== undefined, `the step checks ${variable}`);
+    return new RegExp(`^[${pattern[1].replace(/[\\\]^]/g, "\\$&")}]+$`);
+  };
+  for (const line of listed.out) {
+    const [name = "", ...call] = line.split(" ");
+    assert.match(name, accepts("name"), line);
+    assert.equal(call.length, 1, line);
+    assert.match(call[0] ?? "", accepts("call"), line);
+  }
   const extra = cli(["--forge-calls", "more"]);
   assert.equal(extra.code, 2);
   assert.deepEqual(extra.out, []);
+});
+
+test("the forge step tries a call again only when GitHub gave no answer or a server error, three times in all", () => {
+  // On Windows `bash` may be WSL's, with no distribution; CI's Linux jobs run the step.
+  if (process.platform === "win32") return;
+  const script = stepScript(FORGE_STEP);
+  const key = (call: string): string => FORGE_CALLS[call as ForgeCall].replace(/[^A-Za-z0-9]/g, "_");
+  // Each call answers by its plan, one outcome an attempt: ok, net (no answer), or an HTTP status.
+  const read = (plans: Readonly<Record<string, readonly string[]>>): { files: string[]; tries: Record<string, number>; sleeps: string } => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "forge-step-"));
+    try {
+      const bin = path.join(dir, "bin");
+      fs.mkdirSync(bin);
+      const gh = [
+        "#!/bin/bash",
+        'key=$(printf %s "$2" | tr -c A-Za-z0-9 _)',
+        'n=$(( $(cat "$STUB/$key.tries" 2>/dev/null || echo 0) + 1 ))',
+        'echo "$n" > "$STUB/$key.tries"',
+        'outcome=$(sed -n "${n}p" "$STUB/$key.plan" 2>/dev/null)',
+        'case "$outcome" in',
+        "  ''|ok) echo '{\"answer\":true}' ;;",
+        "  net) echo 'error connecting to api.github.com' >&2; exit 1 ;;",
+        "  *) echo '{\"message\":\"no\"}'; echo \"gh: no (HTTP $outcome)\" >&2; exit 1 ;;",
+        "esac",
+      ];
+      fs.writeFileSync(path.join(bin, "gh"), `${gh.join("\n")}\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, "sleep"), '#!/bin/sh\nprintf "%s " "$1" >> "$STUB/sleeps"\n', { mode: 0o755 });
+      for (const [call, plan] of Object.entries(plans)) fs.writeFileSync(path.join(dir, `${key(call)}.plan`), `${plan.join("\n")}\n`);
+      fs.writeFileSync(path.join(dir, "step.sh"), script);
+      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`, RUNNER_TEMP: dir, STUB: dir };
+      const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", path.join(dir, "step.sh")], { env, encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)) });
+      assert.equal(run.status, 0, run.stderr);
+      const tries = Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, Number(fs.readFileSync(path.join(dir, `${key(call)}.tries`), "utf8"))]));
+      const sleeps = fs.existsSync(path.join(dir, "sleeps")) ? fs.readFileSync(path.join(dir, "sleeps"), "utf8").trim() : "";
+      return { files: fs.readdirSync(path.join(dir, "forge")).filter((file) => file.endsWith(".json")).sort(), tries, sleeps };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  assert.deepEqual(read({}), {
+    files: FORGE_CALL_NAMES.map((call) => `${call}.json`).sort(),
+    tries: { "rules-of-main": 1, "release-tags-create": 1, "release-tags-immutable": 1 },
+    sleeps: "",
+  });
+  assert.deepEqual(read({ "rules-of-main": ["502", "net", "ok"], "release-tags-create": ["404", "ok"], "release-tags-immutable": ["net", "500", "503", "ok"] }), {
+    files: ["rules-of-main.json"],
+    tries: { "rules-of-main": 3, "release-tags-create": 1, "release-tags-immutable": 3 },
+    sleeps: "15 30 15 30",
+  });
+  assert.deepEqual(read({ "rules-of-main": ["403"], "release-tags-create": ["429", "ok"], "release-tags-immutable": ["net", "ok"] }), {
+    files: ["release-tags-immutable.json"],
+    tries: { "rules-of-main": 1, "release-tags-create": 1, "release-tags-immutable": 2 },
+    sleeps: "15",
+  });
 });
 
 test("a forge setting that differs, or a forge answer the run could not save, raises the alarm on every run, weekly or daily", () => {

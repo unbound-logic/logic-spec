@@ -139,8 +139,10 @@ jobs:
       - name: Read the forge settings that rules name
         # Read only, with this job's own token: each call that scripts/scheduled-alarm.ts --forge-calls
         # lists, which show the settings of FORGE in scripts/check-lines.ts. An answer is written only
-        # when its call succeeds, and the decision raises the alarm on one that is missing. Each answer
-        # is printed to the log: the settings are public.
+        # when its call succeeds, and the decision raises the alarm on one that is missing. A call that
+        # fails with no answer from GitHub or with a server error (5xx) is tried again, three times in
+        # all; one that GitHub refuses (4xx), or that still fails, is left without an answer. Each
+        # answer is printed to the log: the settings are public.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -153,14 +155,21 @@ jobs:
           while read -r name call; do
             case "$name" in ''|*[!a-z0-9-]*) echo "::error::a forge call's name is not a slug"; exit 1 ;; esac
             case "$call" in ''|*[!A-Za-z0-9/._?=-]*) echo "::error::a forge call's path holds a character it may not"; exit 1 ;; esac
-            if gh api "$call" > "$dir/$name.part"; then
-              mv "$dir/$name.part" "$dir/$name.json"
-              echo "GET $call:"
-              cat "$dir/$name.json"
-              echo
-            else
-              echo "::warning::GET $call failed, so the decision raises the alarm"
-            fi
+            for attempt in 1 2 3; do
+              if gh api "$call" > "$dir/$name.part" 2> "$RUNNER_TEMP/forge-error.txt"; then
+                mv "$dir/$name.part" "$dir/$name.json"
+                echo "GET $call:"
+                cat "$dir/$name.json"
+                echo
+                break
+              fi
+              cat "$RUNNER_TEMP/forge-error.txt" >&2
+              if [ "$attempt" -eq 3 ] || grep -q 'HTTP 4[0-9][0-9]' "$RUNNER_TEMP/forge-error.txt"; then
+                echo "::warning::GET $call failed, so the decision raises the alarm"
+                break
+              fi
+              sleep $((attempt * 15))
+            done
           done < "$RUNNER_TEMP/forge-calls.txt"
       - name: Decide
         id: decide
