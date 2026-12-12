@@ -28,6 +28,8 @@ He approved the wording that `check-lines-name-checks` gains: 「照改」 ("cha
 
 The same day, Norman read the bypass list of `release-tags-create` in GitHub's settings. It held two actors: Repository admin, left over from the agent token used before the App, and `unbound-logic-agent`. He removed Repository admin, so the App is now the only actor: 「刪掉了，只留 App」 ("removed it, only the App is left"). Read through the App afterwards, the ruleset still shows `current_user_can_bypass` as `always`, with its conditions and its `creation` rule unchanged.
 
+After the review of this change, Norman sent screenshots of all three bypass lists, taken the same day. The lists of `main` (28298472) and `release-tags-immutable` (28298503) are empty. The list of `release-tags-create` (28298545) holds only `unbound-logic-agent`, always allowed. The Check lines that name the lists cite this reading. It is a check an admin made once: the scheduled run cannot read the lists, so it does not repeat it.
+
 The manager session, which runs the work, settled two more points:
 - `main-requires-checks` also compares that GitHub Actions (integration 15368) reports each required check, since the rule [`forge-settings`](../rules/merge-flow.md#forge-settings) claims "the required checks from GitHub Actions";
 - the decision is written as this record.
@@ -37,11 +39,11 @@ The manager session, which runs the work, settled two more points:
 - **What each run reads.** Every run of `.github/workflows/scheduled.yml` reads the answer of each call of `FORGE_CALLS` with the job's own token. `scripts/scheduled-alarm.ts` compares each setting of `FORGE` with its answer.
 - **How it fails.** A setting that is missing or differs, or an answer that cannot be read, is a reason of the existing alarm. It turns the run red, and on `main` it opens or comments on the issue "Scheduled checks need attention".
 - **What `FORGE` holds.** Only settings whose rule the token reads, each with its call and its comparison. A forge holder counts only while CI runs the job that compares it.
-- **What the comparison does not see.** A rule of a ruleset binds only the actors outside the ruleset's bypass list, and no ruleset shows the token that list. So each setting of `FORGE` names in `unseen` the bypass list of its ruleset, and anything else of it the token cannot read. `check-lines` requires each rule whose Check line names the setting to name each of those after `unchecked:`, word for word. Read through the App on 2026-12-13, the rulesets `main` (28298472) and `release-tags-immutable` (28298503) show `current_user_can_bypass` as `never`, so the App is on neither list. Who else is on them is not compared. The review of the change found this gap.
+- **What the comparison does not see.** A rule of a ruleset binds only the actors outside the ruleset's bypass list, and no ruleset shows the token that list. So each setting of `FORGE` names in `unseen` the bypass list of its ruleset, and anything else of it the token cannot read. `check-lines` requires each rule whose Check line names the setting to name each of those after `unchecked:`, word for word. Read through the App on 2026-12-13, the rulesets `main` (28298472) and `release-tags-immutable` (28298503) show `current_user_can_bypass` as `never`, so the App is on neither list, and Norman found both lists empty the same day. No list is compared, so a later change to one raises no alarm. The review of the change found this gap.
 - **What narrows.**
   - `merge-method-rebase` now holds only that `main`'s ruleset allows rebase alone.
   - `release-tags-restricted` no longer says that the App has a bypass.
-  - The rule `forge-settings` names as unchecked both parts and the bypass list of `main`. For the bypass list of `release-tags-create`, it cites Norman's confirmation of 2026-12-13 that the list holds only `unbound-logic-agent`. That confirmation is not compared, so a later change to the list raises no alarm.
+  - The rule `forge-settings` names as unchecked both parts and the bypass list of `main`. For the lists of `main` and `release-tags-create`, it cites what Norman read on 2026-12-13.
 
 **What this permits, excludes and rejects.**
 - It permits a forge holder that is a check CI runs, as [`check-lines-name-checks`](../rules/project-records.md#check-lines-name-checks) asks of every holder.
@@ -62,9 +64,9 @@ The manager session, which runs the work, settled two more points:
 ## Rules changed
 
 - [`check-lines-name-checks`](../rules/project-records.md#check-lines-name-checks): it says that the daily scheduled run compares each forge setting with what GitHub shows, and its Check line names the job `alarm` of `.github/workflows/scheduled.yml`.
-- [`forge-settings`](../rules/merge-flow.md#forge-settings): its Check line says that the scheduled run cannot read the repository's merge methods, the bypass list of `main` or the bypass list of `release-tags-create`. It cites Norman's confirmation of 2026-12-13 that the list of `release-tags-create` holds only `unbound-logic-agent`, and the App's reading of the same day that it cannot bypass `main`.
-- The Check line of each other rule that names a forge setting names after `unchecked:` the bypass list of the setting's ruleset, which the scheduled run cannot read. Their rule text is unchanged.
-  - [`confirm-before-changing`](../rules/agent-conduct.md#confirm-before-changing), [`agents-act-as-app`](../rules/agent-conduct.md#agents-act-as-app) and [`work-on-own-branch`](../rules/agent-conduct.md#work-on-own-branch): the bypass list of `main`.
-  - [`merge-by-rebase`](../rules/merge-flow.md#merge-by-rebase): the bypass list of `main`, and the repository's merge methods, which hold the pull requests to other branches.
-  - [`required-checks`](../rules/merge-flow.md#required-checks) and [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval): the bypass list of `main`.
-  - [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the bypass lists of `release-tags-create` and `release-tags-immutable`, with Norman's confirmation for the first and the App's reading of `never` for the second.
+- [`forge-settings`](../rules/merge-flow.md#forge-settings): its Check line says that the scheduled run cannot read the repository's merge methods, the bypass list of `main` or the bypass list of `release-tags-create`. It cites what Norman read on 2026-12-13: the list of `main` was empty, and that of `release-tags-create` held only `unbound-logic-agent`.
+- The Check line of each other rule that names a forge setting names after `unchecked:` the bypass list of the setting's ruleset, which the scheduled run cannot read, with what Norman read in it on 2026-12-13. Their rule text is unchanged.
+  - [`confirm-before-changing`](../rules/agent-conduct.md#confirm-before-changing), [`agents-act-as-app`](../rules/agent-conduct.md#agents-act-as-app) and [`work-on-own-branch`](../rules/agent-conduct.md#work-on-own-branch): the bypass list of `main`, empty.
+  - [`merge-by-rebase`](../rules/merge-flow.md#merge-by-rebase): the bypass list of `main`, empty, and the repository's merge methods, which hold the pull requests to other branches.
+  - [`required-checks`](../rules/merge-flow.md#required-checks) and [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval): the bypass list of `main`, empty.
+  - [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the bypass lists of `release-tags-create`, which held only `unbound-logic-agent`, and `release-tags-immutable`, empty.
