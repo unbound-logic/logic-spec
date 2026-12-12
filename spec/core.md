@@ -171,7 +171,7 @@ Every normative item below carries one label from the claim status ladder of [`c
    - For non-empty `B ≠ ⊥_B` in state `Σ`, the two primitive judgment forms are:
      - `Σ ; B ⊩⁺ A [π]` — `A` has positive **Witness** on `B` justified by provenance DAG `π`.
      - `Σ ; B ⊩⁻ A [π]` — `A` has negative **Exclusion** on `B` justified by provenance DAG `π`.
-   - **Well-Foundedness Law**: Every valid provenance `π` is a finite **acyclic DAG** whose leaves are base grounds in `G⁺ ∪ G⁻` or structural axioms in `C_B`. Mutual-support cycles confer zero grounding.
+   - **Well-Foundedness Law**: Every valid provenance `π` is a finite **acyclic DAG** whose leaves are the rule instances of item 14 with no premise: base grounds in `G⁺ ∪ G⁻`, structural axioms (`-⊥`, `t ≈_B t`, a reflection value, and the records of a structural collapse in `C_B`), recorded theorems in force that name no base observation and require no ground, and the closure of an empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`). Mutual-support cycles confer zero grounding (MT-1 (2)).
    - **Derived Local Statuses** of `(B, A)` in `Σ`:
      - `Open`: no valid `π⁺` for `B ⊩⁺ A` and no valid `π⁻` for `B ⊩⁻ A`.
      - `Grounded`: at least one valid `π⁺` and no valid `π⁻`.
@@ -180,6 +180,9 @@ Every normative item below carries one label from the claim status ladder of [`c
    - **Two Axes** ([`audit-status-obstruction-mismatch`](../docs/design-review.md#audit-status-obstruction-mismatch)): a local status reads the ground records on `(B, A)` alone. Whether a record transmits is its **authority** (`Live`, `Undetermined` or `Quarantined`; items 10 and 14), a separate axis, so a slot obstructed by a collision on a sub-boundary can be `Grounded` while its record is `Quarantined`. A local status never authorizes transmission.
    <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_dual_polarity_statuses_and_well_founded_dag_rejects_cycles" min="1" reason="Derived local statuses and well-founded acyclic provenance DAGs are verified" -->
    <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_local_status_and_authority_are_separate_axes" min="1" reason="Local status reads the ground records alone; an obstructed Grounded slot has Quarantined authority" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/Facts.lean" symbol="theorem piOn_premise_free_of_nonVacuous" min="1" reason="The Lean theorem behind the leaves of a provenance DAG: the premise-free rules of Π(Σ) come from base, structural, theorem or empty-domain sources" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_underivable_false" min="1" reason="The Lean theorem behind the Well-Foundedness Law, MT-1 (2): an atom with no derivation from those sources is false" -->
+   <!-- @assert-count target="formal/ULFormal/Pi/MT1.lean" symbol="theorem pi_mt1_cycle_false" min="1" reason="The Lean theorem behind mutual-support cycles conferring zero grounding, MT-1 (2)" -->
 
 9. `Tested` **CORE-9: Symmetric Downward Heredity & Meet Collision** ([`layer3-boundary-composition`](../docs/design-review.md#layer3-boundary-composition)):
    - Both polarities inherit **downward** to every non-empty sub-boundary `B' ⊑ B` (`B' ≠ ⊥_B`):
