@@ -2187,6 +2187,76 @@ function test_evidence_about_a_handle_reaches_another_without_congruence(): void
   assert.equal(cAfter.isLive("B", "+", A("t")), true);
 }
 
+// P admits t and t2, and B ⊑ P admits t alone, with the criterion I(t).
+function anOuterHandle(): BoundarySystem {
+  const b = new BoundarySystem();
+  b.defineBoundary("P", {
+    nativeRelations: ["A", "X"],
+    handles: [
+      { id: "t", criterion: "I(t)", kind: "structural" },
+      { id: "t2", criterion: "I(t2)", kind: "structural" },
+    ],
+  });
+  b.defineBoundary("B", { parents: ["P"], handleFilter: (h) => h.id !== "t2" });
+  return b;
+}
+
+function test_handle_authentication_checks_the_criterion(): void {
+  // Anti-Equivocation (core.md §2 item 6): an observation on B that gives a handle authentication
+  // is refused unless the handle is admitted by B under the criterion given.
+  const X = (h: string): Item => atom("X", [{ role: "arg", handle: h }]);
+  const e = new InquiryEngine(anOuterHandle());
+  assert.throws(() => e.observePositive("B", X("t"), "o_wrong", { handle: "t", criterion: "I(other)" }), /Anti-Equivocation violation/);
+  assert.throws(() => e.observePositive("B", X("t"), "o_outer", { handle: "t2", criterion: "I(t2)" }), /Anti-Equivocation violation/);
+  assert.equal(e.evaluate([X("t")]).localStatus("B", X("t")), "Open");
+  e.observePositive("B", X("t"), "o_right", { handle: "t", criterion: "I(t)" });
+  assert.equal(e.evaluate().localStatus("B", X("t")), "Grounded");
+}
+
+function test_a_record_about_an_individual_b_does_not_admit_reaches_b(): void {
+  // No observation on B names t2, which B does not admit, yet a record about t2 reaches B by the
+  // rules of core.md §5 item 14: by downward heredity from P, which admits t2, and by ∀E from a
+  // universal over P observed on B itself. Through such a record, evidence about t2 reaches a
+  // ground on B about t.
+  const A = (h: string): Item => atom("A", [{ role: "arg", handle: h }]);
+  const X = (h: string): Item => atom("X", [{ role: "arg", handle: h }]);
+  const sys = anOuterHandle();
+  assert.deepEqual(
+    sys.handlesOf("B").map((h) => h.id),
+    ["t"],
+  );
+  const refused = new InquiryEngine(sys);
+  assert.throws(() => refused.observePositive("B", X("t2"), "o_direct"), /Many-sorted observation/);
+
+  // Downward heredity carries +X(t2) from P to B.
+  const h = new InquiryEngine(anOuterHandle());
+  h.observePositive("P", X("t2"), "o_p");
+  const hs = h.evaluate([X("t2")]);
+  assert.equal(hs.localStatus("B", X("t2")), "Grounded");
+  assert.equal(hs.isLive("B", "+", X("t2")), true);
+
+  // ∀E gives X(t2) on B from a universal over P observed on B; nothing on P supplies it.
+  const u = new InquiryEngine(anOuterHandle());
+  u.observePositive("B", forall("x", "P", X("x")), "o_all");
+  const us = u.evaluate([X("t2")]);
+  assert.equal(us.localStatus("B", X("t2")), "Grounded");
+  assert.equal(us.localStatus("P", X("t2")), "Open");
+
+  // Evidence about t2, observed on P, turns the ground on B about t into a collision.
+  const i = new InquiryEngine(anOuterHandle());
+  i.addIncompatibility("P", A("t"), X("t2"), "inc");
+  i.observePositive("P", A("t"), "o_a");
+  const before = i.evaluate([A("t"), X("t2")]);
+  assert.equal(before.localStatus("B", A("t")), "Grounded");
+  assert.equal(before.isLive("B", "+", A("t")), true);
+  assert.equal(before.localStatus("B", X("t2")), "Excluded");
+  i.observePositive("P", X("t2"), "o_x");
+  const after = i.evaluate([A("t"), X("t2")]);
+  assert.equal(after.localStatus("B", A("t")), "Collision");
+  assert.equal(after.authorityOf("B", "+", A("t")), "Undetermined");
+  assert.equal(after.localStatus("B", X("t2")), "Collision");
+}
+
 test("boundary meet-semilattice and non-witnessing bottom", test_boundary_meet_semilattice_and_non_witnessing_bottom);
 test("finitary Grothendieck covers meet-stability and non-vacuity", test_finitary_grothendieck_covers_meet_stability_and_non_vacuity);
 test("co-reference multi-granularity isolation and anti-equivocation", test_coreference_multi_granularity_and_anti_equivocation);
@@ -2219,3 +2289,5 @@ test("monotone Declare refuses revocation", test_monotone_declare_refuses_revoca
 test("top domain ranges over every declared handle", test_top_domain_ranges_over_every_declared_handle);
 test("the order of registration decides only through refusals", test_the_order_of_registration_decides_only_through_refusals);
 test("evidence about a handle reaches another without congruence", test_evidence_about_a_handle_reaches_another_without_congruence);
+test("a handle authentication checks the criterion", test_handle_authentication_checks_the_criterion);
+test("a record about an individual B does not admit reaches B", test_a_record_about_an_individual_b_does_not_admit_reaches_b);
