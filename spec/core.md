@@ -91,7 +91,7 @@ Every normative item below carries one label from the claim status ladder of [`c
    <!-- @assert-count target="test/top-boundary-meet.test.ts" symbol="function test_a_meet_with_itself_or_top_is_the_boundary_itself" min="1" reason="A registered meet of a boundary with itself or with ⊤_B is that boundary, whatever parents it declares" -->
    <!-- @assert-count target="test/composite-keys.test.ts" symbol="function test_a_meet_of_identifiers_holding_nul_stays_the_greatest_lower_bound" min="1" reason="Meets stay greatest lower bounds whatever characters the boundaries' names hold" -->
 
-5. `Tested` **CORE-5: Witnessed Exhaustive Covers (`{B_i} ▷ B`)** ([`layer4-conjunction-disjunction-and-covers`](../docs/design-review.md#layer4-conjunction-disjunction-and-covers)):
+5. `Tested` **CORE-5: Witnessed Exhaustive Covers (`{B_i} ▷ B`)** ([`layer4-conjunction-disjunction-covers`](../docs/design-review.md#layer4-conjunction-disjunction-covers)):
    - A finite family `{B₁, ..., B_k}` is a **witnessed exhaustive cover** of `B` (written `{B_i} ▷ B` or `B = ⨆_{i=1}^k B_i`) only when structurally witnessed under the following finitary coverage axioms:
      1. **Refinement**: For every `i`, `B_i ⊑ B`.
      2. **Identity**: `{B} ▷ B` for every `B ≠ ⊥_B`; `∅ ▷ ⊥_B`.
@@ -209,7 +209,7 @@ Every normative item below carries one label from the claim status ladder of [`c
     <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_structural_rules_scoped_cut_and_horizontal_contraction" min="1" reason="Scoped Cut, horizontal Contraction, and collision cut-blocking are verified" -->
     <!-- @assert-count target="test/deduction.test.ts" symbol="function test_recorded_theorem_authority_ignores_observation_order" min="1" reason="A recorded theorem's authority does not depend on the order of observations" -->
 
-12. `Tested` **CORE-12: Connective & Quantifier Polarity Rules (on non-empty `B ≠ ⊥_B`)** ([`layer4-negation-vs-exclusion`](../docs/design-review.md#layer4-negation-vs-exclusion), [`layer4-implication-and-curry-barrier`](../docs/design-review.md#layer4-implication-and-curry-barrier), [`layer4-conjunction-disjunction-and-covers`](../docs/design-review.md#layer4-conjunction-disjunction-and-covers), [`layer5-content-and-coreference`](../docs/design-review.md#layer5-content-and-coreference)):
+12. `Tested` **CORE-12: Connective & Quantifier Polarity Rules (on non-empty `B ≠ ⊥_B`)** ([`layer4-negation-vs-exclusion`](../docs/design-review.md#layer4-negation-vs-exclusion), [`layer4-implication-and-curry-barrier`](../docs/design-review.md#layer4-implication-and-curry-barrier), [`layer4-conjunction-disjunction-covers`](../docs/design-review.md#layer4-conjunction-disjunction-covers), [`layer5-content-and-coreference`](../docs/design-review.md#layer5-content-and-coreference)):
     - **Unsatisfiable Item `⊥`**:
       - `⊩⁺ ⊥`: base observations obey `⊥ ∉ G⁺` on every non-empty `B ≠ ⊥_B`, and no non-empty `B ≠ ⊥_B` ever holds a `Live` positive witness `B ⊩⁺ ⊥`.
       - `⊩⁻ ⊥`: holds structurally on every `B ≠ ⊥_B`.
