@@ -13,7 +13,7 @@ This register tracks the open specification problems of `unbound-logic/logic-spe
 Statuses:
 - `open` — problem identified; no resolution ratified yet (`[Exploratory]`).
 - `proposed` — candidate resolution drafted and under Socratic / Anti-Triviality stress-testing (`[Exploratory]`).
-- `decided` — `[Decided]` by the maintainer, awaiting formal specification in `spec/`; a row decided after 2026-12-15 links the record of its decision.
+- `decided` — `[Decided]` by the maintainer, awaiting formal specification in `spec/`; a row decided from 2026-12-15 on links the record of its decision.
 - `done` — incorporated into ratified `spec/` documents (must name the specification citation and commit, and link its record when it has one).
 - `superseded` — replaced by a later entry (must name its successor).
 
