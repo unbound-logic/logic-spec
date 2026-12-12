@@ -6,16 +6,10 @@
   "modules": ["mutation-testing", "decisions"],
   "exceptions": [
     {
-      "rule": "every-obligation-checked",
-      "part": "the rules not yet moved: the governance and mutation rows of docs/design-review.md and the bullets of AGENTS.md, which no topic document of docs/rules/ holds yet",
-      "until": "move-rules-to-topic-documents",
-      "why": "each of those rules names its mechanism in prose, but none has a Check line that names the check holding it or says unchecked; a rule of docs/rules/ has one, which rule-checks and test/check-lines.test.ts hold"
-    },
-    {
       "rule": "names-not-numbers",
-      "part": "section numbers: a section of a document cited by its number alone, such as core.md §5 item 14 or AGENTS.md §2 item 5",
+      "part": "section numbers: a section of a document cited by its number alone, such as core.md §5 item 14",
       "until": "cite-sections-by-heading",
-      "why": "documents, code and tests cite the numbered sections of spec/, AGENTS.md and docs/design-review.md by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
+      "why": "documents, code and tests cite the numbered sections of spec/ and docs/design-review.md by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
     },
     {
       "rule": "one-source-of-truth",

@@ -68,3 +68,21 @@ logic-spec follows dev-method 1.8.0. `dev-method.json` pins it by version and by
 1.8.0 reads the slugs a project defines only where `dev-method.json` declares them, `anchorSources`, in one namespace with its own, and checks that each is a slug, named once, and that nothing else in its file can render the same id. Three sources are declared: the level-3 headings of `test/oracle/AMBIGUITIES.md` (44 readings), the level-4 headings of the [design review ledger](../design-review.md) (55 reproductions) and the rows of the table of open tensions of `spec/metatheory.md` by its `ID` column (17 rows, each now opening with an explicit anchor before its slug in backticks, which `test/register-headings.test.ts` holds). A declared file holds only Markdown the checks read: 14 placeholders the [design review ledger](../design-review.md) wrote as tags in code spans became `‹name›`, and a heading of `AMBIGUITIES.md` lost a code span that the method read as possibly rendering a reading's id.
 
 A new record takes a slug key, never a serial number: only the claim identifiers that `labels` lists stay numbered. The method's checks also read the slugs that `anchorSources` declares (the oracle's readings, the audit reproductions and the rows of the table of open tensions), so a new one takes its source's form: a heading that is its slug, or a row whose first cell is `<a id="slug"></a>` followed by the slug in backticks.
+
+## history-rows-closed
+
+**The ledger's rows of the rules' history are not amended.**
+
+**Status:** active
+**Check:** `test/rule-homes.test.ts`
+
+The eleven rows of the [design review ledger](../design-review.md) whose rules moved to `docs/rules/` on 2026-12-15 record the decisions of their day and are not amended. Each row's status cell ends with `rules in force since 2026-12-15:` and the rules the row became, or `none`, and `test/rule-homes.test.ts` holds, for each row, the dates it carries and its count of bold spans, so that a new dated or bold lead fails. A change edits the rule and writes a dated record, as [`decision-home`](#decision-home) routes it.
+
+## instruction-load-within-budget
+
+**What every session loads stays within the instruction budget.**
+
+**Status:** active
+**Check:** `test/rule-homes.test.ts`
+
+`CLAUDE.md`, with every file it imports by `@path`, recursively, `AGENTS.md` and the topic documents it imports included, holds at most 16,384 characters, counted as dev-method's `instruction-budget` counts them. That check counts `CLAUDE.md`, `AGENTS.md` and `.claude/CLAUDE.md` alone, so `test/rule-homes.test.ts` holds the sum.

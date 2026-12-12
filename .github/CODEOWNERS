@@ -27,6 +27,10 @@
 /scripts/check-lines.ts @Dancraft3746
 /test/check-lines.test.ts @Dancraft3746
 
+# The test of the places rules live ([[history-rows-closed]] and [[instruction-load-within-budget]]):
+# its table fixes the rows of history as the move left them, and the budget of what every session loads.
+/test/rule-homes.test.ts @Dancraft3746
+
 # The Lean proofs of the metatheory ([[lean-in-formal-package]]). Their axiom
 # check, toolchain pin, package settings and test script decide what the formal check accepts, as
 # the mutation pipeline does for its gate; and their definitions and theorem statements fix what a
