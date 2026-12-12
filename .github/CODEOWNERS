@@ -61,7 +61,7 @@
 # publishes it to Zenodo, whose archive of a release is permanent and public.
 /CITATION.cff @Dancraft3746
 
-# The normative files, which change only with the maintainer's ratification (AGENTS.md §4): the
+# The normative files, which change only with the maintainer's ratification ([[code-owner-approval]]): the
 # specification, the rules in force and the records of decisions, the design review ledger, the
 # terminology registry, and the oracle's ratified readings of the specification.
 /spec/ @Dancraft3746
