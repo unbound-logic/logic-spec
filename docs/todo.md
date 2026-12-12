@@ -54,27 +54,11 @@ A link that names a numbered item of a section moves with the numbers too, and n
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method 1.9.0, which logic-spec follows, reads the slugs a project declares as anchor sources in one namespace with its own, and its `[[slug]]` form can cite them: `dev-method.json` declares the oracle's readings, the audit reproductions, the rows of the ledger's tables and the rows of the table of open tensions. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no anchor; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the declared anchor sources, reading the anchors as the method reads them rather than a second list. Its design is reviewed before any of it is written, the choice between `[[slug]]` citations that the method checks and a check of logic-spec's own that reads the bare slugs among them. Code that cites a rule of `docs/rules/` already writes it as `[[slug]]` since the move of the rules, so `slugs-resolve` checks those; a comment that cites a decision by its ledger row stays bare.
 
-## sync-core-wording
-
-**Bring the summary sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` in line with the claims restated since.**
-
-**Next:** 2026-12-19
-
-A sweep of `spec/core.md` on 2026-12-09 found sentences that say more than the restated metatheorems and the evaluation program support:
-
-- CORE-7 and the glossary's entry for `Retract` say that it makes `(B, A)` return "toward `Open` without fabricating the opposite polarity", while [`repro-retract-reinstates-exclusion`](design-review.md#repro-retract-reinstates-exclusion) turns a `Grounded` slot `Excluded`. [`audit-mt6-retraction-overclaim`](design-review.md#audit-mt6-retraction-overclaim) restated MT-6; these sentences were left as they were.
-- CORE-10 says that a revision obligation lasts "until discharged via `Retract` or `RefineBoundary`", while CORE-14 gives `Rev(B, A)` exactly while `(B, A)` is in `Collision`, and an admitted refinement leaves the universal in `Collision` (MT-7).
-- CORE-8's Well-Foundedness Law names as leaves only base grounds and structural axioms in `C_B`, leaving out the structural facts outside `C_B` (`t ≈_B t`, `-⊥`, reflection values) and recorded theorems that require no ground.
-- CORE-7's `M2` sentence states non-erasure without MT-7's premise that the counterexample observation is not retracted.
-- WE-4 derives a conditional and an arbitrary item "by `No-Gaps`", which (C5) gives for atoms and congruence items only; (C6) and MT-9 are what apply.
-
-Two more are checked, and restated only if they fail. CORE-5 says that "the order in which boundaries and covers are registered does not change the outcome", while a registered meet and a declared disjointness of one pair refuse each other in either order. CORE-6's Anti-Equivocation may be too broad: evidence about `t'` may reach a derived ground of `A(t)` through the collision of a universal, with no `≈` witnessed; it is reproduced against the kernel first. Each reworded sentence that a Lean theorem covers gets an `@assert-count` binding to it.
-
 ## report-possible-conflicts
 
 **Report whether each slot in `Collision` holds a settled or a possible conflict.**
 
-**Next:** after [sync-core-wording](#sync-core-wording)
+**Next:** 2026-12-19
 
 CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in the well-founded model, and calls the undefined case a possible conflict, but nothing reported tells the two apart. The authority of the records separates them only in part: a slot whose `coll` is true has every present record `Quarantined`, and an `Undetermined` record lies on a slot whose `coll` is not true, but a slot whose present records are all `Quarantined` may hold either. [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) keeps the well-founded reading (Norman, 2026-11-30), and this changes no local status, no authority and no rule of `Π(Σ)`. The work: CORE-14 says that a slot in `Collision` holds a settled conflict when `coll(B, A)` is true and a possible conflict when it is undefined; the kernel and the oracle each give that value for a slot; the differential suites and `test/formal/lean-pi.ts`, where the output of `pieval` already carries the value of `coll`, compare it; and a test bound in `spec/core.md` shows both, with [`repro-tracked-universal-changes-slot`](design-review.md#repro-tracked-universal-changes-slot) as a possible conflict. No Lean proof changes. Norman chose this on 2026-12-12; a diagnostic that names the items of the undefined cycle is not part of it.
 
