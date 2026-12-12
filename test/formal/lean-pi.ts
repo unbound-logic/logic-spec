@@ -38,7 +38,7 @@
  *
  * On the first ten states of each suite, the queries of `undeclaredBoundaryQueries` name a boundary
  * outside 𝔅(Σ), one for each kind of reference item 14 refuses
- * (audit-query-undeclared-boundary-divergence). The kernel and the oracle must refuse each, and Lean
+ * (audit-undeclared-boundary-queries). The kernel and the oracle must refuse each, and Lean
  * must report the error `itemBoundary` for it, naming the same boundary.
  *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the

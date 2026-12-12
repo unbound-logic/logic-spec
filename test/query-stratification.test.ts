@@ -270,7 +270,7 @@ function test_a_stage_is_stratified_by_the_items_it_tracks(): void {
  * so only a query can (core.md §5 item 14, Universe).
  */
 function test_a_query_that_names_an_undeclared_boundary_is_refused(): void {
-  // audit-query-undeclared-boundary-divergence (repro-query-undeclared-boundary): an evaluation refuses a query member that
+  // audit-undeclared-boundary-queries (repro-query-undeclared-boundary): an evaluation refuses a query member that
   // names a boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, as the transitions refuse
   // items: the domain of a quantifier, the boundary of a congruence and the boundary of a
   // reflection, at any depth, the items of a reflection's judgment included.

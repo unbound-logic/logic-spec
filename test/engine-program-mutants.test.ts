@@ -116,7 +116,7 @@ function test_rules_never_reach_outside_the_program(): void {
   e.recordTheorem("B", "+", R, "t-gone", ["wp"]);
   e.retract("wp");
   // A congruence on an undeclared boundary is refused, not read as inert (core.md §5 item 14,
-  // Universe; audit-query-undeclared-boundary-divergence).
+  // Universe; audit-undeclared-boundary-queries).
   assert.throws(() => e.evaluate([equiv("Nowhere", "d1", "d1"), equiv("B", "d1", "zz")]), /names the boundary "Nowhere"/);
   const snap = e.evaluate([equiv("B", "d1", "zz")]);
   assert.equal(snap.hasRecord(TOP_BOUNDARY, "+", bottom()), true);
