@@ -6,7 +6,7 @@ date: 2026-11-25
 
 # Terminology Registry
 
-This registry enforces Guardrail 3 (**Terminology Hygiene**) from [AGENTS.md](../AGENTS.md). Every loaded term inherited from classical or modern formal logic is explicitly quarantined until its local semantic boundary is settled; every local primitive or derived term links to the governing decision in [docs/design-review.md](design-review.md).
+This registry holds the boundaries that [`terminology-boundaries`](rules/inquiry-guardrails.md#terminology-boundaries) asks to record. Every loaded term inherited from classical or modern formal logic is explicitly quarantined until its local semantic boundary is settled; every local primitive or derived term links to the governing decision in [docs/design-review.md](design-review.md).
 
 ## 1. Quarantined Classical Terms
 
