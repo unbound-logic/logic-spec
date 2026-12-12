@@ -36,5 +36,6 @@
     { "files": ["docs/design-review.md"], "heading": "####", "why": "the audit reproductions, each a level-4 heading that is its repro- slug" },
     { "files": ["spec/metatheory.md"], "firstColumn": "ID", "why": "the rows of the table of open tensions, each named by its tension- slug" },
     { "files": ["docs/design-review.md"], "firstColumn": "Key", "why": "the rows of the ledger's ten tables, each named by its key" }
-  ]
+  ],
+  "linkAnchors": "rendered"
 }
