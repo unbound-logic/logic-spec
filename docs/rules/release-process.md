@@ -36,9 +36,9 @@ A row of a register that `.spec-graph.json` names may write its status cell as `
 **The blockers of a release are the open rows targeted at or below it.**
 
 **Status:** active
-**Check:** `test/release-blockers.test.ts`
+**Check:** `test/release-blockers.test.ts`; `npm run spec-graph`
 
-A row is open while `.spec-graph.json` does not mark its status `closes: true` (today `done` and `superseded` close a row). The blockers of a release V are the open rows whose target is at or below V in numeric version order (v0.10.0 above v0.9.0); for a major release (X ≥ 1, Y = 0, Z = 0) they also include every open row with no target, so that a major release leaves no row open. A target that does not follow the pattern, such as `(before v0.7)`, or that does not follow the status word directly, is malformed: report mode prints it as a warning that names its row, and counts the row as untargeted.
+A row is open while `.spec-graph.json` does not mark its status `closes: true` (today `done` and `superseded` close a row). The blockers of a release V are the open rows whose target is at or below V in numeric version order (v0.10.0 above v0.9.0); for a major release (X ≥ 1, Y = 0, Z = 0) they also include every open row with no target, so that a major release leaves no row open. A target that does not follow the pattern, such as `(before v0.7)`, that does not follow the status word directly, or that follows another target, is malformed: report mode prints it as a warning that names its row, and counts the row as untargeted. spec-graph reads targets too, and `npm run spec-graph`, which verify runs, fails on a target that does not follow the pattern and on a second target, as `malformed-release-target`; it reads a target that does not follow the status word directly, which `scripts/release-blockers.ts` alone refuses. `test/release-blockers.test.ts` holds each of these readings against the pinned spec-graph, and holds `.spec-graph.json` strict, without which spec-graph only warns.
 
 ## release-blockers-strict
 
@@ -47,7 +47,7 @@ A row is open while `.spec-graph.json` does not mark its status `closes: true` (
 **Status:** active
 **Check:** `test/release-blockers.test.ts`; `npm run release-blockers`
 
-`scripts/release-blockers.ts` reads the targets. Its report mode lists, per target, the open rows that block it, and the untargeted open rows that block the next major release, and never fails. Its strict mode, `npm run release-blockers -- --release vX.Y.Z`, exits non-zero and lists the blockers while any remain, and fails closed: every malformed target also blocks, whatever the release and the row's status, since the release it meant cannot be read, so a typo never lets a tag pass.
+`scripts/release-blockers.ts` reads the targets. Its report mode lists, per target, the open rows that block it, and the untargeted open rows that block the next major release, and never fails. Its strict mode, `npm run release-blockers -- --release vX.Y.Z`, exits non-zero and lists the blockers while any remain, and fails closed: every malformed target also blocks, and so does a row whose key cell holds an anchor and no key, whatever the release and the row's status, since the release it meant or the row it is cannot be read, so a target or key that cannot be read never lets a tag pass.
 
 ## release-blockers-at-tag
 
