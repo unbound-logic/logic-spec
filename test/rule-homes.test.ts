@@ -1,6 +1,6 @@
 // Tests of the places rules live (docs/rules/project-records.md): history-rows-closed holds the
-// eleven rows of the design review ledger whose rules moved to docs/rules/ to what they were at the
-// move, and instruction-load-within-budget holds what a session loads through CLAUDE.md, its imports
+// rows of §8–§10 of the design review ledger, whose rules moved to docs/rules/ or which decided no
+// rule, to what they were at the move, and instruction-load-within-budget holds what a session loads through CLAUDE.md, its imports
 // included, to dev-method's instruction budget.
 
 import assert from "node:assert/strict";
@@ -29,6 +29,7 @@ const HISTORY: Readonly<Record<string, Closed>> = {
   "governance-dev-method": { date: "2026-12-15", dates: ["2026-12-07", "2026-12-08"], bold: 5 },
   "governance-verify-once": { date: "2026-12-15", dates: ["2026-12-07"], bold: 3 },
   "formal-lean-sealing": { date: "2026-12-15", dates: ["2026-11-29", "2026-12-06", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-12-05", "2026-12-06", "2026-12-05", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06"], bold: 5 },
+  "audit-lean-theorem-values": { date: "2026-12-15", dates: ["2026-11-30", "2026-12-05", "2026-12-06", "2026-12-06", "2026-11-30", "2026-12-05"], bold: 5 },
 };
 
 const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
