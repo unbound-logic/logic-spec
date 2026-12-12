@@ -15,12 +15,12 @@
     "spec-guard:prove": "spec-guard prove",
     "spec-guard:claims": "spec-guard claims",
     "release-blockers": "node scripts/release-blockers.ts",
-    "dev-method": "node .dev-method/1.8.0/checks/run.mjs",
+    "dev-method": "node .dev-method/1.9.0/checks/run.mjs",
     "verify": "npm run typecheck && npm run verify:docs",
     "verify:docs": "npm test && npm run spec-graph && npm run spec-guard && npm run spec-guard:prove && npm run spec-guard:claims && npm run release-blockers && npm run dev-method"
   },
   "devDependencies": {
-    "@spec-family/spec-graph": "0.26.0",
+    "@spec-family/spec-graph": "0.28.0",
     "@spec-family/spec-guard": "0.35.0",
     "@stryker-mutator/core": "10.1.1",
     "@types/node": "^26.6.11",

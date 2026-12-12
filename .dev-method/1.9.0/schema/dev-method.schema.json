@@ -236,6 +236,10 @@
           }
         }
       }
+    },
+    "linkAnchors": {
+      "description": "How links-resolve binds a link's #anchor. Left out, as spec-graph binds it by default. rendered: only to what GitHub and Forgejo render, compared exactly, and every anchor the namespace places in a file must render there and nowhere else in it. Needs @spec-family/spec-graph 0.28.0 or newer.",
+      "const": "rendered"
     }
   }
 }

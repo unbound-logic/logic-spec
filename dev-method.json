@@ -1,8 +1,8 @@
 {
-  "$schema": "./.dev-method/1.8.0/schema/dev-method.schema.json",
+  "$schema": "./.dev-method/1.9.0/schema/dev-method.schema.json",
   "method": "Dancraft3746/dev-method",
-  "version": "1.8.0",
-  "sha256": "2f253a4e4434b1dfc8174557d04c5526f44428c2947550185a610c8eb63f730f",
+  "version": "1.9.0",
+  "sha256": "b4fb213495389304681c96ca44ab771acb215a306bd09933dd87622e792fb18c",
   "modules": ["mutation-testing", "decisions"],
   "exceptions": [
     {
