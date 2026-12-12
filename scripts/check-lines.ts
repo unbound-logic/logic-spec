@@ -198,7 +198,8 @@ function branchRules(answer: unknown): readonly BranchRule[] | string {
   const rules: BranchRule[] = [];
   for (const [i, each] of answer.entries()) {
     if (!isRecord(each) || typeof each["type"] !== "string") return `rule ${i} of the answer has no type`;
-    const parameters = each["parameters"] ?? {};
+    // A rule without parameters has no such key; one that is null is not read.
+    const parameters = each["parameters"] === undefined ? {} : each["parameters"];
     if (!isRecord(parameters)) return `the parameters of rule ${i} are not an object`;
     rules.push({ type: each["type"], parameters });
   }
@@ -303,11 +304,9 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
     ofMain("the required checks pass on the pull request brought up to date with main", (rules) => {
       const checks = requiredChecks(rules);
       if (typeof checks === "string") return checks;
-      const loose = REQUIRED_CHECKS.filter((context) => {
-        const rulesOf = checks.filter((check) => check.context === context);
-        return rulesOf.length === 0 || rulesOf.some((check) => check.strict !== true);
-      });
-      return loose.length === 0 ? undefined : `${named(loose)} not required on main only by rules with strict_required_status_checks_policy true`;
+      // GitHub applies the most restrictive of the rules that list a check, so one strict rule holds it.
+      const loose = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.strict === true));
+      return loose.length === 0 ? undefined : `${named(loose)} not required on main by a rule with strict_required_status_checks_policy true`;
     }),
   ],
   ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
