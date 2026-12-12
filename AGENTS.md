@@ -19,7 +19,7 @@ Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, 
 ## 4. Workflow & Build-from-Zero Policy
 
 - The confirmation each change needs is [`confirm-before-changing`](docs/rules/agent-conduct.md#confirm-before-changing).
-  - A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time. Before a `v*` tag, the release rule (`mutation-triage-and-sharding` in `docs/design-review.md`) also requires `npm run release-blockers -- --release vX.Y.Z` to pass for the tag's version, so that no row of that ledger targeting the release or an earlier one stays open (`governance-release-blockers`). Once the checks of the tag pass, the GitHub Release of that tag, not a draft, is published under the same confirmation; Zenodo archives every published Release under the repository's concept DOI, so no Release is published for another tag (`governance-zenodo-archiving` in `docs/design-review.md`).
+  - A `v*` tag, a change of the repository's settings and a change outside a pull request: [`confirm-each-tag`](docs/rules/release-process.md#confirm-each-tag).
 - **Demand-Driven Repository Structure**: Grow the repository strictly as `[Decided]` (or stronger) decisions require; do not pre-create speculative folders. Expected evolution as consensus accumulates:
   - `AGENTS.md` — guardrails, stance, and workflow (Single Source of Truth).
   - `README.md` — concise charter and reading map (added once the charter is ratified).
