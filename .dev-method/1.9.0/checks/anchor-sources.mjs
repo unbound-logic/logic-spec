@@ -29,7 +29,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 
 // The method's version: the runner's, and the rename tool's beside it.
-export const VERSION = '1.8.0';
+export const VERSION = '1.9.0';
 
 // A value from dev-method.json, printed on one line by the runner and the
 // tool: each control character, a line break among them, and each line or
@@ -47,7 +47,7 @@ export const isAnchorSlug = (slug) => typeof slug === 'string' && ANCHOR.test(sl
 
 // The keys of dev-method.json, in the order the dev-method-json check requires,
 // and those it may not leave out.
-export const KEYS = ['$schema', 'method', 'version', 'sha256', 'modules', 'exceptions', 'externalIds', 'labels', 'productIds', 'registers', 'ignoreFamilies', 'anchorSources'];
+export const KEYS = ['$schema', 'method', 'version', 'sha256', 'modules', 'exceptions', 'externalIds', 'labels', 'productIds', 'registers', 'ignoreFamilies', 'anchorSources', 'linkAnchors'];
 export const REQUIRED_KEYS = ['method', 'version', 'sha256', 'modules', 'exceptions'];
 
 // A path a declaration names: from the root, with forward slashes, no . or ..
@@ -118,7 +118,9 @@ export function keysInOrder(value) {
 // What the runner reads of dev-method.json must be there, with its type. A
 // label, a product ID declaration, a register and an anchor source need only
 // be objects in a list: accepts() judges the rest, and the dev-method-json
-// check reports with it. Where this fails, the runner applies nothing.
+// check reports with it. linkAnchors, where it is written, is a string, which
+// the runner applies only as "rendered". Where this fails, the runner applies
+// nothing.
 export function hasShape(value) {
   const isString = (each) => typeof each === 'string';
   const isEntry = (each) => each !== null && typeof each === 'object' && !Array.isArray(each);
@@ -150,7 +152,8 @@ export function hasShape(value) {
     (value.ignoreFamilies === undefined ||
       (Array.isArray(value.ignoreFamilies) &&
         value.ignoreFamilies.every((each) => each !== null && typeof each === 'object' && isString(each.family) && isString(each.why)))) &&
-    optionalList(value.anchorSources)
+    optionalList(value.anchorSources) &&
+    (value.linkAnchors === undefined || isString(value.linkAnchors))
   );
 }
 
@@ -509,9 +512,17 @@ function commentsOnly(line) {
 
 // A declared file's lines, each with whether the reader shows it, outside
 // front matter, a code fence and an HTML comment, and the lines it refuses:
-// { lines: [{ number, text, shown }], refused: [{ line, text }] }, one refusal
-// a line at most. Nothing is stripped from a shown line.
-function classify(text) {
+// { lines: [{ number, text, shown }], refused: [{ line, text, block, opener }] },
+// one refusal a line at most. Nothing is stripped from a shown line. A
+// refusal's block says whether it is of a block that may hide a heading at the
+// first column: a line's own structure, front matter, or a fence or a line
+// that starts with a tag at the top level, indented by white space only, the
+// last two its openers. A tag or a comment within a line is none, and neither
+// is a fence or a tag behind > or a list item's marker: CommonMark settles
+// which lines are headings before it reads inline HTML, and a line at the
+// first column that continues no paragraph closes a block quote or a list
+// item, with all it holds.
+export function classify(text) {
   const lines = [];
   const refused = [];
   let comment = false;
@@ -524,16 +535,24 @@ function classify(text) {
     const control = CONTROL.exec(line);
     if (front?.end !== undefined && index <= front.end) {
       // The front matter: no anchor is read in it, and rule B applies.
-      if (control !== null) refused.push({ line: number, text: REFUSED.control(control[0]) });
-      else if (COMMENT_ENDS_APART.test(line)) refused.push({ line: number, text: REFUSED.commentEnd });
+      if (control !== null) refused.push({ line: number, text: REFUSED.control(control[0]), block: true, opener: false });
+      else if (COMMENT_ENDS_APART.test(line)) refused.push({ line: number, text: REFUSED.commentEnd, block: false, opener: false });
       lines.push({ number, text: line, shown: false });
       return;
     }
     let shown = false;
     let why;
-    if (line.includes('\r')) why = REFUSED.carriageReturn;
-    else if (control !== null) why = REFUSED.control(control[0]);
-    else if (index === 0 && front?.why !== undefined) why = front.why;
+    let block = false;
+    let opener = false;
+    const refuse = (text, ofBlock, opens = false) => {
+      if (why !== undefined) return;
+      why = text;
+      block = ofBlock;
+      opener = opens;
+    };
+    if (line.includes('\r')) refuse(REFUSED.carriageReturn, true);
+    else if (control !== null) refuse(REFUSED.control(control[0]), true);
+    else if (index === 0 && front?.why !== undefined) refuse(front.why, true);
     // Whether this line is a modelled code fence's, its opener, content or
     // closer, which no forge reads as HTML.
     let fenced = fence !== undefined;
@@ -552,17 +571,26 @@ function classify(text) {
       // closes the fence for a forge too, and is refused.
       const closer = /^( {0,3})(`{3,}|~{3,})[ \t]*$/.exec(line);
       if (closer !== null && closer[2][0] === fence.character && closer[2].length >= fence.length) {
-        if (closer[1] !== '') why ??= REFUSED.fence;
+        if (closer[1] !== '') refuse(REFUSED.fence, true);
         fence = undefined;
       }
     } else {
       const prefix = CONTAINER.exec(line)[0];
       const rest = line.slice(prefix.length);
+      // A line at the top level, before its block only white space, and not
+      // in a block quote or a list item.
+      const topLevel = /^[ \t]*$/.test(prefix);
       const opens = /^(`{3,}|~{3,})(.*)$/.exec(rest);
       if (opens !== null) {
-        if (prefix !== '') why ??= REFUSED.fence;
-        else if (opens[1][0] === '`' && opens[2].includes('`')) why ??= REFUSED.fenceInfo;
-        else {
+        // A fence the reader does not model is refused, and its line is
+        // shown: the reader hides a line only in a block it models.
+        if (prefix !== '') {
+          refuse(REFUSED.fence, topLevel, topLevel);
+          shown = true;
+        } else if (opens[1][0] === '`' && opens[2].includes('`')) {
+          refuse(REFUSED.fenceInfo, true);
+          shown = true;
+        } else {
           fence = { character: opens[1][0], length: opens[1].length };
           fenced = true;
         }
@@ -574,20 +602,95 @@ function classify(text) {
         else judge = () => judgeCommentTail(line.slice(end + 3));
       } else {
         shown = true;
-        if (/^<[A-Za-z/?!]/.test(rest) && !commentsOnly(line)) why ??= REFUSED.html;
+        if (/^<[A-Za-z/?!]/.test(rest) && !commentsOnly(line)) refuse(REFUSED.html, topLevel, topLevel);
         judge = () => judgeAngles(line);
       }
     }
-    if (!fenced && COMMENT_ENDS_APART.test(line)) why ??= REFUSED.commentEnd;
-    if (judge !== undefined) why ??= judge();
-    if (why !== undefined) refused.push({ line: number, text: why });
+    if (!fenced && COMMENT_ENDS_APART.test(line)) refuse(REFUSED.commentEnd, false);
+    if (judge !== undefined && why === undefined) {
+      const judged = judge();
+      if (judged !== undefined) refuse(judged, false);
+    }
+    if (why !== undefined) refused.push({ line: number, text: why, block, opener });
     lines.push({ number, text: line, shown });
   });
   return { lines, refused };
 }
 
+// What a forge may render as an anchor on the lines a reader shows, lifted
+// out of every block: rows are a file's lines, shown says which the reader
+// shows. Returns { headings, marks, references }. headings are ATX headings, one a line,
+// in the order of the rows: each line that is an ATX heading once the
+// container markers before it are taken away, and, above each line that is a
+// setext underline once they are, the lines of the paragraph it may end, each
+// run of them up to the underline, joined by a space and joined by nothing.
+// A heading's text that holds <!-- is lifted twice, its comments taken away
+// and its <!-- written as text, so no lifted heading opens a comment. marks
+// are the ids, names and footnote labels written on a shown line, in lower
+// case: [{ line, anchor }], a footnote's as fn- and fnref- before its label.
+// More is lifted than a forge renders, never less: a line the reader shows is
+// lifted whatever block a forge reads it in, and a lifted document numbers
+// its headings as a forge does, so a heading more only adds anchors.
+//
+// references are the lines, in order, on which an anchor a forge may render
+// is written with a character reference, which the forge decodes and the
+// checks do not: a heading's text, ATX or a line of a setext heading's
+// paragraph, that holds & and # or a letter up to ;, the shape CommonMark
+// decodes; or an id, a name or a footnote's label that holds & and # or a
+// letter, with or without the ;, since an HTML parser decodes a reference in
+// an attribute without one too. Nothing is decoded: the line is refused.
+const LIFT_UNDERLINE = /^(?:=+|-+)[ \t]*$/;
+const ATX_OPENING = /^#{1,6}(?=[ \t]|$)/;
+const MARKED = /(?:^|[\s<"'/])(?:id|name)[ \t]*=[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/giu;
+const FOOTNOTE = /\[\^([^\]]+)\]/gu;
+const TEXT_REFERENCE = /&(?:#[0-9A-Za-z]*|[A-Za-z][0-9A-Za-z]*);/;
+const MARK_REFERENCE = /&[#A-Za-z]/;
+export function lift(rows, shown) {
+  const headings = [];
+  const marks = [];
+  const references = new Set();
+  const add = (text) => {
+    if (!text.includes('<!--')) headings.push(text);
+    else {
+      headings.push(text.replace(/<!--.*?-->/g, '').replace(/<!--.*$/, ''));
+      headings.push(text.replaceAll('<!--', '&#60;!--'));
+    }
+  };
+  const inner = rows.map((row) => row.slice(CONTAINER.exec(row)[0].length));
+  rows.forEach((row, index) => {
+    if (!shown[index]) return;
+    const rest = inner[index];
+    const atx = ATX_OPENING.exec(rest);
+    if (atx !== null) {
+      add(`##${rest.slice(atx[0].length)}`);
+      if (TEXT_REFERENCE.test(rest)) references.add(index + 1);
+    }
+    if (LIFT_UNDERLINE.test(rest)) {
+      // A closing # after a space keeps a text's own last # from being read
+      // as a closing sequence.
+      const texts = [];
+      for (let above = index - 1; above >= 0 && shown[above] && inner[above].trim() !== ''; above -= 1) {
+        texts.unshift(inner[above].trim());
+        add(`## ${texts.join(' ')} #`);
+        if (texts.length > 1) add(`## ${texts.join('')} #`);
+        if (TEXT_REFERENCE.test(inner[above])) references.add(above + 1);
+      }
+    }
+    for (const [, double, single, bare] of row.matchAll(MARKED)) {
+      const value = double ?? single ?? bare;
+      marks.push({ line: index + 1, anchor: value.toLowerCase() });
+      if (MARK_REFERENCE.test(value)) references.add(index + 1);
+    }
+    for (const [, label] of row.matchAll(FOOTNOTE)) {
+      marks.push({ line: index + 1, anchor: `fn-${label.toLowerCase()}` }, { line: index + 1, anchor: `fnref-${label.toLowerCase()}` });
+      if (MARK_REFERENCE.test(label)) references.add(index + 1);
+    }
+  });
+  return { headings, marks, references: [...references].sort((a, b) => a - b) };
+}
+
 // The lines of a declared file the checks cannot read, each a slugs-resolve
-// finding: [{ line, text }].
+// finding: [{ line, text, block, opener }].
 export function markdownRefusals(text) {
   return classify(text).refused;
 }

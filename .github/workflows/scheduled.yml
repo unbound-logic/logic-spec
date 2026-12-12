@@ -71,7 +71,7 @@ jobs:
       - name: dev-method's checks, with the dates of docs/todo.md
         run: |
           ulimit -c 0
-          node .dev-method/1.8.0/checks/run.mjs --scheduled
+          node .dev-method/1.9.0/checks/run.mjs --scheduled
 
   mutation:
     # Weekly, on Sunday 18:17 UTC, and on a dispatch that asks for it. The same condition is the

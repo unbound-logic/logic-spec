@@ -1,7 +1,7 @@
 // The check of every rule's Check line (check-lines-name-checks in docs/rules/project-records.md),
 // run by test/check-lines.test.ts.
 //
-// dev-method 1.8.0's rule-checks accepts any `**Check:**` line with a non-space on it, wherever it
+// dev-method 1.9.0's rule-checks accepts any `**Check:**` line with a non-space on it, wherever it
 // stands, and its runner reads only the top-level `*.md` files of docs/rules/. This check holds what
 // those leave open, default-deny:
 // - docs/rules/ holds only regular files named `<slug>.md`, the method's names of topic documents,
@@ -1226,10 +1226,10 @@ export function readCheckValue(value: string): { readonly holders: readonly Hold
   }
 }
 
-const METHOD_VERSION = "1.8.0";
+const METHOD_VERSION = "1.9.0";
 const RUNNER = `.dev-method/${METHOD_VERSION}/checks/run.mjs`;
 
-// Why a check of dev-method does not run, as run.mjs of 1.8.0 decides it in its step 5; undefined when it runs.
+// Why a check of dev-method does not run, as run.mjs of 1.9.0 decides it in its step 5; undefined when it runs.
 function methodWhy(tree: Tree, reach: Reach, check: string): string | undefined {
   let config: { version?: unknown; modules?: unknown; exceptions?: unknown };
   try {

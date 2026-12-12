@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// The dev-method conformance runner, version 1.8.0.
+// The dev-method conformance runner, version 1.9.0.
 //
 // From a project's root:
 //
-//   node .dev-method/1.8.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
+//   node .dev-method/1.9.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
 //
 // It reads dev-method.json, proves that the vendored copy beside it is the one
 // the project pinned, and runs the checks in this directory with the
@@ -18,7 +18,9 @@
 // its anchorSources, read by anchor-sources.mjs beside this file, which the
 // rename tool reads them with too. With --scheduled it also fails on a todo whose next
 // trigger has come, which is a clock and so runs on a schedule, never on a
-// pull request.
+// pull request. Where dev-method.json's linkAnchors is "rendered", links-resolve
+// binds an anchor only to what GitHub and Forgejo render, and proves that every
+// anchor the namespace places in a file renders there and nowhere else in it.
 //
 // Every check reads one tree. In a git work tree it is every file git does
 // not ignore: those it tracks, and those not yet added. Outside one, it is
@@ -30,25 +32,31 @@
 // Exit 0: the project conforms. 1: it does not, and the report says where.
 // 2: the run could not be trusted, such as an engine that is not installed.
 //
-// It needs Node 22 or newer and nothing else but the two engines.
+// It needs Node 22 or newer and nothing else but the two engines. It writes
+// nothing, but in rendered mode, where it writes copies of the files that hold
+// anchors into a directory of its own under the system's temporary directory,
+// and removes it.
 
 import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, posix as linkPath, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   acceptsAnchorSource,
   anchorsIn,
   BUILD_OUTPUT,
+  classify,
   DECLARED_PATH,
   DEFAULT_SKIPS,
   describeSource,
   hasShape,
   keysInOrder,
   keyWriting,
+  lift,
   markdownRefusals,
   oneLine,
   readGitTree,
@@ -59,8 +67,63 @@ import {
 
 const ENGINES = {
   'spec-guard': { name: '@spec-family/spec-guard', bin: 'bin/spec-guard.js', tested: '0.35.' },
-  'spec-graph': { name: '@spec-family/spec-graph', bin: 'bin/spec-graph.js', tested: '0.26.' },
+  'spec-graph': { name: '@spec-family/spec-graph', bin: 'bin/spec-graph.js', tested: '0.28.' },
 };
+// The first spec-graph that binds an anchor only to what GitHub and Forgejo
+// render, with --anchors rendered: MAJOR, MINOR, PATCH.
+const RENDERED_SINCE = [0, 28, 0];
+// The two shapes of spec-graph's JSON report this runner reads, told by its
+// envelope, and nothing else: 0.27 and later write the family's envelope,
+// schemaVersion 2, with findings; 0.26 wrote version 1, with diagnostics. Each
+// names its three severities, read as error, warning and note. A report of
+// any other shape, or a severity outside its shape's three, is not read. The
+// family's envelope also names its command and the version that wrote it.
+const REPORT_SHAPES = [
+  {
+    name: 'schemaVersion 2',
+    is: (report) => report.schemaVersion === 2 && report.tool === 'spec-graph',
+    list: 'findings',
+    severities: { error: 'error', warning: 'warning', note: 'note' },
+    envelope: true,
+  },
+  {
+    name: 'version 1',
+    is: (report) => report.version === 1 && !Object.hasOwn(report, 'schemaVersion'),
+    list: 'diagnostics',
+    severities: { error: 'error', warn: 'warning', info: 'note' },
+    envelope: false,
+  },
+];
+// What a path must hold to be written into a generated Markdown link, as its
+// destination between < and >: letters, marks and digits of any script, and
+// . _ ~ ! $ ' ( ) + , ; = @ / and -. Nothing a destination reads otherwise: no
+// #, which starts the anchor, no %, no & or backslash, which start a reference
+// or an escape, no :, which can start a scheme, no < or >, no white space and
+// no control character.
+const LINKABLE_PATH = /^[\p{L}\p{M}\p{N}._~!$'()+,;=@/-]+$/u;
+// What an anchor must hold to be linked to: letters, marks and digits of any
+// script, _ and -. A heading's rendered anchor holds nothing else, nor does an
+// anchor a project declares.
+const LINKABLE_ANCHOR = /^[\p{L}\p{M}\p{N}_-]+$/u;
+// The name a generated document or a control anchor starts from, and a
+// neutral token's: each is made longer until neither a file's text nor its
+// path holds it.
+const GENERATED_STEM = 'dev-method-anchor-links';
+const CONTROL_STEM = 'dev-method-control-absent';
+const NEUTRAL_STEM = 'dev-method-neutral';
+// The lifted document of run B, and the headings that open and close it.
+const LIFTED_STEM = 'dev-method-lifted-headings';
+const LIFT_START_STEM = 'dev-method-lift-start';
+const LIFT_END_STEM = 'dev-method-lift-end';
+// The generated document: its title, a blank line, the mode control on line 3,
+// and one link a line from line 4. The mode control links to the document's
+// own title by an anchor that differs from the rendered one in case only:
+// spec-graph binds it by default and breaks it in rendered mode, so a run in
+// which it binds did not read anchors as GitHub and Forgejo render them.
+const GENERATED_TITLE = '# Anchor links';
+const MODE_CONTROL = '- [mode](#Anchor-Links)';
+const MODE_LINE = 3;
+const FIRST_LINK = 4;
 // What a project vendors, beside SHA256SUMS.
 const VENDORED = ['checks', 'schema', 'tools'];
 // The check no exception can switch off: it is what makes exceptions trustworthy.
@@ -143,6 +206,8 @@ const fromRoot = (path) => posix(relative(root, path));
 
 let findings = 0;
 let broken = false;
+// The one namespace of anchor slugs, once namespace() has read it.
+let namespaceRead;
 // Every line the runner writes is one line: each control character, a line
 // break among them, and each line or paragraph separator in it is written as
 // \u and its four hex digits, so no value from dev-method.json or the tree
@@ -325,6 +390,17 @@ for (const source of anchorDeclarations) {
     if (twin === undefined) anchorReads.push({ file, source, shown, count: 0 });
     else anchorTwice.push({ file, source });
   }
+}
+
+// 4e. How a link's anchor binds. Left out, as spec-graph binds it by default.
+//     "rendered", only to what GitHub and Forgejo render, and every anchor the
+//     namespace places in a file must render there and nowhere else in it. The
+//     dev-method-json check holds the value as written; the runner applies it
+//     only where that check and JSON cannot read the file apart, as for the
+//     declarations above, so where it is not applied the check fails the run.
+const renderedAnchors = applied && config.linkAnchors === 'rendered' && /"linkAnchors"\s*:\s*"rendered"\s*[,}]/.test(configFile.text);
+if (config.linkAnchors !== undefined && !renderedAnchors) {
+  say('- linkAnchors: not applied, since the dev-method-json check refuses how dev-method.json writes it');
 }
 
 // 5. The checks this project runs.
@@ -642,6 +718,8 @@ function readTodos() {
   return todos;
 }
 
+// An engine the project installed: { bin, version }, or undefined, and the run
+// cannot be completed.
 function engine(key) {
   const { name, bin, tested } = ENGINES[key];
   for (const base of [options.engines, root]) {
@@ -653,13 +731,21 @@ function engine(key) {
       if (!version.startsWith(tested)) {
         say(`! ${name} ${version} is installed; dev-method ${VERSION} was proved with ${tested}x`);
       }
-      return join(dirname(manifest), bin);
+      return { bin: join(dirname(manifest), bin), version };
     } catch {
       // not installed under this base; try the next
     }
   }
   cannot(`${name} is not installed under ${posix(options.engines ?? root)}: install it, or name where with --engines <dir>`);
   return undefined;
+}
+
+// Text an engine wrote, said one line at a time, each line after the prefix
+// given, so none of it reaches the terminal but through say().
+function sayEach(text, prefix = '') {
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === '') lines.pop();
+  for (const line of lines) say(`${prefix}${line}`);
 }
 
 function run(bin, args) {
@@ -674,11 +760,11 @@ function run(bin, args) {
 
 function runSpecGuard(checks) {
   if (checks.length === 0) return;
-  const bin = engine('spec-guard');
-  if (bin === undefined) return;
+  const guard = engine('spec-guard');
+  if (guard === undefined) return;
   // The JavaScript engine reads every rule here. ripgrep reads no look-around,
   // which most of these rules use, and would hand them back with a warning.
-  const result = run(bin, [
+  const result = run(guard.bin, [
     '--root',
     root,
     '--engine',
@@ -692,8 +778,8 @@ function runSpecGuard(checks) {
     ...checks.map((check) => fromRoot(check.path)),
   ]);
   if (result === undefined) return;
-  process.stdout.write(result.stdout);
-  process.stdout.write(result.stderr);
+  sayEach(result.stdout);
+  sayEach(result.stderr, '- spec-guard wrote on stderr: ');
   if (result.status === 1) findings += 1;
   else if (result.status !== 0) cannot(`spec-guard exited ${result.status}`);
 }
@@ -716,9 +802,9 @@ function runSpecGuard(checks) {
 // it, which a project's external ID AVD-DS-... declares. The expression's own
 // leave-outs use ASCII guards, which both read alike.
 function runSerialIds(check) {
-  const bin = engine('spec-guard');
-  if (bin === undefined) return;
-  const result = run(bin, [
+  const guard = engine('spec-guard');
+  if (guard === undefined) return;
+  const result = run(guard.bin, [
     '--root',
     root,
     '--engine',
@@ -735,8 +821,8 @@ function runSerialIds(check) {
   ]);
   if (result === undefined) return;
   if (result.status !== 0 && result.status !== 1) {
-    process.stdout.write(result.stdout);
-    process.stdout.write(result.stderr);
+    sayEach(result.stdout);
+    sayEach(result.stderr, '- spec-guard wrote on stderr: ');
     cannot(`${check.name}: spec-guard exited ${result.status}`);
     return;
   }
@@ -837,40 +923,51 @@ function runSerialIds(check) {
 }
 
 function runSpecGraph(check) {
-  const bin = engine('spec-graph');
-  if (bin === undefined) return;
+  const graph = engine('spec-graph');
+  if (graph === undefined) return;
+  if (renderedAnchors) {
+    if (!atLeast(graph.version, RENDERED_SINCE)) {
+      cannot(`${check.name}: rendered anchors need @spec-family/spec-graph ${RENDERED_SINCE.join('.')} or newer; ${graph.version} is installed`);
+      return;
+    }
+    say(`- ${check.name}: an #anchor binds only what GitHub and Forgejo render, compared exactly, as linkAnchors asks`);
+  }
   const settings = JSON.parse(readFileSync(join(checksDir, check.config), 'utf8'));
   const args = ['check', '--no-config', '--root', root, '--format', 'json'];
+  if (renderedAnchors) args.push('--anchors', 'rendered');
   for (const pattern of settings.ignore ?? []) args.push('--ignore', pattern);
   for (const pattern of tree.graphIgnores) args.push('--ignore', pattern);
   for (const [rule, severity] of Object.entries(settings.severities ?? {})) args.push('--rule', `${rule}=${severity}`);
   for (const family of ignoredFamilies) args.push('--ignore-family', family);
   args.push(...settings.patterns);
-  const result = run(bin, args);
+  const result = run(graph.bin, args);
   if (result === undefined) return;
   if (result.status !== 0 && result.status !== 1) {
-    process.stdout.write(result.stderr);
+    sayEach(result.stderr, '- spec-graph wrote on stderr: ');
     cannot(`${check.name}: spec-graph exited ${result.status}`);
     return;
   }
-  let report;
-  try {
-    report = JSON.parse(result.stdout);
-  } catch {
-    cannot(`${check.name}: spec-graph did not write a JSON report`);
+  const report = readReport(result, graph.version);
+  if (report.refused !== undefined) {
+    cannot(`${check.name}: ${report.refused}`);
+    return;
+  }
+  if (renderedAnchors && report.shape !== REPORT_SHAPES[0]) {
+    cannot(`${check.name}: spec-graph wrote a ${report.shape.name} report, and rendered anchors are read only from the ${REPORT_SHAPES[0].name} report`);
     return;
   }
   let failed = 0;
-  for (const each of report.diagnostics) {
+  for (const each of report.findings) {
     // A citation broken over two lines, RFC at the end of one and its number
-    // on the next, is said on one line, as Markdown renders it.
-    const diagnostic = { ...each, message: each.message.replace(/[ \t]*\r?\n[ \t]*/g, ' ') };
-    const where = `${diagnostic.file}:${diagnostic.line}:${diagnostic.column}`;
-    if (diagnostic.severity === 'error') {
+    // on the next, is said on one line, as Markdown renders it. A hint is
+    // said in rendered mode only, so default mode says what 1.8.0 said.
+    const where = `${each.file}:${each.line}:${each.column}`;
+    const said = `${check.name}: ${where}  ${each.rule}  ${fold(each.message)}${renderedAnchors ? hintOf(each) : ''}`;
+    if (each.severity === 'error') {
       failed += 1;
-      say(`x ${check.name}: ${where}  ${diagnostic.rule}  ${diagnostic.message}`);
+      say(`x ${said}`);
     } else {
-      say(`! ${check.name}: ${where}  ${diagnostic.rule}  ${diagnostic.message}`);
+      say(`! ${said}`);
     }
   }
   for (const problem of report.problems) {
@@ -880,16 +977,461 @@ function runSpecGraph(check) {
     }
   }
   // What an ignored family passed over is said, whether the check passes or not.
-  const passedOver = (report.suppressed ?? []).filter((each) => each.by === 'family').length;
+  const passedOver = report.suppressed.filter((each) => each?.by === 'family').length;
   if (passedOver > 0) {
     say(`- ${check.name}: ${passedOver} ${passedOver === 1 ? 'reference' : 'references'} of a family the project ignores ${passedOver === 1 ? 'was' : 'were'} passed over`);
   }
-  const files = report.summary.documents;
+  let agreed;
+  if (renderedAnchors) {
+    agreed = agreement(check.name, graph);
+    if (agreed === undefined) return;
+    failed += agreed.failed;
+    // What the agreement check read, whether the check passes or not, so a
+    // review sees one that reads thousands, or none.
+    if (agreed.files === 0) say(`- ${check.name}: the namespace places no anchor in a file, so only the mode control was linked`);
+    else say(`- ${check.name} linked ${count(agreed.linked, 'anchor', 'anchors')} of the ${agreed.anchors} the namespace places in ${count(agreed.files, 'file', 'files')}, each in the file as it is and with its anchor renamed`);
+  }
+  const files = report.documents;
   if (failed > 0) {
     findings += 1;
+  } else if (agreed === undefined) {
+    say(`ok ${check.name}: every link in ${count(files, 'document', 'documents')} resolves`);
   } else {
-    say(`ok ${check.name}: every link in ${files} ${files === 1 ? 'document' : 'documents'} resolves`);
+    const placed =
+      agreed.anchors === 0
+        ? 'the namespace places no anchor in a file'
+        : `${count(agreed.anchors, 'anchor', 'anchors')} in ${count(agreed.files, 'file', 'files')} render there and nowhere else`;
+    say(`ok ${check.name}: every link in ${count(files, 'document', 'documents')} resolves, each #anchor as GitHub and Forgejo render it; ${placed}`);
   }
+}
+
+// Text spec-graph wrote, its line breaks folded to one space.
+function fold(text) {
+  return text.replace(/[ \t]*\r?\n[ \t]*/g, ' ');
+}
+
+// A finding's hint, as the runner says it: two spaces, hint: and the text,
+// where spec-graph wrote one that holds something; or nothing.
+function hintOf(each) {
+  return typeof each.hint === 'string' && NOT_BLANK.test(each.hint) ? `  hint: ${fold(each.hint).trim()}` : '';
+}
+
+// Whether a version, MAJOR.MINOR.PATCH and nothing else, is the one given or
+// later. A version written otherwise, a prerelease among them, is not.
+function atLeast(version, since) {
+  const parts = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/.exec(version);
+  if (parts === null) return false;
+  for (let index = 0; index < since.length; index += 1) {
+    const part = Number(parts[index + 1]);
+    if (part !== since[index]) return part > since[index];
+  }
+  return true;
+}
+
+// spec-graph's JSON report of a run that exited 0 or 1, read by its envelope,
+// one of REPORT_SHAPES: { shape, findings, problems, suppressed, files,
+// documents }, each finding with its severity read as error, warning or note.
+// Or { refused }, saying why the report is not read: it is no JSON, its
+// envelope is none of the shapes, a list is missing, a finding or a problem is
+// not one the runner reads, or the report does not match the run that wrote it.
+function readReport(result, version) {
+  let report;
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    return { refused: 'spec-graph did not write a JSON report' };
+  }
+  const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const shape = isObject(report) ? REPORT_SHAPES.find((each) => each.is(report)) : undefined;
+  if (shape === undefined) {
+    return { refused: `spec-graph wrote a JSON report this runner does not read: its envelope is neither ${REPORT_SHAPES.map((each) => each.name).join(' nor ')}` };
+  }
+  const list = report[shape.list];
+  const suppressed = report.suppressed ?? [];
+  if (!Array.isArray(list) || !Array.isArray(report.problems) || !Array.isArray(suppressed) || !Array.isArray(report.files) || !isObject(report.summary)) {
+    return { refused: `spec-graph wrote a ${shape.name} report without its ${shape.list}, problems, files or summary` };
+  }
+  const read = [];
+  for (const each of list) {
+    const severity = isObject(each) && Object.hasOwn(shape.severities, each.severity) ? shape.severities[each.severity] : undefined;
+    if (severity === undefined || typeof each.message !== 'string' || typeof each.rule !== 'string') {
+      return { refused: `spec-graph wrote a ${shape.name} report with a finding this runner does not read: ${JSON.stringify(each)}` };
+    }
+    read.push({ ...each, severity });
+  }
+  for (const problem of report.problems) {
+    if (!isObject(problem) || typeof problem.message !== 'string') {
+      return { refused: `spec-graph wrote a ${shape.name} report with a problem this runner does not read: ${JSON.stringify(problem)}` };
+    }
+  }
+  // The report against the run that wrote it, so what the runner believes is
+  // bound to the binary that ran: the family's envelope names the command
+  // check and the version installed, and either shape exits 1 where it reports
+  // an error finding and 0 where it reports none.
+  if (shape.envelope && report.command !== 'check') {
+    return { refused: `spec-graph wrote a report of the command ${JSON.stringify(report.command)}, and the runner ran check` };
+  }
+  if (shape.envelope && report.toolVersion !== version) {
+    return { refused: `spec-graph wrote a report of version ${JSON.stringify(report.toolVersion)}, and ${version} is installed` };
+  }
+  const errors = read.some((each) => each.severity === 'error');
+  if (errors !== (result.status === 1)) {
+    return { refused: `spec-graph exited ${result.status} with ${errors ? 'an error finding' : 'no error finding'} in its report` };
+  }
+  return { shape, findings: read, problems: report.problems, suppressed, files: report.files, documents: report.summary.documents };
+}
+
+// The second half of links-resolve in rendered mode: every anchor the
+// namespace places in a file of the tree, a rule's, a todo's, a quantity's or
+// a declared one, renders there, and nowhere else in it. Two readings must
+// agree on it. The checks' own reader, the one that reads a declared file,
+// models the blocks that can hide a heading and refuses what it does not
+// model: each line it refuses is a finding, and an entry it does not show
+// renders nowhere. And spec-graph's rendered mode: for each file F, in a
+// directory of the run's own under the system's temporary directory,
+// spec-graph reads a copy of F at its own path and one generated document of
+// links, one to F#S for each anchor S, after the mode control. Run A reads F
+// as it is: each link must bind, and a control link to an anchor F cannot
+// render must not. Run B reads F with each anchor's slug on the anchor's own
+// lines renamed to a token of the same shape, so no block changes: each link
+// to S must then be broken, or another element renders S too, and each link
+// to a token must bind, so the run read the renamed lines. Where the namespace
+// places no anchor, the mode control runs alone, since it vouches for the main
+// run's flag too. Whatever keeps a run from being read is a cannot, never a
+// pass. Returns { failed, anchors, linked, files }, or undefined where the run
+// cannot be completed.
+function agreement(name, graph) {
+  const placed = new Map();
+  for (const { claim } of namespace().steps) {
+    if (claim?.file === undefined) continue;
+    if (!placed.has(claim.file)) placed.set(claim.file, new Map());
+    const slugs = placed.get(claim.file);
+    // A slug placed twice in a file, which slugs-resolve reports, is linked
+    // once, said at its first line, and renamed on each of its lines.
+    if (slugs.has(claim.slug)) slugs.get(claim.slug).lines.push(claim.line);
+    else slugs.set(claim.slug, { slug: claim.slug, what: claim.what, line: claim.line, lines: [claim.line] });
+  }
+  let failed = 0;
+  let anchors = 0;
+  let linked = 0;
+  const scratch = mkdtempSync(join(tmpdir(), 'dev-method-anchors-'));
+  try {
+    if (placed.size === 0) {
+      const cannotAlone = (why) => {
+        cannot(`${name}: the check that spec-graph reads anchors as GitHub and Forgejo render them cannot be completed: ${why}`);
+        return undefined;
+      };
+      const alone = agreementRun(cannotAlone, graph, join(scratch, '0'), undefined, undefined, `${GENERATED_STEM}.md`, []);
+      return alone === undefined ? undefined : { failed, anchors, linked, files: 0 };
+    }
+    let index = 0;
+    for (const [file, slugs] of placed) {
+      index += 1;
+      const found = agreeIn(name, graph, join(scratch, String(index)), file, [...slugs.values()]);
+      if (found === undefined) return undefined;
+      failed += found.failed;
+      linked += found.linked;
+      anchors += slugs.size;
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+  return { failed, anchors, linked, files: placed.size };
+}
+
+// The agreement of one file: { failed, linked }, the number of findings and of
+// anchors linked, or undefined where the runs cannot be read.
+function agreeIn(name, graph, directory, file, entries) {
+  const cannotIn = (why) => {
+    cannot(`${name}: ${file}  the check that its anchors render there cannot be completed: ${why}`);
+    return undefined;
+  };
+  if (!LINKABLE_PATH.test(file)) {
+    return cannotIn(
+      "its path holds a character a generated link does not carry; a path of a file that holds anchors holds letters, marks and digits, and . _ ~ ! $ ' ( ) + , ; = @ / - only",
+    );
+  }
+  // F and each directory above it, up to the root, as the tree holds them. A
+  // symbolic link renders no heading where it stands: a forge shows it as the
+  // path it points to. So each is a regular file or directory, or F is not read.
+  const steps = file.split('/');
+  for (let depth = 1; depth <= steps.length; depth += 1) {
+    const last = depth === steps.length;
+    const stat = lstatSync(join(root, ...steps.slice(0, depth)));
+    if (last ? !stat.isFile() : !stat.isDirectory()) {
+      return cannotIn(`${steps.slice(0, depth).join('/')} is not a regular ${last ? 'file' : 'directory'}, but a symbolic link or another kind, which a forge does not render as Markdown at this path`);
+    }
+  }
+  const bytes = readFileSync(join(root, ...steps));
+  if (!isUtf8(bytes)) return cannotIn('it is not UTF-8');
+  const text = bytes.toString('utf8');
+  // Names the file cannot render or be named by: each made longer until
+  // neither the file's text nor its path, read as letters and digits only,
+  // holds it. A front matter id, or a directory a README is named by, is in one
+  // of the two.
+  const squeeze = (value) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const held = [squeeze(text), squeeze(file)];
+  const absent = (stem) => {
+    let made = stem;
+    for (let more = 1; held.some((each) => each.includes(squeeze(made))); more += 1) made = `${stem}-${letters(more)}`;
+    return made;
+  };
+  const control = absent(CONTROL_STEM);
+  const neutral = absent(NEUTRAL_STEM);
+  const documentName = `${absent(GENERATED_STEM)}.md`;
+
+  let failed = 0;
+  const report = (entry, why, hint = '') => {
+    failed += 1;
+    say(`x ${name}: ${file}:${entry.line}  ${entry.what} ${why}${hint}`);
+  };
+  const reading = readEntryFile(file, text);
+  for (const line of reading.findings) {
+    failed += 1;
+    say(`x ${name}: ${line}`);
+  }
+  // An anchor of other characters is no heading's rendered anchor, nor one a
+  // project declares, so it renders nowhere for its entry, and is not linked;
+  // nor is one on a line the checks' reader does not show.
+  const linked = [];
+  for (const entry of entries) {
+    if (!LINKABLE_ANCHOR.test(entry.slug)) {
+      report(entry, `is no anchor GitHub and Forgejo render in ${file}: a rendered heading's anchor holds letters, marks, digits, _ and - only`);
+    } else if (!reading.shown(entry.line)) {
+      report(entry, `stands in a code fence, an HTML comment or front matter of ${file}, as the checks read it, where no forge renders a heading, so ${file}#${entry.slug} reaches the top of the page`);
+    } else linked.push(entry);
+  }
+  if (linked.length === 0) return { failed, linked: 0 };
+  const links = linked.map((entry) => `- [link](<${file}#${entry.slug}>)`);
+
+  // Run A: F as it is.
+  const controlLine = FIRST_LINK + linked.length;
+  const first = agreementRun(cannotIn, graph, join(directory, 'a'), file, bytes, documentName, [...links, `- [control](<${file}#${control}>)`]);
+  if (first === undefined) return undefined;
+  if (!first.has(controlLine)) return cannotIn(`spec-graph bound the control link to ${file}#${control}, so its run checked no anchor`);
+  const bound = [];
+  linked.forEach((entry, index) => {
+    const broken = first.get(FIRST_LINK + index);
+    if (broken === undefined) bound.push(entry);
+    else report(entry, `is no anchor GitHub and Forgejo render in ${file}, as spec-graph's rendered mode reads it, so ${file}#${entry.slug} reaches the top of the page`, hintOf(broken));
+  });
+
+  // Run B: F with each slug renamed on its own lines, whole tokens only, and
+  // each line's end kept as it is. Each bound entry's token is linked too.
+  const parts = text.split(/(\r?\n)/);
+  const tokens = new Map();
+  for (const [index, entry] of linked.entries()) {
+    const token = `${neutral}-${letters(index + 1)}`;
+    tokens.set(entry, token);
+    // A linked slug holds letters, marks, digits, _ and - only, each of which
+    // stands for itself in an expression outside a class.
+    const whole = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_-])${entry.slug}(?![\\p{L}\\p{M}\\p{N}_-])`, 'gu');
+    for (const line of entry.lines) {
+      const at = 2 * (line - 1);
+      if (at >= parts.length || !parts[at].match(whole)) {
+        return cannotIn(`line ${line}, where ${entry.what} is read, does not hold ${entry.slug} as a whole word`);
+      }
+      parts[at] = parts[at].replace(whole, token);
+    }
+  }
+  const renamed = bound.map((entry) => `- [renamed](<${file}#${tokens.get(entry)}>)`);
+  // The lifted document: each heading a forge may render on a line the
+  // checks' reader shows in F, renamed as above, lifted out of every block in
+  // F's order, between a heading that opens it and one that closes it. Each
+  // bound entry's link to it must be broken, and each control must bind.
+  const rows = parts.filter((_, at) => at % 2 === 0);
+  const lifting = lift(rows, reading.lines.map((each) => each.shown));
+  const liftedName = `${absent(LIFTED_STEM)}.md`;
+  const start = absent(LIFT_START_STEM);
+  const end = absent(LIFT_END_STEM);
+  const liftedText = [`## ${start}`, ...lifting.headings, `## ${end}`, ''].join('\n\n');
+  const liftedLinks = bound.map((entry) => `- [lifted](<${liftedName}#${entry.slug}>)`);
+  const controls = [`- [lift-start](<${liftedName}#${start}>)`, `- [lift-end](<${liftedName}#${end}>)`];
+  const second = agreementRun(
+    cannotIn,
+    graph,
+    join(directory, 'b'),
+    file,
+    Buffer.from(parts.join(''), 'utf8'),
+    documentName,
+    [...links, ...renamed, ...liftedLinks, ...controls],
+    { name: liftedName, text: liftedText },
+  );
+  if (second === undefined) return undefined;
+  for (const [index, entry] of bound.entries()) {
+    if (second.has(FIRST_LINK + links.length + index)) {
+      return cannotIn(`spec-graph did not bind ${file}#${tokens.get(entry)}, the anchor of ${entry.what} renamed on line ${entry.line}, so its run read no anchor there`);
+    }
+  }
+  const controlAt = FIRST_LINK + links.length + renamed.length + liftedLinks.length;
+  if (second.has(controlAt) || second.has(controlAt + 1)) {
+    return cannotIn(`spec-graph did not bind both headings that open and close the document of headings lifted from ${file}, so its run did not read each lifted heading`);
+  }
+  for (const [index, entry] of bound.entries()) {
+    const marked = lifting.marks.find(({ anchor }) => {
+      const slug = entry.slug.toLowerCase();
+      return anchor === slug || anchor === `user-content-${slug}` || (/^fn(?:ref)?-/.test(anchor) && slug.startsWith(anchor));
+    });
+    if (!second.has(FIRST_LINK + linked.indexOf(entry))) {
+      report(
+        entry,
+        `is also rendered by another element of ${file}, as spec-graph's rendered mode reads it with this entry's anchor renamed, so ${file}#${entry.slug} may reach that element and not this entry: rename that element's heading, id or name, so only this entry renders ${entry.slug}`,
+      );
+    } else if (!second.has(FIRST_LINK + links.length + renamed.length + index)) {
+      report(
+        entry,
+        `is also the anchor of a heading a forge may render on a line of ${file} the checks' reader shows, as spec-graph's rendered mode numbers the headings lifted from those lines with this entry's anchor renamed, so ${file}#${entry.slug} may reach that heading and not this entry: rename that heading, so only this entry renders ${entry.slug}`,
+      );
+    } else if (marked !== undefined) {
+      report(
+        entry,
+        `is also written as an id, a name or a footnote's label on line ${marked.line} of ${file}, which a forge may render as an anchor, so ${file}#${entry.slug} may reach it and not this entry: rename it, so only this entry renders ${entry.slug}`,
+      );
+    }
+  }
+  return { failed, linked: linked.length };
+}
+
+// One agreement run: the generated document, and the copy of F at its own
+// path where a file is given, read by spec-graph in rendered mode, exactly
+// those paths. The broken references it reports on the generated document's
+// links, by line, or undefined where the run cannot be read: spec-graph
+// failed, wrote a report the runner does not read, met a duplicate document
+// id, did not read each file, bound the mode control, or reported anything
+// else on the generated document.
+function agreementRun(cannotIn, graph, directory, file, bytes, documentName, links, lifted) {
+  mkdirSync(directory, { recursive: true });
+  const read = [documentName];
+  if (lifted !== undefined) {
+    writeFileSync(join(directory, lifted.name), lifted.text);
+    read.unshift(lifted.name);
+  }
+  if (file !== undefined) {
+    const copy = join(directory, ...file.split('/'));
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, bytes);
+    read.unshift(file);
+  }
+  writeFileSync(join(directory, documentName), [GENERATED_TITLE, '', MODE_CONTROL, ...links, ''].join('\n'));
+  const args = ['check', '--no-config', '--root', directory, '--format', 'json', '--anchors', 'rendered'];
+  // F is read wherever the tree holds it, below a build directory's name too.
+  for (const output of BUILD_OUTPUT) args.push('--ignore', `!${output}`);
+  args.push(...read);
+  const result = run(graph.bin, args);
+  if (result === undefined) return undefined;
+  if (result.status !== 0 && result.status !== 1) {
+    sayEach(result.stderr, '- spec-graph wrote on stderr: ');
+    return cannotIn(`spec-graph exited ${result.status}`);
+  }
+  const report = readReport(result, graph.version);
+  if (report.refused !== undefined) return cannotIn(report.refused);
+  if (report.shape !== REPORT_SHAPES[0]) return cannotIn(`spec-graph wrote a ${report.shape.name} report`);
+  const duplicate = report.problems.find((problem) => problem.message.startsWith('duplicate document id'));
+  if (duplicate !== undefined) return cannotIn(`spec-graph found a ${fold(duplicate.message)}`);
+  for (const each of read) {
+    if (!report.files.includes(each)) return cannotIn(`spec-graph did not read ${each}`);
+  }
+  const broken = new Map();
+  for (const each of report.findings) {
+    if (each.file !== documentName) continue;
+    const index = each.line - FIRST_LINK;
+    const linkLine = Number.isInteger(index) && index >= 0 && index < links.length;
+    if (each.rule !== 'broken-reference' || broken.has(each.line) || !(each.line === MODE_LINE || linkLine)) {
+      return cannotIn(`spec-graph reported ${each.rule} at line ${each.line} of the generated document, which the check does not read`);
+    }
+    broken.set(each.line, each);
+  }
+  if (!broken.has(MODE_LINE)) {
+    return cannotIn(
+      'spec-graph bound the mode control, a link to the generated document\'s own title by #Anchor-Links, which differs from the anchor GitHub and Forgejo render in case only, so its run did not read anchors as they render them',
+    );
+  }
+  return broken;
+}
+
+// A file that holds anchors, as the checks' own reader reads it in rendered
+// mode: { findings, shown(line) }. An entry's line is a second-level heading
+// at the first column, or a declared heading or table row the reader shows.
+// CommonMark settles which lines are headings before it reads any inline
+// HTML, so a tag within a line, in a code span or not, cannot keep the next
+// line from being a heading; and a line at the first column that continues
+// no paragraph closes a block quote or a list item, with every fence or HTML
+// block it holds. So only a block at the top level can hide such a line: a
+// code fence, a comment block or front matter, which the reader models, so an
+// entry in one is not shown; or a block it does not model, whose first line
+// it refuses, as it refuses a line's own structure. Each of those refusals is
+// a finding here. A refusal of a tag within a line, or of a block behind > or
+// a list item's marker, is not, though slugs-resolve holds a declared file to
+// it. And a line at the top level that starts with $$ or \[ and does not close
+// it on the line is a finding: a forge's math extension may read it as the
+// start of a display-math block, which hides the lines up to its end as a
+// code fence does, and the reader models none. Gitea's default does so for
+// $$, and for \[ where it is turned on; Forgejo 15 does so only in a wiki,
+// so a repository's files on Forgejo are not affected today. One closed on
+// its line hides nothing. And a line on which an anchor a forge may render is
+// written with a character reference is a finding, as lift() finds it: the
+// forge decodes it, and the checks model none of HTML's references.
+//
+// The reader takes a line indented by spaces for the top level's, where a fence
+// or a tag that starts it may open a block. A fence opened on a list item's
+// marker line, as in `- ``` `, keeps its lines in the item, in CommonMark,
+// while each is blank or indented at least to the item's content, up to its
+// closer; the first line that is not closes the item and the fence. Those
+// lines are the item's, so the refusal of one as an indented opener is not a
+// finding here. Only such a fence is followed, and only up to its closer, so
+// any other indented opener stays a finding; and only behind a bullet or the
+// number 1, the markers that start a list item even right after a line of a
+// paragraph, where 2. continues the paragraph and a fence indented below it
+// opens at the top level.
+function readEntryFile(file, text) {
+  const MATH_BLOCK = /^[ \t]*(?:\$\$(?!.*\$\$)|\\\[(?!.*\\\]))/;
+  const LIST_FENCE = /^( {0,3}(?:[-*+]|1[.)]) {1,4})(`{3,}|~{3,})/;
+  const { lines, refused } = classify(text);
+  const refusedAt = new Map(refused.map((each) => [each.line, each]));
+  const inItem = new Set();
+  let open;
+  for (const { number, text: line } of lines) {
+    if (open !== undefined) {
+      const indent = /^ */.exec(line)[0].length;
+      if (line.trim() !== '' && indent < open.offset) open = undefined;
+      else {
+        inItem.add(number);
+        const closer = /^ *(`{3,}|~{3,})[ \t]*$/.exec(line);
+        if (closer !== null && closer[1][0] === open.character && closer[1].length >= open.length && indent <= open.offset + 3) open = undefined;
+        continue;
+      }
+    }
+    // The marker line's own refusal is of a fence behind a list item's marker.
+    const opens = LIST_FENCE.exec(line);
+    if (opens !== null && refusedAt.get(number)?.block === false) {
+      open = { offset: opens[1].length, character: opens[2][0], length: opens[2].length };
+    }
+  }
+  const why = new Map();
+  for (const each of refused) if (each.block && !(each.opener && inItem.has(each.line))) why.set(each.line, each.text);
+  for (const { number, text: line, shown } of lines) {
+    if (shown && !why.has(number) && !inItem.has(number) && MATH_BLOCK.test(line)) {
+      why.set(number, 'a line that starts with $$ or \\[ and does not close it, which a forge\'s math extension may read as the start of a display-math block, hiding every line up to its end as a code fence does, as Gitea does by default for $$; the checks read no such block, so a display-math block opens and closes on one line, or stands in a code fence');
+    }
+  }
+  // An anchor written with a character reference, which a forge decodes as it
+  // renders the anchor, and the checks do not.
+  for (const line of lift(lines.map((each) => each.text), lines.map((each) => each.shown)).references) {
+    if (!why.has(line)) {
+      why.set(line, 'a heading\'s text with & and # or a letter up to ;, or an id, a name or a footnote\'s label with & and # or a letter, which a forge decodes as a character reference as it renders the anchor, and the checks do not: character references in anchors are not supported in rendered mode; write the character itself');
+    }
+  }
+  const findings = [...why.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([line, text]) => `${file}:${line}  ${text}; with linkAnchors rendered, links-resolve reads each file that holds anchors so`);
+  return { findings, lines, shown: (line) => lines[line - 1]?.shown === true };
+}
+
+// 1 as a, 26 as z, 27 as aa: a word of letters only, as a slug's words may be.
+function letters(n) {
+  let word = '';
+  for (let left = n; left > 0; left = Math.floor((left - 1) / 26)) word = String.fromCharCode(97 + ((left - 1) % 26)) + word;
+  return word;
 }
 
 // --- The checks, and parts of checks, that look across files ------------------
@@ -902,7 +1444,7 @@ function runnerHeld(name) {
 }
 
 // The headings of a register or a topic document that are entries: each
-// second-level heading, with where it is.
+// second-level heading, with where it is: its file and line, and both as one.
 function entryHeadings(path) {
   if (!existsSync(join(root, ...path.split('/')))) return [];
   const entries = [];
@@ -910,7 +1452,7 @@ function entryHeadings(path) {
     .split(/\r?\n/)
     .forEach((line, index) => {
       const heading = /^## (\S+)\s*$/.exec(line);
-      if (heading !== null) entries.push({ slug: heading[1], where: `${path}:${index + 1}` });
+      if (heading !== null) entries.push({ slug: heading[1], file: path, line: index + 1, where: `${path}:${index + 1}` });
     });
   return entries;
 }
@@ -1196,20 +1738,22 @@ function sourceFiles(directory) {
 // document's name is no anchor's. A decision record's slug names one record.
 // And every [[slug]] outside Markdown names one of them, or a decision record
 // by its whole name.
-function slugsResolve(name) {
-  const before = findings;
-  const anchors = new Map();
-  const claim = (slug, where, what) => {
-    const first = anchors.get(slug);
-    if (first === undefined) anchors.set(slug, { where, what });
-    else finding(`${name}: ${where}  ${slug} already names ${first.what} at ${first.where}; a slug names one thing in the tree`);
-  };
-  for (const principle of PRINCIPLES) claim(principle, 'METHOD.md of dev-method', `the principle ${principle}`);
+// The one namespace of anchor slugs, read once, in order: each claim of a
+// slug, { claim: { slug, where, what, file, line } }, where a principle has no
+// file or line, and each problem a declared anchor source has, { problem }.
+// slugs-resolve claims and reports from it, and the agreement check of
+// links-resolve links to each claim with a file, so both read the same entries.
+function namespace() {
+  if (namespaceRead !== undefined) return namespaceRead;
+  const steps = [];
+  const claim = (entry, what) => steps.push({ claim: { slug: entry.slug, where: entry.where, what, file: entry.file, line: entry.line } });
+  const problem = (text) => steps.push({ problem: text });
+  for (const principle of PRINCIPLES) claim({ slug: principle, where: 'METHOD.md of dev-method' }, `the principle ${principle}`);
   for (const file of topicFiles()) {
-    for (const entry of entryHeadings(`docs/rules/${file}`)) claim(entry.slug, entry.where, `the rule ${entry.slug}`);
+    for (const entry of entryHeadings(`docs/rules/${file}`)) claim(entry, `the rule ${entry.slug}`);
   }
-  for (const entry of entryHeadings('docs/todo.md')) claim(entry.slug, entry.where, `the todo ${entry.slug}`);
-  for (const entry of entryHeadings('docs/quantities.md')) claim(entry.slug, entry.where, `the quantity ${entry.slug}`);
+  for (const entry of entryHeadings('docs/todo.md')) claim(entry, `the todo ${entry.slug}`);
+  for (const entry of entryHeadings('docs/quantities.md')) claim(entry, `the quantity ${entry.slug}`);
 
   // The anchors a project declares, from each file and form once. A declared
   // file is plain Markdown the checks can read, and every line it cannot is a
@@ -1217,31 +1761,48 @@ function slugsResolve(name) {
   // source reads, is an anchor or a finding. In each file, each anchor's id is
   // the only one of its kind on the rendered page.
   for (const { file, source } of anchorTwice) {
-    finding(`${name}: ${file}  its ${describeSource(source)} are declared twice in anchorSources; declare a file and a form once`);
+    problem(`${file}  its ${describeSource(source)} are declared twice in anchorSources; declare a file and a form once`);
   }
   const byFile = new Map();
   for (const read of anchorReads) {
     if (!byFile.has(read.file)) {
       const text = readFileSync(join(root, ...read.file.split('/')), 'utf8');
-      for (const refused of markdownRefusals(text)) finding(`${name}: ${read.file}:${refused.line}  ${refused.text}`);
+      for (const refused of markdownRefusals(text)) problem(`${read.file}:${refused.line}  ${refused.text}`);
       byFile.set(read.file, { text, anchors: new Map() });
     }
     const { text } = byFile.get(read.file);
     const { anchors: found, problems } = anchorsIn(text, read.source);
-    for (const problem of problems) finding(`${name}: ${read.file}:${problem.line}  ${problem.text}`);
+    for (const each of problems) problem(`${read.file}:${each.line}  ${each.text}`);
     if (found.length + problems.length === 0) {
-      finding(
-        `${name}: ${read.file}  the anchor source of ${describeSource(read.source)} reads nothing here: the file has no ${read.source.heading === undefined ? 'such table, the header compared exactly, case included' : 'heading of that level'}`,
+      problem(
+        `${read.file}  the anchor source of ${describeSource(read.source)} reads nothing here: the file has no ${read.source.heading === undefined ? 'such table, the header compared exactly, case included' : 'heading of that level'}`,
       );
     }
     for (const anchor of found) {
       read.count += 1;
-      claim(anchor.slug, `${read.file}:${anchor.line}`, `the anchor ${anchor.slug}`);
+      claim({ slug: anchor.slug, file: read.file, line: anchor.line, where: `${read.file}:${anchor.line}` }, `the anchor ${anchor.slug}`);
       byFile.get(read.file).anchors.set(anchor.slug, anchor);
     }
   }
   for (const [file, { text, anchors: declared }] of byFile) {
-    for (const problem of renderedIdProblems(text, declared)) finding(`${name}: ${file}:${problem.line}  ${problem.text}`);
+    for (const each of renderedIdProblems(text, declared)) problem(`${file}:${each.line}  ${each.text}`);
+  }
+  namespaceRead = { steps };
+  return namespaceRead;
+}
+
+function slugsResolve(name) {
+  const before = findings;
+  const anchors = new Map();
+  for (const step of namespace().steps) {
+    if (step.problem !== undefined) {
+      finding(`${name}: ${step.problem}`);
+      continue;
+    }
+    const { slug, where, what } = step.claim;
+    const first = anchors.get(slug);
+    if (first === undefined) anchors.set(slug, { where, what });
+    else finding(`${name}: ${where}  ${slug} already names ${first.what} at ${first.where}; a slug names one thing in the tree`);
   }
 
   for (const file of topicFiles()) {

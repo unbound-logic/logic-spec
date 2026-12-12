@@ -42,7 +42,7 @@ test("added or modified Markdown documents under docs/ or at the top level run t
 });
 
 test("a path that is no Markdown document under docs/ or at the top level runs every check", () => {
-  for (const file of ["spec/core.md", "test/oracle/AMBIGUITIES.md", ".dev-method/1.8.0/checks/todo-triggers.md", ".github/CODEOWNERS", "docs/todo.MD", "README.MD", "docs/todo.md.bak", "docs/image.png", "src/kernel.ts", "LICENSE", "package.json", "docs", ".md"]) {
+  for (const file of ["spec/core.md", "test/oracle/AMBIGUITIES.md", ".dev-method/1.9.0/checks/todo-triggers.md", ".github/CODEOWNERS", "docs/todo.MD", "README.MD", "docs/todo.md.bak", "docs/image.png", "src/kernel.ts", "LICENSE", "package.json", "docs", ".md"]) {
     assert.equal(isDocument(file), false, file);
     assert.equal(decideRaw(modified(file)).docsOnly, false, file);
   }

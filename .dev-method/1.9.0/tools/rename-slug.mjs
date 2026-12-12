@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Renames a slug, and every citation of it, in one step. From a project's root:
 //
-//   node .dev-method/1.8.0/tools/rename-slug.mjs <document> <old-slug> <new-slug>
+//   node .dev-method/1.9.0/tools/rename-slug.mjs <document> <old-slug> <new-slug>
 //
 // <document> is the Markdown file that defines the slug: a register of the
 // method, a topic document in docs/rules/, docs/todo.md or docs/quantities.md,

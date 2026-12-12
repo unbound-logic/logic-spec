@@ -95,23 +95,23 @@ jobs:
       prelint: "node scripts/prelint.ts",
       postlint: "node scripts/postlint.ts",
       orphan: "node scripts/orphan.ts",
-      "dev-method": "node .dev-method/1.8.0/checks/run.mjs",
+      "dev-method": "node .dev-method/1.9.0/checks/run.mjs",
     },
   }),
   "dev-method.json": JSON.stringify({
-    version: "1.8.0",
+    version: "1.9.0",
     modules: ["decisions"],
     exceptions: [
       { rule: "one-source-of-truth", until: "a-todo", why: "a reason" },
       { rule: "every-obligation-checked", part: "a part", until: "a-todo", why: "a reason" },
     ],
   }),
-  ".dev-method/1.8.0/checks/run.mjs": "",
-  ".dev-method/1.8.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions"),
-  ".dev-method/1.8.0/checks/todo-triggers.md": front("principle: close-what-you-open\nmodule: core"),
-  ".dev-method/1.8.0/checks/quantities.md": front("principle: names-not-numbers\nmodule: quantities"),
-  ".dev-method/1.8.0/checks/reconciliation.md": front("module: core\nwhen: docs/reconciliation.md"),
-  ".dev-method/1.8.0/checks/links-resolve.md": front("principle: one-source-of-truth\nmodule: core"),
+  ".dev-method/1.9.0/checks/run.mjs": "",
+  ".dev-method/1.9.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions"),
+  ".dev-method/1.9.0/checks/todo-triggers.md": front("principle: close-what-you-open\nmodule: core"),
+  ".dev-method/1.9.0/checks/quantities.md": front("principle: names-not-numbers\nmodule: quantities"),
+  ".dev-method/1.9.0/checks/reconciliation.md": front("module: core\nwhen: docs/reconciliation.md"),
+  ".dev-method/1.9.0/checks/links-resolve.md": front("principle: one-source-of-truth\nmodule: core"),
   "docs/todo.md": "# Todo\n\n## wire-the-alarm\n\n**Wire the alarm.**\n\n**Next:** 2027-01-04\n\nWork.\n",
   "test/a.test.ts": "",
   "test/.hidden.ts": "",
@@ -202,12 +202,12 @@ test("method: a check that dev-method's runner would not run is a finding", () =
   assert.deepEqual(checkValue("dev-method `reconciliation`", { ...BASE, "docs/reconciliation.md": "" }), []);
   assertOneFinding(checkValue("dev-method `links-resolve`"), "docs/rules/topic-one.md:10", /switched off/);
   assertOneFinding(checkValue("dev-method `no-such-check`"), "docs/rules/topic-one.md:10", /has no check no-such-check/);
-  const upgraded = { ...BASE, "dev-method.json": BASE["dev-method.json"]?.replace("1.8.0", "1.9.0") ?? "" };
-  assertOneFinding(checkValue("dev-method `rule-checks`", upgraded), "docs/rules/topic-one.md:10", /mirrors the runner of 1.8.0 only/);
+  const upgraded = { ...BASE, "dev-method.json": BASE["dev-method.json"]?.replace("1.9.0", "1.10.0") ?? "" };
+  assertOneFinding(checkValue("dev-method `rule-checks`", upgraded), "docs/rules/topic-one.md:10", /mirrors the runner of 1.9.0 only/);
   const unrun = { ...BASE, "package.json": BASE["package.json"]?.replace(" && npm run dev-method", "") ?? "" };
-  assertOneFinding(checkValue("dev-method `rule-checks`", unrun), "docs/rules/topic-one.md:10", /CI does not run .dev-method\/1.8.0\/checks\/run.mjs/);
+  assertOneFinding(checkValue("dev-method `rule-checks`", unrun), "docs/rules/topic-one.md:10", /CI does not run .dev-method\/1.9.0\/checks\/run.mjs/);
   // The runner reads the frontmatter byte for byte: with CRLF line ends it reads no fields.
-  const crlf = { ...BASE, ".dev-method/1.8.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions").replace(/\n/g, "\r\n") };
+  const crlf = { ...BASE, ".dev-method/1.9.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions").replace(/\n/g, "\r\n") };
   assertOneFinding(checkValue("dev-method `rule-checks`", crlf), "docs/rules/topic-one.md:10", /has no check rule-checks/);
 });
 
@@ -610,7 +610,7 @@ test("this repository's workflows are read, and CI runs what they name", () => {
   assert.deepEqual([...reach.workflows.keys()].sort(), ["formal.yml", "mutation-gate.yml", "mutation.yml", "scheduled.yml", "verify.yml"]);
   for (const script of ["verify", "verify:docs", "test", "dev-method", "release-blockers"]) assert.ok(reach.scripts.has(script), script);
   assert.ok(!reach.scripts.has("mutation"), "npm run mutation is run by no workflow");
-  for (const file of ["test/check-lines.test.ts", "scripts/docs-only.ts", "scripts/mutation/confirm.mjs", ".dev-method/1.8.0/checks/run.mjs", "test/formal/lean-wfs.ts"]) {
+  for (const file of ["test/check-lines.test.ts", "scripts/docs-only.ts", "scripts/mutation/confirm.mjs", ".dev-method/1.9.0/checks/run.mjs", "test/formal/lean-wfs.ts"]) {
     assert.ok(reach.files.has(file), file);
   }
   // The report step carries report.mjs's status in a variable (`|| status=$?`), which this check does not follow.
