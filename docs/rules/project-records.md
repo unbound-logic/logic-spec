@@ -20,6 +20,15 @@ Each rule of a topic document in `docs/rules/` names on its Check line the check
 
 A decision written from 2026-12-15 on, whenever it was taken, is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows that recorded a decision before 2026-12-15 stay as the record of their decisions: a later change to one is a dated record, which the row's status cell links.
 
+## ledger-statuses
+
+**Each row of the design review ledger carries one of its five statuses, with what that status requires.**
+
+**Status:** active
+**Check:** `npm run spec-graph`; unchecked: that a `superseded` row's citation names its successor, and that a row links the record of its decision when it has one
+
+A row of the [design review ledger](../design-review.md) carries one of the statuses its "Status & Entry Rules" define, `open`, `proposed`, `decided`, `done` or `superseded`, with what that list requires of it. `.spec-graph.json` declares them: a `proposed` or `decided` row needs a resolution, a `done` row a specification citation and a commit, and a `superseded` row a citation.
+
 ## decisions-state-alternatives
 
 **A decision record states what it permits, what it excludes and what it rejected.**
