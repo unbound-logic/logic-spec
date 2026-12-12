@@ -4,7 +4,7 @@
 // bounds in a Stryker run that places only them (scripts/mutation/lib.mjs, "confirmation"). This
 // script writes that run's share for the shard ignorer and its --mutate ranges; the report
 // recomputes the selection from the plan and the shard's report, and reads only the rerun's
-// outcomes. Rules: `mutation-triage-and-sharding` in docs/design-review.md.
+// outcomes. Rules: [[mutation-stop-verdicts]].
 //
 //   node scripts/mutation/confirm.mjs --plan DIR --shard K --report FILE --verdicts FILE --out DIR
 //

@@ -46,7 +46,7 @@
  * or ambiguous (reading-overlap-from-meet-status and reading-ambiguous-meet-error), Dom of every declared boundary (reading-domain-from-boundary-system and reading-top-domain-and-closures), the native relations of the
  * relations the items name (reading-congruence-relational-atoms), and the witnessed covers. The covers are the oracle's ⊆-minimal
  * witnessed covers (PiModel.witnessedCovers): judging covers, and the meets that judgment and base
- * changes need, stay behind the interface (formal-lean-sealing). Where the oracle stops at an
+ * changes need, stay behind the interface ([[lean-binder-encoding]]). Where the oracle stops at an
  * ambiguous meet before it reports its covers, the kernel's witnessed covers stand in; on every
  * other state the script checks that the two agree. Each cover goes with item 5's judgment that it is
  * witnessed, as the kernel gives it (`isWitnessedCover`); `evalPi` refuses a cover not judged witnessed

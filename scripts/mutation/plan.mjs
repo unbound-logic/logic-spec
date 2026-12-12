@@ -7,7 +7,7 @@
 // equivalence comment that does not read as one, names no mutant, or whose "…" names mutants with
 // different originals, on a mutant whose text such a comment cannot be judged against, and on a
 // mutant that two such comments name (scripts/mutation/lib.mjs). Rules:
-// `mutation-triage-and-sharding` in docs/design-review.md.
+// [[mutation-sharding]] and [[precise-equivalence-comments]].
 //
 //   node scripts/mutation/plan.mjs --scope full|diff|list [--base REF] [--mutate PATTERNS]
 //        --seconds N --concurrency N --out DIR [--shards N] [--bound-scale S]

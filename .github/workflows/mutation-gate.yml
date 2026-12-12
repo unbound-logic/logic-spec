@@ -1,7 +1,6 @@
 name: mutation gate
 
-# The diff gate of a pull request (governance-pr-flow and mutation-triage-and-sharding in
-# docs/design-review.md): the mutants that span a line of src/ the pull request changes, run as a
+# The diff gate of a pull request ([[required-checks]] and [[mutation-diff-gate]]): the mutants that span a line of src/ the pull request changes, run as a
 # dispatch of mutation.yml runs a diff, on the merge commit GitHub makes of the pull request and
 # its base. The plan diffs from the merge base of the base branch and that commit, which is the
 # commit of the base the merge was made on, even when the branch has moved on since.
@@ -16,7 +15,7 @@ name: mutation gate
 # the Stryker configuration and Stryker has started in a dry run, which every run makes, so that a
 # dependency update that leaves Stryker unable to start fails its own pull request. A pull request
 # that changes only Markdown documents, files under docs/ or at the top level that it adds or
-# modifies, passes without a mutation run (governance-verify-once in docs/design-review.md): it
+# modifies, passes without a mutation run ([[documentation-checks-split]]): it
 # holds no mutant, since no mutant spans a document, and the steps of the mutation run that read a
 # document, the tests, also run in `npm run verify:docs`. scripts/docs-only.ts decides, default-deny,
 # and a decision that fails or is missing runs the mutation run. The workflow runs on every pull

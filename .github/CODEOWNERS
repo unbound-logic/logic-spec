@@ -1,4 +1,4 @@
-# The code owners of `logic-spec` (governance-pr-flow in docs/design-review.md). Once the ruleset
+# The code owners of `logic-spec` ([[code-owner-approval]]). Once the ruleset
 # of `main` requires review from code owners, a pull request that changes a file below needs the
 # owner's approval; one that changes none of them merges once its required checks pass. Every line
 # names the same owner, so the order of the lines, where the last match wins, changes nothing.
@@ -27,7 +27,7 @@
 /scripts/check-lines.ts @Dancraft3746
 /test/check-lines.test.ts @Dancraft3746
 
-# The Lean proofs of the metatheory (formal-lean-sealing in docs/design-review.md). Their axiom
+# The Lean proofs of the metatheory ([[lean-in-formal-package]]). Their axiom
 # check, toolchain pin, package settings and test script decide what the formal check accepts, as
 # the mutation pipeline does for its gate; and their definitions and theorem statements fix what a
 # proof proves, which Lean's kernel checks against nothing in spec/. A Lean file holds statements
@@ -57,7 +57,7 @@
 /CLAUDE.md @Dancraft3746
 /SECURITY.md @Dancraft3746
 
-# The citation metadata (governance-zenodo-archiving in docs/design-review.md): each GitHub Release
+# The citation metadata ([[citation-metadata-allowlist]]): each GitHub Release
 # publishes it to Zenodo, whose archive of a release is permanent and public.
 /CITATION.cff @Dancraft3746
 

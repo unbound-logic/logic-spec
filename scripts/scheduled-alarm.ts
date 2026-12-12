@@ -1,5 +1,5 @@
 // The decision of the alarm of the scheduled checks (.github/workflows/scheduled.yml;
-// mutation-triage-and-sharding in docs/design-review.md).
+// [[weekly-mutation-run]]).
 //
 //   node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false
 //                                   --summary <path> --runs <dir> --run-url <url> --out <path>
@@ -488,7 +488,7 @@ export function alarmText(decision: Decision, runUrl: string): string {
   }
   lines.push(
     "",
-    "Each unexplained survivor and each Timeout is killed by a test or, where no test can tell it from the original, ignored by a comment that gives its reason (mutation-triage-and-sharding in docs/design-review.md). An unconfirmed kill is read with its reason: one past a shard's limit or without a rerun points at the run, which runs again once that is mended; one whose rerun did not stop on an assertion or on time gets a test that catches it by an assertion. A todo whose trigger has come is done, moved to a new date with the reason, or dropped (docs/todo.md).",
+    "Each unexplained survivor and each Timeout is killed by a test or, where no test can tell it from the original, ignored by a comment that gives its reason ([[mutation-triage]]). An unconfirmed kill is read with its reason: one past a shard's limit or without a rerun points at the run, which runs again once that is mended; one whose rerun did not stop on an assertion or on time gets a test that catches it by an assertion. A todo whose trigger has come is done, moved to a new date with the reason, or dropped (docs/todo.md).",
   );
   return capped(lines);
 }

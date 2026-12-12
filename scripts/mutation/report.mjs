@@ -29,7 +29,7 @@
 // an unexplained survivor or a Timeout, and lists them beside the mutants of the scope that a
 // comment ignores, with each comment's reason. Every run lists the kills that time alone confirmed,
 // and those an exhausted heap stopped.
-// Rules: `mutation-triage-and-sharding` and `governance-pr-flow` in docs/design-review.md.
+// Rules: [[mutation-sharding]] and [[mutation-diff-gate]].
 //
 //   node scripts/mutation/report.mjs --plan DIR --reports DIR --out DIR
 //        [--plan-result R] [--shards-result R] [--stryker-result R] [--gate]
@@ -579,7 +579,7 @@ const all = tally([...outcomes, ...ignored]);
 const unexplained = all.Survived + all.NoCoverage;
 lines.push(
   `**Unexplained survivors: ${unexplained}. Timeouts: ${all.Timeout}. Unconfirmed kills: ${all.Unconfirmed}.** ${
-    args.gate ? "This run is a gate: it fails unless all three are 0." : "Before a v* tag, a diff run since the previous tag and a full run on the commit to be tagged must each report all three at 0 (mutation-triage-and-sharding in docs/design-review.md)."
+    args.gate ? "This run is a gate: it fails unless all three are 0." : "Before a v* tag, a diff run since the previous tag and a full run on the commit to be tagged must each report all three at 0 ([[mutation-clean-before-tag]])."
   }`,
   "",
   "An unconfirmed kill fails the run, whether or not a precise equivalence comment names it: its first pass stopped without a failure that counts as evidence, and its rerun neither showed one, nor exhausted its heap, nor stopped on time a second time, or did not run, so the run cannot say whether a test catches it.",

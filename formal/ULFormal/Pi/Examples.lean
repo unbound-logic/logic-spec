@@ -14,7 +14,7 @@ relations, roles and handles have numbers of their own in each instance.
 * `inherited`: opposite records on `⊤_B` and on a sub-boundary collide on the sub-boundary by
   downward heredity, and the collision obstructs the record of `⊤_B` (item 8, Meet Collision).
 * `closedAll`: `∀` generic over a closed domain grounds the universal from its instances.
-* `alphaVariants`: `+∀(x : D) P(x)` and `-∀(y : D) P(y)` are one item (`formal-lean-sealing`), so
+* `alphaVariants`: `+∀(x : D) P(x)` and `-∀(y : D) P(y)` are one item ([[lean-binder-encoding]]), so
   they collide.
 * `ambiguousCut` and `ambiguousUnused`: a Scoped Cut over a pair with an ambiguous meet is an error
   when its `Live` premises hold in `Γ(∅)` (reading-ambiguous-meet-error and reading-cut-needs-ambiguous-meet) and not otherwise.

@@ -55,5 +55,5 @@ import ULFormal.ND.ExamplesChained
 /-!
 # `ULFormal`: Lean 4 proofs of the metatheory of UL-Core
 
-See `formal/README.md` and `formal-lean-sealing` in `docs/design-review.md`.
+See `formal/README.md` and [[lean-in-formal-package]].
 -/

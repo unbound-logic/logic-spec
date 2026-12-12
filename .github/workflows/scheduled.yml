@@ -1,7 +1,6 @@
 name: scheduled
 
-# The checks that run on a clock, never on a pull request (mutation-triage-and-sharding in
-# docs/design-review.md, and the todos of dev-method, which dev-method.json pins):
+# The checks that run on a clock, never on a pull request ([[weekly-mutation-run]], and the todos of dev-method, which dev-method.json pins):
 # - daily, dev-method's checks with its clock (`--scheduled`), which fails on a todo of
 #   docs/todo.md whose trigger date has come;
 # - weekly, also the full mutation run of src/, whose summary.json must hold no unexplained survivor

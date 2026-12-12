@@ -1,14 +1,13 @@
 name: mutation
 
 # Kernel mutation testing with Stryker, started by hand, or by another workflow. The score is a
-# reported metric, not a gate (audit-evidence-label-integrity and mutation-triage-and-sharding in
-# docs/design-review.md): survivors and timeouts never fail a run started here. A run fails when its
+# reported metric, not a gate ([[mutation-score-not-gated]]): survivors and timeouts never fail a run started here. A run fails when its
 # plan fails, when a shard fails, or when the shards' reports do not hold the plan's mutants, each
 # once.
 #
 # The diff gate of a pull request (.github/workflows/mutation-gate.yml) calls this workflow with
 # the diff scope and `gate`, and only then does an unexplained survivor or a Timeout in the scope
-# fail the report job (governance-pr-flow in docs/design-review.md). A dispatch cannot ask for it.
+# fail the report job ([[mutation-diff-gate]]). A dispatch cannot ask for it.
 # The scheduled checks (.github/workflows/scheduled.yml) call it weekly with the full scope, and
 # their alarm reads the report's summary.json.
 #
@@ -31,7 +30,7 @@ name: mutation
 # that rest on elapsed time alone, right after its own Stryker run, in a run that places only them
 # with bounds four times wider, and the report takes their outcomes from that rerun: a second stop
 # on time counts as caught, a mutant that survives the rerun is a survivor, and one left unconfirmed
-# is a problem of the run (mutation-triage-and-sharding in docs/design-review.md). A dispatch's
+# is a problem of the run ([[mutation-stop-verdicts]]). A dispatch's
 # bound_scale, a test input, scales the bounds of the first pass's mutant runs, and those of its dry
 # run, which records each file's time, only above 4; while no shard has more kills to rerun than its
 # limit, the final outcomes do not depend on it, only how many kills are rerun; past the limit, the

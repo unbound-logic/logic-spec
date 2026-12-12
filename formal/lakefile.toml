@@ -1,4 +1,4 @@
-# Lean 4 proofs of the metatheory of UL-Core (formal-lean-sealing in docs/design-review.md).
+# Lean 4 proofs of the metatheory of UL-Core ([[lean-in-formal-package]]).
 # Lean core only: no Mathlib and no other dependency. The toolchain is pinned in lean-toolchain.
 name = "ul-formal"
 version = "0.1.0"

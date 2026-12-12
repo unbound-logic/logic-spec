@@ -1,5 +1,5 @@
 // Tests of scripts/docs-only.ts, which decides whether a pull request changes only Markdown
-// documents (governance-verify-once in docs/design-review.md): only an added or modified regular
+// documents ([[docs-only-pull-requests]]): only an added or modified regular
 // Markdown file under docs/ or at the top level, on a pull request's two-parent merge commit, lets
 // the required checks run the documentation checks alone, and anything else runs them in full.
 
