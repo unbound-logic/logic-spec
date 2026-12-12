@@ -54,7 +54,7 @@ The workflow prints `#print axioms` for each core theorem and fails when a decla
 **Each theorem with a premise comes with a concrete program that meets it.**
 
 **Status:** active
-**Check:** `npm run spec-guard:prove`; unchecked: that each example meets its premise non-trivially
+**Check:** `npm run spec-guard:prove`; unchecked: that each new theorem with a premise has its example line, and that each example meets its premise non-trivially
 
 Each theorem with a premise comes with a concrete program that satisfies the premise non-trivially, so that no premise is vacuous;
 

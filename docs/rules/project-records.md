@@ -74,7 +74,7 @@ A new record takes a slug key, never a serial number: only the claim identifiers
 **The ledger's rows of the rules' history are not amended.**
 
 **Status:** active
-**Check:** `test/rule-homes.test.ts`
+**Check:** `test/rule-homes.test.ts`; unchecked: an undated sentence in plain text added to a history row
 
 The eleven rows of the [design review ledger](../design-review.md) whose rules moved to `docs/rules/` on 2026-12-15 record the decisions of their day and are not amended. Each row's status cell ends with `rules in force since 2026-12-15:` and the rules the row became, or `none`, and `test/rule-homes.test.ts` holds, for each row, the dates it carries and its count of bold spans, so that a new dated or bold lead fails. A change edits the rule and writes a dated record, as [`decision-home`](#decision-home) routes it.
 

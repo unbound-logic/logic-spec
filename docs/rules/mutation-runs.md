@@ -17,7 +17,7 @@ This repository lists dev-method's `mutation-testing` module. These rules hold e
 **The mutation score is reported, not gated.**
 
 **Status:** active
-**Check:** `scripts/mutation/report.test.mjs`
+**Check:** `scripts/mutation/report.test.mjs`; unchecked: Stryker's own `thresholds.break` in `stryker.config.json`, which no test reads
 
 This extends [`audit-evidence-label-integrity`](../design-review.md#audit-evidence-label-integrity): the mutation score stays a reported metric, not a gate: a run fails on an unexplained survivor only where [`mutation-diff-gate`](#mutation-diff-gate), [`mutation-clean-before-tag`](release-process.md#mutation-clean-before-tag) and [`weekly-mutation-run`](#weekly-mutation-run) say so, and never on a score below a threshold.
 
@@ -104,7 +104,7 @@ It does not exclude a pull request that weakens the tests of code it does not ch
 **Stryker starts on every run, in a dry run.**
 
 **Status:** active
-**Check:** job `plan` of `.github/workflows/mutation.yml`
+**Check:** job `plan` of `.github/workflows/mutation.yml`; unchecked: the TypeScript hold of `package.json` and Dependabot's ignore of TypeScript 7 in `.github/dependabot.yml`
 
 The plan job starts Stryker once with `--dryRunOnly` after the tests pass without it, whatever the scope holds: the dry run instruments `src/`, builds Stryker's sandbox and runs the tests in it once, and runs no mutant. When it fails, the run fails, and both the step and the report job say that Stryker itself cannot start, so a change that leaves Stryker unable to start, such as a dependency update, fails the gate of its own pull request, one that changes no line of `src/` included. It costs one more run of the tests, in Stryker's sandbox.
 
