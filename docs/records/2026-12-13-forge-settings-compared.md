@@ -1,0 +1,64 @@
+# Compare the forge settings with GitHub, read with the scheduled run's own token
+
+**Decided:** 2026-12-13 by Norman, in his answers to the design of the todo `compare-forge-settings`, which the manager session relayed
+
+## Context
+
+Q7 (b) of [the move of the rules into topic documents](2026-12-08-rules-in-topic-documents.md) lets a rule's Check line name a setting of the forge from the vocabulary `FORGE` of `scripts/check-lines.ts`, and opened the todo `compare-forge-settings`. Under it, the daily scheduled run compares each setting the GitHub App can read with what GitHub shows, and fails on one that is missing or differs. A setting, or a part of one, that the App cannot read is confirmed by Norman, or its rule says `unchecked:` for it. Until this decision, nothing compared them: a check only held that each name was in the vocabulary.
+
+The design of the comparison found that which identity reads decides what the run can see.
+
+- **The job's own `GITHUB_TOKEN`, read-only, reads most of the settings.** It reads the rules that apply to `main` (`GET repos/unbound-logic/logic-spec/rules/branches/main`) and the two rulesets of tags (`GET …/rulesets/28298545` and `…/rulesets/28298503`), since anyone with read access to the repository can view its active rulesets. Run 49019252969 of `.github/workflows/scheduled.yml`, on the branch of this change, read all three with that token.
+- **It cannot read two parts that the App reads:**
+  - the repository's merge methods, since GitHub shows them only to a token that may also write contents;
+  - the App's bypass of the ruleset `release-tags-create`, since a ruleset shows each caller only its own bypass, and its list of bypass actors only to a caller that may write it.
+- **Neither identity can read the App's permissions or the Actions policy.**
+
+## Options
+
+- **(A) The `alarm` job's own `GITHUB_TOKEN`.** No new permission or secret. The two parts leave `FORGE` and become `unchecked:` in the rule that claims them.
+- **(B) The App's private key as an Actions secret**, in an environment limited to `main`, so that the run reads as the App.
+- **(C) A second GitHub App that only reads**, with its key in an environment secret.
+
+## Decision
+
+On 2026-12-13 Norman chose (A): 「GITHUB_TOKEN」.
+
+He approved the wording that `check-lines-name-checks` gains: 「照改」 ("change it as written"). The rule now says that the daily scheduled run compares each forge setting with what GitHub shows.
+
+The same day, Norman read the bypass list of `release-tags-create` in GitHub's settings. It held two actors: Repository admin, left over from the agent token used before the App, and `unbound-logic-agent`. He removed Repository admin, so the App is now the only actor: 「刪掉了，只留 App」 ("removed it, only the App is left"). Read through the App afterwards, the ruleset still shows `current_user_can_bypass` as `always`, with its conditions and its `creation` rule unchanged.
+
+The manager session, which runs the work, settled two more points:
+- `main-requires-checks` also compares that GitHub Actions (integration 15368) reports each required check, since the rule [`forge-settings`](../rules/merge-flow.md#forge-settings) claims "the required checks from GitHub Actions";
+- the decision is written as this record.
+
+## Consequences
+
+- **What each run reads.** Every run of `.github/workflows/scheduled.yml` reads the answer of each call of `FORGE_CALLS` with the job's own token. `scripts/scheduled-alarm.ts` compares each setting of `FORGE` with its answer.
+- **How it fails.** A setting that is missing or differs, or an answer that cannot be read, is a reason of the existing alarm. It turns the run red, and on `main` it opens or comments on the issue "Scheduled checks need attention".
+- **What `FORGE` holds.** Only settings the run compares in full, each with its call and its comparison. A forge holder counts only while CI runs the job that compares it.
+- **What narrows.**
+  - `merge-method-rebase` now holds only that `main`'s ruleset allows rebase alone.
+  - `release-tags-restricted` no longer says that the App has a bypass.
+  - The rule `forge-settings` names both parts as unchecked. For the bypass list of `release-tags-create`, it cites Norman's confirmation of 2026-12-13 that the list holds only `unbound-logic-agent`. That confirmation is not compared, so a later change to the list raises no alarm.
+
+**What this permits, excludes and rejects.**
+- It permits a forge holder that is a check CI runs, as [`check-lines-name-checks`](../rules/project-records.md#check-lines-name-checks) asks of every holder.
+- It excludes:
+  - a forge holder for a setting the run cannot read;
+  - a secret that the comparison needs;
+  - a token with write permission in the scheduled run.
+- It rejects (B). The run would read the two parts only through a token that may write contents, minted in a scheduled job, which [`actions-hardened`](../rules/ci-checks.md#actions-hardened) avoids. It would also put into Actions a key that writes contents and pull requests. It would gain little:
+  - the App's bypass is exercised at each release, where the App pushes the tag, and a lost bypass fails that push;
+  - `main`'s ruleset already allows rebase alone, so the repository's merge methods matter only for pull requests to another branch.
+- It rejects (C). A reading App reads neither part, since the merge methods need a token that may write contents and a bypass shows only the caller's own. What it might read, the Actions policy, belongs to the todo `check-workflow-hardening`.
+
+**Reopen if:**
+- a setting that `FORGE` holds changes on GitHub and the next scheduled run raises no alarm;
+- the job's token can no longer read the rules of `main` or the rulesets of tags, so the alarm stays up with every setting unread;
+- or a rule comes to claim a part the token cannot read, such as the repository's merge methods for a branch other than `main`.
+
+## Rules changed
+
+- [`check-lines-name-checks`](../rules/project-records.md#check-lines-name-checks): it says that the daily scheduled run compares each forge setting with what GitHub shows, and its Check line names the job `alarm` of `.github/workflows/scheduled.yml`.
+- [`forge-settings`](../rules/merge-flow.md#forge-settings): its Check line says that the scheduled run cannot read the repository's merge methods or the App's place in the bypass list of `release-tags-create`, and that Norman confirmed on 2026-12-13 that this list holds only `unbound-logic-agent`.
