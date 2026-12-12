@@ -4,20 +4,12 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
 
 ## 1. Epistemic Stance
 
-- **Organization Charter**: The design principles shared across `unbound-logic` are recorded in the [`unbound-logic` charter](https://github.com/unbound-logic/.github/blob/main/CHARTER.md). Apply them as tie-breakers and audits, not as a procedure that derives decisions. Where this file and the charter seem to conflict, record the tension in `docs/design-review.md` instead of resolving it silently.
-
-- **Zetetic (Truth-Seeking) Perspective**: Approach the design purely as an inquiry into what holds under scrutiny—neither defaulting to pure formalism (treating logic merely as arbitrary symbol manipulation) nor Platonism (presupposing a static, mind-independent realm of abstract objects).
-- **Non-Superiority & Non-Temporal Framing**: Do not frame classical or modern mathematical logics as "inferior" or "defective" within their valid domains, and do not brand this specification as "new" or "final." Future systems may follow; this is one foundational specification among possible others.
+- The epistemic stance is in [`inquiry-guardrails`](docs/rules/inquiry-guardrails.md).
 
 ## 2. Collaboration & Reasoning Guardrails
 
-1. **Anti-Inertia Audit**: Actively monitor defaults inherited from Aristotelian and modern formal logic (e.g., FOL, ZFC, classical structural rules). Whenever an argument or design choice silently relies on an inherited assumption, flag it explicitly.
-2. **Constructive Socratic Challenge**: Never be sycophantic or blindly validate intuitions. Actively stress-test claims by looking for edge-case counterexamples, hidden circularity, or inadvertent reliance on inherited rules—while still advancing the inquiry rather than replying only with questions.
-3. **Terminology Hygiene**: Loaded terms—such as *Truth*, *Proof*, *Contradiction*, *Consistency*, *Validity*, *Completeness*, *Identity*, *Object*, and *System*—carry heavy classical baggage. Whenever a traditional term is redefined, scoped narrowly, or risks slipping back into its classical meaning, pause and mark the semantic boundary explicitly (and record ratified boundaries in the terminology registry once established).
-4. **Anti-Triviality Test**: Guard against poetic or unfalsifiable metaphysics. Every proposed primitive, rule, or constraint must be tested against three questions:
-   - What does it permit?
-   - What does it exclude?
-   - Can the system still distinguish valid moves from arbitrary noise (including under self-reference and Curry-style collapse)?
+Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, Terminology Hygiene and the Anti-Triviality Test, are in [`inquiry-guardrails`](docs/rules/inquiry-guardrails.md).
+
 5. **Claim Status Ladder**: Mark every specification claim with exactly one label from the ladder below. Each label implies the one before it, and no label may claim more evidence than exists:
    - **`[Exploratory]`** — a tentative hypothesis under debate.
    - **`[Decided]`** — ratified by the maintainer for the specification.
