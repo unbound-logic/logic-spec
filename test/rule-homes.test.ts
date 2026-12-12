@@ -37,11 +37,11 @@ const LINK = `\\[\`${SLUG}\`\\]\\(rules/${SLUG}\\.md#${SLUG}\\)`;
 /** The pointer at the end of a row's status cell, which closes the row. */
 const POINTER = new RegExp(`; rules in force since (\\d{4}-\\d{2}-\\d{2}): (?:none|${LINK}(?:, ${LINK})*) \\|$`);
 
-/** A ledger row: its key, and the row's text. */
+/** A ledger row: its key, after the explicit anchor its key cell opens with, and the row's text. */
 function rowsOf(ledger: string): Map<string, string> {
   const rows = new Map<string, string>();
   for (const line of ledger.split("\n")) {
-    const m = /^\| `([a-z0-9-]+)` \| /.exec(line);
+    const m = /^\| (?:<a id="[a-z0-9-]+"><\/a>)?`([a-z0-9-]+)` \| /.exec(line);
     if (m?.[1] !== undefined) rows.set(m[1], line);
   }
   return rows;
@@ -81,6 +81,7 @@ test("the guard of the rows of history fails on a new amendment, a new lead, a l
   const row = (rest: string, ptr = "; rules in force since 2026-12-15: [`a-b`](rules/t-u.md#a-b)"): string => `| \`k-r\` | **P.** x | y (2026-11-29) | \`done\`${ptr} |`.replace("y (2026-11-29)", rest);
   const want = { "k-r": { date: "2026-12-15", dates: ["2026-11-29"], bold: 1 } };
   assert.deepEqual(historyFindings(row("y (2026-11-29)"), want), []);
+  assert.deepEqual(historyFindings(row("y (2026-11-29)").replace("| `k-r`", '| <a id="k-r"></a>`k-r`'), want), []);
   assert.deepEqual(historyFindings(row("y (2026-11-29)", "; rules in force since 2026-12-15: none"), want), []);
   assert.match(historyFindings(row("y (2026-11-29) z (Norman, 2027-01-02)"), want).join(), /dates/);
   assert.match(historyFindings(row("y (2026-11-29) **Amended.** z"), want).join(), /bold spans/);

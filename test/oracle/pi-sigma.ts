@@ -47,7 +47,7 @@
  * shows each class by the spelling with the least itemKey (reading-alpha-equivalent-items). Item 14 as amended for
  * audit-query-conservativity-cycles evaluates queries above Σ: an instance whose conclusion lies in
  * U(Σ, ∅) exists only when all its premises do (reading-queries-above-sigma). Item 14 as amended for
- * audit-query-undeclared-boundary-divergence refuses an evaluation whose Q has a member naming a
+ * audit-undeclared-boundary-queries refuses an evaluation whose Q has a member naming a
  * boundary outside 𝔅(Σ) other than ⊥_B at any depth, reflections and their judgments included
  * (reading-invalid-states-rejected).
  */

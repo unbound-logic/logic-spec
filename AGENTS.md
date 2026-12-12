@@ -24,4 +24,4 @@ The rules in force are the topic documents of `docs/rules/`, one topic each; eve
 
 ## Method
 
-The repository follows dev-method 1.8.0, pinned in `dev-method.json`, and `npm run verify` runs its checks.
+The repository follows dev-method 1.9.0, pinned in `dev-method.json`, and `npm run verify` runs its checks.

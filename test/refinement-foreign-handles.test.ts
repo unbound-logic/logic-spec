@@ -4,7 +4,7 @@ import { BoundarySystem } from "../src/boundary.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { and, atom, equiv, exists, flip, forall, type Item } from "../src/syntax.ts";
 
-// audit-refinement-universal-foreign-handles (repro-refinement-foreign-handle): the universal and the criterion of
+// audit-refinement-foreign-handles (repro-refinement-foreign-handle): the universal and the criterion of
 // RefineBoundary name, besides the variables their own quantifiers bind and the criterion's
 // template variable, only handles of Dom(⊤_B) (core.md §2 item 7), the many-sorted rule that
 // observations follow on Dom(B) and constraints and recorded theorems on Dom(⊤_B). A request that

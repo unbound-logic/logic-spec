@@ -1,8 +1,8 @@
 {
-  "$schema": "./.dev-method/1.8.0/schema/dev-method.schema.json",
+  "$schema": "./.dev-method/1.9.0/schema/dev-method.schema.json",
   "method": "Dancraft3746/dev-method",
-  "version": "1.8.0",
-  "sha256": "2f253a4e4434b1dfc8174557d04c5526f44428c2947550185a610c8eb63f730f",
+  "version": "1.9.0",
+  "sha256": "b4fb213495389304681c96ca44ab771acb215a306bd09933dd87622e792fb18c",
   "modules": ["mutation-testing", "decisions"],
   "exceptions": [
     {
@@ -10,12 +10,6 @@
       "part": "section numbers: a section of a document cited by its number alone, such as core.md §5 item 14",
       "until": "cite-sections-by-heading",
       "why": "documents, code and tests cite the numbered sections of spec/ and docs/design-review.md by number, and a section's number moves when one is added above it; the change that renumbers a section rewrites the citations it moves as links to their headings"
-    },
-    {
-      "rule": "one-source-of-truth",
-      "part": "ledger keys: the 86 rows of docs/design-review.md define slugs that anchorSources does not declare yet, so slugs-resolve does not read them, and three of the keys are longer than a slug's 40 characters",
-      "until": "anchor-ledger-rows",
-      "why": "spec-graph 0.26.0 binds a link into a row that carries an explicit anchor to the whole file; the pull request that bumps spec-graph to 0.28.0 anchors and declares the rows and renames the three keys"
     }
   ],
   "externalIds": [
@@ -34,6 +28,8 @@
   "anchorSources": [
     { "files": ["test/oracle/AMBIGUITIES.md"], "heading": "###", "why": "the oracle's readings, each a level-3 heading that is its reading- slug" },
     { "files": ["docs/design-review.md"], "heading": "####", "why": "the audit reproductions, each a level-4 heading that is its repro- slug" },
-    { "files": ["spec/metatheory.md"], "firstColumn": "ID", "why": "the rows of the table of open tensions, each named by its tension- slug" }
-  ]
+    { "files": ["spec/metatheory.md"], "firstColumn": "ID", "why": "the rows of the table of open tensions, each named by its tension- slug" },
+    { "files": ["docs/design-review.md"], "firstColumn": "Key", "why": "the rows of the ledger's ten tables, each named by its key" }
+  ],
+  "linkAnchors": "rendered"
 }

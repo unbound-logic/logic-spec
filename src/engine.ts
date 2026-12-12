@@ -1150,7 +1150,7 @@ export class InquiryEngine {
     // The universal and the criterion name, besides the variables their own quantifiers bind and the
     // criterion's template variable, only handles of Dom(⊤_B): a request that names another handle is
     // refused before M2 evaluates the universal and before anything is tracked, so it leaves Σ as it
-    // was (core.md §2 item 7, audit-refinement-universal-foreign-handles). A handle of another
+    // was (core.md §2 item 7, audit-refinement-foreign-handles). A handle of another
     // boundary's domain passes here; M1(ii) below holds the criterion to Dom(B).
     const bindVar =
       req.criterionVariable ??
@@ -1394,7 +1394,7 @@ export class InquiryEngine {
     const boundaries = bounds.nonEmptyBoundaries();
     // An evaluation is an entry point like the transitions: it refuses a query member that names a
     // boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, at any depth (core.md §5 item 14,
-    // audit-query-undeclared-boundary-divergence). The items of Σ passed the same walk when their
+    // audit-undeclared-boundary-queries). The items of Σ passed the same walk when their
     // transitions admitted them, and boundaries are never undefined, so only Q needs it.
     const undeclared = this.#undeclaredBoundary(extraItems, new Set([...boundaries, BOT_BOUNDARY]));
     if (undeclared !== undefined) {
