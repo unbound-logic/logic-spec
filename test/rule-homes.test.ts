@@ -4,6 +4,7 @@
 // included, to dev-method's instruction budget.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -13,42 +14,66 @@ const read = (p: string): string => readFileSync(root + p, "utf8").replace(/\r\n
 
 // ------------------------------------------------------------------------- history-rows-closed
 
-/** What each history row held at the move: the pointer's date, the ISO dates outside the pointer, in order, and its bold spans. */
-interface Closed { readonly date: string; readonly dates: readonly string[]; readonly bold: number }
+/**
+ * What each history row held at the move: the pointer's date, the ISO dates outside the pointer, in order, its bold spans,
+ * and the sha256 of its whole line as it stood at f20e850, where the move ended, before any anchor.
+ */
+interface Closed { readonly date: string; readonly dates: readonly string[]; readonly bold: number; readonly sha256: string }
 
-/** Fixed at the move; never read from the rows this test guards. */
+/** Fixed at the move, the sums computed from `git show f20e850:docs/design-review.md`; never read from the rows this test guards. */
 const HISTORY: Readonly<Record<string, Closed>> = {
-  "mutation-triage-and-sharding": { date: "2026-12-13", dates: ["2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-12-07", "2026-12-08", "2026-12-08"], bold: 9 },
-  "milestone-v1-evidence": { date: "2026-12-13", dates: ["2026-11-30", "2026-11-30", "2026-11-30"], bold: 3 },
-  "governance-pr-flow": { date: "2026-12-13", dates: ["2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-12-08", "2026-11-29", "2026-11-29"], bold: 6 },
-  "governance-release-blockers": { date: "2026-12-13", dates: ["2026-11-30", "2026-11-30"], bold: 3 },
-  "governance-release-frontmatter": { date: "2026-12-13", dates: ["2026-12-05", "2026-11-30", "2026-12-06", "2026-12-06", "2026-12-06"], bold: 3 },
-  "governance-license": { date: "2026-12-13", dates: ["2026-12-06", "2026-12-06", "2026-12-06"], bold: 3 },
-  "governance-formal-fast-path": { date: "2026-12-13", dates: ["2026-12-06"], bold: 3 },
-  "governance-zenodo-archiving": { date: "2026-12-13", dates: ["2026-12-07", "2026-12-07"], bold: 3 },
-  "governance-dev-method": { date: "2026-12-13", dates: ["2026-12-07", "2026-12-08"], bold: 5 },
-  "governance-verify-once": { date: "2026-12-13", dates: ["2026-12-07"], bold: 3 },
-  "formal-lean-sealing": { date: "2026-12-13", dates: ["2026-11-29", "2026-12-06", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-12-05", "2026-12-06", "2026-12-05", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06"], bold: 5 },
-  "audit-lean-theorem-values": { date: "2026-12-13", dates: ["2026-11-30", "2026-12-05", "2026-12-06", "2026-12-06", "2026-11-30", "2026-12-05"], bold: 5 },
+  "mutation-triage-and-sharding": { date: "2026-12-13", dates: ["2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-12-07", "2026-12-08", "2026-12-08"], bold: 9,
+    sha256: "e5b1b9dc653c12a60dbd4d1a704188659960d0f8402688e21eb826a62b67047c" },
+  "milestone-v1-evidence": { date: "2026-12-13", dates: ["2026-11-30", "2026-11-30", "2026-11-30"], bold: 3,
+    sha256: "cce97700aad38f61da7167654420c71fa7eea9ba7911b40d4eb2915369cdfae3" },
+  "governance-pr-flow": { date: "2026-12-13", dates: ["2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-12-08", "2026-11-29", "2026-11-29"], bold: 6,
+    sha256: "b9d022be5c48d35553c3b1fceed38f15db3f8277d742ec2687a086387e30cf32" },
+  "governance-release-blockers": { date: "2026-12-13", dates: ["2026-11-30", "2026-11-30"], bold: 3,
+    sha256: "26e7427ac1ff4c48bdf6ea5b67d9d49f226c159c15e1065a64e162b54cd215a2" },
+  "governance-release-frontmatter": { date: "2026-12-13", dates: ["2026-12-05", "2026-11-30", "2026-12-06", "2026-12-06", "2026-12-06"], bold: 3,
+    sha256: "de058523edc4645733f8a9bd5239a221855786ccfbeee3944bf20bf9b9ecd063" },
+  "governance-license": { date: "2026-12-13", dates: ["2026-12-06", "2026-12-06", "2026-12-06"], bold: 3,
+    sha256: "ff1cac211be5062e6f0c93ff6a9d32edc2556fab06a85fed1d7261d48f20e74e" },
+  "governance-formal-fast-path": { date: "2026-12-13", dates: ["2026-12-06"], bold: 3,
+    sha256: "d1d099d7acfa0cb797550e21755186ef3579dc11c3f3763f01b488c5237dfbb3" },
+  "governance-zenodo-archiving": { date: "2026-12-13", dates: ["2026-12-07", "2026-12-07"], bold: 3,
+    sha256: "9bef140d344c0af93e6c1d4a624e54ca66e1cac8a5624b662ac48b4f74011873" },
+  "governance-dev-method": { date: "2026-12-13", dates: ["2026-12-07", "2026-12-08"], bold: 5,
+    sha256: "a2d082e08065c2a38781fa4ed9e98d674945e9bf5f490b0a399c51b5152b464b" },
+  "governance-verify-once": { date: "2026-12-13", dates: ["2026-12-07"], bold: 3,
+    sha256: "0413738859a0f1d423f2431dac787e3180977ce8da53cf0580997528d1e9ffe6" },
+  "formal-lean-sealing": { date: "2026-12-13", dates: ["2026-11-29", "2026-12-06", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-29", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-11-30", "2026-12-05", "2026-12-06", "2026-12-05", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06", "2026-12-06"], bold: 5,
+    sha256: "8514e6a9da3ec63d0639ab5033e2d7e0af9e7ccc113cccf39ed1a140d7afb0e3" },
+  "audit-lean-theorem-values": { date: "2026-12-13", dates: ["2026-11-30", "2026-12-05", "2026-12-06", "2026-12-06", "2026-11-30", "2026-12-05"], bold: 5,
+    sha256: "59c8e83bd15fdca88d9d922d46edbaefadf1ea25628fcda7bdf6f20f239d95be" },
 };
 
 const SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const LINK = `\\[\`${SLUG}\`\\]\\(rules/${SLUG}\\.md#${SLUG}\\)`;
 /** The pointer at the end of a row's status cell, which closes the row. */
 const POINTER = new RegExp(`; rules in force since (\\d{4}-\\d{2}-\\d{2}): (?:none|${LINK}(?:, ${LINK})*) \\|$`);
+/** A row of a Key table in the one form an anchor source reads: `<a id="key"></a>` and the same key in backticks. */
+const ANCHORED_ROW = /^\| <a id="([a-z0-9-]+)"><\/a>`([a-z0-9-]+)` \| /;
 
-/** A ledger row: its key, after the explicit anchor its key cell opens with, and the row's text. */
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/** The ledger's rows in the anchored form whose anchor is their key, by key; a row in any other form is not read. */
 function rowsOf(ledger: string): Map<string, string> {
   const rows = new Map<string, string>();
   for (const line of ledger.split("\n")) {
-    const m = /^\| (?:<a id="[a-z0-9-]+"><\/a>)?`([a-z0-9-]+)` \| /.exec(line);
-    if (m?.[1] !== undefined) rows.set(m[1], line);
+    const m = ANCHORED_ROW.exec(line);
+    if (m?.[1] !== undefined && m[1] === m[2]) rows.set(m[1], line);
   }
   return rows;
 }
 
+/** A row's line without the one anchor that opens its key cell, as the row stood at the move. */
+function unanchored(key: string, row: string): string {
+  return `| ${row.slice(`| <a id="${key}"></a>`.length)}`;
+}
+
 /** What a row holds, as HISTORY records it, or why it cannot be read so. */
-function closedOf(row: string): Closed | string {
+function closedOf(row: string): Omit<Closed, "sha256"> | string {
   const m = POINTER.exec(row);
   if (m?.[1] === undefined) return "no pointer `; rules in force since YYYY-MM-DD: …` closes its status cell";
   const rest = row.slice(0, m.index);
@@ -56,39 +81,59 @@ function closedOf(row: string): Closed | string {
   return { date: m[1], dates: rest.match(/\d{4}-\d{2}-\d{2}/g) ?? [], bold: (rest.match(/\*\*/g) ?? []).length / 2 };
 }
 
-/** Every way the ledger departs from HISTORY. */
+/**
+ * Every way the ledger departs from HISTORY. Default-deny: a history row is read only in the anchored form whose anchor is
+ * its key, and the rest of its line must be, byte for byte, its line at the move; any line elsewhere that carries a pointer
+ * is a finding, whatever its form.
+ */
 function historyFindings(ledger: string, history: Readonly<Record<string, Closed>>): string[] {
   const out: string[] = [];
   const rows = rowsOf(ledger);
+  const guarded = new Set<string>();
   for (const [key, want] of Object.entries(history)) {
     const row = rows.get(key);
-    if (row === undefined) { out.push(`${key}: no such row`); continue; }
+    if (row === undefined) { out.push(`${key}: no such row whose key cell is exactly <a id="${key}"></a> and the key in backticks`); continue; }
+    guarded.add(row);
+    if (sha256(unanchored(key, row)) !== want.sha256) out.push(`${key}: apart from its anchor, the row differs from its text at the move; a row of history is not amended`);
     const got = closedOf(row);
     if (typeof got === "string") { out.push(`${key}: ${got}`); continue; }
     if (got.date !== want.date) out.push(`${key}: the pointer is dated ${got.date}, not ${want.date}`);
     if (got.dates.join(" ") !== want.dates.join(" ")) out.push(`${key}: holds the dates ${got.dates.join(", ")}, not ${want.dates.join(", ")}; a row of history takes no new dated amendment`);
     if (got.bold !== want.bold) out.push(`${key}: holds ${got.bold} bold spans, not ${want.bold}; a row of history takes no new lead`);
   }
-  for (const [key, row] of rows) if (!(key in history) && row.includes("rules in force since")) out.push(`${key}: carries a pointer but is not a row of history`);
+  ledger.split("\n").forEach((line, i) => {
+    if (!guarded.has(line) && line.includes("rules in force since")) out.push(`line ${i + 1}: carries a pointer but is not a row of history: ${line.slice(0, 60)}`);
+  });
   return out;
 }
 
-test("each row of history keeps its pointer, its dates and its bold spans, and no other row carries a pointer", () => {
+test("each row of history is its text at the move, apart from the anchor of its key, and no other line carries a pointer", () => {
   assert.deepEqual(historyFindings(read("docs/design-review.md"), HISTORY), []);
 });
 
-test("the guard of the rows of history fails on a new amendment, a new lead, a lost pointer and a pointer elsewhere", () => {
+test("the guard of the rows of history fails on any change but the anchor of the key, and on a pointer elsewhere", () => {
   const row = (rest: string, ptr = "; rules in force since 2026-12-15: [`a-b`](rules/t-u.md#a-b)"): string => `| \`k-r\` | **P.** x | y (2026-11-29) | \`done\`${ptr} |`.replace("y (2026-11-29)", rest);
-  const want = { "k-r": { date: "2026-12-15", dates: ["2026-11-29"], bold: 1 } };
-  assert.deepEqual(historyFindings(row("y (2026-11-29)"), want), []);
-  assert.deepEqual(historyFindings(row("y (2026-11-29)").replace("| `k-r`", '| <a id="k-r"></a>`k-r`'), want), []);
-  assert.deepEqual(historyFindings(row("y (2026-11-29)", "; rules in force since 2026-12-15: none"), want), []);
-  assert.match(historyFindings(row("y (2026-11-29) z (Norman, 2027-01-02)"), want).join(), /dates/);
-  assert.match(historyFindings(row("y (2026-11-29) **Amended.** z"), want).join(), /bold spans/);
-  assert.match(historyFindings(row("y (2026-11-29)", ""), want).join(), /no pointer/);
-  assert.match(historyFindings(row("y (2026-11-29)", "; rules in force since 2026-12-16: none"), want).join(), /dated 2026-12-16/);
-  assert.match(historyFindings(`${row("y (2026-11-29)")}\n${row("y").replace("k-r", "o-r")}`, want).join(), /o-r: carries a pointer/);
-  assert.match(historyFindings(row("y (2026-11-29)", "; rules in force since 2026-12-15: [`a-b`](elsewhere.md#a-b)"), want).join(), /no pointer/);
+  const anchored = (line: string): string => line.replace(/^\| `([a-z0-9-]+)`/, '| <a id="$1"></a>`$1`');
+  const base = row("y (2026-11-29)");
+  const want = { "k-r": { date: "2026-12-15", dates: ["2026-11-29"], bold: 1, sha256: sha256(base) } };
+  assert.deepEqual(historyFindings(anchored(base), want), []);
+  const none = row("y (2026-11-29)", "; rules in force since 2026-12-15: none");
+  assert.deepEqual(historyFindings(anchored(none), { "k-r": { ...want["k-r"], sha256: sha256(none) } }), []);
+  // The anchor is the only change allowed: none, one that is not the key, or two are no row of history.
+  assert.match(historyFindings(base, want).join(), /k-r: no such row/);
+  assert.match(historyFindings(base.replace("| `k-r`", '| <a id="k-q"></a>`k-r`'), want).join(), /k-r: no such row/);
+  assert.match(historyFindings(base.replace("| `k-r`", '| <a id="k-r"></a><a id="k-r"></a>`k-r`'), want).join(), /k-r: no such row/);
+  assert.match(historyFindings(anchored(base).replace("| <a", "|  <a"), want).join(), /k-r: no such row/);
+  // Any other change fails, an undated sentence in plain text included.
+  assert.match(historyFindings(anchored(row("y (2026-11-29) A later note.")), want).join(), /differs from its text at the move/);
+  assert.match(historyFindings(anchored(row("y (2026-11-29) z (Norman, 2027-01-02)")), want).join(), /dates/);
+  assert.match(historyFindings(anchored(row("y (2026-11-29) **Amended.** z")), want).join(), /bold spans/);
+  assert.match(historyFindings(anchored(row("y (2026-11-29)", "")), want).join(), /no pointer/);
+  assert.match(historyFindings(anchored(row("y (2026-11-29)", "; rules in force since 2026-12-16: none")), want).join(), /dated 2026-12-16/);
+  assert.match(historyFindings(anchored(row("y (2026-11-29)", "; rules in force since 2026-12-15: [`a-b`](elsewhere.md#a-b)")), want).join(), /no pointer/);
+  // A pointer on any other line, anchored or not, is a finding.
+  assert.match(historyFindings(`${anchored(base)}\n${anchored(row("y").replace("k-r", "o-r"))}`, want).join(), /line 2: carries a pointer/);
+  assert.match(historyFindings(`${anchored(base)}\n${row("y").replace("k-r", "o-r")}`, want).join(), /line 2: carries a pointer/);
 });
 
 // --------------------------------------------------------------- instruction-load-within-budget
