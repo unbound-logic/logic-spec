@@ -16,9 +16,9 @@ Each rule of a topic document in `docs/rules/` names on its Check line the check
 **Each decision and open item is written where its kind belongs.**
 
 **Status:** active
-**Check:** unchecked: review of where each new decision is written
+**Check:** `test/rule-homes.test.ts`; dev-method `decision-records`; dev-method `links-resolve` (a renamed key's links); dev-method `slugs-resolve` (a renamed key's `[[slug]]` citations); `npm run spec-graph` (a renamed key's links); unchecked: review of where each new decision is written, and a renamed key cited bare
 
-A decision written from 2026-12-13 on, whenever it was taken, is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows that recorded a decision before 2026-12-13 stay as the record of their decisions: a later change to one is a dated record, which the row's status cell links.
+A decision written from 2026-12-13 on, whenever it was taken, is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows that recorded a decision before 2026-12-13 stay as the record of their decisions: a later change to one is a dated record, which the row's status cell links. A row of §8–§10 takes no such link, which `test/rule-homes.test.ts` refuses: a change there edits the rule the row became, and its record names that rule under the `## Rules changed` section that dev-method `decision-records` requires of every record. The explicit anchor `<a id="key"></a>` that opens a row's key cell changes no decision, and neither does a key renamed together with every citation of it.
 
 ## ledger-statuses
 
@@ -83,9 +83,9 @@ A new record takes a slug key, never a serial number: only the claim identifiers
 **The ledger's rows of the rules' history are not amended.**
 
 **Status:** active
-**Check:** `test/rule-homes.test.ts`; unchecked: an undated sentence in plain text added to a history row
+**Check:** `test/rule-homes.test.ts`; dev-method `slugs-resolve`
 
-The rows of §8–§10 of the [design review ledger](../design-review.md), whose rules moved to `docs/rules/` on 2026-12-13 or which decided no rule, record the decisions of their day and are not amended. Each row's status cell ends with `rules in force since 2026-12-13:` and the rules the row became, or `none`, and `test/rule-homes.test.ts` holds, for each row, the dates it carries and its count of bold spans, so that a new dated or bold lead fails. A change edits the rule and writes a dated record, as [`decision-home`](#decision-home) routes it.
+The rows of §8–§10 of the [design review ledger](../design-review.md), whose rules moved to `docs/rules/` on 2026-12-13 or which decided no rule, record the decisions of their day and are not amended. The explicit anchor `<a id="key"></a>` that opens a row's key cell, which dev-method `slugs-resolve` requires of every row of a table headed `Key` and which changes nothing a reader sees, is no amendment. Each row's status cell ends with `rules in force since 2026-12-13:` and the rules the row became, or `none`, and `test/rule-homes.test.ts` holds each row, apart from that anchor, to the sha256 of its text at the move, so that any change to it fails, a new sentence included, dated, bold or plain. A change edits the rule and writes a dated record, as [`decision-home`](#decision-home) routes it.
 
 ## instruction-load-within-budget
 
