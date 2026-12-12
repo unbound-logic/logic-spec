@@ -43,10 +43,17 @@
 // reads the open issues as `gh api --paginate --slurp` saves them and prints the number of each open
 // alarm issue, oldest first, one a line (alarmIssues below); pages it cannot read exit 2 with nothing
 // on stdout.
+//
+//   node scripts/scheduled-alarm.ts --forge-calls
+//
+// prints the read-only calls that show the forge settings of FORGE in scripts/check-lines.ts, one a
+// line as `<name> <path>`, for the workflow to save the answer of each as `<name>.json`
+// (forgeReasons below compares them).
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { FORGE, FORGE_CALLS, type ForgeCall } from "./check-lines.ts";
 
 /** The results GitHub gives a job that `needs` names. */
 export const JOB_RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
@@ -320,6 +327,52 @@ export function readRuns(dir: string, read: (file: string) => Read<string>): Rea
   return { ok: true, value: withJobs };
 }
 
+/** The calls of FORGE_CALLS (scripts/check-lines.ts), by the name of the file that holds each answer. */
+export const FORGE_CALL_NAMES = Object.keys(FORGE_CALLS) as ForgeCall[];
+
+/** The answers of the calls of FORGE_CALLS: each its text, or why it could not be read. */
+export type ForgeAnswers = Readonly<Record<ForgeCall, Read<string>>>;
+
+/** Reads the answers the workflow saved, `<call>.json` for each call, which it writes only when the call succeeds. */
+export function readForge(dir: string, read: (file: string) => Read<string>): ForgeAnswers {
+  const answers = {} as Record<ForgeCall, Read<string>>;
+  for (const call of FORGE_CALL_NAMES) answers[call] = read(path.join(dir, `${call}.json`));
+  return answers;
+}
+
+/**
+ * Why the forge settings that rules name (FORGE of scripts/check-lines.ts) do not stand, default-deny:
+ * an answer that cannot be read or is not JSON is one reason, which names the settings it shows; a
+ * setting whose answer does not show it is one reason, which says how the answer differs. Empty when
+ * every setting holds.
+ */
+export function forgeReasons(answers: ForgeAnswers): string[] {
+  const reasons: string[] = [];
+  const parsed = new Map<ForgeCall, unknown>();
+  for (const call of FORGE_CALL_NAMES) {
+    const answer = answers[call];
+    let why: string | undefined;
+    if (!answer.ok) {
+      why = answer.why;
+    } else {
+      try {
+        parsed.set(call, JSON.parse(answer.value));
+      } catch (error) {
+        why = `it is not JSON: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    if (why === undefined) continue;
+    const settings = [...FORGE].filter(([, setting]) => setting.call === call).map(([name]) => `\`${name}\``);
+    reasons.push(`The answer of \`GET ${FORGE_CALLS[call]}\` cannot be read, so whether GitHub still has the forge setting(s) ${settings.join(", ")} is not known: ${code(why)}.`);
+  }
+  for (const [name, setting] of FORGE) {
+    if (!parsed.has(setting.call)) continue;
+    const differs = setting.differs(parsed.get(setting.call));
+    if (differs !== undefined) reasons.push(`The forge setting \`${name}\` differs from what GitHub shows: ${code(differs)}. It says: ${setting.says}.`);
+  }
+  return reasons;
+}
+
 /** Whether a run ran the mutation run: a job of the call of mutation.yml that was not skipped. */
 const ranMutation = (run: WorkflowRun): boolean => run.jobs.some((job) => (job.name === "mutation" || job.name.startsWith("mutation / ")) && job.conclusion !== "skipped");
 
@@ -590,6 +643,14 @@ export function main(
   write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text),
   now: () => number = Date.now,
 ): number {
+  if (argv[0] === "--forge-calls") {
+    if (argv.length !== 1) {
+      io.err("usage: node scripts/scheduled-alarm.ts --forge-calls");
+      return 2;
+    }
+    for (const call of FORGE_CALL_NAMES) io.out(`${call} ${FORGE_CALLS[call]}`);
+    return 0;
+  }
   if (argv[0] === "--alarm-issues") {
     if (argv.length !== 2) {
       io.err("usage: node scripts/scheduled-alarm.ts --alarm-issues <path>");
