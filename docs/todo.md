@@ -142,7 +142,7 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 
 **Hold the workflows to the supply-chain rule by checks, each by allowlist.**
 
-**Next:** 2027-01-12
+**Next:** 2027-01-10
 
 [`actions-hardened`](rules/ci-checks.md#actions-hardened) is `unchecked:` where no check reads the workflows yet. A test over `.github/workflows/*.yml` should hold each of these by allowlist:
 
@@ -154,7 +154,7 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 
 **Hold the title of each commit of a pull request to the Conventional Commits form, in `verify`.**
 
-**Next:** 2027-01-12
+**Next:** 2027-01-10
 
 [`conventional-commits`](rules/agent-conduct.md#conventional-commits) is `unchecked:` and review reads each title. A step of the `verify` job on a pull request could read the title of each commit between the base and the head and fail on one that does not open with a type the rule lists, `meta:`, `docs:`, `spec:`, `feat:`, `test:` or `chore:`, with an optional scope, or that is not English. The check names the commit and its title, and the rule's Check line then names it.
 
@@ -162,7 +162,7 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 
 **Hold the license that `package.json` names and the text of `LICENSE` to the Apache License 2.0, by a test.**
 
-**Next:** 2027-01-12
+**Next:** 2027-01-10
 
 [`apache-license`](rules/release-process.md#apache-license) is `unchecked:` until a test holds what it can see: `package.json` names the license `Apache-2.0`, and `LICENSE` holds the license's text unchanged, compared with a digest of it. A file that comes in on other terms stays review's, as the rule's Check line says.
 
@@ -170,6 +170,6 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 
 **Hold `AGENTS.md` to an orientation, by an allowlist of its parts, so that no rule reappears there.**
 
-**Next:** 2027-01-12
+**Next:** 2027-01-10
 
 `AGENTS.md` names the documents every session reads first, says what the repository is and where rules, decisions and todos are written, maps the topic documents of `docs/rules/` and names the method, and states no rule. Nothing holds that, so a rule added there would sit outside every topic document and its Check line. A test should hold `AGENTS.md` to its parts by allowlist: its headings, the lines of its reading map, each a link to a topic document of `docs/rules/` that exists, and every topic document listed once.
