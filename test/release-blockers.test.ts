@@ -1,4 +1,4 @@
-// Tests of scripts/release-blockers.ts ([[release-blockers-fail-closed]]): how a
+// Tests of scripts/release-blockers.ts ([[release-blockers-strict]]): how a
 // register row's status cell names the release it must close before, which rows block a release,
 // and the report and strict modes of the command line.
 
