@@ -40,7 +40,7 @@ A row of a register that `.spec-graph.json` names may write its status cell as `
 
 A row is open while `.spec-graph.json` does not mark its status `closes: true` (today `done` and `superseded` close a row). The blockers of a release V are the open rows whose target is at or below V in numeric version order (v0.10.0 above v0.9.0); for a major release (X ≥ 1, Y = 0, Z = 0) they also include every open row with no target, so that a major release leaves no row open. A target that does not follow the pattern, such as `(before v0.7)`, or that does not follow the status word directly, is malformed: report mode prints it as a warning that names its row, and counts the row as untargeted.
 
-## release-blockers-fail-closed
+## release-blockers-strict
 
 **The release check lists the blockers and fails closed.**
 

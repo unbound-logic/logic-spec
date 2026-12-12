@@ -18,7 +18,7 @@ A rule's Check line may name a setting of the forge, such as `forge main-require
 
 **Next:** when a release of `@spec-family/spec-graph` ships `check --release`
 
-The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-fail-closed`](rules/release-process.md#release-blockers-fail-closed)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph plans the same feature, `spec-graph check --release`, for round 30 of `@spec-family/spec-graph`; once a release of it ships the feature, logic-spec runs that command at the three points, sets spec-graph's `malformed-release-target` rule to error for the release gate, as its per-rule severity allows, so that the gate stays fail-closed, and deletes the script.
+The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-strict`](rules/release-process.md#release-blockers-strict)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph plans the same feature, `spec-graph check --release`, for round 30 of `@spec-family/spec-graph`; once a release of it ships the feature, logic-spec runs that command at the three points, sets spec-graph's `malformed-release-target` rule to error for the release gate, as its per-rule severity allows, so that the gate stays fail-closed, and deletes the script.
 
 ## cite-sections-by-heading
 

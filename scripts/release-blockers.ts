@@ -1,4 +1,4 @@
-// Release blockers of the design review ledger ([[release-blockers-fail-closed]]).
+// Release blockers of the design review ledger ([[release-blockers-strict]]).
 //
 // A row of a register that .spec-graph.json names may write its status cell as
 // `<status> (before vX.Y.Z)`, such as `decided (before v0.7.0)`: the row must close before release
