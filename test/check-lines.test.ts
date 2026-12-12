@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { checkLines, ciReach, commandReaches, FORGE, fsTree, readCheckValue, readYaml, ReadError, type Entry, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, fsTree, readCheckValue, readYaml, ReadError, type Entry, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { RECORDED } from "./forge-answers.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -79,6 +80,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: node scripts/lost.ts
+`,
+  ".github/workflows/scheduled.yml": `on:
+  schedule:
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+jobs:
+  alarm:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo decides
 `,
   ".github/workflows/manual.yml": `on: [workflow_dispatch]
 jobs:
@@ -211,16 +222,156 @@ test("method: a check that dev-method's runner would not run is a finding", () =
   assertOneFinding(checkValue("dev-method `rule-checks`", crlf), "docs/rules/topic-one.md:10", /has no check rule-checks/);
 });
 
-test("forge: a setting outside the vocabulary is a finding, and each one says what shows it and how much of it the App reads", () => {
+test("forge: a setting outside the vocabulary is a finding", () => {
   assertOneFinding(checkValue("forge `actions-pinned-by-sha`"), "docs/rules/topic-one.md:10", /not a setting of FORGE/);
+});
+
+test("forge: a setting counts only while CI runs the job that compares it with GitHub", () => {
+  const scheduled = BASE[".github/workflows/scheduled.yml"] ?? "";
+  const { [".github/workflows/scheduled.yml"]: _, ...gone } = BASE;
+  const cases: readonly (readonly [Readonly<Record<string, string>>, RegExp])[] = [
+    [gone, /is not run by CI: it does not exist/],
+    [{ ...BASE, ".github/workflows/scheduled.yml": scheduled.replace("  alarm:", "  other:") }, /has no job alarm/],
+    [{ ...BASE, ".github/workflows/scheduled.yml": scheduled.replace("    runs-on:", "    continue-on-error: true\n    runs-on:") }, /need not pass/],
+    [{ ...BASE, ".github/workflows/scheduled.yml": scheduled.replace(/ {2}schedule:\n.*\n/, "") }, /is not run by CI/],
+  ];
+  for (const [base, why] of cases) {
+    const findings = checkValue("forge `main-requires-pull-request`", base);
+    assertOneFinding(findings, "docs/rules/topic-one.md:10", /is compared with GitHub by the job alarm of \.github\/workflows\/scheduled\.yml, and /);
+    assert.match(findings[0] ?? "", why);
+  }
+  assert.deepEqual(FORGE_JOB, { kind: "job", job: "alarm", workflow: "scheduled.yml" });
+});
+
+test("forge: each setting holds on the recorded answer of its call, and every call shows a setting", () => {
   assert.ok(FORGE.size > 0);
   for (const [name, setting] of FORGE) {
     assert.match(name, /^[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)+$/);
-    assert.match(setting.shownBy, /^GET repos\/unbound-logic\/logic-spec/);
-    assert.ok(setting.says.length > 0);
-    assert.ok(setting.readable === "yes" ? setting.unread === undefined : (setting.unread ?? "").length > 0, name);
+    assert.ok(setting.says.length > 0, name);
+    assert.equal(setting.differs(RECORDED[setting.call]), undefined, name);
   }
-  assert.equal(FORGE.get("release-tags-restricted")?.readable, "partly");
+  for (const [call, path] of Object.entries(FORGE_CALLS)) {
+    assert.match(call, /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/);
+    assert.ok(path.startsWith(`${FORGE_REPO}/`), path);
+    assert.ok([...FORGE.values()].some((setting) => setting.call === call), `no setting reads ${call}`);
+  }
+});
+
+type Json = Record<string, unknown>;
+const mainRules = (): Json[] => structuredClone(RECORDED["rules-of-main"]) as Json[];
+const without = (type: string): Json[] => mainRules().filter((rule) => rule["type"] !== type);
+const withParameter = (type: string, key: string, value: unknown): Json[] =>
+  mainRules().map((rule) => (rule["type"] === type ? { ...rule, parameters: { ...(rule["parameters"] as Json), [key]: value } } : rule));
+const withChecks = (edit: (checks: Json[]) => unknown): Json[] =>
+  mainRules().map((rule) => {
+    if (rule["type"] !== "required_status_checks") return rule;
+    const parameters = rule["parameters"] as Json;
+    return { ...rule, parameters: { ...parameters, required_status_checks: edit(parameters["required_status_checks"] as Json[]) } };
+  });
+const ruleset = (call: "release-tags-create" | "release-tags-immutable", edit: (answer: Json) => void): Json => {
+  const answer = structuredClone(RECORDED[call]) as Json;
+  edit(answer);
+  return answer;
+};
+const refs = (answer: Json): Json => (answer["conditions"] as Json)["ref_name"] as Json;
+const ERROR_BODY = { message: "Not Found", documentation_url: "https://docs.github.com/rest", status: "404" };
+
+/** For each setting, answers that must not show it, and what the setting must say of each. */
+const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> = {
+  "main-requires-pull-request": [
+    [without("pull_request"), /no active rule of type pull_request applies to main/],
+    [ERROR_BODY, /the answer is not a list of rules/],
+    [[{ parameters: {} }], /rule 0 of the answer has no type/],
+    [[{ type: "pull_request", parameters: [] }], /the parameters of rule 0 are not an object/],
+  ],
+  "main-requires-code-owner-review": [
+    [withParameter("pull_request", "require_code_owner_review", false), /no active rule of type pull_request on main has require_code_owner_review true/],
+    [withParameter("pull_request", "require_code_owner_review", "true"), /require_code_owner_review true/],
+    [without("pull_request"), /require_code_owner_review true/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-requires-checks": [
+    [withChecks((checks) => checks.filter((check) => check["context"] !== "formal")), /^"formal" is not required on main from GitHub Actions \(integration 15368\)$/],
+    [withChecks((checks) => checks.map((check) => (check["context"] === "formal" ? { context: "formal" } : check))), /^"formal" is not required/],
+    [withChecks((checks) => checks.map((check) => ({ ...check, integration_id: 1 }))), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required/],
+    [without("required_status_checks"), /are not required on main from GitHub Actions/],
+    [withChecks(() => "none"), /a rule of type required_status_checks lists no required checks/],
+    [withChecks((checks) => [...checks, 42]), /a required check of main has no context/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-requires-up-to-date": [
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main only by rules with strict_required_status_checks_policy true/],
+    [
+      [...mainRules(), { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "formal", integration_id: 15368 }] } }],
+      /^"formal" is not required on main only by rules with strict/,
+    ],
+    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main only by rules with strict/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-requires-linear-history": [
+    [without("required_linear_history"), /no active rule of type required_linear_history applies to main/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-blocks-force-push": [
+    [without("non_fast_forward"), /no active rule of type non_fast_forward applies to main/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-blocks-deletion": [
+    [without("deletion"), /no active rule of type deletion applies to main/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "merge-method-rebase": [
+    [withParameter("pull_request", "allowed_merge_methods", ["rebase", "squash"]), /no active rule of type pull_request on main has allowed_merge_methods \["rebase"\]/],
+    [withParameter("pull_request", "allowed_merge_methods", ["merge"]), /allowed_merge_methods \["rebase"\]/],
+    [withParameter("pull_request", "allowed_merge_methods", "rebase"), /allowed_merge_methods \["rebase"\]/],
+    [without("pull_request"), /allowed_merge_methods \["rebase"\]/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "release-tags-restricted": [
+    [ruleset("release-tags-create", (answer) => (answer["enforcement"] = "evaluate")), /the ruleset release-tags-create is not active/],
+    [ruleset("release-tags-create", (answer) => (answer["target"] = "branch")), /the ruleset release-tags-create does not target tags/],
+    [ruleset("release-tags-create", (answer) => (answer["name"] = "release-tags")), /the answer is not the ruleset release-tags-create \(28298545\)/],
+    [ruleset("release-tags-create", (answer) => (refs(answer)["exclude"] = ["refs/tags/v0*"])), /the ruleset release-tags-create excludes refs/],
+    [ruleset("release-tags-create", (answer) => (refs(answer)["include"] = ["refs/tags/release-*"])), /the ruleset release-tags-create does not include refs\/tags\/v\*/],
+    [ruleset("release-tags-create", (answer) => ((answer["conditions"] as Json)["repository_name"] = { include: ["x"] })), /has a condition other than the names of refs/],
+    [ruleset("release-tags-create", (answer) => (answer["rules"] = [])), /the ruleset release-tags-create has no rule of type creation/],
+    [RECORDED["release-tags-immutable"], /the answer is not the ruleset release-tags-create/],
+    [ERROR_BODY, /the answer is not the ruleset release-tags-create/],
+    [[], /the answer is not a ruleset/],
+  ],
+  "release-tags-immutable": [
+    [ruleset("release-tags-immutable", (answer) => (answer["rules"] = [{ type: "deletion" }, { type: "non_fast_forward" }])), /the ruleset release-tags-immutable has no rule of type update$/],
+    [ruleset("release-tags-immutable", (answer) => (answer["rules"] = "none")), /the ruleset release-tags-immutable lists no rules/],
+    [ruleset("release-tags-immutable", (answer) => (answer["enforcement"] = "disabled")), /is not active/],
+    [ruleset("release-tags-immutable", (answer) => (refs(answer)["exclude"] = "none")), /excludes refs/],
+    [RECORDED["release-tags-create"], /the answer is not the ruleset release-tags-immutable \(28298503\)/],
+  ],
+};
+
+test("forge: each setting tells how an answer that does not show it differs, for every setting of FORGE", () => {
+  assert.deepEqual(Object.keys(BROKEN).sort(), [...FORGE.keys()].sort());
+  for (const [name, broken] of Object.entries(BROKEN)) {
+    const setting = FORGE.get(name);
+    assert.ok(setting !== undefined && broken.length > 0, name);
+    for (const [answer, why] of broken) assert.match(setting.differs(answer) ?? "it holds", why, `${name}: ${JSON.stringify(answer).slice(0, 200)}`);
+  }
+});
+
+test("forge: a setting reads only what it says, so another rule, check or condition value does not touch it", () => {
+  const more = [
+    ...withChecks((checks) => [...checks, { context: "lint", integration_id: 15368 }]),
+    { type: "required_signatures" },
+    { type: "pull_request", parameters: { require_code_owner_review: false, allowed_merge_methods: ["squash"] } },
+  ];
+  const create = ruleset("release-tags-create", (answer) => {
+    refs(answer)["include"] = ["refs/tags/x*", "refs/tags/v*"];
+    answer["current_user_can_bypass"] = "never";
+    answer["rules"] = [{ type: "creation" }, { type: "deletion" }];
+  });
+  for (const [name, setting] of FORGE) {
+    const answer = setting.call === "rules-of-main" ? more : setting.call === "release-tags-create" ? create : RECORDED[setting.call];
+    assert.equal(setting.differs(answer), undefined, name);
+  }
 });
 
 test("a Check line outside the grammar is a finding", () => {
