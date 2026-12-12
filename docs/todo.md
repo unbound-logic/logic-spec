@@ -62,6 +62,14 @@ A sweep of `spec/core.md` on 2026-12-09 found sentences that say more than the r
 
 Two more are checked, and restated only if they fail. CORE-5 says that "the order in which boundaries and covers are registered does not change the outcome", while a registered meet and a declared disjointness of one pair refuse each other in either order. CORE-6's Anti-Equivocation may be too broad: evidence about `t'` may reach a derived ground of `A(t)` through the collision of a universal, with no `≈` witnessed; it is reproduced against the kernel first. Each reworded sentence that a Lean theorem covers gets an `@assert-count` binding to it.
 
+## report-possible-conflicts
+
+**Report whether each slot in `Collision` holds a settled or a possible conflict.**
+
+**Next:** after [sync-core-wording](#sync-core-wording)
+
+CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in the well-founded model, and calls the undefined case a possible conflict, but nothing reported tells the two apart. The authority of the records separates them only in part: a slot whose `coll` is true has every present record `Quarantined`, and an `Undetermined` record lies on a slot whose `coll` is not true, but a slot whose present records are all `Quarantined` may hold either. [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) keeps the well-founded reading (Norman, 2026-11-30), and this changes no local status, no authority and no rule of `Π(Σ)`. The work: CORE-14 says that a slot in `Collision` holds a settled conflict when `coll(B, A)` is true and a possible conflict when it is undefined; the kernel and the oracle each give that value for a slot; the differential suites and `test/formal/lean-pi.ts`, where the output of `pieval` already carries the value of `coll`, compare it; and a test bound in `spec/core.md` shows both, with [`repro-tracked-universal-changes-slot`](design-review.md#repro-tracked-universal-changes-slot) as a possible conflict. No Lean proof changes. Norman chose this on 2026-12-12; a diagnostic that names the items of the undefined cycle is not part of it.
+
 ## evaluate-boundary-system-model
 
 **Decide whether the Lean proofs should build the boundary system instead of taking its laws as hypotheses.**
@@ -96,11 +104,19 @@ Then choose by the data among a certificate of the alternating fixpoint that Lea
 
 Done when the theorems state the same facts of `m1m2Verdict` and `livePattern`, the axiom check is unchanged, the heartbeat overrides are gone, a full build at the default parallelism fits a runner of 16 GB so that `LEAN_NUM_THREADS=1` is dropped, and `formal/README.md` gives each module's peak. The same pull request states in MT-1 what drives the size of `Π(Σ)`: the single-position congruence closure, the slots `𝔅(Σ) × U(Σ, Q)`, and the per-choice expansion of a constrained quantifier, exponential in its domain, which the kernel and the oracle compile linearly.
 
+## replay-lean-in-checkers
+
+**Check the built Lean environment again, with Lean's kernel and with an independent checker.**
+
+**Next:** after [reduce-lean-build-memory](#reduce-lean-build-memory)
+
+The `formal` check builds `formal/` and checks the axioms of each declaration (`formal/scripts/AxiomCheck.lean`), and nothing checks the built environment again. `lean4checker`, from the Lean FRO, replays every declaration through the kernel, which catches one that a metaprogram added without the kernel's check; an independent implementation, such as nanoda reading the export that `lean4export` writes, checks it a second time. Both run on GitHub runners, on pull requests that change `formal/` or on the scheduled run, as the measured cost decides. The replay checks again the examples that `decide +kernel` evaluates, so it waits for the build's memory. The change is to `.github/workflows/`, which the maintainer approves. Norman chose this on 2026-12-12.
+
 ## prove-tested-core-claims
 
 **Prove in Lean the general claims of `spec/core.md` about `Π(Σ)` and the proof checker that only tests hold.**
 
-**Next:** after [reduce-lean-build-memory](#reduce-lean-build-memory)
+**Next:** after [replay-lean-in-checkers](#replay-lean-in-checkers)
 
 The sweep of 2026-12-09 found these, each held by tests and by no Lean theorem:
 
