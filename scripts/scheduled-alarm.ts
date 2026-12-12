@@ -2,18 +2,22 @@
 // [[weekly-mutation-run]]).
 //
 //   node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false
-//                                   --summary <path> --runs <dir> --run-url <url> --out <path>
+//                                   --summary <path> --runs <dir> --forge <dir> --run-url <url> --out <path>
 //
 // --todos and --mutation are the results GitHub gives the workflow's jobs `todos`, which runs
 // dev-method's checks with its clock, and `mutation`, the full mutation run: success, failure,
 // cancelled or skipped. --expect-mutation says whether the run was due, as the workflow decides it.
 // --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs). --runs
 // is the directory where the workflow saved GitHub's listing of its runs of the last FULL_RUN_DAYS
-// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`.
+// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`. --forge is the directory
+// where it saved the answer of each call of FORGE_CALLS (scripts/check-lines.ts), `<call>.json`,
+// written only when the call succeeded.
 //
 // The decision is default-deny: the scheduled checks stand only when each of these is shown, and
 // anything else, a result or a summary this script cannot read included, raises the alarm:
 // - todos is `success`;
+// - on every run, each forge setting that a rule's Check line names, FORGE of
+//   scripts/check-lines.ts, shows in the saved answer of its call (forgeReasons below);
 // - when the mutation run was due, mutation is `success`, and summary.json is a well-formed
 //   summary of format 2 of a full run at bound scale 1, not a gate, that stands and plans at least
 //   one mutant, with no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted
@@ -43,10 +47,17 @@
 // reads the open issues as `gh api --paginate --slurp` saves them and prints the number of each open
 // alarm issue, oldest first, one a line (alarmIssues below); pages it cannot read exit 2 with nothing
 // on stdout.
+//
+//   node scripts/scheduled-alarm.ts --forge-calls
+//
+// prints the read-only calls that show the forge settings of FORGE in scripts/check-lines.ts, one a
+// line as `<name> <path>`, for the workflow to save the answer of each as `<name>.json`
+// (forgeReasons below compares them).
 
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { FORGE, FORGE_CALLS, type ForgeCall } from "./check-lines.ts";
 
 /** The results GitHub gives a job that `needs` names. */
 export const JOB_RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
@@ -320,6 +331,52 @@ export function readRuns(dir: string, read: (file: string) => Read<string>): Rea
   return { ok: true, value: withJobs };
 }
 
+/** The calls of FORGE_CALLS (scripts/check-lines.ts), by the name of the file that holds each answer. */
+export const FORGE_CALL_NAMES = Object.keys(FORGE_CALLS) as ForgeCall[];
+
+/** The answers of the calls of FORGE_CALLS: each its text, or why it could not be read. */
+export type ForgeAnswers = Readonly<Record<ForgeCall, Read<string>>>;
+
+/** Reads the answers the workflow saved, `<call>.json` for each call, which it writes only when the call succeeds. */
+export function readForge(dir: string, read: (file: string) => Read<string>): ForgeAnswers {
+  const answers = {} as Record<ForgeCall, Read<string>>;
+  for (const call of FORGE_CALL_NAMES) answers[call] = read(path.join(dir, `${call}.json`));
+  return answers;
+}
+
+/**
+ * Why the forge settings that rules name (FORGE of scripts/check-lines.ts) do not stand, default-deny:
+ * an answer that cannot be read or is not JSON is one reason, which names the settings it shows; a
+ * setting whose answer does not show it is one reason, which says how the answer differs. Empty when
+ * every setting holds.
+ */
+export function forgeReasons(answers: ForgeAnswers): string[] {
+  const reasons: string[] = [];
+  const parsed = new Map<ForgeCall, unknown>();
+  for (const call of FORGE_CALL_NAMES) {
+    const answer = answers[call];
+    let why: string | undefined;
+    if (!answer.ok) {
+      why = answer.why;
+    } else {
+      try {
+        parsed.set(call, JSON.parse(answer.value));
+      } catch (error) {
+        why = `it is not JSON: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    if (why === undefined) continue;
+    const settings = [...FORGE].filter(([, setting]) => setting.call === call).map(([name]) => `\`${name}\``);
+    reasons.push(`The answer of \`GET ${FORGE_CALLS[call]}\` cannot be read, so whether GitHub still has the forge setting(s) ${settings.join(", ")} is not known: ${code(why)}.`);
+  }
+  for (const [name, setting] of FORGE) {
+    if (!parsed.has(setting.call)) continue;
+    const differs = setting.differs(parsed.get(setting.call));
+    if (differs !== undefined) reasons.push(`The forge setting \`${name}\` differs from what GitHub shows: ${code(differs)}. It says: ${setting.says}.`);
+  }
+  return reasons;
+}
+
 /** Whether a run ran the mutation run: a job of the call of mutation.yml that was not skipped. */
 const ranMutation = (run: WorkflowRun): boolean => run.jobs.some((job) => (job.name === "mutation" || job.name.startsWith("mutation / ")) && job.conclusion !== "skipped");
 
@@ -377,6 +434,8 @@ export interface Inputs {
   readonly summary: Read<string>;
   /** The runs of the workflow on `main` of the last FULL_RUN_DAYS days, with their jobs, or why they could not be read. */
   readonly runs: Read<readonly WorkflowRun[]>;
+  /** The saved answers of the calls that show the forge settings (readForge). */
+  readonly forge: ForgeAnswers;
   /** The time of the decision, in milliseconds since the epoch. */
   readonly now: number;
 }
@@ -396,6 +455,7 @@ export function decide(inputs: Inputs): Decision {
   if (inputs.todos !== "success") {
     reasons.push(`The job \`todos\`, dev-method's checks with the dates of docs/todo.md, ended \`${inputs.todos}\`: its log says which todo's trigger has come or which check failed.`);
   }
+  reasons.push(...forgeReasons(inputs.forge));
   if (!inputs.expectMutation) {
     if (inputs.mutation !== "skipped") {
       reasons.push(`The full mutation run was not due, yet the job \`mutation\` ended \`${inputs.mutation}\`, not \`skipped\`.`);
@@ -555,10 +615,11 @@ export function alarmIssues(text: string): Read<number[]> {
   return { ok: true, value: [...found].sort((a, b) => a - b) };
 }
 
-/** The comment that closes the alarm issue: the run whose checks stand, and the full run they stand on. */
+/** The comment that closes the alarm issue: the run whose checks stand, the full run they stand on, and the forge settings. */
 export function standText(runUrl: string, fullRunUrl: string): string {
   const lines = ["The scheduled checks stand again, so this issue is closed.", "", `Run: ${runUrl}`];
   lines.push("", fullRunUrl === runUrl ? "This run is the full run, and it stood." : `The newest full run, which stood: ${fullRunUrl}`);
+  lines.push("", `Each of the ${FORGE.size} forge settings that rules name matches what GitHub shows.`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -567,8 +628,8 @@ export interface Output {
   readonly err: (line: string) => void;
 }
 
-const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --runs <dir> --run-url <url> --out <path>";
-const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--runs", "--run-url", "--out"] as const;
+const USAGE = "usage: node scripts/scheduled-alarm.ts --todos <result> --mutation <result> --expect-mutation true|false --summary <path> --runs <dir> --forge <dir> --run-url <url> --out <path>";
+const KEYS = ["--todos", "--mutation", "--expect-mutation", "--summary", "--runs", "--forge", "--run-url", "--out"] as const;
 
 const isJobResult = (value: string): value is JobResult => (JOB_RESULTS as readonly string[]).includes(value);
 
@@ -590,6 +651,14 @@ export function main(
   write: (file: string, text: string) => void = (file, text) => fs.writeFileSync(file, text),
   now: () => number = Date.now,
 ): number {
+  if (argv[0] === "--forge-calls") {
+    if (argv.length !== 1) {
+      io.err("usage: node scripts/scheduled-alarm.ts --forge-calls");
+      return 2;
+    }
+    for (const call of FORGE_CALL_NAMES) io.out(`${call} ${FORGE_CALLS[call]}`);
+    return 0;
+  }
   if (argv[0] === "--alarm-issues") {
     if (argv.length !== 2) {
       io.err("usage: node scripts/scheduled-alarm.ts --alarm-issues <path>");
@@ -641,6 +710,7 @@ export function main(
     expectMutation,
     summary: expectMutation ? read(given.get("--summary")!) : { ok: false, why: "not due" },
     runs: expectMutation ? { ok: false, why: "not read on a full run" } : readRuns(given.get("--runs")!, read),
+    forge: readForge(given.get("--forge")!, read),
     now: now(),
   });
   const runUrl = given.get("--run-url")!;
