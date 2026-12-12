@@ -10,3 +10,61 @@ The rules about how this project keeps its rules and its records of decisions. E
 **Check:** `test/check-lines.test.ts`; unchecked: whether each check a Check line names holds its rule, and whether an `if:` of its workflow or a condition or the environment of its shell lets it run, which the review of the rule's pull request reads
 
 Each rule of a topic document in `docs/rules/` names on its Check line the checks that hold it, in the grammar of `scripts/check-lines.ts`, and ends with `unchecked:` and what a reviewer looks at for whatever no check holds. Each check it names exists and runs in CI where its failure fails the run: an npm script or a file that a workflow started by a pull request, a push or the schedule runs, with no `continue-on-error` and no shell form that masks its exit status, a job of such a workflow, a check of dev-method that its runner runs, or a setting of the forge from the vocabulary in that file, each with the call that shows it. The check does not evaluate an `if:` or a condition of the shell, nor the environment a command runs in, so review reads those. No rule line is hidden from a reader: `docs/rules/` holds only topic documents, each a regular file named `<slug>.md` that holds only headings, paragraphs, lists, tables and fenced code, with no raw HTML and no character a reader may not see. No Status, Check or Depends on line stands in fenced code or anywhere but together below its rule's title, so a rule's text does not quote one, even in a code span. A pending rule links the todo whose trigger is its clock.
+
+## decision-home
+
+**Each decision and open item is written where its kind belongs.**
+
+**Status:** active
+**Check:** unchecked: review of where each new decision is written
+
+A decision taken from 2026-12-15 on is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows decided before 2026-12-15 stay as the record of their decisions, and none is amended.
+
+## decisions-state-alternatives
+
+**A decision record states what it permits, what it excludes and what it rejected.**
+
+**Status:** active
+**Check:** unchecked: review of each record
+
+A decision record of `docs/records/` states, in its `## Options` and `## Consequences`, what the choice permits, what it excludes, and which alternatives were rejected and why.
+
+## decisions-name-reopen-condition
+
+**A decision record names a concrete condition to reopen it.**
+
+**Status:** active
+**Check:** unchecked: review of each record
+
+A decision record's `## Consequences` ends with `**Reopen if:**`, naming a concrete logical, structural or epistemic failure condition (for example a counterexample, a Curry-style triviality derivation, a collapse into an inherited default, or the loss of a declared boundary case), never a vague preference.
+
+## grow-on-decisions
+
+**The repository grows only as decisions require.**
+
+**Status:** active
+**Check:** unchecked: review of each new file and folder
+
+Grow the repository strictly as `[Decided]` (or stronger) decisions require; do not pre-create speculative folders.
+
+## method-pinned-and-run
+
+**The repository follows dev-method, pinned by digest and run in verify.**
+
+**Status:** active
+**Check:** `npm run dev-method`
+
+logic-spec follows dev-method 1.8.0. `dev-method.json` pins it by version and by the sha256 of its `SHA256SUMS`, the copy in `.dev-method/1.8.0/` is the one its runner checks against those sums, and `npm run verify` runs the runner last, so the required checks `verify (22)` and `verify (24)` hold the method with no change of the ruleset; `dev-method.json` and `.dev-method/` are code-owner files, since an exception can switch a principle's checks off.
+
+## register-entries-take-slugs
+
+**A new record takes a slug key in its source's form, never a serial number.**
+
+**Status:** active
+**Check:** `test/register-headings.test.ts`; dev-method `slugs-resolve`; dev-method `no-serial-ids`
+
+`labels` keeps `MT`, `CORE` and `WE` numbered, as [`claim-identifiers-stable`](claim-status.md#claim-identifiers-stable) gives them; `externalIds` admits `LICENSE-2`, from the address of the license text; `registers` refuses a returning numbered definition of the three forms #73 retired, and `test/register-headings.test.ts` holds the three home files to slug definitions by allowlist: each level-3 heading of `test/oracle/AMBIGUITIES.md` a `reading-` slug, each level-4 heading of the [design review ledger](../design-review.md) a `repro-` slug with one `At commit` line, and each ID of the table of open tensions of `spec/metatheory.md` a `tension-` slug.
+
+1.8.0 reads the slugs a project defines only where `dev-method.json` declares them, `anchorSources`, in one namespace with its own, and checks that each is a slug, named once, and that nothing else in its file can render the same id. Three sources are declared: the level-3 headings of `test/oracle/AMBIGUITIES.md` (44 readings), the level-4 headings of the [design review ledger](../design-review.md) (55 reproductions) and the rows of the table of open tensions of `spec/metatheory.md` by its `ID` column (17 rows, each now opening with an explicit anchor before its slug in backticks, which `test/register-headings.test.ts` holds). A declared file holds only Markdown the checks read: 14 placeholders the [design review ledger](../design-review.md) wrote as tags in code spans became `‹name›`, and a heading of `AMBIGUITIES.md` lost a code span that the method read as possibly rendering a reading's id.
+
+A new record takes a slug key, never a serial number: only the claim identifiers that `labels` lists stay numbered. The method's checks also read the slugs that `anchorSources` declares (the oracle's readings, the audit reproductions and the rows of the table of open tensions), so a new one takes its source's form: a heading that is its slug, or a row whose first cell is `<a id="slug"></a>` followed by the slug in backticks.

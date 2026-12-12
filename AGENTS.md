@@ -20,12 +20,7 @@ Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, 
 
 - The confirmation each change needs is [`confirm-before-changing`](docs/rules/agent-conduct.md#confirm-before-changing).
   - A `v*` tag, a change of the repository's settings and a change outside a pull request: [`confirm-each-tag`](docs/rules/release-process.md#confirm-each-tag).
-- **Demand-Driven Repository Structure**: Grow the repository strictly as `[Decided]` (or stronger) decisions require; do not pre-create speculative folders. Expected evolution as consensus accumulates:
-  - `AGENTS.md` — guardrails, stance, and workflow (Single Source of Truth).
-  - `README.md` — concise charter and reading map (added once the charter is ratified).
-  - `docs/` — foundational records as needed (e.g., `assumptions-audit.md`, `glossary.md`, and the ledger `design-review.md`, whose rows record ratified choices and excluded alternatives under stable slug keys).
-  - `spec/` — formal specification documents, created only after core primitives and architecture reach `[Decided]`.
-- **dev-method**: This repository follows dev-method 1.8.0, pinned in `dev-method.json` and vendored in `.dev-method/1.8.0/`, and `npm run verify` runs its checks. Each exception in `dev-method.json` names a principle not yet met, or with a `part` a part of one that review holds, and the todo that ends it; the todos, each with its next trigger, are in `docs/todo.md`, and a daily scheduled run fails once a trigger's date has come (`.github/workflows/scheduled.yml`). A new record takes a slug key, never a serial number: only the claim identifiers that `labels` lists stay numbered. The method's checks also read the slugs that `anchorSources` declares (the oracle's readings, the audit reproductions and the rows of the table of open tensions), so a new one takes its source's form: a heading that is its slug, or a row whose first cell is `<a id="slug"></a>` followed by the slug in backticks.
+- How the repository grows, and how it follows dev-method, is in [`project-records`](docs/rules/project-records.md).
 
 ## 5. Git & Commit Conventions
 
