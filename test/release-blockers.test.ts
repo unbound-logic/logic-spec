@@ -223,6 +223,7 @@ test("where release-blockers and spec-graph read a status cell apart, release-bl
   const text = table(
     row("see-then-target", "open; see (before v0.8.0)"),
     row("second-target", "open (before v0.8.0) (before v0.9.0)"),
+    row("off-pattern", "open (before v0.8)"),
     '| <a id="x-alone"></a> | x | y | open (before v0.8.0) |',
   );
   const ours = parseRegister(text, "f.md").rows;
@@ -233,9 +234,19 @@ test("where release-blockers and spec-graph read a status cell apart, release-bl
   // A second target: both refuse it.
   assert.deepEqual([ours[1]!.key, ours[1]!.malformedTarget], ["second-target", true]);
   assert.deepEqual([theirs[1]!.key, theirs[1]!.malformed], ["second-target", true]);
+  // A target that does not follow the pattern: both refuse it.
+  assert.deepEqual([ours[2]!.key, ours[2]!.malformedTarget], ["off-pattern", true]);
+  assert.deepEqual([theirs[2]!.key, theirs[2]!.malformed], ["off-pattern", true]);
   // An anchor and no key: spec-graph reads no row, which dev-method refuses in a Key table; release-blockers refuses it.
-  assert.equal(theirs.length, 2);
-  assert.deepEqual([ours[2]!.key, ours[2]!.malformedKey], ['<a id="x-alone"></a>', true]);
+  assert.equal(theirs.length, 3);
+  assert.deepEqual([ours[3]!.key, ours[3]!.malformedKey], ['<a id="x-alone"></a>', true]);
+});
+
+test("spec-graph refuses a malformed target only as strict, which .spec-graph.json is", () => {
+  // release-blockers-defined says that `npm run spec-graph`, which verify runs, fails on the targets both refuse above;
+  // without strict it would only warn.
+  const config = JSON.parse(fs.readFileSync(new URL("../.spec-graph.json", import.meta.url), "utf8")) as { strict?: unknown };
+  assert.equal(config.strict, true);
 });
 
 test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
