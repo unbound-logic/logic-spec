@@ -63,7 +63,7 @@ Grow the repository strictly as `[Decided]` (or stronger) decisions require; do 
 **Status:** active
 **Check:** `npm run dev-method`
 
-logic-spec follows dev-method 1.9.0. `dev-method.json` pins it by version and by the sha256 of its `SHA256SUMS`, the copy in `.dev-method/1.9.0/` is the one its runner checks against those sums, and `npm run verify` runs the runner last, so the required checks `verify (22)` and `verify (24)` hold the method with no change of the ruleset; `dev-method.json` and `.dev-method/` are code-owner files, since an exception can switch a principle's checks off.
+logic-spec follows dev-method 1.9.0. `dev-method.json` pins it by version and by the sha256 of its `SHA256SUMS`, the copy in `.dev-method/1.9.0/` is the one its runner checks against those sums, `linkAnchors` is `rendered`, so a link's anchor binds only what GitHub and Forgejo render and every anchor the method places in a file renders there and nowhere else in it, and `npm run verify` runs the runner last, so the required checks `verify (22)` and `verify (24)` hold the method with no change of the ruleset; `dev-method.json` and `.dev-method/` are code-owner files, since an exception can switch a principle's checks off.
 
 ## register-entries-take-slugs
 
