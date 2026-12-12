@@ -14,14 +14,11 @@ Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, 
 
 ## 3. Language Split
 
-- **Language Split**:
-  - **Repository Artifacts**: All files, specifications, ledger rows, code comments, and Git commit messages must be written in **English**. Original non-English philosophical terms (e.g., Greek, Sanskrit, Classical Chinese) may be included in parentheses alongside an operational English definition when precision requires it.
-  - **Live Dialogue**: Always match the language used by the user in conversation (do not switch the dialogue to English simply because the repository is in English).
+- The language of artifacts and of the dialogue is in [`agent-conduct`](docs/rules/agent-conduct.md).
 
 ## 4. Workflow & Build-from-Zero Policy
 
-- **Explicit Confirmation Gate**: Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation. Changes reach `main` only through pull requests (§5), and confirmation maps onto them as follows (`governance-pr-flow` in `docs/design-review.md`):
-  - The maintainer's confirmation of a piece of work, given in conversation or recorded as a `decided` entry of `docs/design-review.md`, covers committing that work on a branch, pushing the branch, and opening a pull request for it. It covers nothing beyond the work confirmed.
+- The confirmation each change needs is [`confirm-before-changing`](docs/rules/agent-conduct.md#confirm-before-changing).
   - A pull request that changes a file `.github/CODEOWNERS` assigns to the maintainer merges only after the maintainer approves it on GitHub as code owner. Those files are the gate files (the workflows, the mutation pipeline and the settings of what `npm run verify` runs), the Lean proofs of `formal/` (their axiom check decides what the `formal` check accepts, and their statements fix what a proof proves), this file with `CLAUDE.md` and `SECURITY.md`, the citation metadata `CITATION.cff` (each GitHub Release publishes it to Zenodo's permanent record), and the normative files (`spec/`, `docs/design-review.md`, `docs/glossary.md`, `test/oracle/AMBIGUITIES.md`). That approval is the explicit confirmation of the change as written, and ratified specification files change only so.
   - Any other pull request, such as one that changes only `src/` and tests, merges once the required checks pass, under the confirmation of its work.
   - A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time. Before a `v*` tag, the release rule (`mutation-triage-and-sharding` in `docs/design-review.md`) also requires `npm run release-blockers -- --release vX.Y.Z` to pass for the tag's version, so that no row of that ledger targeting the release or an earlier one stays open (`governance-release-blockers`). Once the checks of the tag pass, the GitHub Release of that tag, not a draft, is published under the same confirmation; Zenodo archives every published Release under the repository's concept DOI, so no Release is published for another tag (`governance-zenodo-archiving` in `docs/design-review.md`).
@@ -34,14 +31,6 @@ Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, 
 
 ## 5. Git & Commit Conventions
 
-- Write concise English Conventional Commits:
-  - `meta:` — charter, guardrails, workflow, `AGENTS.md`
-  - `docs:` — assumption audits, glossary, ledger rows, `README.md`
-  - `spec:` — ratified formal specification changes
-  - `feat:` — reference kernel or executable implementation additions
-  - `test:` — executable test suite and adversarial verification additions
-  - `chore:` — repository maintenance or tooling
-- Keep commits small, atomic, and strictly scoped to confirmed changes (§4). Run `npm run verify` before each commit: a rebase merge keeps every commit as written, so each must stand on its own.
-- Commit on a branch of your own, never on `main`; push that branch, not `main`, and open a pull request against `main` as the GitHub App `unbound-logic-agent`, never with a personal token. A change that must reach `main` otherwise is an exception the maintainer confirms (§4).
+- The commits are in [`agent-conduct`](docs/rules/agent-conduct.md).
 - A pull request merges only when its required checks pass: `verify (22)` and `verify (24)`, which run `npm run verify`, or only its documentation checks, `npm run verify:docs`, on a pull request that changes only Markdown documents under `docs/` or at the top level, which it adds or modifies (`governance-verify-once` in `docs/design-review.md`), and `mutation gate`, which fails on an unexplained survivor (`Survived` or `NoCoverage`) or a `Timeout` among the mutants on the lines of `src/` it changes (`mutation-triage-and-sharding` in `docs/design-review.md`), and `formal`, which builds the Lean proofs of `formal/`, fails on a declaration that depends on an axiom beyond `propext` and `Quot.sound`, and compares the Lean evaluator with the oracle and the kernel (`formal-lean-sealing` in `docs/design-review.md`). A pull request that changes a code-owner file also needs the maintainer's approval (§4).
 - Merge by rebase only, which keeps the history of `main` linear; never squash, never create a merge commit, and never force-push, rewrite, or delete `main`.
