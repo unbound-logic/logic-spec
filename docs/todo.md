@@ -46,27 +46,11 @@ GitHub and Forgejo render no anchor for a table row, so a link to a row of the [
 
 It waits for spec-graph 0.28.0. Version 0.26.0, like 0.27.0, binds a link `design-review.md#S` to the whole file once the file holds `<a id="S">`, before it looks at the register's rows, and names the row by its whole cell, tag included. At `ffb2d94` that moves all 226 relations that enter a row to the file, 8 of them `depends-on`, `assumes` or `delegates-to`, so `ghost-handover` and `stale-premise` would judge the file instead of the row; every check still passes. The fix is accepted for 0.28.0: an id cell holding `<a id="S"></a>S` names row S, and a link `file#S` binds to that row before the file's own anchors are checked. The pull request that closes this todo bumps the spec-graph pin to 0.28.0 together with the 86 anchors, the `Key` source and the three renames. It is done when `spec-graph diff` between the graphs 0.28.0 builds without and with the anchors shows no document and no relation changed. `dev-method.json` records the rows as a part of `one-source-of-truth` not met yet, an exception with a `part` that switches no check off. Closing this entry removes that exception.
 
-## sync-core-wording
-
-**Bring the summary sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` in line with the claims restated since.**
-
-**Next:** after [anchor-ledger-rows](#anchor-ledger-rows)
-
-A sweep of `spec/core.md` on 2026-12-09 found sentences that say more than the restated metatheorems and the evaluation program support:
-
-- CORE-7 and the glossary's entry for `Retract` say that it makes `(B, A)` return "toward `Open` without fabricating the opposite polarity", while [`repro-retract-reinstates-exclusion`](design-review.md#repro-retract-reinstates-exclusion) turns a `Grounded` slot `Excluded`. [`audit-mt6-retraction-overclaim`](design-review.md#audit-mt6-retraction-overclaim) restated MT-6; these sentences were left as they were.
-- CORE-10 says that a revision obligation lasts "until discharged via `Retract` or `RefineBoundary`", while CORE-14 gives `Rev(B, A)` exactly while `(B, A)` is in `Collision`, and an admitted refinement leaves the universal in `Collision` (MT-7).
-- CORE-8's Well-Foundedness Law names as leaves only base grounds and structural axioms in `C_B`, leaving out the structural facts outside `C_B` (`t ≈_B t`, `-⊥`, reflection values) and recorded theorems that require no ground.
-- CORE-7's `M2` sentence states non-erasure without MT-7's premise that the counterexample observation is not retracted.
-- WE-4 derives a conditional and an arbitrary item "by `No-Gaps`", which (C5) gives for atoms and congruence items only; (C6) and MT-9 are what apply.
-
-Two more are checked, and restated only if they fail. CORE-5 says that "the order in which boundaries and covers are registered does not change the outcome", while a registered meet and a declared disjointness of one pair refuse each other in either order. CORE-6's Anti-Equivocation may be too broad: evidence about `t'` may reach a derived ground of `A(t)` through the collision of a universal, with no `≈` witnessed; it is reproduced against the kernel first. Each reworded sentence that a Lean theorem covers gets an `@assert-count` binding to it.
-
 ## report-possible-conflicts
 
 **Report whether each slot in `Collision` holds a settled or a possible conflict.**
 
-**Next:** after [sync-core-wording](#sync-core-wording)
+**Next:** after [anchor-ledger-rows](#anchor-ledger-rows)
 
 CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in the well-founded model, and calls the undefined case a possible conflict, but nothing reported tells the two apart. The authority of the records separates them only in part: a slot whose `coll` is true has every present record `Quarantined`, and an `Undetermined` record lies on a slot whose `coll` is not true, but a slot whose present records are all `Quarantined` may hold either. [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) keeps the well-founded reading (Norman, 2026-11-30), and this changes no local status, no authority and no rule of `Π(Σ)`. The work: CORE-14 says that a slot in `Collision` holds a settled conflict when `coll(B, A)` is true and a possible conflict when it is undefined; the kernel and the oracle each give that value for a slot; the differential suites and `test/formal/lean-pi.ts`, where the output of `pieval` already carries the value of `coll`, compare it; and a test bound in `spec/core.md` shows both, with [`repro-tracked-universal-changes-slot`](design-review.md#repro-tracked-universal-changes-slot) as a possible conflict. No Lean proof changes. Norman chose this on 2026-12-12; a diagnostic that names the items of the undefined cycle is not part of it.
 
@@ -76,7 +60,7 @@ CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in t
 
 **Next:** when the ledger row [`kernel-meet-replacement`](design-review.md#kernel-meet-replacement) is done
 
-The Lean `BoundaryAlgebra` reads the boundaries, meets and witnessed covers as data and states no law of CORE-4 or CORE-5, so MT-3 to MT-6 and MT-9b take the laws they use as hypotheses (`ReflOn`, `TransOn`, `MeetBelow`, `DisjointBelow`, `Valid`, coverage), MT-4 takes the readings `Keeps`, `Env.Reads` and `BasesNamed` of the kernel, and MT-6 (1) reads `Withdraw` of a registered cover by a written step. A Lean model of the boundary system (declared boundaries, registered meets and disjointness, registered covers closed under the axioms of CORE-5 and judged valid) would prove those laws for every system it builds. With them it would prove these claims that only tests hold now: every witnessed cover is valid and no base change is empty (CORE-5), the order of registration does not change the outcome (CORE-5), an ambiguous pair refutes no cover (CORE-14), and a declared boundary's domain never changes (CORE-6). The kernel's own boundary system would still be compared with it, not proved. Once `kernel-meet-replacement` makes the keeping of refinements a property of the construction, the evaluation weighs this against its cost and ends in a decision by the maintainer.
+The Lean `BoundaryAlgebra` reads the boundaries, meets and witnessed covers as data and states no law of CORE-4 or CORE-5, so MT-3 to MT-6 and MT-9b take the laws they use as hypotheses (`ReflOn`, `TransOn`, `MeetBelow`, `DisjointBelow`, `Valid`, coverage), MT-4 takes the readings `Keeps`, `Env.Reads` and `BasesNamed` of the kernel, and MT-6 (1) reads `Withdraw` of a registered cover by a written step. A Lean model of the boundary system (declared boundaries, registered meets and disjointness, registered covers closed under the axioms of CORE-5 and judged valid) would prove those laws for every system it builds. With them it would prove these claims that only tests hold now: every witnessed cover is valid and no base change is empty (CORE-5), a cover's judgment does not depend on when it was registered (CORE-5), an ambiguous pair refutes no cover (CORE-14), and a declared boundary's domain never changes (CORE-6). The kernel's own boundary system would still be compared with it, not proved. Once `kernel-meet-replacement` makes the keeping of refinements a property of the construction, the evaluation weighs this against its cost and ends in a decision by the maintainer.
 
 ## prove-mt9-in-lean
 

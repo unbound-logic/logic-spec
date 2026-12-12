@@ -13,6 +13,7 @@ import {
   itemKey,
   or,
   structImposs,
+  type Item,
 } from "../src/syntax.ts";
 
 function test_local_status_and_authority_are_separate_axes(): void {
@@ -171,6 +172,10 @@ function test_quarantine_upstream_obstruction_and_selective_survival(): void {
   // Stage Σ2: Retract overbroad rules + RefineBoundary obeying M1 & M2
   engine.retract("w1");
   engine.retract("w4");
+  // The two Retracts alone end the collisions that carried O_rev, before any refinement.
+  const snapRetracted = engine.evaluate([cook, genAll]);
+  assert.deepEqual(snapRetracted.revisionObligations(), []);
+  assert.equal(snapRetracted.isCollisionFree(), true);
   // Separating evidence for M1's domain binding: the excised 2 atm regime is not at 1 atm.
   engine.observeNegative(
     "B_all",
@@ -630,6 +635,87 @@ function test_symmetric_conflict_zero_ghost_leakage_across_multihop_mp(): void {
   assert.equal(snapCollAnt.isLive("B", "+", implies(a, c)), true);
 }
 
+function test_revision_obligation_lasts_while_the_collision_does(): void {
+  // core.md §3 item 10: Rev(B, A) is recorded exactly while (B, A) is in Collision, and whatever
+  // transition ends the collision discharges it; RefineBoundary leaves the universal it narrows as it was.
+  const rev = (snap: ReturnType<InquiryEngine["evaluate"]>, boundary: string, item: Item): boolean =>
+    snap.revisionObligations().some((r) => r.boundary === boundary && r.itemKey === itemKey(item));
+
+  // An admitted refinement leaves the universal in Collision, and its obligation stays
+  // (repro-refinement-stays-in-collision).
+  const b = new BoundarySystem();
+  b.defineBoundary("Swan", {
+    nativeRelations: ["White", "Habitat"],
+    handles: [
+      { id: "swan_402", criterion: "I_Swan(cygnus)", kind: "contingent" },
+      { id: "swan_101", criterion: "I_Swan(cygnus)", kind: "contingent" },
+      { id: "Australia", criterion: "I_Region(AU)", kind: "structural" },
+    ],
+  });
+  b.defineBoundary("Swan_NonAU", { parents: ["Swan"], handleFilter: (h) => h.id !== "swan_402" });
+  const white = (h: string) => atom("White", [{ role: "subject", handle: h }]);
+  const habitat = (h: string) =>
+    atom("Habitat", [
+      { role: "subject", handle: h },
+      { role: "region", handle: "Australia" },
+    ]);
+  const allWhite = forall("x", "Swan", white("x"));
+  const auth = (h: string) => ({ handle: h, criterion: "I_Swan(cygnus)" });
+  const e = new InquiryEngine(b);
+  e.observePositive("Swan", allWhite, "w_gen_swan");
+  e.observeNegative("Swan", white("swan_402"), "obs_tue", auth("swan_402"));
+  e.observeNegative("Swan", habitat("swan_101"), "obs_eu_habitat", auth("swan_101"));
+  e.observePositive("Swan", habitat("swan_402"), "obs_402_au_habitat", auth("swan_402"));
+  const before = e.evaluate([allWhite]);
+  assert.equal(before.localStatus("Swan", allWhite), "Collision");
+  assert.equal(rev(before, "Swan", allWhite), true);
+  const refined = e.refineBoundary({
+    fromBoundary: "Swan",
+    toBoundary: "Swan_NonAU",
+    originalUniversal: allWhite,
+    targetRelation: "White",
+    criterionItem: flip(habitat("x")),
+  });
+  assert.equal(refined.ok, true);
+  const after = e.evaluate([allWhite]);
+  assert.equal(after.localStatus("Swan", allWhite), "Collision");
+  assert.equal(rev(after, "Swan", allWhite), true);
+
+  // Withdraw of the incompatibility behind the derived records ends the collision and its obligation,
+  // with no Retract and no refinement.
+  const A = atom("A");
+  const C = atom("C");
+  const conflicted = (): InquiryEngine => {
+    const bb = new BoundarySystem();
+    bb.defineBoundary("B");
+    const ee = new InquiryEngine(bb);
+    ee.observePositive("B", A, "pa");
+    ee.observePositive("B", C, "pc");
+    ee.addIncompatibility("B", A, C, "inc");
+    return ee;
+  };
+  const w = conflicted();
+  const wBefore = w.evaluate();
+  assert.equal(wBefore.localStatus("B", A), "Collision");
+  assert.equal(rev(wBefore, "B", A), true);
+  assert.equal(w.withdraw("inc"), true);
+  const wAfter = w.evaluate();
+  assert.equal(wAfter.localStatus("B", A), "Grounded");
+  assert.deepEqual(wAfter.revisionObligations(), []);
+
+  // A new observation that obstructs the Live premise of the derived -A ends the collision on A
+  // and its obligation.
+  const o = conflicted();
+  assert.equal(rev(o.evaluate(), "B", A), true);
+  o.observeNegative("B", C, "nc");
+  const oAfter = o.evaluate();
+  assert.equal(oAfter.localStatus("B", A), "Grounded");
+  assert.equal(oAfter.isLive("B", "+", A), true);
+  assert.equal(rev(oAfter, "B", A), false);
+  assert.equal(oAfter.localStatus("B", C), "Collision");
+  assert.equal(rev(oAfter, "B", C), true);
+}
+
 test("dual-polarity statuses and well-founded DAG rejects cycles", test_dual_polarity_statuses_and_well_founded_dag_rejects_cycles);
 test("symmetric downward heredity and disjoint zero leakage", test_symmetric_downward_heredity_and_disjoint_zero_leakage);
 test("quarantine upstream obstruction and selective survival", test_quarantine_upstream_obstruction_and_selective_survival);
@@ -648,3 +734,4 @@ test(
   test_symmetric_conflict_zero_ghost_leakage_across_multihop_mp,
 );
 test("local status and authority are separate axes", test_local_status_and_authority_are_separate_axes);
+test("revision obligation lasts while the collision does", test_revision_obligation_lasts_while_the_collision_does);
