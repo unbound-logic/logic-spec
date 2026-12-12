@@ -77,25 +77,33 @@ function test_mt7_refutation_survives_downstream_transitions(): void {
 }
 
 // A refinement keeps a refutation by a base counterexample (M2), but one by a derived
-// counterexample can be erased: tracking the criterion instances δ(h) of the refinement
-// (core.md §5 item 14, Universe) can close a possible conflict on a premise of the counterexample
-// (audit-wfs-collision-over-report). X admits b (structural), w and u (contingent) and is closed,
-// and holds the Σ of repro-tracked-universal-changes-slot on b: +P(b), -Q(b) and a theorem +Q(b)
-// grounded on +P(b). The counterexample -A(w) is observed, or derived from the Live +P(b) through
-// P(b) ⊥_X A(w). X1 excises w by δ, with -R(w) and +R(u). δ(x) := R(x) ∧ (Z ∨ R(x)) carries that
-// repro's universal Z = ∀(y : X ⊓ [~Q(y)]) ~P(y); δ(x) := R(x) carries nothing more.
-function test_a_criterion_can_erase_a_refutation_by_a_derived_counterexample(): void {
+// counterexample can be erased: the items the refinement tracks, its universal and the criterion
+// instances δ(h) (core.md §5 item 14, Universe), can close a possible conflict on the
+// counterexample's only Live premise (audit-wfs-collision-over-report). X admits b (structural),
+// w and u (contingent) and is closed, and holds the Σ of repro-tracked-universal-changes-slot on b:
+// +P(b), -Q(b) and a theorem +Q(b) grounded on +P(b). The counterexample -A(w) is observed, or
+// derived from the Live +P(b) through P(b) ⊥_X A(w), and in one case also from a Live +S(u)
+// through S(u) ⊥_X A(w). X1 excises w by δ, with -R(w) and +R(u). That repro's universal
+// Z = ∀(y : X ⊓ [~Q(y)]) ~P(y) is carried by the criterion δ(x) := R(x) ∧ (Z ∨ R(x)), or by the
+// universal ∀(x : X) (A(x) ∧ (Z ∨ A(x))); δ(x) := R(x) and ∀(x : X) A(x) carry nothing more.
+// Tracking Z is what erases, refinement or not: an observation that tracks it erases the same
+// refutation with no refinement.
+function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample(): void {
   const rel = (r: string) => (h: string): Item => atom(r, [{ role: "arg", handle: h }]);
   const P = rel("P");
   const Q = rel("Q");
   const R = rel("R");
   const A = rel("A");
+  const S = rel("S");
   const Z = forall("y", "X", flip(P("y")), flip(Q("y")));
   const all = forall("x", "X", A("x"));
-  const run = (counterexample: "derived" | "base", criterion: Item) => {
+  const allWithZ = forall("x", "X", and(A("x"), or(Z, A("x"))));
+  const withZ = and(R("x"), or(Z, R("x")));
+  type Counterexample = "derived" | "derived twice" | "base";
+  const sigma = (counterexample: Counterexample): InquiryEngine => {
     const b = new BoundarySystem();
     b.defineBoundary("X", {
-      nativeRelations: ["P", "Q", "R", "A"],
+      nativeRelations: ["P", "Q", "R", "A", "S"],
       handles: [
         { id: "b", criterion: "I(b)", kind: "structural" },
         { id: "w", criterion: "I(c)", kind: "contingent" },
@@ -110,22 +118,29 @@ function test_a_criterion_can_erase_a_refutation_by_a_derived_counterexample(): 
     e.observePositive("X", Q("w"), "qw");
     e.observePositive("X", Q("u"), "qu");
     e.closeDomain("X");
-    if (counterexample === "derived") {
-      e.addIncompatibility("X", P("b"), A("w"), "inc");
-    } else {
+    if (counterexample === "base") {
       e.observeNegative("X", A("w"), "cw");
+    } else {
+      e.addIncompatibility("X", P("b"), A("w"), "inc");
     }
     e.observeNegative("X", R("w"), "rw");
     e.observePositive("X", R("u"), "ru");
-    const before = e.evaluate([all]);
-    const answer = e.refineBoundary({ fromBoundary: "X", toBoundary: "X1", originalUniversal: all, targetRelation: "A", criterionItem: criterion });
-    assert.equal(answer.ok, true, `the ${counterexample} refinement is admitted`);
+    if (counterexample === "derived twice") {
+      e.addIncompatibility("X", S("u"), A("w"), "inc2");
+      e.observePositive("X", S("u"), "su");
+    }
+    return e;
+  };
+  const run = (label: string, counterexample: Counterexample, criterion: Item, universal: Item = all) => {
+    const e = sigma(counterexample);
+    const before = e.evaluate([universal]);
+    const answer = e.refineBoundary({ fromBoundary: "X", toBoundary: "X1", originalUniversal: universal, targetRelation: "A", criterionItem: criterion });
+    assert.equal(answer.ok, true, `the ${label} refinement is admitted`);
     return { before, after: e.evaluate() };
   };
-  const withZ = and(R("x"), or(Z, R("x")));
 
-  // A derived counterexample: the refinement erases the refutation on X.
-  const derived = run("derived", withZ);
+  // A derived counterexample: the refinement erases the refutation on X through its criterion.
+  const derived = run("derived", "derived", withZ);
   assert.equal(derived.before.localStatus("X", all), "Excluded");
   assert.equal(derived.before.localStatus("X", P("b")), "Grounded");
   assert.equal(derived.before.isLive("X", "+", P("b")), true);
@@ -139,20 +154,48 @@ function test_a_criterion_can_erase_a_refutation_by_a_derived_counterexample(): 
   assert.equal(derived.after.authorityOf("X", "+", P("b")), "Undetermined");
   assert.ok(derived.after.revisionObligations().some((r) => r.boundary === "X" && r.itemKey === itemKey(P("b"))));
 
-  // The same refinement with a criterion that does not carry Z keeps the refutation: the tracked
-  // criterion instances are what erase it.
-  const plain = run("derived", R("x"));
+  // The same refinement with a criterion and a universal that do not carry Z keeps the refutation.
+  const plain = run("plain", "derived", R("x"));
   assert.equal(plain.after.localStatus("X", all), "Excluded");
   assert.equal(plain.after.isLive("X", "+", P("b")), true);
 
+  // With the plain criterion, a universal that carries Z erases it too: the refinement tracks its
+  // universal as well as its criterion instances.
+  const universal = run("universal", "derived", R("x"), allWithZ);
+  assert.equal(universal.before.localStatus("X", allWithZ), "Excluded");
+  assert.equal(universal.after.localStatus("X", allWithZ), "Open");
+  assert.equal(universal.after.hasRecord("X", "-", allWithZ), false);
+  assert.equal(universal.after.hasRecord("X", "-", A("w")), false);
+  assert.equal(universal.after.localStatus("X", P("b")), "Collision");
+  assert.equal(universal.after.authorityOf("X", "+", P("b")), "Undetermined");
+
+  // A second Live premise of -A(w) keeps the refutation, though the conflict on +P(b) closes.
+  const twice = run("twice-derived", "derived twice", withZ);
+  assert.equal(twice.before.localStatus("X", all), "Excluded");
+  assert.equal(twice.after.localStatus("X", P("b")), "Collision");
+  assert.equal(twice.after.authorityOf("X", "+", P("b")), "Undetermined");
+  assert.equal(twice.after.isLive("X", "+", S("u")), true);
+  assert.equal(twice.after.localStatus("X", all), "Excluded");
+  assert.equal(twice.after.isLive("X", "-", A("w")), true);
+
   // A base counterexample keeps the refutation, though the same conflict closes (M2, MT-7 (1)).
-  const base = run("base", withZ);
+  const base = run("base", "base", withZ);
   assert.equal(base.before.localStatus("X", all), "Excluded");
   assert.equal(base.after.localStatus("X", all), "Excluded");
   assert.equal(base.after.isLive("X", "-", all), true);
   assert.equal(base.after.localStatus("X", P("b")), "Collision");
+
+  // No refinement: an observation that tracks Z erases the same refutation.
+  const observed = sigma("derived");
+  assert.equal(observed.evaluate([all]).localStatus("X", all), "Excluded");
+  observed.observePositive("X", or(R("b"), Z), "wor");
+  const tracked = observed.evaluate([all]);
+  assert.equal(tracked.localStatus("X", all), "Open");
+  assert.equal(tracked.hasRecord("X", "-", all), false);
+  assert.equal(tracked.localStatus("X", P("b")), "Collision");
+  assert.equal(tracked.authorityOf("X", "+", P("b")), "Undetermined");
 }
 
 test("MT-7: an admitted RefineBoundary alone keeps the status of the universal that M2 read", test_mt7_refinement_keeps_the_status_m2_read);
 test("MT-7 (1): the universal stays Excluded or in Collision while a base counterexample stays in force", test_mt7_refutation_survives_downstream_transitions);
-test("M2: a criterion can erase a refutation by a derived counterexample", test_a_criterion_can_erase_a_refutation_by_a_derived_counterexample);
+test("M2: a refinement can erase a refutation by a derived counterexample", test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample);
