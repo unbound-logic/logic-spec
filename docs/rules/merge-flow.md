@@ -46,7 +46,7 @@ The file is the list; this rule names its groups. A pull request that changes on
 **The settings outside the repository are made by the maintainer.**
 
 **Status:** active
-**Check:** forge `main-requires-pull-request`; forge `main-requires-code-owner-review`; forge `main-requires-checks`; forge `main-requires-up-to-date`; forge `main-requires-linear-history`; forge `merge-method-rebase`; forge `release-tags-restricted`; unchecked: the App's permissions and the organization's Actions policy, which the App cannot read
+**Check:** forge `main-requires-pull-request`; forge `main-requires-code-owner-review`; forge `main-requires-checks`; forge `main-requires-up-to-date`; forge `main-requires-linear-history`; forge `merge-method-rebase`; forge `release-tags-restricted`; unchecked: the repository's merge methods and the App's place in the bypass list of `release-tags-create`, which the scheduled run cannot read (Norman confirmed on 2026-12-13 that the list holds only `unbound-logic-agent`), and the App's permissions and the organization's Actions policy, which neither the run nor the App can read
 
 The App and its installation; the ruleset of `main`, which requires a pull request, code owner review, the required checks from GitHub Actions on a branch up to date with `main`, and linear history; the repository's merge methods, rebase alone; the App's place in the bypass list of the `release-tags-create` ruleset, for release tags; and the Actions policy that requires actions pinned by full SHA are GitHub settings, which the maintainer makes. The App needs the repository permissions Contents (read and write) and Pull requests (read and write), and Workflows (write) only to push a change to `.github/workflows/`.
 
