@@ -22,7 +22,10 @@ name: scheduled
 # save, raises the alarm. That token cannot read the repository's merge methods, a bypass of the
 # GitHub App or the Actions policy, so FORGE holds none of them. Nor does any ruleset show it its
 # bypass list, so the comparison is not complete: a setting holds only for the actors outside that
-# list, and each rule that names the setting says after `unchecked:` what the run cannot see.
+# list, and each rule that names the setting says after `unchecked:` what the run cannot see. A forge
+# alarm on the weekly run fails its `alarm` job, so each daily run then reports that the newest full
+# run did not stand; the way out is to re-run that run's failed `alarm` job once the forge answer is
+# right again, since the daily run reads the latest attempt of each job.
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
