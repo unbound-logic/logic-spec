@@ -17,8 +17,7 @@
     "release-blockers": "node scripts/release-blockers.ts",
     "dev-method": "node .dev-method/1.8.0/checks/run.mjs",
     "verify": "npm run typecheck && npm run verify:docs",
-    "verify:docs": "npm test && npm run spec-graph && npm run spec-guard && npm run spec-guard:prove && npm run spec-guard:claims && npm run release-blockers && npm run dev-method",
-    "mutation": "stryker run"
+    "verify:docs": "npm test && npm run spec-graph && npm run spec-guard && npm run spec-guard:prove && npm run spec-guard:claims && npm run release-blockers && npm run dev-method"
   },
   "devDependencies": {
     "@spec-family/spec-graph": "0.26.0",
