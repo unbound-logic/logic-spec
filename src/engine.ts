@@ -1150,7 +1150,7 @@ export class InquiryEngine {
     // The universal and the criterion name, besides the variables their own quantifiers bind and the
     // criterion's template variable, only handles of Dom(⊤_B): a request that names another handle is
     // refused before M2 evaluates the universal and before anything is tracked, so it leaves Σ as it
-    // was (core.md §2 item 7, audit-refinement-universal-foreign-handles). A handle of another
+    // was (core.md §2 item 7, audit-refinement-foreign-handles). A handle of another
     // boundary's domain passes here; M1(ii) below holds the criterion to Dom(B).
     const bindVar =
       req.criterionVariable ??

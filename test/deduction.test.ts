@@ -25,7 +25,7 @@ import {
  * An engine whose Σ also names handles that no boundary registers. No transition carries such a
  * handle into Σ: observations, theorems, constraints and refinements name only handles of a domain
  * (audit-free-handle-policy, audit-eigenvariable-reflection, audit-constraint-foreign-handles,
- * audit-refinement-universal-foreign-handles), and no declared domain shrinks. The proof checker
+ * audit-refinement-foreign-handles), and no declared domain shrinks. The proof checker
  * reads the handles of Σ through mentionedHandles, so these fixtures add the handle there, which
  * keeps freshness against Σ apart from freshness against the registered domains.
  */
