@@ -2,8 +2,10 @@
 // tests of the forge settings run: test/check-lines.test.ts compares each setting with them, and
 // test/scheduled-alarm.test.ts decides on them.
 //
-// Read on 2026-12-13 through the GitHub App unbound-logic-agent, by the same calls without
-// ?per_page=100. Only current_user_can_bypass depends on who reads, and no setting reads it.
+// Read on 2026-12-12 at 19:57 UTC by the job alarm of .github/workflows/scheduled.yml with its own
+// GITHUB_TOKEN, in run 49019252969 on the branch forge-settings, whose step "Read the forge settings
+// that rules name" printed them. Only current_user_can_bypass depends on who reads, and no setting
+// reads it.
 
 import type { ForgeCall } from "../scripts/check-lines.ts";
 
@@ -100,8 +102,8 @@ export const RECORDED: Readonly<Record<ForgeCall, unknown>> = {
     ],
     "node_id": "RRS_lACqUmVwb3NpdG9yec5XoyW9zgGvzTE",
     "created_at": "2026-11-28T16:41:23.062Z",
-    "updated_at": "2026-11-29T07:29:38.045Z",
-    "current_user_can_bypass": "always",
+    "updated_at": "2026-12-12T18:41:18.021Z",
+    "current_user_can_bypass": "never",
     "_links": {
       "self": {
         "href": "https://api.github.com/repos/unbound-logic/logic-spec/rulesets/28298545"
