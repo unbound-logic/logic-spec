@@ -2049,6 +2049,144 @@ function test_withdraw_cancels_constraints_purely(): void {
   assert.throws(() => mono.withdraw(monoId), /Withdraw is forbidden/);
 }
 
+function test_the_order_of_registration_decides_only_through_refusals(): void {
+  // core.md §2 item 5: a cover is judged against the current boundaries, so its judgment does not depend
+  // on when it was registered; the order of requests decides only what is registered.
+  const P = atom("P");
+  const Q = atom("Q");
+  const PQ = or(P, Q);
+
+  // A meet and a disjointness of one pair, requested in either order: the second is refused, and the
+  // cover {C1, C2} ▷ B is valid in one order and invalid in the other.
+  const pair = (order: "meet-first" | "disjoint-first") => {
+    const b = new BoundarySystem();
+    b.defineBoundary("B");
+    b.defineBoundary("C1", { parents: ["B"] });
+    b.defineBoundary("C2", { parents: ["B"] });
+    b.declareDisjoint("C1", "C2");
+    b.defineBoundary("S", { parents: ["B"] });
+    b.declareDisjoint("S", "C2");
+    const e = new InquiryEngine(b);
+    e.witnessCover("B", ["C1", "C2"], "cov");
+    e.observePositive("C1", P, "p1");
+    e.observePositive("C2", Q, "q2");
+    const meet = (): void => {
+      b.defineBoundary("M", { parents: ["S", "C1"] });
+      b.defineMeet("S", "C1", "M");
+    };
+    const disjoint = (): void => b.declareDisjoint("S", "C1");
+    if (order === "meet-first") {
+      meet();
+      assert.throws(disjoint, /meet/);
+    } else {
+      disjoint();
+      assert.throws(meet, /disjoint/);
+    }
+    return { validity: b.coverValidity("cov"), status: e.evaluate([PQ]).localStatus("B", PQ) };
+  };
+  assert.deepEqual(pair("meet-first"), { validity: { kind: "valid" }, status: "Grounded" });
+  assert.deepEqual(pair("disjoint-first"), { validity: { kind: "invalid", witnesses: ["S"] }, status: "Open" });
+
+  // A cell that refines its target only once a meet is registered: the cover is refused before the meet
+  // and registered after it.
+  const late = (order: "cover-first" | "meet-first"): readonly string[] => {
+    const b = new BoundarySystem();
+    b.defineBoundary("X");
+    b.defineBoundary("Y");
+    b.defineBoundary("T", { parents: ["X", "Y"] });
+    b.defineBoundary("c", { parents: ["X", "Y"] });
+    const e = new InquiryEngine(b);
+    if (order === "cover-first") {
+      assert.throws(() => e.witnessCover("T", ["c"], "covT"), /does not refine/);
+      b.defineMeet("X", "Y", "T");
+    } else {
+      b.defineMeet("X", "Y", "T");
+      e.witnessCover("T", ["c"], "covT");
+    }
+    assert.equal(b.refines("c", "T"), true);
+    return b.registeredCovers().map((c) => c.id);
+  };
+  assert.deepEqual(late("cover-first"), []);
+  assert.deepEqual(late("meet-first"), ["covT"]);
+
+  // The same accepted boundary edits and the same cover, interleaved two ways, give the same judgment.
+  const same = (order: "cover-first" | "boundary-first") => {
+    const b = new BoundarySystem();
+    b.defineBoundary("B");
+    b.defineBoundary("C1", { parents: ["B"] });
+    b.defineBoundary("C2", { parents: ["B"] });
+    b.declareDisjoint("C1", "C2");
+    const e = new InquiryEngine(b);
+    const edits = (): void => {
+      b.defineBoundary("S", { parents: ["B"] });
+      b.declareDisjoint("S", "C2");
+      b.defineBoundary("M", { parents: ["S", "C1"] });
+      b.defineMeet("S", "C1", "M");
+    };
+    if (order === "boundary-first") {
+      edits();
+    }
+    e.witnessCover("B", ["C1", "C2"], "cov");
+    if (order === "cover-first") {
+      edits();
+    }
+    e.observePositive("C1", P, "p1");
+    e.observePositive("C2", Q, "q2");
+    const snap = e.evaluate([PQ]);
+    const statuses = ["B", "C1", "C2", "S", "M"].flatMap((bd) => [P, Q, PQ].map((it) => snap.localStatus(bd, it)));
+    return { validity: b.coverValidity("cov"), statuses, obligations: snap.coverObligations() };
+  };
+  const coverFirst = same("cover-first");
+  assert.deepEqual(coverFirst.validity, { kind: "valid" });
+  assert.deepEqual(same("boundary-first"), coverFirst);
+}
+
+function test_evidence_about_a_handle_reaches_another_without_congruence(): void {
+  // core.md §2 item 6, Anti-Equivocation: congruence carries a record about t2 to t only through a
+  // witnessed ≈, but evidence about t2 still reaches (B, A(t)) through items that link the two handles.
+  const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const A = (x: string) => atom("A", [{ role: "arg", handle: x }]);
+  const X = (x: string) => atom("X", [{ role: "arg", handle: x }]);
+  const eq = equiv("B", "t", "t2");
+  const fresh = (): InquiryEngine => {
+    const b = new BoundarySystem();
+    b.defineBoundary("B", { nativeRelations: ["A", "X"], handles: [h("t"), h("t2")] });
+    return new InquiryEngine(b);
+  };
+
+  // Through a universal: a counterexample about t2 makes the universal collide, and the ∀E ground of
+  // A(t) is gone.
+  const u = fresh();
+  u.observePositive("B", forall("x", "B", A("x")), "all");
+  const uBefore = u.evaluate([A("t"), eq]);
+  assert.equal(uBefore.localStatus("B", A("t")), "Grounded");
+  assert.equal(uBefore.isLive("B", "+", A("t")), true);
+  u.observeNegative("B", A("t2"), "neg_t2");
+  const uAfter = u.evaluate([A("t"), eq]);
+  assert.equal(uAfter.localStatus("B", A("t")), "Open");
+  assert.equal(uAfter.localStatus("B", eq), "Open");
+
+  // Through an incompatibility: evidence about t2 puts (B, A(t)) in Collision.
+  const i = fresh();
+  i.addIncompatibility("B", A("t"), X("t2"), "inc");
+  i.observePositive("B", A("t"), "pos_t");
+  assert.equal(i.evaluate([A("t"), eq]).localStatus("B", A("t")), "Grounded");
+  i.observePositive("B", X("t2"), "pos_x_t2");
+  const iAfter = i.evaluate([A("t"), eq]);
+  assert.equal(iAfter.localStatus("B", A("t")), "Collision");
+  assert.equal(iAfter.authorityOf("B", "+", A("t")), "Undetermined");
+  assert.equal(iAfter.localStatus("B", eq), "Open");
+
+  // Congruence carries +A(t2) to A(t) only once t ≈_B t2 is witnessed.
+  const c = fresh();
+  c.observePositive("B", A("t2"), "pos_t2");
+  assert.equal(c.evaluate([A("t"), eq]).localStatus("B", A("t")), "Open");
+  c.observePositive("B", eq, "eq");
+  const cAfter = c.evaluate([A("t"), eq]);
+  assert.equal(cAfter.localStatus("B", A("t")), "Grounded");
+  assert.equal(cAfter.isLive("B", "+", A("t")), true);
+}
+
 test("boundary meet-semilattice and non-witnessing bottom", test_boundary_meet_semilattice_and_non_witnessing_bottom);
 test("finitary Grothendieck covers meet-stability and non-vacuity", test_finitary_grothendieck_covers_meet_stability_and_non_vacuity);
 test("co-reference multi-granularity isolation and anti-equivocation", test_coreference_multi_granularity_and_anti_equivocation);
@@ -2079,3 +2217,5 @@ test("engine reads apply a pending Declare", test_engine_reads_apply_a_pending_d
 test("a directly registered cover takes an unused identifier", test_a_directly_registered_cover_takes_an_unused_identifier);
 test("monotone Declare refuses revocation", test_monotone_declare_refuses_revocation);
 test("top domain ranges over every declared handle", test_top_domain_ranges_over_every_declared_handle);
+test("the order of registration decides only through refusals", test_the_order_of_registration_decides_only_through_refusals);
+test("evidence about a handle reaches another without congruence", test_evidence_about_a_handle_reaches_another_without_congruence);
