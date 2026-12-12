@@ -304,6 +304,38 @@ test("each row of the audit table of spec/metatheory.md is named by its slug", (
   holdTensions("spec/metatheory.md", parse("spec/metatheory.md"));
 });
 
+/** What dev-method.json must hold for the ledger's rows: their anchor source, and links bound as the forges render them. */
+function holdLinkAnchors(config: string): void {
+  const parsed = JSON.parse(config) as { anchorSources?: unknown; linkAnchors?: unknown };
+  // method-pinned-and-run: links-resolve binds a link's anchor only to what GitHub and Forgejo render.
+  assert.equal(parsed.linkAnchors, "rendered", "dev-method.json: linkAnchors must be \"rendered\"");
+  // register-entries-take-slugs: the ledger's rows are anchors of the namespace, read by their Key column.
+  const sources = Array.isArray(parsed.anchorSources) ? parsed.anchorSources : [];
+  const ledger = sources.filter((source: unknown) => {
+    const s = source as { files?: unknown; firstColumn?: unknown };
+    return Array.isArray(s.files) && s.files.length === 1 && s.files[0] === "docs/design-review.md" && s.firstColumn === "Key";
+  });
+  assert.equal(ledger.length, 1, "dev-method.json: one anchor source reads the ledger's rows, firstColumn \"Key\" in [\"docs/design-review.md\"]");
+}
+
+test("dev-method.json binds links as the forges render them and reads the ledger's rows by their Key column", () => {
+  holdLinkAnchors(fs.readFileSync(new URL("dev-method.json", root), "utf8"));
+});
+
+test("the check of dev-method.json fails without rendered links or without the ledger's Key source", () => {
+  const config = fs.readFileSync(new URL("dev-method.json", root), "utf8");
+  const parsed = JSON.parse(config) as { anchorSources: { files: string[]; firstColumn?: string }[]; linkAnchors?: string };
+  const without = (change: (c: typeof parsed) => void): string => {
+    const copy = JSON.parse(config) as typeof parsed;
+    change(copy);
+    return JSON.stringify(copy);
+  };
+  assert.throws(() => holdLinkAnchors(without((c) => delete c.linkAnchors)), /linkAnchors must be "rendered"/);
+  assert.throws(() => holdLinkAnchors(without((c) => { c.linkAnchors = "any"; })), /linkAnchors must be "rendered"/);
+  assert.throws(() => holdLinkAnchors(without((c) => { c.anchorSources = c.anchorSources.filter((s) => s.firstColumn !== "Key"); })), /one anchor source reads the ledger's rows/);
+  assert.throws(() => holdLinkAnchors(without((c) => { for (const s of c.anchorSources) if (s.firstColumn === "Key") s.files = ["docs/other.md"]; })), /one anchor source reads the ledger's rows/);
+});
+
 const AMBIGUITIES = "test/oracle/AMBIGUITIES.md";
 const LEDGER = "docs/design-review.md";
 const METATHEORY = "spec/metatheory.md";
