@@ -95,7 +95,9 @@ test("the guard of the rows of history fails on a new amendment, a new lead, a l
 /** dev-method's instruction budget, in characters. */
 const BUDGET = 16384;
 
-/** The files a session loads through CLAUDE.md: it and every file it imports with `@path`, recursively. */
+/** The files a session loads through CLAUDE.md: it and every file it imports with `@path`, recursively, whatever
+ * the file's kind, since Claude Code imports any path: a path ends at the last word character, so a sentence's
+ * full stop is no part of it. */
 function loaded(readFile: (p: string) => string | undefined, start = "CLAUDE.md"): { files: string[]; missing: string[] } {
   const files: string[] = []; const missing: string[] = [];
   const visit = (p: string): void => {
@@ -104,7 +106,7 @@ function loaded(readFile: (p: string) => string | undefined, start = "CLAUDE.md"
     if (text === undefined) { missing.push(p); return; }
     files.push(p);
     const dir = p.includes("/") ? p.slice(0, p.lastIndexOf("/") + 1) : "";
-    for (const m of text.replace(/`[^`\n]*`/g, "").matchAll(/(?<![\w`])@((?:\.{1,2}\/)?[\w./-]+\.md)\b/g)) {
+    for (const m of text.replace(/`[^`\n]*`/g, "").matchAll(/(?<![\w`])@((?:\.{1,2}\/)*[\w-]+(?:[./][\w-]+)*)/g)) {
       const target = new URL(m[1] ?? "", `file:///${dir}`).pathname.slice(1);
       visit(target);
     }
@@ -125,7 +127,7 @@ test("CLAUDE.md with every file it imports stays within the instruction budget",
 });
 
 test("the imports are followed from each file's own directory, once each, and a missing one is named", () => {
-  const tree: Record<string, string> = { "CLAUDE.md": "@AGENTS.md\n@docs/a.md\n`@not/an-import.md` and mail@example.md", "AGENTS.md": "x", "docs/a.md": "@b.md @../AGENTS.md @gone.md", "docs/b.md": "@a.md" };
-  assert.deepEqual(loaded((p) => tree[p]), { files: ["CLAUDE.md", "AGENTS.md", "docs/a.md", "docs/b.md"], missing: ["docs/gone.md"] });
+  const tree: Record<string, string> = { "CLAUDE.md": "@AGENTS.md\n@docs/a.md\n`@not/an-import.md` and mail@example.md", "AGENTS.md": "x, as @notes.txt says.", "docs/a.md": "@b.md @../AGENTS.md @gone.md @tool/config", "docs/b.md": "@a.md", "notes.txt": "y", "docs/tool/config": "z" };
+  assert.deepEqual(loaded((p) => tree[p]), { files: ["CLAUDE.md", "AGENTS.md", "notes.txt", "docs/a.md", "docs/b.md", "docs/tool/config"], missing: ["docs/gone.md"] });
   assert.equal(charsOf("ab\n€"), 4);
 });
