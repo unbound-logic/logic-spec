@@ -26,6 +26,7 @@
 # docs/rules/project-records.md): what it accepts decides whether a rule names a check that CI runs.
 /scripts/check-lines.ts @Dancraft3746
 /test/check-lines.test.ts @Dancraft3746
+/test/forge-answers.ts @Dancraft3746
 
 # The test of the places rules live ([[history-rows-closed]] and [[instruction-load-within-budget]]):
 # its table fixes the rows of history as the move left them, and the budget of what every session loads.
