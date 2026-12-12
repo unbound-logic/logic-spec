@@ -29,7 +29,7 @@
 //              | "`<path>`"                                          a file CI runs
 //              | "job `<id>` of `.github/workflows/<name>.yml`"      a job of a workflow CI runs
 //              | "dev-method `<check>`"                              a check of dev-method that runs
-//              | "forge `<setting>`"                                 a setting of FORGE below
+//              | "forge `<setting>`"                                 a setting of FORGE below, which a job CI runs compares
 //
 // What CI runs is read from the files alone, never from git, so that the check runs as well in
 // Stryker's sandbox, which copies the tree without .git. A check counts as run only where its failure
@@ -127,77 +127,190 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const located = (file: string, e: unknown): string => (e instanceof ReadError && e.line !== undefined ? `${file}:${e.line}: ${why(e)}` : `${file}: ${why(e)}`);
 
 // ---------------------------------------------------------------------------------------------
-// The forge settings a Check line may name. Each was read through the GitHub App on 2026-12-08, by
-// the call in shownBy; the todo compare-forge-settings in docs/todo.md compares them with GitHub on a
-// schedule. The App cannot read the Actions policy of the repository or the organization (both calls
-// answer 403), so no setting of it is here: a rule it holds says unchecked until the maintainer
-// confirms it.
+// The forge settings a Check line may name, each with the read-only call that shows it and how its
+// answer is compared. The job `alarm` of .github/workflows/scheduled.yml reads each call of
+// FORGE_CALLS on every run of the workflow, with that job's own GITHUB_TOKEN, and
+// scripts/scheduled-alarm.ts raises the alarm on a setting whose answer is missing or differs. So a
+// forge holder counts only while CI runs that job (FORGE_JOB).
+//
+// The vocabulary is default-deny: a setting is here only when that token reads all it says, and its
+// `differs` shows all it says. What the token cannot read stays out, and a rule that claims it says
+// unchecked: the repository's merge methods (GitHub shows them only to a token that may also write
+// contents), a bypass of the GitHub App (a ruleset shows only the caller's own), the App's
+// permissions, and the Actions policy of the repository and of the organization.
+
+export const FORGE_REPO = "repos/unbound-logic/logic-spec";
+
+/** The read-only calls that show the forge settings, by the name of the file that holds each answer. */
+export const FORGE_CALLS = {
+  "rules-of-main": `${FORGE_REPO}/rules/branches/main?per_page=100`,
+  "release-tags-create": `${FORGE_REPO}/rulesets/28298545`,
+  "release-tags-immutable": `${FORGE_REPO}/rulesets/28298503`,
+} as const;
+
+export type ForgeCall = keyof typeof FORGE_CALLS;
+
+/** The job that compares the forge settings with GitHub. */
+export const FORGE_JOB = { kind: "job", job: "alarm", workflow: "scheduled.yml" } as const;
 
 export interface ForgeSetting {
-  /** What the setting makes true, no more than shownBy shows. */
+  /** What the setting makes true, no more than `differs` shows. */
   readonly says: string;
-  /** The read-only call that shows it, and the fields to look at. */
-  readonly shownBy: string;
-  /** "yes" when the App reads the whole setting; "partly" when part of it, named in unread, is hidden from the App. */
-  readonly readable: "yes" | "partly";
-  readonly unread?: string;
+  /** The call whose answer shows it. */
+  readonly call: ForgeCall;
+  /** How the call's answer, parsed as JSON, differs from the setting; undefined when it shows the setting. */
+  readonly differs: (answer: unknown) => string | undefined;
 }
 
-const MAIN_RULES = "GET repos/unbound-logic/logic-spec/rules/branches/main";
+/** The GitHub App that must report each required check: GitHub Actions. */
+export const ACTIONS_APP_ID = 15368;
+
+/** The checks a pull request to main must pass. */
+export const REQUIRED_CHECKS = ["verify (22)", "verify (24)", "mutation gate", "formal"] as const;
+
+/** The tags the release rulesets cover. */
+const RELEASE_TAGS = "refs/tags/v*";
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+interface BranchRule {
+  readonly type: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+}
+
+// The rules an answer of rules/branches/<branch> lists, which are the active ones, or why it cannot be read.
+function branchRules(answer: unknown): readonly BranchRule[] | string {
+  if (!Array.isArray(answer)) return "the answer is not a list of rules";
+  const rules: BranchRule[] = [];
+  for (const [i, each] of answer.entries()) {
+    if (!isRecord(each) || typeof each["type"] !== "string") return `rule ${i} of the answer has no type`;
+    const parameters = each["parameters"] ?? {};
+    if (!isRecord(parameters)) return `the parameters of rule ${i} are not an object`;
+    rules.push({ type: each["type"], parameters });
+  }
+  return rules;
+}
+
+interface RequiredCheck {
+  readonly context: string;
+  readonly app: unknown;
+  readonly strict: unknown;
+}
+
+// The required checks of the rules of type required_status_checks, each with the app that must report
+// it and its rule's strict policy, or why they cannot be read.
+function requiredChecks(rules: readonly BranchRule[]): readonly RequiredCheck[] | string {
+  const checks: RequiredCheck[] = [];
+  for (const rule of rules) {
+    if (rule.type !== "required_status_checks") continue;
+    const listed = rule.parameters["required_status_checks"];
+    if (!Array.isArray(listed)) return "a rule of type required_status_checks lists no required checks";
+    for (const each of listed) {
+      if (!isRecord(each) || typeof each["context"] !== "string") return "a required check of main has no context";
+      checks.push({ context: each["context"], app: each["integration_id"], strict: rule.parameters["strict_required_status_checks_policy"] });
+    }
+  }
+  return checks;
+}
+
+const named = (checks: readonly string[]): string => `${checks.map((check) => `"${check}"`).join(", ")} ${checks.length === 1 ? "is" : "are"}`;
+
+// A setting of the rules that apply to main; under rulesets every active rule applies, so a setting
+// holds when one rule shows it.
+function ofMain(says: string, differs: (rules: readonly BranchRule[]) => string | undefined): ForgeSetting {
+  return {
+    says,
+    call: "rules-of-main",
+    differs: (answer) => {
+      const rules = branchRules(answer);
+      return typeof rules === "string" ? rules : differs(rules);
+    },
+  };
+}
+
+const hasRule =
+  (type: string) =>
+  (rules: readonly BranchRule[]): string | undefined =>
+    rules.some((rule) => rule.type === type) ? undefined : `no active rule of type ${type} applies to main`;
+
+const pullRequestRule =
+  (field: string, shows: (value: unknown) => boolean, wanted: string) =>
+  (rules: readonly BranchRule[]): string | undefined =>
+    rules.some((rule) => rule.type === "pull_request" && shows(rule.parameters[field])) ? undefined : `no active rule of type pull_request on main has ${field} ${wanted}`;
+
+// A ruleset of tags, read by its id: it must be the named ruleset, active, on the tags RELEASE_TAGS
+// with no exclusion and no other condition, and hold a rule of each of `types`.
+function tagRuleset(says: string, call: ForgeCall, id: number, name: string, types: readonly string[]): ForgeSetting {
+  return {
+    says,
+    call,
+    differs: (answer) => {
+      if (!isRecord(answer)) return "the answer is not a ruleset";
+      if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
+      if (answer["target"] !== "tag") return `the ruleset ${name} does not target tags`;
+      if (answer["enforcement"] !== "active") return `the ruleset ${name} is not active`;
+      const conditions = answer["conditions"];
+      const refs = isRecord(conditions) ? conditions["ref_name"] : undefined;
+      if (!isRecord(conditions) || Object.keys(conditions).join(",") !== "ref_name" || !isRecord(refs)) return `the ruleset ${name} has a condition other than the names of refs`;
+      const include = refs["include"];
+      const exclude = refs["exclude"];
+      if (!Array.isArray(include) || !include.includes(RELEASE_TAGS)) return `the ruleset ${name} does not include ${RELEASE_TAGS}`;
+      if (!Array.isArray(exclude) || exclude.length > 0) return `the ruleset ${name} excludes refs`;
+      const rules = answer["rules"];
+      if (!Array.isArray(rules)) return `the ruleset ${name} lists no rules`;
+      const missing = types.filter((type) => !rules.some((rule) => isRecord(rule) && rule["type"] === type));
+      return missing.length === 0 ? undefined : `the ruleset ${name} has no rule of type ${missing.join(", ")}`;
+    },
+  };
+}
 
 export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSetting>([
-  ["main-requires-pull-request", { says: "a change reaches main only through a pull request", shownBy: `${MAIN_RULES}: a rule of type pull_request`, readable: "yes" }],
+  ["main-requires-pull-request", ofMain("a change reaches main only through a pull request", hasRule("pull_request"))],
   [
     "main-requires-code-owner-review",
-    {
-      says: "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves it",
-      shownBy: `${MAIN_RULES}: pull_request, require_code_owner_review true`,
-      readable: "yes",
-    },
+    ofMain(
+      "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves it",
+      pullRequestRule("require_code_owner_review", (value) => value === true, "true"),
+    ),
   ],
   [
     "main-requires-checks",
-    {
-      says: "a pull request merges only when verify (22), verify (24), mutation gate and formal pass",
-      shownBy: `${MAIN_RULES}: required_status_checks, with the contexts verify (22), verify (24), mutation gate and formal`,
-      readable: "yes",
-    },
+    ofMain("a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions", (rules) => {
+      const checks = requiredChecks(rules);
+      if (typeof checks === "string") return checks;
+      const missing = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.app === ACTIONS_APP_ID));
+      return missing.length === 0 ? undefined : `${named(missing)} not required on main from GitHub Actions (integration ${ACTIONS_APP_ID})`;
+    }),
   ],
   [
     "main-requires-up-to-date",
-    {
-      says: "the required checks pass on the pull request brought up to date with main",
-      shownBy: `${MAIN_RULES}: required_status_checks, strict_required_status_checks_policy true`,
-      readable: "yes",
-    },
+    ofMain("the required checks pass on the pull request brought up to date with main", (rules) => {
+      const checks = requiredChecks(rules);
+      if (typeof checks === "string") return checks;
+      const loose = REQUIRED_CHECKS.filter((context) => {
+        const rulesOf = checks.filter((check) => check.context === context);
+        return rulesOf.length === 0 || rulesOf.some((check) => check.strict !== true);
+      });
+      return loose.length === 0 ? undefined : `${named(loose)} not required on main only by rules with strict_required_status_checks_policy true`;
+    }),
   ],
-  ["main-requires-linear-history", { says: "main holds no merge commit", shownBy: `${MAIN_RULES}: a rule of type required_linear_history`, readable: "yes" }],
-  ["main-blocks-force-push", { says: "main is never force-pushed", shownBy: `${MAIN_RULES}: a rule of type non_fast_forward`, readable: "yes" }],
-  ["main-blocks-deletion", { says: "main is never deleted", shownBy: `${MAIN_RULES}: a rule of type deletion`, readable: "yes" }],
+  ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
+  ["main-blocks-force-push", ofMain("main is never force-pushed", hasRule("non_fast_forward"))],
+  ["main-blocks-deletion", ofMain("main is never deleted", hasRule("deletion"))],
   [
     "merge-method-rebase",
-    {
-      says: "a pull request merges by rebase only",
-      shownBy: `GET repos/unbound-logic/logic-spec: allow_rebase_merge true, allow_squash_merge false, allow_merge_commit false; and ${MAIN_RULES}: pull_request, allowed_merge_methods [rebase]`,
-      readable: "yes",
-    },
+    ofMain(
+      "a pull request to main merges by rebase only",
+      pullRequestRule("allowed_merge_methods", (value) => Array.isArray(value) && value.length === 1 && value[0] === "rebase", '["rebase"]'),
+    ),
   ],
   [
     "release-tags-restricted",
-    {
-      says: "creating a v* tag needs a bypass of the active ruleset release-tags-create, and the GitHub App has one",
-      shownBy: "GET repos/unbound-logic/logic-spec/rulesets/28298545: enforcement active, a rule of type creation on refs/tags/v*, and current_user_can_bypass always when the App reads it",
-      readable: "partly",
-      unread: "the ruleset's other bypass actors, which the App cannot list",
-    },
+    tagRuleset("creating a v* tag needs a bypass of the active ruleset release-tags-create", "release-tags-create", 28298545, "release-tags-create", ["creation"]),
   ],
   [
     "release-tags-immutable",
-    {
-      says: "a v* tag is never moved or deleted",
-      shownBy: "GET repos/unbound-logic/logic-spec/rulesets/28298503: enforcement active, rules of type deletion, non_fast_forward and update on refs/tags/v*",
-      readable: "yes",
-    },
+    tagRuleset("a v* tag is never moved or deleted", "release-tags-immutable", 28298503, "release-tags-immutable", ["deletion", "non_fast_forward", "update"]),
   ],
 ]);
 
@@ -1285,8 +1398,11 @@ function holderWhy(tree: Tree, reach: Reach, holder: Holder): string | undefined
     }
     case "method":
       return methodWhy(tree, reach, holder.check);
-    case "forge":
-      return FORGE.has(holder.setting) ? undefined : `forge \`${holder.setting}\` is not a setting of FORGE in scripts/check-lines.ts, each of which says the call that shows it`;
+    case "forge": {
+      if (!FORGE.has(holder.setting)) return `forge \`${holder.setting}\` is not a setting of FORGE in scripts/check-lines.ts, each of which says the call that shows it and how its answer is compared`;
+      const job = holderWhy(tree, reach, FORGE_JOB);
+      return job === undefined ? undefined : `forge \`${holder.setting}\` is compared with GitHub by the job ${FORGE_JOB.job} of .github/workflows/${FORGE_JOB.workflow}, and ${job}`;
+    }
   }
 }
 
