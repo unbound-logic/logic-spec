@@ -1,5 +1,6 @@
 // The answers of the calls of FORGE_CALLS (scripts/check-lines.ts), recorded verbatim, on which the
-// tests of the forge settings run.
+// tests of the forge settings run: test/check-lines.test.ts compares each setting with them, and
+// test/scheduled-alarm.test.ts decides on them.
 //
 // Read on 2026-12-13 through the GitHub App unbound-logic-agent, by the same calls without
 // ?per_page=100. Only current_user_can_bypass depends on who reads, and no setting reads it.

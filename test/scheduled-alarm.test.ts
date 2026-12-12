@@ -12,6 +12,7 @@ import {
   ALARM_AUTHOR,
   ALARM_TITLE,
   ERRORS,
+  FORGE_CALL_NAMES,
   FULL_RUN_LIMIT,
   LIST_CAP,
   STATUSES,
@@ -22,13 +23,16 @@ import {
   checkFullRuns,
   code,
   decide,
+  forgeReasons,
   main,
   parseJobList,
   parseRunList,
   parseSummary,
+  readForge,
   readRuns,
   readText,
   standText,
+  type ForgeAnswers,
   type Inputs,
   type JobResult,
   type Mutant,
@@ -36,6 +40,8 @@ import {
   type RunJob,
   type WorkflowRun,
 } from "../scripts/scheduled-alarm.ts";
+import { FORGE, FORGE_CALLS, type ForgeCall } from "../scripts/check-lines.ts";
+import { RECORDED } from "./forge-answers.ts";
 
 const RUN = "https://github.com/unbound-logic/logic-spec/actions/runs/1";
 const OUTCOMES = Object.fromEntries(STATUSES.map((status) => [status, 0]));
@@ -654,4 +660,53 @@ test("--alarm-issues prints the open alarm issues one a line, and exits 2 with n
     assert.equal(run.written.size, 0, name);
     assert.ok(run.err.length > 0, name);
   }
+});
+
+/** The answers of the forge settings' calls as the recorded ones, with `changes` laid over them. */
+const forgeAnswers = (changes: Partial<Record<ForgeCall, Read<string>>> = {}): ForgeAnswers => {
+  const answers = {} as Record<ForgeCall, Read<string>>;
+  for (const call of FORGE_CALL_NAMES) answers[call] = changes[call] ?? { ok: true, value: JSON.stringify(RECORDED[call]) };
+  return answers;
+};
+
+test("the forge settings stand on the recorded answers, and each setting an answer does not show is one reason that names it", () => {
+  assert.deepEqual(forgeReasons(forgeAnswers()), []);
+  const rules = (RECORDED["rules-of-main"] as { type: string }[]).filter((rule) => rule.type !== "deletion" && rule.type !== "required_linear_history");
+  const reasons = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } }));
+  assert.deepEqual(reasons, [
+    "The forge setting `main-requires-linear-history` differs from what GitHub shows: `no active rule of type required_linear_history applies to main`. It says: main holds no merge commit.",
+    "The forge setting `main-blocks-deletion` differs from what GitHub shows: `no active rule of type deletion applies to main`. It says: main is never deleted.",
+  ]);
+});
+
+test("a forge answer that is missing or not JSON is one reason that names the settings it shows, which are then not compared", () => {
+  assert.deepEqual(forgeReasons(forgeAnswers({ "release-tags-create": { ok: false, why: "forge/release-tags-create.json is missing" } })), [
+    "The answer of `GET repos/unbound-logic/logic-spec/rulesets/28298545` cannot be read, so whether GitHub still has the forge setting(s) `release-tags-restricted` is not known: `forge/release-tags-create.json is missing`.",
+  ]);
+  const notJson = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: "<html>" } }));
+  assert.equal(notJson.length, 1, notJson.join("\n"));
+  const settings = [...FORGE].filter(([, setting]) => setting.call === "rules-of-main").map(([name]) => `\`${name}\``);
+  assert.equal(settings.length, 8);
+  assert.ok(notJson[0]!.startsWith(`The answer of \`GET repos/unbound-logic/logic-spec/rules/branches/main?per_page=100\` cannot be read, so whether GitHub still has the forge setting(s) ${settings.join(", ")} is not known: \`it is not JSON: `), notJson[0]);
+});
+
+test("readForge reads <dir>/<call>.json for each call of FORGE_CALLS", () => {
+  const file = (call: string): string => path.join("forge", `${call}.json`);
+  const read = (name: string): Read<string> => (name === file("rules-of-main") ? { ok: true, value: "[]" } : { ok: false, why: `${name} is missing` });
+  assert.deepEqual(readForge("forge", read), {
+    "rules-of-main": { ok: true, value: "[]" },
+    "release-tags-create": { ok: false, why: `${file("release-tags-create")} is missing` },
+    "release-tags-immutable": { ok: false, why: `${file("release-tags-immutable")} is missing` },
+  });
+  assert.deepEqual(FORGE_CALL_NAMES, Object.keys(FORGE_CALLS));
+});
+
+test("--forge-calls prints each call of FORGE_CALLS as its name and its path, one a line, which the workflow's step accepts", () => {
+  const listed = cli(["--forge-calls"]);
+  assert.equal(listed.code, 0);
+  assert.deepEqual(listed.out, Object.entries(FORGE_CALLS).map(([call, path]) => `${call} ${path}`));
+  for (const line of listed.out) assert.match(line, /^[a-z0-9-]+ [A-Za-z0-9/._?=-]+$/);
+  const extra = cli(["--forge-calls", "more"]);
+  assert.equal(extra.code, 2);
+  assert.deepEqual(extra.out, []);
 });
