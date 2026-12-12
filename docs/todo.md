@@ -14,11 +14,11 @@ A rule's Check line may name a setting of the forge, such as `forge main-require
 
 ## switch-to-spec-graph-release
 
-**Run `spec-graph check --release` in place of `scripts/release-blockers.ts` once a release of spec-graph ships it.**
+**Run `spec-graph check --release` in place of `scripts/release-blockers.ts`, now that spec-graph ships it.**
 
-**Next:** when a release of `@spec-family/spec-graph` ships `check --release`
+**Next:** 2026-12-16
 
-The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-strict`](rules/release-process.md#release-blockers-strict)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph plans the same feature, `spec-graph check --release`, for round 30 of `@spec-family/spec-graph`; once a release of it ships the feature, logic-spec runs that command at the three points, sets spec-graph's `malformed-release-target` rule to error for the release gate, as its per-rule severity allows, so that the gate stays fail-closed, and deletes the script.
+The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-strict`](rules/release-process.md#release-blockers-strict)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph ships the same feature, `spec-graph check --release`, since 0.27.0, and under `--release` it makes `malformed-release-target` an error on any row, whatever `strict` and `severities` say, so the gate stays fail-closed. logic-spec runs that command at the three points, sets `"registers": { "untargeted": "major" }` in `.spec-graph.json`, so that an untargeted open row blocks the next major release as it does today, and deletes the script. The two read a status cell apart in two places, which `test/release-blockers.test.ts` holds against the pinned spec-graph: a target after other words, such as `open; see (before v0.8.0)`, which spec-graph reads as a target and the script refuses, and a key cell that holds an anchor and no key, which spec-graph skips and dev-method `slugs-resolve` refuses only in a table headed `Key`. The switch settles each before the script goes.
 
 ## cite-sections-by-heading
 
