@@ -15,7 +15,7 @@ Until this move logic-spec kept its working rules in two places: the governance 
 - **What every session loads (Q5).** (a) `CLAUDE.md` imports `inquiry-guardrails` and `agent-conduct`, and a test holds the sum to the instruction budget. (b) The same imports, unchecked. (c) No imports.
 - **Checks for the unchecked rules (Q6).** (a) None in the move, but four follow-up todos. (b) The checks written in the move. (c) No todos.
 - **Forge settings as holders of a rule (Q7).** (a) A closed vocabulary that review confirms. (b) The same, and a todo that compares the settings with what GitHub shows. (c) No forge holders.
-- **The shape of the change (Q8).** (a) A pull request for the check of Check lines, then the move in twelve commits that each pass `npm run verify`. (b) One pull request. (c) One pull request per topic.
+- **The shape of the change (Q8).** (a) A pull request for the check of Check lines, then the move in commits that each pass `npm run verify`, twelve as designed and more as review asked. (b) One pull request. (c) One pull request per topic.
 - **pr-flow's commitments for the organization's other repositories (Q9).** (a) A rule of `merge-flow`, scoped to a repository until it holds its own rules. (b) Rules of the organization's `.github` repository. (c) History only.
 - **Part 5 of dev-method's `mutation-testing` module, that mutation runs on CI runners (Q10).** (a) A new rule, with the local `mutation` script removed and `README.md` fixed. (b) The rule, keeping the script. (c) An exception with a todo.
 
