@@ -160,6 +160,84 @@ test("a key cell that opens with an explicit anchor is named by the key it shows
   assert.equal(keyText("`k`"), "`k`");
 });
 
+test("a key cell that holds an anchor and no key is a row named by its whole cell, a warning and a blocker of every strict check", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      '| <a id="x-alone"></a> | x | y | open (before v0.7.0) |',
+      '| <a id="x-tbd"></a>`TBD` | x | y | decided |',
+      "| - | a placeholder with no anchor is no row | y | open |",
+      '| <a id="k-ok"></a>`k-ok` | x | y | open (before v0.9.0) |',
+    ),
+    "docs/ledger.md",
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.malformedKey, r.target === undefined]),
+    [
+      ['<a id="x-alone"></a>', true, false],
+      ['<a id="x-tbd"></a>TBD', true, true],
+      ["k-ok", false, false],
+    ],
+  );
+  assert.deepEqual(warnings.map((w) => [w.key, w.line]), [['<a id="x-alone"></a>', 3], ['<a id="x-tbd"></a>TBD', 4]]);
+  assert.match(warnings[0]!.message, /holds an anchor and no key/);
+  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ['<a id="x-alone"></a>', '<a id="x-tbd"></a>TBD']);
+  const root = rootWith(table('| <a id="x-alone"></a> | x | y | done: `x` (commit "feat: y") |'));
+  const strict = run(["--release", "v0.1.0"], root);
+  assert.equal(strict.code, 1);
+  assert.match(strict.err.join("\n"), /a malformed key blocks every release/);
+  assert.match(strict.err.join("\n"), /<a id="x-alone"><\/a> \(done, malformed key\)/);
+});
+
+/** spec-graph's own reading of a register file: each row's key and raw status, and the release target it reads. */
+async function specGraphReading(text: string, file: string): Promise<{ key: string; status: string; target: Version | undefined; malformed: boolean }[]> {
+  const { extractSpecifications } = await import("@spec-family/spec-graph");
+  // releaseTargetOf is not in the package's exports; the pinned package's module is read by its path, so a bump that
+  // moves or changes it fails here.
+  const url = new URL("../node_modules/@spec-family/spec-graph/dist/registers.js", import.meta.url);
+  const { releaseTargetOf } = (await import(url.href)) as {
+    releaseTargetOf(raw: string): { target: Version | null; malformed: readonly unknown[] };
+  };
+  return extractSpecifications({ path: file, text, ledger: true })
+    .filter((entry) => entry.row !== null && entry.row !== undefined)
+    .map((entry) => {
+      const raw = entry.document.rawStatus ?? "";
+      const { target, malformed } = releaseTargetOf(raw);
+      return { key: entry.document.id, status: statusWord(raw), target: target ?? undefined, malformed: malformed.length > 0 };
+    });
+}
+
+test("on the ledger, release-blockers reads every register row's key, status and target as the pinned spec-graph reads them", async () => {
+  const file = "docs/design-review.md";
+  const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  const ours = parseRegister(text, file);
+  const theirs = await specGraphReading(text, file);
+  assert.ok(theirs.length > 0, "spec-graph reads the ledger's rows");
+  assert.deepEqual(
+    ours.rows.map((r) => [r.key, r.status, r.target, r.malformedTarget || r.malformedKey]),
+    theirs.map((r) => [r.key, r.status, r.target, r.malformed]),
+  );
+  assert.deepEqual(ours.warnings, []);
+});
+
+test("where release-blockers and spec-graph read a status cell apart, release-blockers refuses it, and so does spec-graph or dev-method", async () => {
+  const text = table(
+    row("see-then-target", "open; see (before v0.8.0)"),
+    row("second-target", "open (before v0.8.0) (before v0.9.0)"),
+    '| <a id="x-alone"></a> | x | y | open (before v0.8.0) |',
+  );
+  const ours = parseRegister(text, "f.md").rows;
+  const theirs = await specGraphReading(text, "f.md");
+  // A target after other words: spec-graph reads it, and still blocks v0.8.0 with it; release-blockers refuses it and blocks every release.
+  assert.deepEqual([ours[0]!.key, ours[0]!.malformedTarget], ["see-then-target", true]);
+  assert.deepEqual([theirs[0]!.key, theirs[0]!.target, theirs[0]!.malformed], ["see-then-target", { major: 0, minor: 8, patch: 0 }, false]);
+  // A second target: both refuse it.
+  assert.deepEqual([ours[1]!.key, ours[1]!.malformedTarget], ["second-target", true]);
+  assert.deepEqual([theirs[1]!.key, theirs[1]!.malformed], ["second-target", true]);
+  // An anchor and no key: spec-graph reads no row, which dev-method refuses in a Key table; release-blockers refuses it.
+  assert.equal(theirs.length, 2);
+  assert.deepEqual([ours[2]!.key, ours[2]!.malformedKey], ['<a id="x-alone"></a>', true]);
+});
+
 test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
   assert.deepEqual(splitRow("| `k` | `a | b` and \\| c | decided |"), ["`k`", "`a | b` and \\| c", "decided"]);
   assert.deepEqual(splitRow("| ``a ` | b`` | x"), ["``a ` | b``", "x"]);
@@ -207,6 +285,7 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
       row("pre-release", "decided (before v0.7.0-rc.1)"),
       row("unclosed", "decided (before v0.7.0"),
       row("misplaced", "decided: wait (before v0.7.0)"),
+      row("second", "decided (before v0.7.0) (before v0.8.0)"),
       row("prose", "decided (beforehand)"),
     ),
     "docs/ledger.md",
@@ -221,10 +300,12 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
       ["pre-release", 6, "docs/ledger.md"],
       ["unclosed", 7, "docs/ledger.md"],
       ["misplaced", 8, "docs/ledger.md"],
+      ["second", 9, "docs/ledger.md"],
     ],
   );
   assert.match(warnings[1]!.message, /malformed release target "\(before v0\.7\)"/);
   assert.match(warnings[5]!.message, /must follow the status word directly/);
+  assert.match(warnings[6]!.message, /a second release target follows "\(before v0\.7\.0\)"/);
   // By the blocker rule a malformed target counts as untargeted: it blocks the next major release, and no minor one.
   assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.7.0"))), []);
   assert.equal(blockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
@@ -238,10 +319,11 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
       ["pre-release", true],
       ["unclosed", true],
       ["misplaced", true],
+      ["second", true],
       ["prose", false],
     ],
   );
-  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced"]);
+  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced", "second"]);
   assert.equal(strictBlockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
 });
 

@@ -46,8 +46,10 @@ export interface RegisterRow {
   /** The word the status opens with, in lower case, as spec-graph's `statusWord` reads it. */
   readonly status: string;
   readonly target: Version | undefined;
-  /** The cell writes a target that does not follow the pattern, or not directly after the status word. */
+  /** The cell writes a target that does not follow the pattern, not directly after the status word, or after another. */
   readonly malformedTarget: boolean;
+  /** The key cell opens with an anchor and holds no key after it, so the row cannot be named. */
+  readonly malformedKey: boolean;
 }
 
 export interface Warning {
@@ -204,6 +206,13 @@ function readTarget(rawStatus: string): { target: Version | undefined; problem: 
   const rest = rawStatus.trim().slice(word.length);
   const m = TARGET.exec(rest);
   if (m !== null) {
+    // spec-graph reads a second target as malformed-release-target; so does this, and fails closed on it.
+    if (TARGET_ANYWHERE.test(rest.slice(m[0].length))) {
+      return {
+        target: undefined,
+        problem: `a second release target follows "${m[0].trim()}": a row names one release; it blocks every strict check, and report mode counts the row as untargeted`,
+      };
+    }
     return { target: { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) }, problem: undefined };
   }
   const attempt = TARGET_ATTEMPT.exec(rest);
@@ -281,14 +290,21 @@ export function parseRegister(text: string, file: string): Ledger {
       if (keyColumn === -1 || statusColumn === -1) continue;
       const keyCell = cells[keyColumn];
       if (keyCell === undefined) continue;
-      const key = flatCell(keyText(keyCell));
-      if (!NAMES.test(key) || EMPTY_CELL.test(key)) continue;
+      const shown = flatCell(keyText(keyCell));
+      const named = NAMES.test(shown) && !EMPTY_CELL.test(shown);
+      // A cell that names nothing is no row, as spec-graph reads it. A cell that names nothing only once its anchor is
+      // taken off is still a row, named by its whole cell, and fails closed: an open target there must not slip.
+      const whole = flatCell(keyCell);
+      const malformedKey = !named && shown !== whole && NAMES.test(whole);
+      if (!named && !malformedKey) continue;
+      const key = named ? shown : whole;
       const said = flatCell(cells[statusColumn] ?? "");
       const rawStatus = EMPTY_CELL.test(said) ? "" : said;
       const { target, problem } = readTarget(rawStatus);
       const line = j + 1;
-      rows.push({ file, line, key, rawStatus, status: statusWord(rawStatus), target, malformedTarget: problem !== undefined });
+      rows.push({ file, line, key, rawStatus, status: statusWord(rawStatus), target, malformedTarget: problem !== undefined, malformedKey });
       if (problem !== undefined) warnings.push({ file, line, key, message: problem });
+      if (malformedKey) warnings.push({ file, line, key, message: "the key cell holds an anchor and no key after it; it blocks every strict check" });
     }
     i = j - 1;
   }
@@ -333,7 +349,7 @@ export function blockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<st
  */
 export function strictBlockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<string>, v: Version): RegisterRow[] {
   const blockers = new Set(blockersOf(rows, closing, v));
-  return rows.filter((row) => row.malformedTarget || blockers.has(row));
+  return rows.filter((row) => row.malformedTarget || row.malformedKey || blockers.has(row));
 }
 
 export interface Output {
@@ -342,7 +358,7 @@ export interface Output {
 }
 
 function describe(row: RegisterRow): string {
-  const target = row.malformedTarget ? "malformed target" : row.target === undefined ? "no target" : `before ${formatVersion(row.target)}`;
+  const target = row.malformedKey ? "malformed key" : row.malformedTarget ? "malformed target" : row.target === undefined ? "no target" : `before ${formatVersion(row.target)}`;
   return `${row.file}:${row.line} ${row.key} (${row.status || "no status"}, ${target})`;
 }
 
@@ -380,7 +396,8 @@ export function check(ledger: Ledger, closing: ReadonlySet<string>, v: Version, 
     return 0;
   }
   const scope = major ? "a major release waits for every open row" : "open rows targeted at or below it";
-  const malformed = blockers.some((row) => row.malformedTarget) ? "; a malformed target blocks every release" : "";
+  const kinds = [blockers.some((row) => row.malformedTarget) ? "target" : "", blockers.some((row) => row.malformedKey) ? "key" : ""].filter(Boolean);
+  const malformed = kinds.length === 0 ? "" : `; a malformed ${kinds.join(" or ")} blocks every release`;
   io.err(`release-blockers: ${blocks(blockers.length)} ${formatVersion(v)} (${scope}${malformed}):`);
   for (const row of blockers) io.err(`  ${describe(row)}`);
   return 1;
