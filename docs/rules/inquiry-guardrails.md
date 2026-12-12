@@ -9,7 +9,7 @@ The epistemic stance and the reasoning guardrails that every change to this repo
 **Status:** active
 **Check:** unchecked: review of each change that applies the charter
 
-The design principles shared across `unbound-logic` are recorded in the [`unbound-logic` charter](https://github.com/unbound-logic/.github/blob/main/CHARTER.md). Apply them as tie-breakers and audits, not as a procedure that derives decisions. Where this file and the charter seem to conflict, record the tension in `docs/design-review.md` instead of resolving it silently.
+The design principles shared across `unbound-logic` are recorded in the [`unbound-logic` charter](https://github.com/unbound-logic/.github/blob/main/CHARTER.md). Apply them as tie-breakers and audits, not as a procedure that derives decisions. Where these rules and the charter seem to conflict, record the tension as an open item where [`decision-home`](project-records.md#decision-home) routes it, instead of resolving it silently.
 
 ## zetetic-inquiry
 
