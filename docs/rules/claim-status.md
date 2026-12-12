@@ -39,7 +39,7 @@ Never silently treat an exploratory remark as a settled axiom or specification r
 **Every claim carries a stable identifier, and claims are cited by it.**
 
 **Status:** active
-**Check:** dev-method `no-serial-ids`; unchecked: that an identifier never changes
+**Check:** dev-method `no-serial-ids`; unchecked: that every claim carries an identifier and is cited by it rather than by position, and that an identifier never changes
 
 Every claim carries a stable identifier at the start of its title: `CORE-n` in `spec/core.md`, `MT-n` in `spec/metatheory.md`, `WE-n` in `spec/worked-examples.md`. An identifier never changes when items are reordered or relabelled, and a new claim takes the next free number; cite claims by identifier rather than by position.
 

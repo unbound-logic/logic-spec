@@ -7,7 +7,7 @@ What the continuous integration of this repository runs, and how: the hardening 
 **Every workflow is hardened against its supply chain.**
 
 **Status:** active
-**Check:** unchecked: the pins, checkouts, tokens and triggers of `.github/workflows/` and the organization's Actions policy, until the todo check-workflow-hardening
+**Check:** unchecked: the pins, checkouts, tokens and triggers of `.github/workflows/`, Dependabot's weekly grouped updates in `.github/dependabot.yml`, the private reporting of `SECURITY.md`, and the organization's Actions policy, until the todo check-workflow-hardening
 
 Every action is pinned by its full commit SHA, with its version in a comment beside it; every checkout keeps no credentials (`persist-credentials: false`); every workflow's token reads only (`contents: read`), and a job that needs more grants it to itself alone, as the `alarm` job of `.github/workflows/scheduled.yml` grants `actions: read` and its `issue` job `issues: write`; no workflow runs on `pull_request_target`; and Dependabot proposes the updates of the actions and of the npm packages weekly, one grouped pull request for each (`.github/dependabot.yml`). `SECURITY.md` sends vulnerability reports to private vulnerability reporting.
 
@@ -25,7 +25,7 @@ Every action is pinned by its full commit SHA, with its version in a comment bes
 **A script decides whether a pull request changes only Markdown documents.**
 
 **Status:** active
-**Check:** `test/docs-only.test.ts`
+**Check:** `test/docs-only.test.ts`; unchecked: that the script and its tests are code-owner files
 
 `scripts/docs-only.ts` decides whether a pull request changes only Markdown documents: its merge commit has two parents, and each file it changes against the first is a regular, non-executable file that it adds or modifies, at a path under `docs/` or at the top level that ends in `.md`. Anything else runs in full: another event, a checkout without both parents, an empty diff, a deleted, renamed or retyped file, a symbolic link, a file of `spec/` or `test/oracle/`, and output git does not give. The script and its tests are code-owner files, since a pull request's own copy decides.
 

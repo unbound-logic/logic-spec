@@ -90,7 +90,7 @@ Once the checks of a `v*` tag pass, a GitHub Release of that tag, not a draft, i
 **The whole repository is licensed under the Apache License 2.0.**
 
 **Status:** active
-**Check:** unchecked: review of a file that comes in on other terms, until the todo check-license-field
+**Check:** unchecked: that `LICENSE` stays unchanged, the `license` field of `package.json` and the License section of `README.md`, and review of a file that comes in on other terms, until the todo check-license-field
 
 The whole repository is licensed under the Apache License, Version 2.0: the specification of `spec/`, the reference kernel and its tests, the Lean proofs of `formal/`, the scripts and the documentation. `LICENSE` holds the license's text unchanged, `package.json` names it by its SPDX identifier `Apache-2.0`, and the License section of `README.md` says what it covers.
 
