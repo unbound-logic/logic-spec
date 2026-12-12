@@ -4,14 +4,6 @@ Every todo of `logic-spec` that no row of the [design review ledger](design-revi
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
-## compare-forge-settings
-
-**Compare each forge setting that a rule names with what GitHub shows, on the daily scheduled run.**
-
-**Next:** 2026-12-19
-
-A rule's Check line may name a setting of the forge, such as `forge main-requires-checks`, from the vocabulary `FORGE` in `scripts/check-lines.ts`, where each setting says what it makes true, the read-only call that shows it, and whether the GitHub App can read all of it or only a part, which it names. `test/check-lines.test.ts` holds only that the name is in the vocabulary; nothing yet holds that GitHub still has the setting. Norman chose on 2026-12-08 how that is closed: the scheduled run of `.github/workflows/scheduled.yml` reads each setting the App can read and fails on one that is missing or differs, and a setting or part of one that the App cannot read is confirmed by Norman, or its rule says `unchecked:` for it. The work adds that comparison to the scheduled workflow, with a test of it on recorded answers of each call.
-
 ## switch-to-spec-graph-release
 
 **Run `spec-graph check --release` in place of `scripts/release-blockers.ts` once a release of spec-graph ships it.**
