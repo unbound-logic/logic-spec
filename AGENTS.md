@@ -10,15 +10,7 @@ This repository is the living specification (`logic-spec`) under the `unbound-lo
 
 Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, Terminology Hygiene and the Anti-Triviality Test, are in [`inquiry-guardrails`](docs/rules/inquiry-guardrails.md).
 
-5. **Claim Status Ladder**: Mark every specification claim with exactly one label from the ladder below. Each label implies the one before it, and no label may claim more evidence than exists:
-   - **`[Exploratory]`** — a tentative hypothesis under debate.
-   - **`[Decided]`** — ratified by the maintainer for the specification.
-   - **`[Tested]`** — decided and exercised by a behavioral test bound to the claim.
-   - **`[Proved]`** — tested and backed by a written proof that the maintainer has reviewed, cited by `Proof:` in the claim's own text (not in a nested item, which counts as a separate claim).
-
-   Definitions top out at `[Tested]`, since a definition has nothing to prove. Never silently treat an exploratory remark as a settled axiom or specification rule, and never present a named test as a proof.
-
-   Every claim carries a stable identifier at the start of its title: `CORE-n` in `spec/core.md`, `MT-n` in `spec/metatheory.md`, `WE-n` in `spec/worked-examples.md`. An identifier never changes when items are reordered or relabelled, and a new claim takes the next free number; cite claims by identifier rather than by position. Each `@assert-count` binding names a test that exercises its claim; a test that bundles separate parts for different claims is split along those parts.
+5. The Claim Status Ladder, with the labels of definitions, the identifiers of claims and the tests bound to them, is in [`claim-status`](docs/rules/claim-status.md).
 
 ## 3. Language Split
 
@@ -38,7 +30,6 @@ Guardrails 1 to 4, the Anti-Inertia Audit, the Constructive Socratic Challenge, 
   - `README.md` — concise charter and reading map (added once the charter is ratified).
   - `docs/` — foundational records as needed (e.g., `assumptions-audit.md`, `glossary.md`, and the ledger `design-review.md`, whose rows record ratified choices and excluded alternatives under stable slug keys).
   - `spec/` — formal specification documents, created only after core primitives and architecture reach `[Decided]`.
-- **In-File Status Clarity**: Label every claim in a repository document with its ladder status (§2 item 5) so readers never mistake tentative hypotheses for settled specification, or tested behavior for proved results.
 - **dev-method**: This repository follows dev-method 1.8.0, pinned in `dev-method.json` and vendored in `.dev-method/1.8.0/`, and `npm run verify` runs its checks. Each exception in `dev-method.json` names a principle not yet met, or with a `part` a part of one that review holds, and the todo that ends it; the todos, each with its next trigger, are in `docs/todo.md`, and a daily scheduled run fails once a trigger's date has come (`.github/workflows/scheduled.yml`). A new record takes a slug key, never a serial number: only the claim identifiers that `labels` lists stay numbered. The method's checks also read the slugs that `anchorSources` declares (the oracle's readings, the audit reproductions and the rows of the table of open tensions), so a new one takes its source's form: a heading that is its slug, or a row whose first cell is `<a id="slug"></a>` followed by the slug in backticks.
 
 ## 5. Git & Commit Conventions

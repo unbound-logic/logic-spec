@@ -9,7 +9,7 @@ date: 2026-12-07
 
 This document is the normative formal specification for the core system (`UL-Core`) and its explicit boundary specializations (`UL-Minimal`, `UL-Intuitionistic`, `UL-Classical`). It formalizes the Phase 1 consensus recorded in [docs/design-review.md](../docs/design-review.md) and obeys the semantic boundaries in [docs/glossary.md](../docs/glossary.md) and [inquiry-guardrails](../docs/rules/inquiry-guardrails.md).
 
-Every normative item below carries one label from the claim status ladder of [AGENTS.md](../AGENTS.md) §2 item 5, checked by `spec-guard claims` and `spec-graph`. An item held at `Decided` is ratified, but the reference kernel does not yet meet it; its audit status names the ratified fix in [docs/design-review.md](../docs/design-review.md) §7.
+Every normative item below carries one label from the claim status ladder of [`claim-status-ladder`](../docs/rules/claim-status.md#claim-status-ladder), checked by `spec-guard claims` and `spec-graph`. An item held at `Decided` is ratified, but the reference kernel does not yet meet it; its audit status names the ratified fix in [docs/design-review.md](../docs/design-review.md) §7.
 
 ---
 

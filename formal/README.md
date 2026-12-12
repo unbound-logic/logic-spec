@@ -2,7 +2,7 @@
 
 A Lake package that proves results of [`spec/metatheory.md`](../spec/metatheory.md) in Lean 4, beside the TypeScript kernel and oracle, which remain the differential targets ([`formal-lean-sealing`](../docs/design-review.md#formal-lean-sealing)). It uses Lean's core library only (no Mathlib, no other dependency), and the toolchain is pinned in [`lean-toolchain`](lean-toolchain). No declaration of the package may depend on an axiom beyond `propext` and `Quot.sound`: not `sorryAx`, not `Classical.choice`, not the compiler trust of `native_decide`.
 
-This package proves the statements below about Lean definitions. Whether such a statement matches a claim of `spec/` is a separate question, which the claim's own evidence label settles (`AGENTS.md` §2 item 5): a Lean theorem is not a `Proof:` of a claim until the maintainer has reviewed that its statement matches the claim.
+This package proves the statements below about Lean definitions. Whether such a statement matches a claim of `spec/` is a separate question, which the claim's own evidence label settles ([`claim-status-ladder`](../docs/rules/claim-status.md#claim-status-ladder)): a Lean theorem is not a `Proof:` of a claim until the maintainer has reviewed that its statement matches the claim.
 
 ## Phase 1: MT-1 for finite ground normal programs
 
