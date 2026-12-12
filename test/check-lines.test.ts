@@ -295,6 +295,13 @@ const ruleset = (call: "release-tags-create" | "release-tags-immutable", edit: (
 };
 const refs = (answer: Json): Json => (answer["conditions"] as Json)["ref_name"] as Json;
 const ERROR_BODY = { message: "Not Found", documentation_url: "https://docs.github.com/rest", status: "404" };
+// A rule of another type than pull_request that carries the parameters of one.
+const NOT_PULL_REQUEST = { type: "required_signatures", parameters: { require_code_owner_review: true, allowed_merge_methods: ["rebase"] } };
+// The rules of main where "formal" is listed only by a second rule, which is not strict.
+const formalApart = (strict: unknown): Json[] => [
+  ...withChecks((checks) => checks.filter((check) => check["context"] !== "formal")),
+  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: strict, required_status_checks: [{ context: "formal", integration_id: 15368 }] } },
+];
 
 /** For each setting, answers that must not show it, and what the setting must say of each. */
 const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> = {
@@ -308,6 +315,7 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [withParameter("pull_request", "require_code_owner_review", false), /no active rule of type pull_request on main has require_code_owner_review true/],
     [withParameter("pull_request", "require_code_owner_review", "true"), /require_code_owner_review true/],
     [without("pull_request"), /require_code_owner_review true/],
+    [[...without("pull_request"), NOT_PULL_REQUEST], /require_code_owner_review true/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-checks": [
@@ -320,12 +328,10 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-up-to-date": [
-    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main only by rules with strict_required_status_checks_policy true/],
-    [
-      [...mainRules(), { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "formal", integration_id: 15368 }] } }],
-      /^"formal" is not required on main only by rules with strict/,
-    ],
-    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main only by rules with strict/],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main by a rule with strict_required_status_checks_policy true/],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /are not required on main by a rule with strict_required_status_checks_policy true/],
+    [formalApart(false), /^"formal" is not required on main by a rule with strict/],
+    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main by a rule with strict/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-linear-history": [
@@ -345,12 +351,15 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [withParameter("pull_request", "allowed_merge_methods", ["merge"]), /allowed_merge_methods \["rebase"\]/],
     [withParameter("pull_request", "allowed_merge_methods", "rebase"), /allowed_merge_methods \["rebase"\]/],
     [without("pull_request"), /allowed_merge_methods \["rebase"\]/],
+    [[...without("pull_request"), NOT_PULL_REQUEST], /allowed_merge_methods \["rebase"\]/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "release-tags-restricted": [
     [ruleset("release-tags-create", (answer) => (answer["enforcement"] = "evaluate")), /the ruleset release-tags-create is not active/],
     [ruleset("release-tags-create", (answer) => (answer["target"] = "branch")), /the ruleset release-tags-create does not target tags/],
     [ruleset("release-tags-create", (answer) => (answer["name"] = "release-tags")), /the answer is not the ruleset release-tags-create \(28298545\)/],
+    [ruleset("release-tags-create", (answer) => (answer["id"] = 28298503)), /the answer is not the ruleset release-tags-create \(28298545\)/],
+    [ruleset("release-tags-create", (answer) => (refs(answer)["include"] = "refs/tags/v*")), /the ruleset release-tags-create does not include refs\/tags\/v\*/],
     [ruleset("release-tags-create", (answer) => (refs(answer)["exclude"] = ["refs/tags/v0*"])), /the ruleset release-tags-create excludes refs/],
     [ruleset("release-tags-create", (answer) => (refs(answer)["include"] = ["refs/tags/release-*"])), /the ruleset release-tags-create does not include refs\/tags\/v\*/],
     [ruleset("release-tags-create", (answer) => ((answer["conditions"] as Json)["repository_name"] = { include: ["x"] })), /has a condition other than the names of refs/],
@@ -365,6 +374,9 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ruleset("release-tags-immutable", (answer) => (answer["enforcement"] = "disabled")), /is not active/],
     [ruleset("release-tags-immutable", (answer) => (refs(answer)["exclude"] = "none")), /excludes refs/],
     [RECORDED["release-tags-create"], /the answer is not the ruleset release-tags-immutable \(28298503\)/],
+    [ruleset("release-tags-immutable", (answer) => (answer["id"] = 28298545)), /the answer is not the ruleset release-tags-immutable \(28298503\)/],
+    [ERROR_BODY, /the answer is not the ruleset release-tags-immutable/],
+    [[], /the answer is not a ruleset/],
   ],
 };
 
@@ -377,11 +389,81 @@ test("forge: each setting tells how an answer that does not show it differs, for
   }
 });
 
+// What each setting reads of its call's answer, as paths: a key, "*" for each element of a list, or
+// "type=<t>" for each rule of main of type <t>. Every setting of main reads the type and the
+// parameters of each rule; a ruleset of tags reads the same fields whatever it says.
+const OF_MAIN = [["*", "type"], ["*", "parameters"]];
+const CHECKS = ["type=required_status_checks", "parameters", "required_status_checks"];
+const OF_TAGS = [
+  ["id"], ["name"], ["target"], ["enforcement"], ["conditions", "ref_name", "include", "*"],
+  ["conditions", "ref_name", "exclude"], ["rules", "*", "type"],
+];
+const READS: Readonly<Record<string, readonly (readonly string[])[]>> = {
+  "main-requires-pull-request": OF_MAIN,
+  "main-requires-code-owner-review": [...OF_MAIN, ["type=pull_request", "parameters", "require_code_owner_review"]],
+  "main-requires-checks": [...OF_MAIN, [...CHECKS, "*", "context"], [...CHECKS, "*", "integration_id"]],
+  "main-requires-up-to-date": [...OF_MAIN, [...CHECKS, "*", "context"], ["type=required_status_checks", "parameters", "strict_required_status_checks_policy"]],
+  "main-requires-linear-history": OF_MAIN,
+  "main-blocks-force-push": OF_MAIN,
+  "main-blocks-deletion": OF_MAIN,
+  "merge-method-rebase": [...OF_MAIN, ["type=pull_request", "parameters", "allowed_merge_methods", "*"]],
+  "release-tags-restricted": OF_TAGS,
+  "release-tags-immutable": OF_TAGS,
+};
+
+/** Each path of a JSON value, the value itself first, with the value at it. */
+function* paths(value: unknown, at: readonly (string | number)[] = []): Generator<readonly [readonly (string | number)[], unknown]> {
+  yield [at, value];
+  if (Array.isArray(value)) for (const [i, each] of value.entries()) yield* paths(each, [...at, i]);
+  else if (typeof value === "object" && value !== null) for (const [key, each] of Object.entries(value)) yield* paths(each, [...at, key]);
+}
+
+const kind = (value: unknown): string => (value === null ? "null" : Array.isArray(value) ? "list" : typeof value);
+
+/** A value of each JSON type other than the type of value: what a confused answer might hold in its place. */
+const confused = (value: unknown): readonly unknown[] =>
+  [null, String(value), Number.isFinite(Number(value)) ? Number(value) : 1, true, Array.isArray(value) ? { ...value } : {}, [value]].filter((each) => kind(each) !== kind(value));
+
+test("forge: each setting differs when a field it reads, or a field that holds one, has another type, and only then", () => {
+  assert.deepEqual(Object.keys(READS).sort(), [...FORGE.keys()].sort());
+  const wrong: string[] = [];
+  for (const [name, setting] of FORGE) {
+    const recorded = RECORDED[setting.call];
+    // A path is read when it is, or holds, one that READS names.
+    const reads = (at: readonly (string | number)[]): boolean =>
+      (READS[name] ?? []).some(
+        (read) =>
+          at.length <= read.length &&
+          at.every((segment, i) => {
+            const want = read[i] ?? "";
+            if (want === "*") return typeof segment === "number";
+            if (want.startsWith("type=")) return i === 0 && typeof segment === "number" && (recorded as Json[])[segment]?.["type"] === want.slice("type=".length);
+            return segment === want;
+          }),
+      );
+    for (const [at, value] of paths(recorded)) {
+      for (const replacement of confused(value)) {
+        const answer = at.length === 0 ? replacement : structuredClone(recorded);
+        if (at.length > 0) {
+          const parent = at.slice(0, -1).reduce<unknown>((node, segment) => (node as Record<string | number, unknown>)[segment], answer);
+          (parent as Record<string | number, unknown>)[at.at(-1) ?? ""] = replacement;
+        }
+        const differs = setting.differs(answer) !== undefined;
+        if (differs !== reads(at)) wrong.push(`${name} ${differs ? "differs" : "holds"} with ${JSON.stringify(replacement)} at ${at.join(".") || "the answer"}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  // One strict rule listing a check holds it, whatever another rule that lists it says.
+  assert.equal(FORGE.get("main-requires-up-to-date")?.differs(formalApart(true)), undefined);
+});
+
 test("forge: a setting reads only what it says, so another rule, check or condition value does not touch it", () => {
   const more = [
     ...withChecks((checks) => [...checks, { context: "lint", integration_id: 15368 }]),
     { type: "required_signatures" },
     { type: "pull_request", parameters: { require_code_owner_review: false, allowed_merge_methods: ["squash"] } },
+    { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "formal", integration_id: 15368 }] } },
   ];
   const create = ruleset("release-tags-create", (answer) => {
     refs(answer)["include"] = ["refs/tags/x*", "refs/tags/v*"];
