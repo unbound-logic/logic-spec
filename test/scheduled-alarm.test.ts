@@ -16,6 +16,7 @@ import {
   ERRORS,
   FORGE_CALL_NAMES,
   FULL_RUN_LIMIT,
+  RERUN_ALARM,
   LIST_CAP,
   STATUSES,
   TEXT_CAP,
@@ -229,6 +230,20 @@ test("a full run must have its mutation report and its alarm each a success, wha
   assert.equal(issueFailed.alarm, false, "a run whose issue job failed, its alarm job a success, stood");
   assert.equal(issueFailed.fullRun?.id, 21);
   assert.equal(decide(daily([run(22, { conclusion: "success", jobs: fullJobs({ alarm: "failure" }) })])).alarm, true, "a run whose alarm job failed did not stand, whatever its conclusion");
+});
+
+test("a full run whose job alarm failed names the way out: re-run that job once the forge answer is right again", () => {
+  for (const jobs of [fullJobs({ alarm: "failure" }), fullJobs({ alarm: "cancelled", "mutation / report": "failure" })]) {
+    const [reason = "", ...rest] = decide(daily([run(23, { conclusion: "failure", jobs })])).reasons;
+    assert.deepEqual(rest, []);
+    assert.ok(reason.endsWith(` ${RERUN_ALARM} ${FULL_RUN_LIMIT}`), reason);
+  }
+  for (const jobs of [fullJobs({ "mutation / report": "failure" }), fullJobs({ alarm: undefined })]) {
+    const [reason = ""] = decide(daily([run(24, { conclusion: "failure", jobs })])).reasons;
+    assert.match(reason, /did not stand/);
+    assert.ok(!reason.includes(RERUN_ALARM), reason);
+  }
+  assert.match(RERUN_ALARM, /re-run that job once the forge answer is right again/);
 });
 
 test("only a run of the workflow on main, scheduled or started by hand, that ran the mutation run and is at most 8 days old is a full run", () => {
