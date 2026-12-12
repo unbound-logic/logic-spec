@@ -9,7 +9,7 @@ How agents and people work on this repository: the confirmation each change need
 **Status:** active
 **Check:** forge `main-requires-pull-request`; unchecked: that the maintainer confirmed the work
 
-Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation. Changes reach `main` only through pull requests ([`work-on-own-branch`](agent-conduct.md#work-on-own-branch)), and confirmation maps onto them as follows (`governance-pr-flow` in `docs/design-review.md`):
+Do not create files, scaffold empty directories, record formal axioms into the repository, modify ratified specification files, commit, or push without explicit maintainer confirmation. Changes reach `main` only through pull requests ([`work-on-own-branch`](agent-conduct.md#work-on-own-branch)), and confirmation maps onto them as follows ([`merge-flow`](merge-flow.md)):
 
 - The maintainer's confirmation of a piece of work, given in conversation or recorded in a decision record of `docs/records/` (or, for a decision made before the move, a `decided` row of the ledger), covers committing that work on a branch, pushing the branch, and opening a pull request for it. It covers nothing beyond the work confirmed.
 
