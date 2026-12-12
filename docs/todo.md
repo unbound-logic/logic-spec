@@ -24,7 +24,7 @@ A rule's Check line may name a setting of the forge, such as `forge main-require
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
 
-**Next:** when a numbered section of `spec/`, `AGENTS.md` or `docs/design-review.md` is added, removed or renumbered
+**Next:** after [prove-tested-core-claims](#prove-tested-core-claims), and before then when a numbered section of `spec/`, `AGENTS.md` or `docs/design-review.md` is added, removed or renumbered
 
 A section's number moves when a section is added above it, and a citation such as "core.md §5 item 14" or "AGENTS.md §2 item 5" then names another section without anything noticing. At `ffb2d94`, `git grep -o '§' -- . ':!.dev-method'` counts 489: most cite a section of `spec/`, about 35 one of `AGENTS.md`, and a few one of the ledger or of the organization's `CHARTER.md`. The change that renumbers a section rewrites the citations of the sections it moves, as links to their headings, and leaves this entry open. The entry is done when that count is 0, or every `§` left is an example of the form rather than a citation, such as the history of `governance-dev-method`. `dev-method.json` records the section numbers as a part of `names-not-numbers` not met yet, an exception with a `part` that switches no check off. Closing this entry removes that exception.
 
@@ -32,7 +32,7 @@ A section's number moves when a section is added above it, and a citation such a
 
 **Check that every slug cited outside Markdown names a reading, a reproduction, a tension or a ledger row.**
 
-**Next:** 2027-01-04
+**Next:** after [cite-sections-by-heading](#cite-sections-by-heading)
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method 1.8.0, which logic-spec follows, reads the slugs a project declares as anchor sources in one namespace with its own, and its `[[slug]]` form can cite them: `dev-method.json` declares the oracle's readings, the audit reproductions and the rows of the table of open tensions, and the ledger's rows join them with `anchor-ledger-rows`. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no anchor; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the declared anchor sources, reading the anchors as the method reads them rather than a second list. Its design is reviewed before any of it is written, the choice between `[[slug]]` citations that the method checks and a check of logic-spec's own that reads the bare slugs among them.
 
@@ -45,3 +45,79 @@ Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `rea
 GitHub and Forgejo render no anchor for a table row, so a link to a row of the [design review ledger](design-review.md), such as [`governance-pr-flow`](design-review.md#governance-pr-flow), reaches nothing there, though spec-graph binds it to its row; at `ffb2d94`, 292 Markdown links reach a row. dev-method 1.8.0 reads a declared table's rows as anchors when each first cell is an explicit anchor and its slug, `<a id="governance-pr-flow"></a>` followed by `` `governance-pr-flow` ``. The work: the 86 rows of the ledger's ten tables take that form, and `dev-method.json` declares the anchor source `{ "files": ["docs/design-review.md"], "firstColumn": "Key", … }`. Three keys are longer than the 40 characters a slug may have, and are renamed first, in every file that cites them, `src/engine.ts` included; their names are decided then. Proposed are `layer4-conjunction-disjunction-and-covers` → `layer4-conjunction-disjunction-covers`, `audit-refinement-universal-foreign-handles` → `audit-refine-universal-foreign-handles` and `audit-query-undeclared-boundary-divergence` → `audit-query-undeclared-divergence`.
 
 It waits for spec-graph 0.28.0. Version 0.26.0, like 0.27.0, binds a link `design-review.md#S` to the whole file once the file holds `<a id="S">`, before it looks at the register's rows, and names the row by its whole cell, tag included. At `ffb2d94` that moves all 226 relations that enter a row to the file, 8 of them `depends-on`, `assumes` or `delegates-to`, so `ghost-handover` and `stale-premise` would judge the file instead of the row; every check still passes. The fix is accepted for 0.28.0: an id cell holding `<a id="S"></a>S` names row S, and a link `file#S` binds to that row before the file's own anchors are checked. The pull request that closes this todo bumps the spec-graph pin to 0.28.0 together with the 86 anchors, the `Key` source and the three renames. It is done when `spec-graph diff` between the graphs 0.28.0 builds without and with the anchors shows no document and no relation changed. `dev-method.json` records the rows as a part of `one-source-of-truth` not met yet, an exception with a `part` that switches no check off. Closing this entry removes that exception.
+
+## sync-core-wording
+
+**Bring the summary sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` in line with the claims restated since.**
+
+**Next:** after [move-rules-to-topic-documents](#move-rules-to-topic-documents)
+
+A sweep of `spec/core.md` on 2026-12-09 found sentences that say more than the restated metatheorems and the evaluation program support:
+
+- CORE-7 and the glossary's entry for `Retract` say that it makes `(B, A)` return "toward `Open` without fabricating the opposite polarity", while [`repro-retract-reinstates-exclusion`](design-review.md#repro-retract-reinstates-exclusion) turns a `Grounded` slot `Excluded`. [`audit-mt6-retraction-overclaim`](design-review.md#audit-mt6-retraction-overclaim) restated MT-6; these sentences were left as they were.
+- CORE-10 says that a revision obligation lasts "until discharged via `Retract` or `RefineBoundary`", while CORE-14 gives `Rev(B, A)` exactly while `(B, A)` is in `Collision`, and an admitted refinement leaves the universal in `Collision` (MT-7).
+- CORE-8's Well-Foundedness Law names as leaves only base grounds and structural axioms in `C_B`, leaving out the structural facts outside `C_B` (`t ≈_B t`, `-⊥`, reflection values) and recorded theorems that require no ground.
+- CORE-7's `M2` sentence states non-erasure without MT-7's premise that the counterexample observation is not retracted.
+- WE-4 derives a conditional and an arbitrary item "by `No-Gaps`", which (C5) gives for atoms and congruence items only; (C6) and MT-9 are what apply.
+
+Two more are checked, and restated only if they fail. CORE-5 says that "the order in which boundaries and covers are registered does not change the outcome", while a registered meet and a declared disjointness of one pair refuse each other in either order. CORE-6's Anti-Equivocation may be too broad: evidence about `t'` may reach a derived ground of `A(t)` through the collision of a universal, with no `≈` witnessed; it is reproduced against the kernel first. Each reworded sentence that a Lean theorem covers gets an `@assert-count` binding to it.
+
+## evaluate-boundary-system-model
+
+**Decide whether the Lean proofs should build the boundary system instead of taking its laws as hypotheses.**
+
+**Next:** when the ledger row [`kernel-meet-replacement`](design-review.md#kernel-meet-replacement) is done
+
+The Lean `BoundaryAlgebra` reads the boundaries, meets and witnessed covers as data and states no law of CORE-4 or CORE-5, so MT-3 to MT-6 and MT-9b take the laws they use as hypotheses (`ReflOn`, `TransOn`, `MeetBelow`, `DisjointBelow`, `Valid`, coverage), MT-4 takes the readings `Keeps`, `Env.Reads` and `BasesNamed` of the kernel, and MT-6 (1) reads `Withdraw` of a registered cover by a written step. A Lean model of the boundary system (declared boundaries, registered meets and disjointness, registered covers closed under the axioms of CORE-5 and judged valid) would prove those laws for every system it builds. With them it would prove these claims that only tests hold now: every witnessed cover is valid and no base change is empty (CORE-5), the order of registration does not change the outcome (CORE-5), an ambiguous pair refutes no cover (CORE-14), and a declared boundary's domain never changes (CORE-6). The kernel's own boundary system would still be compared with it, not proved. Once `kernel-meet-replacement` makes the keeping of refinements a property of the construction, the evaluation weighs this against its cost and ends in a decision by the maintainer.
+
+## prove-mt9-in-lean
+
+**Prove MT-9 in Lean, and close the readings that MT-9b leaves unproved.**
+
+**Next:** after [evaluate-boundary-system-model](#evaluate-boundary-system-model)
+
+MT-9 is the one result of `spec/metatheory.md` proved by a written proof alone, which the maintainer approved on 2026-11-26. MT-9b's `Proof:` says that Lean states no closure condition (C1)–(C7), so two readings of its part (c) are not proved: that the facts contain every record that (C5)–(C7) require, and that MT-9 applies to the state of (c). A design note comes first and is reviewed before any Lean is written. The expected shape: (C1)–(C7) as Lean conditions on the items of `U(Σ, Q)`; the state of MT-9b (c) shown to meet them; then MT-9 (1) and (2), with that state as the witness that they are not vacuous. The Lean statement will likely restate MT-9: `Π(Σ)` has no rule that introduces a conditional (`formal/ULFormal/Pi/Upper.lean`), so (C6) and (C7) read as conditions on records rather than as rules that derive, and the scope becomes the items of `U(Σ, Q)` rather than every closed level-`0` item.
+
+The work also covers MT-9's consequences (`v(~A) = v(A → ⊥)`, `A ∨ ~A`, vacuous explosion), CORE-13's Negation Collapse and its double-negation elimination, MT-9b's reading that every item `univ` builds is canonical, and CORE-14's "When no slot of `U(Σ, ∅)` is in `Collision`, no slot of a queried item is either", for which no Lean theorem exists. The change of MT-9's proof route is recorded.
+
+## reduce-lean-build-memory
+
+**Fit a full `lake build` at the default parallelism within 16 GB.**
+
+**Next:** after [prove-mt9-in-lean](#prove-mt9-in-lean)
+
+`formal/ULFormal/Pi/ExamplesMT7Honest.lean` alone takes about 10 GB, so `.github/workflows/formal.yml` and `formal/README.md` set `LEAN_NUM_THREADS=1`, and its theorems raise `maxHeartbeats` to 8,000,000 (4,000,000 in two other modules of MT-7's examples, 2,000,000 in `ExamplesMT5`). Measure first, on GitHub runners:
+
+- each module's and each theorem's peak memory and time;
+- for the states those theorems evaluate, the size of `U(Σ, Q)` and of the program, and the number of alternation rounds;
+- whether the cost lies in the size of the program, in `m1m2Refusal` evaluating up to three query sets, or in the kernel's reduction of `loop`.
+
+Then choose by the data among a certificate of the alternating fixpoint that Lean checks, atoms numbered by an injective renaming proved to keep the well-founded model, and fewer evaluations. A certificate checker uses the project's `memB` and `subB` with soundness lemmas, since core list membership decided over numbers pulls in `Classical.choice`. If the per-choice expansion of `Π(Σ)` drives the size, the work adds a Lean lemma that the compilation through auxiliary atoms, as the kernel and the oracle do it, keeps the well-founded model on the original atoms.
+
+Done when the theorems state the same facts of `m1m2Verdict` and `livePattern`, the axiom check is unchanged, the heartbeat overrides are gone, a full build at the default parallelism fits a runner of 16 GB so that `LEAN_NUM_THREADS=1` is dropped, and `formal/README.md` gives each module's peak. The same pull request states in MT-1 what drives the size of `Π(Σ)`: the single-position congruence closure, the slots `𝔅(Σ) × U(Σ, Q)`, and the per-choice expansion of a constrained quantifier, exponential in its domain, which the kernel and the oracle compile linearly.
+
+## prove-tested-core-claims
+
+**Prove in Lean the general claims of `spec/core.md` about `Π(Σ)` and the proof checker that only tests hold.**
+
+**Next:** after [reduce-lean-build-memory](#reduce-lean-build-memory)
+
+The sweep of 2026-12-09 found these, each held by tests and by no Lean theorem:
+
+- CORE-9's Meet Collision Corollary;
+- CORE-14's "since otherwise the instance can never fire", for a Scoped Cut whose meet is ambiguous (Lean has one example, `ambiguousUnused_checked`);
+- CORE-14's finiteness of `U(Σ, Q)`: `evalPi` checks `universeClosed`, and several theorems take it as a premise, which a proof that the universe closes within its fuel removes;
+- CORE-14's symmetric conflict, in `Collision` with `Undetermined` authority on both sides, once "symmetric conflict" is defined (Lean has one example, `symmetric_undetermined`);
+- CORE-12's "Mere absence of `+A`, or defeasible `-A`, does not fabricate `+(A → C)`", which `piOn₂_upper_imp_not_tru` proves only for conditionals outside `U(Σ, ∅)`;
+- CORE-12's "The items of a derivation name, at any depth, only boundaries of `𝔅(Σ)`", where `check_chained` gives only the conclusion's boundary;
+- CORE-6's Anti-Equivocation, as the wording sync leaves it.
+
+Each proof gets an `@assert-count` binding in `spec/core.md`.
+
+## write-overview
+
+**Write a short non-normative overview of `UL-Core` for readers new to it.**
+
+**Next:** after [check-bare-slug-citations](#check-bare-slug-citations)
+
+A document `docs/overview.md`, linked first from the reading map of `README.md`, that says what `UL-Core` is for; the two axes of CORE-14 in the specification's own terms, a local status read from `rec` and `coll` and an authority read from `live`; why a `Collision` is reported where the well-founded model leaves a conflict undefined ([`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report)); how evaluation and the proof checker meet only at the admission of a theorem; and what `UL-Core` does not claim: the completeness withdrawn in MT-8b, the finite-structure scope of MT-9 under Trakhtenbrot's theorem, and MT-7's Remark. It cites the specification by links to headings and by claim identifiers, restates no rule, and labels nothing above `Tested`.
