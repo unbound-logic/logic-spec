@@ -1,6 +1,6 @@
 // What a run of verify checks, and whether a pull request changes only Markdown documents, so that
 // its required checks run only the documentation checks (.github/workflows/verify.yml and
-// .github/workflows/mutation-gate.yml; governance-verify-once in docs/design-review.md).
+// .github/workflows/mutation-gate.yml; [[docs-only-pull-requests]]).
 //
 //   node scripts/docs-only.ts --event <GITHUB_EVENT_NAME> --ref <GITHUB_REF>
 //

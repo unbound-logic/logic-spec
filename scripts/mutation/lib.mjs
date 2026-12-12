@@ -3,7 +3,7 @@
 // that keeps each shard to its share, and the verdict that says why the test command stopped at a
 // test file. The report needs none of Stryker's packages, so this module imports them only when a
 // listing is asked for, and TypeScript only when a precise equivalence comment is read. Rules:
-// `mutation-triage-and-sharding` in docs/design-review.md.
+// [[mutation-sharding]] and [[mutation-stop-verdicts]].
 
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -853,8 +853,7 @@ export function countProblems(expected, actual) {
 // them, so the report takes the one line of the output that starts as a verdict, wherever it lies,
 // and requires exactly one. The grammar is closed: the last field is required and every `:` in it
 // is escaped, so a verdict cut by a line break, which Stryker inserts wherever its output was read
-// in two pieces, never reads as another verdict. Rules: `mutation-triage-and-sharding` in
-// docs/design-review.md.
+// in two pieces, never reads as another verdict. Rules: [[mutation-stop-verdicts]].
 
 /** How the verdict line of the mutation test command starts. */
 export const STOP_PREFIX = "mutation-stop:";
@@ -1124,8 +1123,7 @@ export function removeQuietly(dir, { rm = fs.rmSync, warn = (message) => process
 // the dry run's time + timeoutMS) less a margin, caps every file, and it falls before Stryker's
 // timeout, whose net time is at least the command's own and whose timer starts first: a mutant that
 // loops therefore always stops as the command's verdict, never as a Stryker Timeout. Without a
-// record, as in a run by hand, the floors alone bound each file. Rules: `mutation-triage-and-sharding`
-// in docs/design-review.md.
+// record, as in a run by hand, the floors alone bound each file. Rules: [[mutation-test-bounds]].
 
 /** The least time a test may take before --test-timeout fails it, at scale 1. */
 export const TEST_FLOOR_MS = 15000;
@@ -1207,7 +1205,7 @@ export function commandDeadline(stryker, totalMs) {
 // own overhead, so its kill, a backstop, can come later by the timeout factor times the command's
 // start-up and that overhead, tens of milliseconds times the factor on GitHub's runners, which the
 // reserve covers. One that cannot fit runs nothing and stops with the verdict `budget`. Rules:
-// `mutation-triage-and-sharding` in docs/design-review.md.
+// [[shard-deadlines]].
 
 /** The environment variable that gives a mutant run its shard's deadline, in ms since the epoch. */
 export const RUN_DEADLINE_ENV = "MUTATION_RUN_DEADLINE";
@@ -1297,8 +1295,7 @@ export function parseDryRun(text, order) {
 // HEAP_ROOM times what the original code held at most, as the time floors leave room for four times
 // the slowest file seen. The cap is tied to the runner's memory: the mutation workflow's
 // concurrency times the cap and HEAP_OVERHEAD_MB stays within half of RUNNER_MEMORY_MB, which
-// scripts/mutation/bounds.test.mjs checks against the workflow. Rules: `mutation-triage-and-sharding`
-// in docs/design-review.md.
+// scripts/mutation/bounds.test.mjs checks against the workflow. Rules: [[mutation-stop-verdicts]].
 
 /** The size of each test file's old generation, in MiB: run-tests' --max-old-space-size. */
 export const HEAP_CAP_MB = 1024;
@@ -1454,8 +1451,7 @@ export function formatMargins(label, m) {
 
 // ------------------------------------------------------------------------------ confirmation
 //
-// A kill whose only evidence is elapsed time is rerun before it counts (mutation-triage-and-sharding
-// in docs/design-review.md): right after a shard's own Stryker run, the shard runs Stryker again on
+// A kill whose only evidence is elapsed time is rerun before it counts ([[mutation-stop-verdicts]]): right after a shard's own Stryker run, the shard runs Stryker again on
 // the mutants Stryker reported Killed whose stop verdict is `test-time`, `file-time` or
 // `unclassified`, with run-tests' bounds and Stryker's timeout CONFIRM_FACTOR times wider than the
 // first pass had, in a run that places only them, so that what slowed the first pass, a share of

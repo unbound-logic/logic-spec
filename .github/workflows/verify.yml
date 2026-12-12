@@ -1,10 +1,10 @@
 name: verify
 
 # `npm run verify` on Node 22 and 24. Its jobs, "verify (22)" and "verify (24)", are required checks
-# of `main` (governance-pr-flow in docs/design-review.md), so it runs on every pull request with no
+# of `main` ([[required-checks]]), so it runs on every pull request with no
 # `paths:` filter: a required check that never reports holds the pull request.
 #
-# Each tree is verified once (governance-verify-once in docs/design-review.md). A pull request is
+# Each tree is verified once ([[no-second-verify-run]]). A pull request is
 # checked on the merge GitHub makes of it and its base, and the ruleset of `main` requires a branch
 # to be up to date before it merges by rebase, so the tree a merge pushes to `main` is the tree that
 # merge's run passed: a push to `main` runs nothing here. A branch's pushes are checked by its pull
@@ -74,7 +74,7 @@ jobs:
             *) echo "::error::the mode is none this step knows"; exit 1 ;;
           esac
       # A v* tag needs every open ledger row that targets it or an earlier release closed
-      # (governance-release-blockers in docs/design-review.md), so a blocker turns the tag's run red.
+      # ([[release-blockers-at-tag]]), so a blocker turns the tag's run red.
       - name: The release check of the tag
         if: steps.scope.outputs.mode == 'release'
         env:

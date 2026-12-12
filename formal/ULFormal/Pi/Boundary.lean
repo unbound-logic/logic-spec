@@ -3,8 +3,7 @@ import ULFormal.Pi.Item
 /-!
 # The boundary algebra behind an interface
 
-`Π(Σ)` reads the boundaries of `Σ` only through the questions below (`formal-lean-sealing`, rule
-(iv)), and the clean-room oracle reads the same facts from the boundary system rather than
+`Π(Σ)` reads the boundaries of `Σ` only through the questions below ([[lean-binder-encoding]]), and the clean-room oracle reads the same facts from the boundary system rather than
 re-deriving them: `𝔅(Σ)`, which includes `⊤_B` (reading-top-in-boundary-set); refinement `⊑`, reflexive (reading-obstruction-includes-self) and including
 the inferred refinement below a registered meet (reading-meet-is-greatest-lower-bound); the three-valued overlap of item 4 with the
 meet of a known overlap, or an ambiguous meet (reading-overlap-from-meet-status and reading-ambiguous-meet-error); `Dom(D)`, with `Dom(⊤_B)` the union of the

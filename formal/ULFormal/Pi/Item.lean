@@ -8,7 +8,7 @@ handles, boundaries and reflection statuses are values of one type `N` with deci
 an order, so that the same definitions run with strings in the `wfs` executable and with small
 types in proofs.
 
-Binders are locally nameless (`formal-lean-sealing`, rule (iv)): a handle position holds either a
+Binders are locally nameless ([[lean-binder-encoding]]): a handle position holds either a
 handle (`Term.fvar`) or a variable bound by an enclosing quantifier, written as its de Bruijn index
 (`Term.bvar`, 0 for the innermost). A quantifier keeps no name for its variable, so two items that
 differ only in the names of their bound variables are the same item, as the maintainer decided on

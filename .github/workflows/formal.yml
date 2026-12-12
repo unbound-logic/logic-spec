@@ -1,6 +1,6 @@
 name: formal
 
-# Builds the Lean 4 proofs of formal/ (formal-lean-sealing in docs/design-review.md), checks that
+# Builds the Lean 4 proofs of formal/ ([[lean-toolchain-pinned]] and [[lean-axiom-check]]), checks that
 # no declaration of the package depends on an axiom beyond propext and Quot.sound, runs the `wfs`
 # executable on its test cases, and has it evaluate the Π(Σ) oracle's ground program of every
 # seeded differential state, whose model must agree with the oracle's and the kernel's
@@ -10,7 +10,7 @@ name: formal
 # check of `main`: a required check that never reports holds the pull request. Pushes to main are
 # checked as they land.
 #
-# Two shortcuts apply to pull requests only (governance-formal-fast-path in docs/design-review.md).
+# Two shortcuts apply to pull requests only ([[lean-docs-fast-path]] and [[lean-cache-from-main]]).
 # A pull request whose merge commit changes, against main, only files under docs/ or spec/,
 # Markdown files at the top level or LICENSE passes without building, since no step reads those
 # files; any other file, or a checkout that is not such a merge commit, runs the job in full. A

@@ -1,5 +1,5 @@
 // Tests of CITATION.cff, the metadata Zenodo reads when it archives a GitHub Release
-// (governance-zenodo-archiving in docs/design-review.md). Zenodo reads the file from the released
+// ([[citation-metadata-allowlist]]). Zenodo reads the file from the released
 // tree, so metadata it refuses costs the archive of that release, and the fix needs a new tag. The
 // file is held to an allowlist of top-level keys: no version or release date, which Zenodo does not
 // read and the tag gives, and no license, whose id Zenodo might not know (without one it takes the

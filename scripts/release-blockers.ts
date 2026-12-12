@@ -1,4 +1,4 @@
-// Release blockers of the design review ledger (governance-release-blockers in docs/design-review.md).
+// Release blockers of the design review ledger ([[release-blockers-fail-closed]]).
 //
 // A row of a register that .spec-graph.json names may write its status cell as
 // `<status> (before vX.Y.Z)`, such as `decided (before v0.7.0)`: the row must close before release
@@ -17,7 +17,7 @@
 // Strict mode also holds the documents of spec/ to the release: each Markdown file directly under
 // spec/ opens with a frontmatter whose `version` is X.Y.Z and whose `date` (YYYY-MM-DD) is no earlier
 // than the committer date of the last commit that changed the file, so the release commit sets both
-// (governance-release-blockers). A document whose frontmatter lacks either, or whose last change git
+// ([[release-frontmatter-set]]). A document whose frontmatter lacks either, or whose last change git
 // cannot give, blocks the release.
 //
 // A target that does not follow the pattern is a warning naming its row, and in report mode the row
