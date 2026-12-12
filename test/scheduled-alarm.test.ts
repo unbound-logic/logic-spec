@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import {
   ALARM_AUTHOR,
   ALARM_TITLE,
@@ -833,4 +834,37 @@ test("the decision cannot run without the forge answers: --forge is required", (
   assert.equal(run2.code, 2);
   assert.deepEqual(run2.out, []);
   assert.match(run2.err.join("\n"), /missing --forge/);
+});
+
+test("the alarm job runs no npm ci, so scripts/scheduled-alarm.ts and each file it imports import only node: built-ins and files of this repository", () => {
+  const repo = fileURLToPath(new URL("..", import.meta.url));
+  const seen = new Set<string>();
+  const wrong: string[] = [];
+  const visit = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const imports = (node: ts.Node, specifier: ts.Node | undefined): void => {
+      const at = `${path.relative(repo, file).replace(/\\/g, "/")}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}`;
+      if (specifier === undefined || !ts.isStringLiteral(specifier)) return void wrong.push(`${at} imports a module it names only when it runs`);
+      const name = specifier.text;
+      // node:module could require a package, by createRequire.
+      if (name.startsWith("node:") && name !== "node:module") return;
+      if (!name.startsWith("./") && !name.startsWith("../")) return void wrong.push(`${at} imports ${name}`);
+      const target = path.resolve(path.dirname(file), name);
+      if (path.relative(repo, target).startsWith("..") || !fs.statSync(target, { throwIfNoEntry: false })?.isFile()) return void wrong.push(`${at} imports ${name}, not a file of this repository`);
+      visit(target);
+    };
+    const walk = (node: ts.Node): void => {
+      if (ts.isImportDeclaration(node) || (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined)) imports(node, node.moduleSpecifier);
+      else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) imports(node, node.moduleReference.expression);
+      else if (ts.isImportTypeNode(node)) imports(node, ts.isLiteralTypeNode(node.argument) ? node.argument.literal : undefined);
+      else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) imports(node, node.arguments[0]);
+      ts.forEachChild(node, walk);
+    };
+    walk(source);
+  };
+  visit(path.join(repo, "scripts", "scheduled-alarm.ts"));
+  assert.deepEqual(wrong, []);
+  assert.deepEqual([...seen].map((file) => path.relative(repo, file).replace(/\\/g, "/")).sort(), ["scripts/check-lines.ts", "scripts/scheduled-alarm.ts"]);
 });
