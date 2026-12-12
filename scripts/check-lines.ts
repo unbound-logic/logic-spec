@@ -19,7 +19,9 @@
 //   each on the next, then a blank line and the rule's text;
 // - a pending rule links its todo, `../todo.md#<slug>`, which docs/todo.md has, so the todo's trigger
 //   is the rule's clock;
-// - each Check line is in the closed grammar below, and each check it names exists and is run by CI.
+// - each Check line is in the closed grammar below, and each check it names exists and is run by CI;
+// - a Check line that names a forge setting names after `unchecked:`, word for word, each part of it
+//   the scheduled run cannot see (`unseen` of FORGE below).
 //
 // The grammar of a Check line's value; anything else is a finding:
 //   Value     := Unchecked | Holder { "; " Holder } [ "; " Unchecked ]
@@ -127,17 +129,21 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const located = (file: string, e: unknown): string => (e instanceof ReadError && e.line !== undefined ? `${file}:${e.line}: ${why(e)}` : `${file}: ${why(e)}`);
 
 // ---------------------------------------------------------------------------------------------
-// The forge settings a Check line may name, each with the read-only call that shows it and how its
-// answer is compared. The job `alarm` of .github/workflows/scheduled.yml reads each call of
-// FORGE_CALLS on every run of the workflow, with that job's own GITHUB_TOKEN, and
-// scripts/scheduled-alarm.ts raises the alarm on a setting whose answer is missing or differs. So a
-// forge holder counts only while CI runs that job (FORGE_JOB).
+// The forge settings a Check line may name, each with the read-only call that shows it, how its
+// answer is compared, and what of it the call cannot show. The job `alarm` of
+// .github/workflows/scheduled.yml reads each call of FORGE_CALLS on every run of the workflow, with
+// that job's own GITHUB_TOKEN, and scripts/scheduled-alarm.ts raises the alarm on a setting whose
+// answer is missing or differs. So a forge holder counts only while CI runs that job (FORGE_JOB).
 //
-// The vocabulary is default-deny: a setting is here only when that token reads all it says, and its
-// `differs` shows all it says. What the token cannot read stays out, and a rule that claims it says
-// unchecked: the repository's merge methods (GitHub shows them only to a token that may also write
-// contents), a bypass of the GitHub App (a ruleset shows only the caller's own), the App's
-// permissions, and the Actions policy of the repository and of the organization.
+// The vocabulary is default-deny, and the comparison is not complete. A setting is here only when
+// that token reads the rule it says, and its `differs` shows that rule. But a rule of a ruleset binds
+// only the actors outside the ruleset's bypass list, and no ruleset shows that token its bypass list.
+// So each setting names in `unseen` that list and anything else of it the token cannot read, and
+// each rule whose Check line names the setting names each of those after `unchecked:` (readTopic
+// below). What the token cannot read at all stays out of FORGE: the repository's merge methods
+// (GitHub shows them only to a token that may also write contents), a bypass of the GitHub App (a
+// ruleset shows each caller only its own), the App's permissions, and the Actions policy of the
+// repository and of the organization.
 
 export const FORGE_REPO = "repos/unbound-logic/logic-spec";
 
@@ -160,7 +166,15 @@ export interface ForgeSetting {
   readonly call: ForgeCall;
   /** How the call's answer, parsed as JSON, differs from the setting; undefined when it shows the setting. */
   readonly differs: (answer: unknown) => string | undefined;
+  /** What of the setting the call cannot show, which every rule that names the setting names after `unchecked:`, word for word. */
+  readonly unseen: readonly string[];
 }
+
+/** Who may bypass a ruleset, which no ruleset shows the run's token. */
+const bypassList = (ruleset: string): string => `the bypass list of the ruleset \`${ruleset}\``;
+
+/** The merge methods of the repository, which hold the pull requests to branches no ruleset covers. */
+const REPO_MERGE_METHODS = "the repository's merge methods";
 
 /** The GitHub App that must report each required check: GitHub Actions. */
 export const ACTIONS_APP_ID = 15368;
@@ -217,10 +231,11 @@ const named = (checks: readonly string[]): string => `${checks.map((check) => `"
 
 // A setting of the rules that apply to main; under rulesets every active rule applies, so a setting
 // holds when one rule shows it.
-function ofMain(says: string, differs: (rules: readonly BranchRule[]) => string | undefined): ForgeSetting {
+function ofMain(says: string, differs: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
   return {
     says,
     call: "rules-of-main",
+    unseen: [bypassList("main"), ...alsoUnseen],
     differs: (answer) => {
       const rules = branchRules(answer);
       return typeof rules === "string" ? rules : differs(rules);
@@ -244,6 +259,7 @@ function tagRuleset(says: string, call: ForgeCall, id: number, name: string, typ
   return {
     says,
     call,
+    unseen: [bypassList(name)],
     differs: (answer) => {
       if (!isRecord(answer)) return "the answer is not a ruleset";
       if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
@@ -302,6 +318,7 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
     ofMain(
       "a pull request to main merges by rebase only",
       pullRequestRule("allowed_merge_methods", (value) => Array.isArray(value) && value.length === 1 && value[0] === "rebase", '["rebase"]'),
+      [REPO_MERGE_METHODS],
     ),
   ],
   [
@@ -1303,13 +1320,14 @@ const REFS: readonly (readonly [RegExp, (m: RegExpExecArray) => Holder])[] = [
   [new RegExp(`\`((?:${SEGMENT}/)*${SEGMENT})\``, "y"), (m) => ({ kind: "file", path: m[1] ?? "" })],
 ];
 
-/** A Check line's value read by the grammar above: its holders, and why it is out of the grammar, if it is. */
-export function readCheckValue(value: string): { readonly holders: readonly Holder[]; readonly why: string | undefined } {
+/** A Check line's value read by the grammar above: its holders, the text after `unchecked:`, and why it is out of the grammar, if it is. */
+export function readCheckValue(value: string): { readonly holders: readonly Holder[]; readonly unchecked: string | undefined; readonly why: string | undefined } {
   const holders: Holder[] = [];
   let i = 0;
   for (;;) {
     if (value.startsWith("unchecked: ", i)) {
-      return { holders, why: /\S/.test(value.slice(i + "unchecked: ".length)) ? undefined : "`unchecked:` is followed by what a reviewer looks at" };
+      const unchecked = value.slice(i + "unchecked: ".length);
+      return { holders, unchecked, why: /\S/.test(unchecked) ? undefined : "`unchecked:` is followed by what a reviewer looks at" };
     }
     let holder: Holder | undefined;
     for (const [regex, make] of REFS) {
@@ -1324,6 +1342,7 @@ export function readCheckValue(value: string): { readonly holders: readonly Hold
     if (holder === undefined) {
       return {
         holders,
+        unchecked: undefined,
         why: `the Check line cannot be read from \`${value.slice(i)}\`: it names \`npm run <script>\`, \`<file>\`, job \`<id>\` of \`.github/workflows/<name>.yml\`, dev-method \`<check>\` or forge \`<setting>\`, separated by "; ", each with an optional note in parentheses, or ends with "unchecked: <what a reviewer looks at>"`,
       };
     }
@@ -1331,9 +1350,9 @@ export function readCheckValue(value: string): { readonly holders: readonly Hold
     const note = /( \([^();]+\))?/y;
     note.lastIndex = i;
     i += note.exec(value)?.[0].length ?? 0;
-    if (i === value.length) return { holders, why: undefined };
+    if (i === value.length) return { holders, unchecked: undefined, why: undefined };
     if (!value.startsWith("; ", i)) {
-      return { holders, why: `the Check line cannot be read from \`${value.slice(i)}\`: holders are separated by "; ", and a note in parentheses holds no "(", ")" or ";"` };
+      return { holders, unchecked: undefined, why: `the Check line cannot be read from \`${value.slice(i)}\`: holders are separated by "; ", and a note in parentheses holds no "(", ")" or ";"` };
     }
     i += 2;
   }
@@ -1566,6 +1585,17 @@ function readTopic(file: string, source: string, todos: ReadonlySet<string>, hol
     const value = readCheckValue(check[1] ?? "");
     if (value.why !== undefined) say(i, value.why);
     for (const holder of value.holders) holders.push({ at: `${file}:${i + 1}`, holder });
+    // Each part a named forge setting cannot show stands after `unchecked:`, word for word.
+    const unseen = new Map<string, Set<string>>();
+    for (const holder of value.holders) {
+      if (holder.kind !== "forge") continue;
+      for (const part of FORGE.get(holder.setting)?.unseen ?? []) {
+        if (!(value.unchecked ?? "").includes(part)) unseen.set(part, (unseen.get(part) ?? new Set<string>()).add(holder.setting));
+      }
+    }
+    for (const [part, settings] of unseen) {
+      say(i, `forge ${[...settings].map((setting) => `\`${setting}\``).join(", ")} cannot show ${part}, so the Check line names it after \`unchecked:\`, word for word`);
+    }
     i++;
     while (visible(DEPENDS) !== null) accepted.add(i++);
     if (i < end && line(i).trim() !== "") return say(i, "a blank line follows the rule's Status, Check and Depends on lines, and then its text");

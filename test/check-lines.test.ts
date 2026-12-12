@@ -178,7 +178,7 @@ test("a Check line of each kind that resolves has no finding", () => {
     "job `inner` of `.github/workflows/called.yml`",
     "dev-method `rule-checks`",
     "dev-method `todo-triggers`",
-    "forge `main-requires-pull-request`",
+    "forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`",
     "`npm run verify` (a note); `test/a.test.ts`; unchecked: a reviewer reads the diff; and more",
     "unchecked: a reviewer reads the diff",
   ]) {
@@ -226,6 +226,26 @@ test("forge: a setting outside the vocabulary is a finding", () => {
   assertOneFinding(checkValue("forge `actions-pinned-by-sha`"), "docs/rules/topic-one.md:10", /not a setting of FORGE/);
 });
 
+test("forge: a Check line names after unchecked:, word for word, each part its settings cannot show", () => {
+  const MAIN = "the bypass list of the ruleset `main`";
+  assert.deepEqual(checkValue(`forge \`main-requires-pull-request\`; unchecked: who is on ${MAIN}, which the run cannot read`), []);
+  for (const value of ["forge `main-requires-pull-request`", "forge `main-requires-pull-request`; unchecked: the bypass list of main"]) {
+    assertOneFinding(checkValue(value), "docs/rules/topic-one.md:10", /forge `main-requires-pull-request` cannot show the bypass list of the ruleset `main`, so the Check line names it/);
+  }
+  // A part is named once for all the settings that cannot show it, and each part on its own.
+  const merge = checkValue("forge `main-requires-pull-request`; forge `merge-method-rebase`; forge `merge-method-rebase`; unchecked: review");
+  assert.equal(merge.length, 2, merge.join("\n"));
+  assert.match(merge[0] ?? "", /forge `main-requires-pull-request`, `merge-method-rebase` cannot show the bypass list of the ruleset `main`/);
+  assert.match(merge[1] ?? "", /forge `merge-method-rebase` cannot show the repository's merge methods/);
+  // A part counts only after `unchecked:`, not in a holder's note.
+  assertOneFinding(checkValue(`forge \`release-tags-immutable\` (names the bypass list of the ruleset \`release-tags-immutable\`); unchecked: review`), "docs/rules/topic-one.md:10", /cannot show the bypass list of the ruleset `release-tags-immutable`/);
+  // Every setting names the bypass list of the ruleset it reads, which the run's token never sees.
+  const rulesets: Readonly<Record<string, string>> = { "rules-of-main": "main", "release-tags-create": "release-tags-create", "release-tags-immutable": "release-tags-immutable" };
+  for (const [name, setting] of FORGE) {
+    assert.ok(setting.unseen.includes(`the bypass list of the ruleset \`${rulesets[setting.call] ?? "?"}\``), name);
+  }
+});
+
 test("forge: a setting counts only while CI runs the job that compares it with GitHub", () => {
   const scheduled = BASE[".github/workflows/scheduled.yml"] ?? "";
   const { [".github/workflows/scheduled.yml"]: _, ...gone } = BASE;
@@ -236,7 +256,7 @@ test("forge: a setting counts only while CI runs the job that compares it with G
     [{ ...BASE, ".github/workflows/scheduled.yml": scheduled.replace(/ {2}schedule:\n.*\n/, "") }, /is not run by CI/],
   ];
   for (const [base, why] of cases) {
-    const findings = checkValue("forge `main-requires-pull-request`", base);
+    const findings = checkValue("forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`", base);
     assertOneFinding(findings, "docs/rules/topic-one.md:10", /is compared with GitHub by the job alarm of \.github\/workflows\/scheduled\.yml, and /);
     assert.match(findings[0] ?? "", why);
   }

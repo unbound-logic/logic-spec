@@ -20,7 +20,9 @@ name: scheduled
 # scripts/check-lines.ts) with what GitHub shows: a step reads each call that the decision lists, with
 # the job's own token, and a setting that is missing or differs, or an answer the step could not
 # save, raises the alarm. That token cannot read the repository's merge methods, a bypass of the
-# GitHub App or the Actions policy, so FORGE holds none of them.
+# GitHub App or the Actions policy, so FORGE holds none of them. Nor does any ruleset show it its
+# bypass list, so the comparison is not complete: a setting holds only for the actors outside that
+# list, and each rule that names the setting says after `unchecked:` what the run cannot see.
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
