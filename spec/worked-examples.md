@@ -110,17 +110,17 @@ This document exercises [spec/core.md](core.md) end to end on four benchmark sce
 4. `Tested` **WE-4: Derived Classical Theorems Under Closure Conditions** ([`core.md`](core.md) §4 item 13):
    - Assume `UL-Classical`: frozen `Σ`, atomic closed boundary `B* ≠ ⊥_B` (or witnessed finite atomic cover `{B*_1, ..., B*_k} ▷ B`), the congruence `≈_{B*}` its grounded equivalences generate ((C3)), `No-Gluts`, `No-Gaps`, and level `n = 0`.
    - **Derivation 4A — Non-Atomic Excluded Middle (`B ⊩⁺ (A ∨ ~A)`)**:
-     1. For each atomic cell `B*_i` in `{B*_i} ▷ B`, `No-Gaps` yields either `B*_i ⊩⁺ A` or `B*_i ⊩⁻ A`.
+     1. For each atomic cell `B*_i` in `{B*_i} ▷ B`, bivalence on the cell (MT-9 (1)) yields either `B*_i ⊩⁺ A` or `B*_i ⊩⁻ A`.
      2. Whenever `B*_i ⊩⁻ A`, §3 item 12 (`~`) yields `B*_i ⊩⁺ (~A)`.
      3. By `No-Gluts`, every per-cell ground is `Live`.
      4. By §3 item 12 (Cover-Witnessed Disjunction `D2`), `{B*_i} ▷ B` witnesses `B ⊩⁺ (A ∨ ~A)`.
    - **Derivation 4B — Material Implication Closure Without Modus Ponens Leakage**:
      1. Suppose atomic-generated `B*` has `B* ⊩⁻ A` and `B* ⊩⁻ C` (in `UL-Core`, `A → C` remains `Open`).
      2. By `No-Gluts`, `B* ⊩⁺ A` fails; hence under `UL-Classical` closure over atomic/congruence grounds, neither `+A ∧ -C` nor any exclusion `B* ⊩⁻ (A → C)` holds.
-     3. By `No-Gaps`, `B* ⊩⁺ (A → C)` holds (recovering classical `False → False` = True).
+     3. By conditional closure (C6), `B* ⊩⁺ (A → C)` holds, since `+A` does not (recovering classical `False → False` = True).
      4. Because `B* ⊩⁺ A` does not hold (`No-Gluts`), Scoped Cut / Modus Ponens (§3 item 11) **cannot** fire to derive `+C`.
    - **Derivation 4C — Classical Modus Tollens (`+(A → C)` and `+(~C)` ⇒ `+(~A)`)**:
      1. Given `B* ⊩⁺ (A → C)` and `B* ⊩⁺ (~C)` (hence `B* ⊩⁻ C` by §3 item 12).
      2. If `B* ⊩⁺ A` held, Scoped Cut (§3 item 11) would derive `B* ⊩⁺ C`, colliding with `B* ⊩⁻ C` and violating `No-Gluts`.
-     3. Hence `B* ⊩⁺ A` fails; by `No-Gaps`, `B* ⊩⁻ A` must hold, yielding `B* ⊩⁺ (~A)` by §3 item 12.
+     3. Hence `B* ⊩⁺ A` fails; by bivalence on the atomic cell (MT-9 (1)), `B* ⊩⁻ A` must hold, yielding `B* ⊩⁺ (~A)` by §3 item 12.
    <!-- @assert-count target="test/specializations.test.ts" symbol="function test_four_tier_deductive_spectrum_and_classical_recovery" min="1" reason="Derivations 4A, 4B, and 4C for UL-Classical recovery are verified" -->
