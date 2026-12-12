@@ -21,7 +21,7 @@ Until this move logic-spec kept its working rules in two places: the governance 
 
 ## Decision
 
-On 2026-12-08 Norman answered the ten questions: 「全部照建議」 ("all as recommended"). So Q1 (c), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), Q7 (b), Q8 (a), Q9 (a) and Q10 (a). The same day he answered the wording batch, W1 to W29: 「全部照改」 ("change all of them as listed"). On 2026-12-12 he placed the comparison of forge settings after the move: 「M2 之後」 ("after M2"). The same day he answered the wording batch of the move's first review, W30 to W35, which words the rules the move wrote rather than moved, fixes `decision-home` and `mutation-stop-verdicts`, and adds `ledger-statuses`: 「全部照建議」 ("all as recommended").
+On 2026-12-08 Norman answered the ten questions: 「全部照建議」 ("all as recommended"). So Q1 (c), Q2 (a), Q3 (a), Q4 (a), Q5 (a), Q6 (a), Q7 (b), Q8 (a), Q9 (a) and Q10 (a). The same day he answered the wording batch, W1 to W29: 「全部照改」 ("change all of them as listed"). On 2026-12-12 he placed the comparison of forge settings after the move: 「M2 之後」 ("after M2"). The same day he answered the wording batch of the move's first review, W30 to W35, which words the rules the move wrote rather than moved, fixes `decision-home` and `mutation-stop-verdicts`, and adds `ledger-statuses`: 「全部照建議」 ("all as recommended"). He then approved W36, which names the confirmation rerun where a rule still said Stage 2: 「核准 W36」 ("W36 approved").
 
 ## Consequences
 
