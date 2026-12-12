@@ -18,7 +18,7 @@ Each rule of a topic document in `docs/rules/` names on its Check line the check
 **Status:** active
 **Check:** unchecked: review of where each new decision is written
 
-A decision taken from 2026-12-15 on is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows decided before 2026-12-15 stay as the record of their decisions, and none is amended.
+A decision written from 2026-12-15 on, whenever it was taken, is a dated record of `docs/records/`, written as dev-method's template of a decision record has it, and a rule it changes is edited in place in its topic document of `docs/rules/`. The [design review ledger](../design-review.md) takes a new row only for an open specification problem, with the release it must close before when it may block one; once such a row is decided, it closes with a link to the record of its decision. Any other open item is a todo of [`docs/todo.md`](../todo.md). The ledger's rows that recorded a decision before 2026-12-15 stay as the record of their decisions: a later change to one is a dated record, which the row's status cell links.
 
 ## decisions-state-alternatives
 
