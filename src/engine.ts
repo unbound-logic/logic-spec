@@ -1394,7 +1394,7 @@ export class InquiryEngine {
     const boundaries = bounds.nonEmptyBoundaries();
     // An evaluation is an entry point like the transitions: it refuses a query member that names a
     // boundary outside 𝔅(Σ) of the stage it reads, other than ⊥_B, at any depth (core.md §5 item 14,
-    // audit-query-undeclared-boundary-divergence). The items of Σ passed the same walk when their
+    // audit-undeclared-boundary-queries). The items of Σ passed the same walk when their
     // transitions admitted them, and boundaries are never undefined, so only Q needs it.
     const undeclared = this.#undeclaredBoundary(extraItems, new Set([...boundaries, BOT_BOUNDARY]));
     if (undeclared !== undefined) {

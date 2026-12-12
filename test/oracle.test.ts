@@ -1903,7 +1903,7 @@ function test_oracle_queries_are_evaluated_above_sigma(): void {
 test("test_oracle_queries_are_evaluated_above_sigma", test_oracle_queries_are_evaluated_above_sigma);
 
 /**
- * reading-invalid-states-rejected, as item 14 states it for audit-query-undeclared-boundary-divergence: an evaluation whose
+ * reading-invalid-states-rejected, as item 14 states it for audit-undeclared-boundary-queries: an evaluation whose
  * tracked or queried items name a boundary outside 𝔅(Σ) other than ⊥_B, at any depth, is refused,
  * whether the boundary is the subscript of an ≈, a quantifier domain, the boundary of a reflection
  * or a boundary inside a reflection's judgment or a domain constraint. ⊥_B and ⊤_B are named

@@ -646,7 +646,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
 
 /**
  * Queries that name `name`, a boundary outside 𝔅(Σ), one for each kind of reference that item 14
- * refuses (audit-query-undeclared-boundary-divergence): the subscript of `≈`, the domain of a
+ * refuses (audit-undeclared-boundary-queries): the subscript of `≈`, the domain of a
  * universal and of an existential, a domain constraint, the boundary of a reflection, and a
  * boundary inside a reflection's judgment. Each is set inside zero to two compounds drawn from the
  * items the state observes, `~` and quantifiers over declared boundaries, so the name sits at a
