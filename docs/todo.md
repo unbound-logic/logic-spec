@@ -40,7 +40,7 @@ Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `rea
 
 **Give each row of the design review ledger an explicit anchor, and declare the ledger's tables as an anchor source.**
 
-**Next:** when spec-graph 0.28.0 is released
+**Next:** 2026-12-19
 
 GitHub and Forgejo render no anchor for a table row, so a link to a row of the [design review ledger](design-review.md), such as [`governance-pr-flow`](design-review.md#governance-pr-flow), reaches nothing there, though spec-graph binds it to its row; at `ffb2d94`, 292 Markdown links reach a row, and since the move of the rules the topic documents of `docs/rules/` link three more. dev-method 1.8.0 reads a declared table's rows as anchors when each first cell is an explicit anchor and its slug, `<a id="governance-pr-flow"></a>` followed by `` `governance-pr-flow` ``. The work: the 86 rows of the ledger's ten tables take that form, and `dev-method.json` declares the anchor source `{ "files": ["docs/design-review.md"], "firstColumn": "Key", … }`. Three keys are longer than the 40 characters a slug may have, and are renamed first, in every file that cites them, `src/engine.ts` included; their names are decided then. Proposed are `layer4-conjunction-disjunction-and-covers` → `layer4-conjunction-disjunction-covers`, `audit-refinement-universal-foreign-handles` → `audit-refine-universal-foreign-handles` and `audit-query-undeclared-boundary-divergence` → `audit-query-undeclared-divergence`.
 
@@ -50,7 +50,7 @@ It waits for spec-graph 0.28.0. Version 0.26.0, like 0.27.0, binds a link `desig
 
 **Bring the summary sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` in line with the claims restated since.**
 
-**Next:** 2026-12-19
+**Next:** after [anchor-ledger-rows](#anchor-ledger-rows)
 
 A sweep of `spec/core.md` on 2026-12-09 found sentences that say more than the restated metatheorems and the evaluation program support:
 
