@@ -3,10 +3,12 @@
 // and the report and strict modes of the command line.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   blockersOf,
   compareVersions,
@@ -242,11 +244,91 @@ test("where release-blockers and spec-graph read a status cell apart, release-bl
   assert.deepEqual([ours[3]!.key, ours[3]!.malformedKey], ['<a id="x-alone"></a>', true]);
 });
 
-test("spec-graph refuses a malformed target only as strict, which .spec-graph.json is", () => {
-  // release-blockers-defined says that `npm run spec-graph`, which verify runs, fails on the targets both refuse above;
-  // without strict it would only warn.
-  const config = JSON.parse(fs.readFileSync(new URL("../.spec-graph.json", import.meta.url), "utf8")) as { strict?: unknown };
-  assert.equal(config.strict, true);
+/** .spec-graph.json as it must be, key for key; a change to it changes this literal in the same commit, with its reason. */
+const SPEC_GRAPH_CONFIG = {
+  patterns: ["AGENTS.md", "README.md", "docs/**/*.md", "spec/**/*.md"],
+  strict: true,
+  claims: {
+    files: ["spec/**/*.md"],
+    labels: { Exploratory: "open", Decided: "open", Tested: "done", Proved: "done" },
+  },
+  registers: {
+    files: ["docs/design-review.md"],
+    resolution: "Resolution",
+    statuses: {
+      open: {},
+      proposed: { needs: ["resolution"] },
+      decided: { needs: ["resolution"] },
+      done: { closes: true, needs: ["citation", "commit"] },
+      superseded: { closes: true, needs: ["citation"] },
+    },
+  },
+  orientation: { files: ["README.md"], extensions: [".md"] },
+};
+
+test(".spec-graph.json is held exactly, so no key can pass a malformed target or a closed row quietly", () => {
+  // release-blockers reads registers.files and the closing statuses, and spec-graph's severities, strict and baseline decide
+  // whether a malformed target fails: any change to any of them fails here until this literal changes with it.
+  const text = fs.readFileSync(new URL("../.spec-graph.json", import.meta.url), "utf8");
+  assert.ok(!text.startsWith("\uFEFF"), ".spec-graph.json opens with no byte order mark");
+  assert.deepStrictEqual(JSON.parse(text), SPEC_GRAPH_CONFIG);
+});
+
+/** The fixture file written for each glob of .spec-graph.json that reads documents; every such glob must be here. */
+const FIXTURE_FOR_GLOB: Readonly<Record<string, string>> = { "spec/**/*.md": "spec/fixture.md", "README.md": "README.md" };
+
+/**
+ * Runs package.json's own spec-graph script, as npm runs it, in a root of its own holding the real .spec-graph.json, with
+ * `--format json` after it, and returns its exit code and the findings of its JSON report, which no platform's output style
+ * changes.
+ */
+function specGraphRun(ledger: string): { code: number | null; findings: { rule: string; file: string; line: number }[]; output: string } {
+  const repo = fileURLToPath(new URL("../", import.meta.url));
+  const script = (JSON.parse(fs.readFileSync(path.join(repo, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["spec-graph"];
+  assert.ok(script, "package.json has a spec-graph script");
+  const config = JSON.parse(fs.readFileSync(path.join(repo, ".spec-graph.json"), "utf8")) as typeof SPEC_GRAPH_CONFIG;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-blockers-sg-"));
+  roots.push(root);
+  fs.copyFileSync(path.join(repo, ".spec-graph.json"), path.join(root, ".spec-graph.json"));
+  // One file for each place the configuration reads: the register files hold the ledger, the others a line of text.
+  const write = (file: string, text: string): void => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  for (const glob of [...config.claims.files, ...config.orientation.files]) {
+    const file = FIXTURE_FOR_GLOB[glob];
+    assert.ok(file !== undefined, `a fixture file is named for the glob ${glob}`);
+    write(file, "# Fixture\n\nNothing.\n");
+  }
+  for (const file of config.registers.files) write(file, ledger);
+  const bin = path.join(repo, "node_modules", ".bin");
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const result = spawnSync(`${script} --format json`, { cwd: root, env, shell: true, encoding: "utf8" });
+  const output = `${result.stdout}\n${result.stderr}`;
+  const report = JSON.parse(result.stdout) as { tool?: string; schemaVersion?: number; findings?: { rule: string; file: string; line: number }[] };
+  assert.equal(report.tool, "spec-graph", output);
+  assert.equal(report.schemaVersion, 2, output);
+  assert.ok(Array.isArray(report.findings), output);
+  return { code: result.status, findings: report.findings, output };
+}
+
+test("npm run spec-graph, with the real configuration and script, fails on a malformed target", () => {
+  // release-blockers-defined says so of `npm run spec-graph`; this holds the outcome, whatever the configuration, the
+  // script or the pinned spec-graph would make of it.
+  const ledger = (...statuses: string[]): string =>
+    `# Ledger\n\n${table(...statuses.map((status, i) => row(`fixture-row-${"abcd"[i]}`, status)))}\n`;
+  const good = specGraphRun(ledger("open (before v0.7.0)", "open (before v0.8.0)", "open (before v0.9.0)", "open"));
+  assert.equal(good.code, 0, `the control run passes: ${good.output}`);
+  assert.deepEqual(good.findings.filter((f) => f.rule === "malformed-release-target"), [], good.output);
+  const bad = specGraphRun(ledger("open (before v0.7)", "open (before v0.8.0) (before v0.9.0)", "open (before0.7.0)", "open (before v0.07.0)"));
+  assert.notEqual(bad.code, 0, "the run fails");
+  // The four rows are lines 5 to 8 of the register file, under its heading, a blank line, the header and the delimiter row.
+  const [register] = SPEC_GRAPH_CONFIG.registers.files;
+  assert.deepEqual(
+    bad.findings.filter((f) => f.rule === "malformed-release-target").map((f) => [f.file, f.line]),
+    [5, 6, 7, 8].map((line) => [register, line]),
+    bad.output,
+  );
 });
 
 test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
