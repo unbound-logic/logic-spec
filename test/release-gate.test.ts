@@ -156,10 +156,21 @@ test("the gate takes exactly one argument, vX.Y.Z with no leading zero, and refu
     assert.match(err[0]!, /^release-gate: takes exactly one argument, a release vX\.Y\.Z with no leading zero; got /, JSON.stringify(argv));
     assert.match(err[1]!, /^usage: node scripts\/release-gate\.ts vX\.Y\.Z/, JSON.stringify(argv));
   }
-  // The command line takes the same one argument.
-  const cli = spawnSync(process.execPath, [path.join(REPO, "scripts", "release-gate.ts"), "--help"], { cwd: REPO, env: childEnv(), shell: false, encoding: "utf8" });
-  assert.equal(cli.status, 2, cli.stderr);
-  assert.match(cli.stderr, /^release-gate: takes exactly one argument/);
+  // The command line takes the same one argument, run as written or through a link to the repository: node runs the real
+  // path of its entry, and a gate that did not know itself there would exit 0 having checked nothing. A junction needs no
+  // privilege on Windows and is a symbolic link elsewhere.
+  const link = path.join(temporary("release-gate-link-"), "repo");
+  fs.symlinkSync(path.resolve(REPO), link, "junction");
+  try {
+    for (const base of [REPO, link]) {
+      const cli = spawnSync(process.execPath, [path.join(base, "scripts", "release-gate.ts")], { cwd: REPO, env: childEnv(), shell: false, encoding: "utf8" });
+      assert.equal(cli.status, 2, `${base}: ${cli.stderr}`);
+      assert.equal(cli.stdout, "", base);
+      assert.deepEqual(cli.stderr.split(/\r?\n/).slice(0, 2), ["release-gate: takes exactly one argument, a release vX.Y.Z with no leading zero; got none", "usage: node scripts/release-gate.ts vX.Y.Z   (npm run release-gate -- vX.Y.Z)"], base);
+    }
+  } finally {
+    fs.unlinkSync(link);
+  }
 });
 
 test("A runs the pinned spec-graph under this Node, in the root, with the fixed arguments and no GIT_ variable", () => {

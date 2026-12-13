@@ -28,7 +28,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 export interface Version {
   readonly major: number;
@@ -1073,7 +1073,17 @@ export function main(argv: readonly string[], root: string, io: Output, deps: De
   return verify(root, io, deps);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+/**
+ * Whether the module at `url` is the script node was asked to run. Node runs the real path of its entry, through every
+ * symlink and junction, so the entry is compared by its real path: compared as given, it would never match through a link,
+ * and the script would exit 0 having done nothing.
+ */
+export function isMain(url: string): boolean {
+  const entry = process.argv[1];
+  return entry !== undefined && fs.realpathSync(entry) === fileURLToPath(url);
+}
+
+if (isMain(import.meta.url)) {
   const fail = (error: unknown): void => {
     console.error(`register-form: unexpected error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     process.exit(2);

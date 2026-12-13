@@ -18,13 +18,13 @@
 // 2, otherwise 1 if any part gave 1, otherwise 0; an unexpected error exits 2.
 
 import { spawnSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   agreeAll,
   checkConfig,
   checkForm,
   childEnv,
+  isMain,
   MAX_BUFFER,
   resolveSpecGraph,
   runNode,
@@ -144,7 +144,7 @@ export function runGate(argv: readonly string[], deps: GateDeps): number {
   return code;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   const fail = (error: unknown): void => {
     console.error(`release-gate: unexpected error: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     process.exit(2);
