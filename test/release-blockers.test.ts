@@ -278,6 +278,8 @@ const SPEC_GRAPH_CONFIG = {
       done: { closes: true, needs: ["citation", "commit"] },
       superseded: { closes: true, needs: ["citation"] },
     },
+    // An open row with no target blocks the next major release in spec-graph's reading too, as strictBlockersOf has it.
+    untargeted: "major",
   },
   orientation: { files: ["README.md"], extensions: [".md"] },
 };
