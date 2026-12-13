@@ -33,6 +33,10 @@
       "target": "tag",
       "updated_at": "2026-12-12T18:41:18.021Z"
     },
+    "bypass": {
+      "held": "only `unbound-logic-agent`",
+      "read": "2026-12-13"
+    },
     "read": {
       "at": "2026-12-12T19:57:47Z",
       "by": "GITHUB_TOKEN",
@@ -78,6 +82,10 @@
       "source_type": "Repository",
       "target": "tag",
       "updated_at": "2026-11-28T16:40:24.709Z"
+    },
+    "bypass": {
+      "held": "no actor",
+      "read": "2026-12-13"
     },
     "read": {
       "at": "2026-12-12T19:57:47Z",
@@ -245,6 +253,10 @@
       "source_type": "Repository",
       "target": "branch",
       "updated_at": "2026-11-29T10:10:31.940Z"
+    },
+    "bypass": {
+      "held": "no actor",
+      "read": "2026-12-13"
     },
     "read": {
       "at": "2026-12-12T18:33:59Z",

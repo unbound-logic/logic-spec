@@ -9,12 +9,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, PIN_FILE, pinDifferences, pinFindings, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The pin of the forge's answers as this checkout holds it, and the pinned answer of each call. */
 const PIN_TEXT = fs.readFileSync(new URL("../scripts/forge-answers.json", import.meta.url), "utf8");
+/** The bypass list of the ruleset main as the pin gives it, which every Check line naming a setting of main names. */
+const MAIN_BYPASS = "the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13";
 const PINNED = Object.fromEntries(Object.entries(JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>).map(([call, pin]) => [call, pin.answer])) as Record<ForgeCall, unknown>;
 
 /** A tree of the given files, of entries that are neither file nor directory, such as links, and of paths that cannot be read. */
@@ -183,7 +185,7 @@ test("a Check line of each kind that resolves has no finding", () => {
     "job `inner` of `.github/workflows/called.yml`",
     "dev-method `rule-checks`",
     "dev-method `todo-triggers`",
-    "forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`",
+    `forge \`main-requires-pull-request\`; unchecked: ${MAIN_BYPASS}`,
     "`npm run verify` (a note); `test/a.test.ts`; unchecked: a reviewer reads the diff; and more",
     "unchecked: a reviewer reads the diff",
   ]) {
@@ -232,10 +234,10 @@ test("forge: a setting outside the vocabulary is a finding", () => {
 });
 
 test("forge: a Check line names after unchecked:, word for word, each part its settings cannot show", () => {
-  const MAIN = "the bypass list of the ruleset `main`";
+  const MAIN = MAIN_BYPASS;
   assert.deepEqual(checkValue(`forge \`main-requires-pull-request\`; unchecked: who is on ${MAIN}, which the run cannot read`), []);
   for (const value of ["forge `main-requires-pull-request`", "forge `main-requires-pull-request`; unchecked: the bypass list of main"]) {
-    assertOneFinding(checkValue(value), "docs/rules/topic-one.md:10", /forge `main-requires-pull-request` cannot show the bypass list of the ruleset `main`, so the Check line names it/);
+    assertOneFinding(checkValue(value), "docs/rules/topic-one.md:10", /forge `main-requires-pull-request` cannot show the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31\.940Z, which held no actor when Norman read it on 2026-12-13, so the Check line names it/);
   }
   // A part is named once for all the settings that cannot show it, and each part on its own.
   const merge = checkValue("forge `main-requires-pull-request`; forge `merge-method-rebase`; forge `merge-method-rebase`; unchecked: review");
@@ -245,7 +247,7 @@ test("forge: a Check line names after unchecked:, word for word, each part its s
   // A part counts only after `unchecked:`, not in a holder's note.
   assertOneFinding(checkValue(`forge \`release-tags-immutable\` (names the bypass list of the ruleset \`release-tags-immutable\`); unchecked: review`), "docs/rules/topic-one.md:10", /cannot show the bypass list of the ruleset `release-tags-immutable`/);
   // Every setting names the bypass list of the ruleset it rests on, which the run's token never sees.
-  for (const [name, setting] of FORGE) assert.ok(setting.unseen.includes(`the bypass list of the ruleset \`${setting.ruleset}\``), name);
+  for (const [name, setting] of FORGE) assert.ok(unseenOf(setting, readPins(PIN_TEXT)).includes(bypassText(setting.ruleset, readPins(PIN_TEXT)) ?? "?"), name);
 });
 
 test("forge: a setting counts only while CI runs the job that compares it with GitHub", () => {
@@ -258,7 +260,7 @@ test("forge: a setting counts only while CI runs the job that compares it with G
     [{ ...BASE, ".github/workflows/scheduled.yml": scheduled.replace(/ {2}schedule:\n.*\n/, "") }, /is not run by CI/],
   ];
   for (const [base, why] of cases) {
-    const findings = checkValue("forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`", base);
+    const findings = checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MAIN_BYPASS}`, base);
     assertOneFinding(findings, "docs/rules/topic-one.md:10", /is compared with GitHub by the job alarm of \.github\/workflows\/scheduled\.yml, and /);
     assert.match(findings[0] ?? "", why);
   }
@@ -287,7 +289,7 @@ const withPin = (edit: (pin: Record<string, Json>) => string | void): Readonly<R
   const text = edit(pin);
   return { ...BASE, [PIN_FILE]: typeof text === "string" ? text : `${canonical(pin)}\n` };
 };
-const HOLDS_FORGE = "forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`";
+const HOLDS_FORGE = `forge \`main-requires-pull-request\`; unchecked: ${MAIN_BYPASS}`;
 
 test("the pin: a Check line naming a forge setting needs the pin of every call, in canonical form, and no other", () => {
   assert.deepEqual(pinFindings(PIN_TEXT), []);
@@ -349,6 +351,57 @@ test("the pin: a pin that does not show a setting of FORGE is a finding that nam
   assertOneFinding(checkValue(HOLDS_FORGE, without("deletion")), PIN_FILE, /the pinned answer of rules-of-main does not show the forge setting `main-blocks-deletion` \(main is never deleted\): no active rule of type deletion applies to main/);
   const tags = withPin((pin) => void ((pin["release-tags-immutable"]!["answer"] as Json)["enforcement"] = "evaluate"));
   assertOneFinding(checkValue(HOLDS_FORGE, tags), PIN_FILE, /does not show the forge setting `release-tags-immutable`.*is not active/);
+});
+
+test("the pin: each ruleset's entry holds Norman's reading of its bypass list, dated no earlier than the version it pins", () => {
+  const entry = (call: string, edit: (pin: Json) => void) => withPin((pin) => void edit(pin[call]!));
+  const sameDay = checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-11-29")));
+  assert.ok(sameDay.length === 1 && sameDay[0]!.includes("when Norman read it on 2026-11-29, so the Check line names it"), `a reading on the version's own UTC day stands: ${sameDay.join("\n")}`);
+  const cases: readonly (readonly [string, (pin: Json) => void, RegExp])[] = [
+    ["ruleset-main", (pin) => void delete pin["bypass"], /the pin of ruleset-main holds answer, read, not exactly answer, bypass, read/],
+    ["rules-of-main", (pin) => void (pin["bypass"] = { read: "2026-12-13", held: "no actor" }), /the pin of rules-of-main holds answer, bypass, read, not exactly answer, read/],
+    ["ruleset-main", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-11-28"), /the pin of ruleset-main gives a reading of its bypass list, of 2026-11-28, made before the version it pins, of 2026-11-29T10:10:31\.940Z/],
+    ["release-tags-create", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-12-11"), /made before the version it pins, of 2026-12-12T18:41:18\.021Z/],
+    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-12-14T00:00:00.000Z"), /a reading of its bypass list, of 2026-12-13, made before the version it pins, of 2026-12-14T00:00:00\.000Z/],
+    ["ruleset-main", (pin) => void delete (pin["answer"] as Json)["updated_at"], /the pin of ruleset-main gives no version of its ruleset as updated_at/],
+    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-11-29"), /gives no version of its ruleset as updated_at/],
+    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["name"] = "main-old"), /the pin of ruleset-main is not the answer of the ruleset main/],
+    ["release-tags-immutable", (pin) => void (pin["answer"] = []), /the pin of release-tags-immutable is not the answer of the ruleset release-tags-immutable/],
+  ];
+  for (const [call, edit, why] of cases) assertOneFinding(checkValue(HOLDS_FORGE, entry(call, edit)), PIN_FILE, why);
+  for (const bypass of [
+    "no actor",
+    { read: "2026-12-13" },
+    { read: "2026-12-13", held: "" },
+    { read: "2026-12-13", held: "no actor\nand more" },
+    { read: "2026-12-13", held: "x".repeat(121) },
+    { read: "2026-12-13", held: 0 },
+    { read: "2026-13-01", held: "no actor" },
+    { read: "2026-02-30", held: "no actor" },
+    { read: "2026-12-13T00:00:00Z", held: "no actor" },
+    { read: "13 December 2026", held: "no actor" },
+    { read: "2026-12-13", held: "no actor", by: "Norman" },
+  ]) {
+    assertOneFinding(checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void (pin["bypass"] = bypass))), PIN_FILE, /the pin of ruleset-main says what its bypass list held other than as bypass: \{read, held\}/);
+  }
+});
+
+test("the pin: a Check line names each bypass list at the version its pin holds, with the reading it holds, so a pin moved to a new version makes the old citation a finding", () => {
+  // The settings of main cite the list of main, and each setting of tags the list of its own ruleset.
+  const pins = readPins(PIN_TEXT);
+  for (const [name, setting] of FORGE) assert.ok(unseenOf(setting, pins).some((part) => part.startsWith(`the bypass list of the ruleset \`${setting.ruleset}\` at its version of `)), name);
+  assert.equal(bypassText("release-tags-create", pins), "the bypass list of the ruleset `release-tags-create` at its version of 2026-12-12T18:41:18.021Z, which held only `unbound-logic-agent` when Norman read it on 2026-12-13");
+  assert.equal(bypassText("release-tags-immutable", pins), "the bypass list of the ruleset `release-tags-immutable` at its version of 2026-11-28T16:40:24.709Z, which held no actor when Norman read it on 2026-12-13");
+  const moved = (read: string) =>
+    withPin((pin) => {
+      (pin["ruleset-main"]!["answer"] as Json)["updated_at"] = "2027-01-05T09:00:00.000Z";
+      pin["ruleset-main"]!["bypass"] = { read, held: "no actor" };
+    });
+  const MOVED = "the bypass list of the ruleset `main` at its version of 2027-01-05T09:00:00.000Z, which held no actor when Norman read it on 2027-01-06";
+  assertOneFinding(checkValue(HOLDS_FORGE, moved("2027-01-06")), "docs/rules/topic-one.md:10", new RegExp(`forge \`main-requires-pull-request\` cannot show ${MOVED.replace(/[.*+?^${}()|[\]\\`]/g, "\\$&")}, so the Check line names it`));
+  assert.deepEqual(checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MOVED}`, moved("2027-01-06")), []);
+  // A pin moved without a new reading fails on its own, whatever the Check lines say.
+  assert.ok(checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MOVED}`, moved("2026-12-13")).some((finding) => finding.startsWith(`${PIN_FILE}: the pin of ruleset-main gives a reading of its bypass list, of 2026-12-13, made before`)));
 });
 
 test("pinDifferences: a key is present only as an own key, __proto__ included, and absent is not null", () => {

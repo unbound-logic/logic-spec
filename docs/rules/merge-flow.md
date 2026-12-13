@@ -7,7 +7,7 @@ How a change reaches `main`: through a pull request, merged by rebase once its r
 **Pull requests merge by rebase alone, and the history of main stays linear.**
 
 **Status:** active
-**Check:** forge `merge-method-rebase`; forge `main-requires-linear-history`; forge `main-blocks-force-push`; forge `main-blocks-deletion`; unchecked: that no merge queue is set, the bypass list of the ruleset `main` (empty when Norman read it on 2026-12-13), and the repository's merge methods, which hold the pull requests to other branches, neither of which the scheduled run can read
+**Check:** forge `merge-method-rebase`; forge `main-requires-linear-history`; forge `main-blocks-force-push`; forge `main-blocks-deletion`; unchecked: that no merge queue is set, the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, and the repository's merge methods, which hold the pull requests to other branches, neither of which the scheduled run can read
 
 `main` takes changes only through pull requests, merged by rebase alone, with linear history required and no merge queue. A rebase merge keeps each commit as written, so the commit rules of [`conventional-commits`](agent-conduct.md#conventional-commits) and [`small-scoped-commits`](agent-conduct.md#small-scoped-commits) hold for each commit, and the commits the [design review ledger](../design-review.md) cites by title stay on `main`.
 
@@ -18,7 +18,7 @@ Merge by rebase only, which keeps the history of `main` linear; never squash, ne
 **A pull request merges only when its four required checks pass.**
 
 **Status:** active
-**Check:** forge `main-requires-checks`; job `verify` of `.github/workflows/verify.yml`; job `gate` of `.github/workflows/mutation-gate.yml`; job `formal` of `.github/workflows/formal.yml`; unchecked: the bypass list of the ruleset `main`, which the scheduled run cannot read (empty when Norman read it on 2026-12-13)
+**Check:** forge `main-requires-checks`; job `verify` of `.github/workflows/verify.yml`; job `gate` of `.github/workflows/mutation-gate.yml`; job `formal` of `.github/workflows/formal.yml`; unchecked: the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, a list the scheduled run cannot read
 
 `verify (22)` and `verify (24)` (`.github/workflows/verify.yml`, `npm run verify` on the merge commit GitHub makes of the pull request, or `npm run verify:docs` alone when it changes only Markdown documents, as [`docs-only-pull-requests`](ci-checks.md#docs-only-pull-requests) has it), and `mutation gate` (`.github/workflows/mutation-gate.yml`), the diff gate of [`mutation-diff-gate`](mutation-runs.md#mutation-diff-gate): it fails when the plan or a shard fails, when Stryker cannot start, when the shards' reports do not hold the plan's mutants exactly once, when the run has a problem, such as an unconfirmed kill or a shard whose deadline left runs unstarted ([`mutation-stop-verdicts`](mutation-runs.md#mutation-stop-verdicts), [`shard-deadlines`](mutation-runs.md#shard-deadlines)), or when the lines of `src/` the pull request changes hold an unexplained survivor (`Survived` or `NoCoverage`) or a `Timeout`; a pull request that changes no line of `src/` runs no mutant.
 
@@ -29,7 +29,7 @@ Merge by rebase only, which keeps the history of `main` linear; never squash, ne
 **A pull request that changes a code-owner file merges only with the maintainer's approval.**
 
 **Status:** active
-**Check:** forge `main-requires-code-owner-review`; unchecked: that `.github/CODEOWNERS` lists every file of the groups this rule names, and the bypass list of the ruleset `main`, which the scheduled run cannot read (empty when Norman read it on 2026-12-13)
+**Check:** forge `main-requires-code-owner-review`; unchecked: that `.github/CODEOWNERS` lists every file of the groups this rule names, and the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, a list the scheduled run cannot read
 
 `.github/CODEOWNERS` assigns these groups to the maintainer, and lists their files with the reason for each group:
 
@@ -46,7 +46,7 @@ The file is the list; this rule names its groups. A pull request that changes on
 **The settings outside the repository are made by the maintainer.**
 
 **Status:** active
-**Check:** forge `main-requires-pull-request`; forge `main-requires-code-owner-review`; forge `main-requires-checks`; forge `main-requires-up-to-date`; forge `main-requires-linear-history`; forge `merge-method-rebase`; forge `release-tags-restricted`; unchecked: the repository's merge methods, the bypass list of the ruleset `main` and the bypass list of the ruleset `release-tags-create`, which the scheduled run cannot read (when Norman read the two lists on 2026-12-13, that of `main` was empty and that of `release-tags-create` held only `unbound-logic-agent`), and the App's permissions and the organization's Actions policy, which neither the run nor the App can read
+**Check:** forge `main-requires-pull-request`; forge `main-requires-code-owner-review`; forge `main-requires-checks`; forge `main-requires-up-to-date`; forge `main-requires-linear-history`; forge `merge-method-rebase`; forge `release-tags-restricted`; unchecked: the repository's merge methods, the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, and the bypass list of the ruleset `release-tags-create` at its version of 2026-12-12T18:41:18.021Z, which held only `unbound-logic-agent` when Norman read it on 2026-12-13, none of which the scheduled run can read, and the App's permissions and the organization's Actions policy, which neither the run nor the App can read
 
 The App and its installation; the ruleset of `main`, which requires a pull request, code owner review, the required checks from GitHub Actions on a branch up to date with `main`, and linear history; the repository's merge methods, rebase alone; the App's place in the bypass list of the `release-tags-create` ruleset, for release tags; and the Actions policy that requires actions pinned by full SHA are GitHub settings, which the maintainer makes. The App needs the repository permissions Contents (read and write) and Pull requests (read and write), and Workflows (write) only to push a change to `.github/workflows/`.
 
