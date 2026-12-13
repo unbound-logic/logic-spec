@@ -1466,9 +1466,12 @@ test("this repository's workflows are read, and CI runs what they name", () => {
   const reach = ciReach(fsTree(root));
   assert.deepEqual(reach.findings, []);
   assert.deepEqual([...reach.workflows.keys()].sort(), ["formal.yml", "mutation-gate.yml", "mutation.yml", "scheduled.yml", "verify.yml"]);
-  for (const script of ["verify", "verify:docs", "test", "dev-method", "release-blockers"]) assert.ok(reach.scripts.has(script), script);
+  for (const script of ["verify", "verify:docs", "test", "dev-method", "register-form"]) assert.ok(reach.scripts.has(script), script);
   assert.ok(!reach.scripts.has("mutation"), "npm run mutation is run by no workflow");
-  for (const file of ["test/check-lines.test.ts", "scripts/docs-only.ts", "scripts/mutation/confirm.mjs", ".dev-method/1.10.0/checks/run.mjs", "test/formal/lean-wfs.ts"]) {
+  // The tag step runs the release gate as `node scripts/release-gate.ts "$TAG"`: a node file is counted with an argument
+  // that expands, an npm script given one after `--` is not, so `npm run release-gate` is the maintainer's command alone.
+  assert.ok(!reach.scripts.has("release-gate"), "npm run release-gate is run by no workflow");
+  for (const file of ["test/check-lines.test.ts", "scripts/docs-only.ts", "scripts/mutation/confirm.mjs", ".dev-method/1.10.0/checks/run.mjs", "test/formal/lean-wfs.ts", "scripts/release-gate.ts"]) {
     assert.ok(reach.files.has(file), file);
   }
   // The report step carries report.mjs's status in a variable (`|| status=$?`), which this check does not follow.
