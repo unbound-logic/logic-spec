@@ -20,6 +20,22 @@ A rule's Check line may name a setting of the forge, such as `forge main-require
 
 The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-strict`](rules/release-process.md#release-blockers-strict)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph ships the same feature, `spec-graph check --release`, since 0.27.0, and under `--release` it makes `malformed-release-target` an error on any row, whatever `strict` and `severities` say, so the gate stays fail-closed. logic-spec runs that command at the three points, sets `"registers": { "untargeted": "major" }` in `.spec-graph.json`, so that an untargeted open row blocks the next major release as it does today, and deletes the script. The two read a status cell apart in two places, which `test/release-blockers.test.ts` holds against the pinned spec-graph: a target after other words, such as `open; see (before v0.8.0)`, which spec-graph reads as a target and the script refuses, and a key cell that holds an anchor and no key, which spec-graph skips and dev-method `slugs-resolve` refuses only in a table headed `Key`. The switch settles each before the script goes.
 
+## codeowners-release-blockers
+
+**Make the release check's script and its test gate files of `.github/CODEOWNERS`.**
+
+**Next:** after [switch-to-spec-graph-release](#switch-to-spec-graph-release)
+
+The run of a `v*` tag performs one check of the ledger, the strict mode of `scripts/release-blockers.ts`, yet neither that script nor `test/release-blockers.test.ts` is in `.github/CODEOWNERS`, so a pull request can weaken the gate a tag passes without the maintainer's approval as code owner. The ledger and `.spec-graph.json` are code-owned already. The switch to `spec-graph check --release` decides which files remain the gate: this entry adds the script and its test if they stay, or whatever replaces them. A change to `.github/` is the maintainer's.
+
+## tags-outside-v-pattern
+
+**Make sure a tag outside the pattern of release tags cannot be pushed, or runs the release check.**
+
+**Next:** 2026-12-19
+
+`.github/workflows/verify.yml` runs the release check on `v*` tags only, so a tag such as `0.7.0` or `V0.7.0` runs none. This entry confirms that the forge's tag rules, forge `release-tags-restricted` of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag), stop every tag outside `v*`, and if they do not, widens the workflow's tag filter and has `scripts/release-blockers.ts` refuse a tag name that is not `vX.Y.Z`.
+
 ## cite-sections-by-heading
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
