@@ -976,6 +976,7 @@ test("the forge step tries a call again unless GitHub refused it (4xx), three ti
       for (const file of fs.readdirSync(dir)) if (/\.(plan|tries)$/.test(file) || file === "sleeps" || file === "output") fs.rmSync(path.join(dir, file));
       for (const [call, plan] of Object.entries(plans)) fs.writeFileSync(path.join(dir, `${key(call)}.plan`), `${plan.join("\n")}\n`);
       fs.writeFileSync(path.join(dir, "output"), "");
+      const before = fs.readdirSync(dir);
       const bin = path.join(dir, "bin");
       const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`, RUNNER_TEMP: dir, STUB: dir, GITHUB_OUTPUT: path.join(dir, "output") };
       const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", path.join(dir, "step.sh")], { env, encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)) });
@@ -988,8 +989,11 @@ test("the forge step tries a call again unless GitHub refused it (4xx), three ti
       assert.match(path.basename(forge), /^forge\.[A-Za-z0-9]{6}$/);
       const tries = Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, Number(fs.readFileSync(path.join(dir, `${key(call)}.tries`), "utf8"))]));
       const sleeps = fs.existsSync(path.join(dir, "sleeps")) ? fs.readFileSync(path.join(dir, "sleeps"), "utf8").trim() : "";
-      // Nothing of the step is left outside the directory it made.
-      assert.deepEqual(fs.readdirSync(dir).filter((file) => file.startsWith("forge") && path.join(dir, file) !== path.resolve(forge) && !/^forge\.[A-Za-z0-9]{6}$/.test(file)), []);
+      // Nothing of the step is left outside the directory it made: what is new in RUNNER_TEMP is that
+      // directory and what the stubs of gh and sleep wrote.
+      const made = fs.readdirSync(dir).filter((file) => !before.includes(file));
+      assert.deepEqual(made.filter((file) => file !== path.basename(forge) && !/\.tries$/.test(file) && file !== "sleeps"), []);
+      assert.ok(made.includes(path.basename(forge)), forge);
       return { forge, files: fs.readdirSync(forge).filter((file) => file.endsWith(".json")).sort(), tries, sleeps };
   };
   const inTemp = <T>(body: (dir: string) => T): T => {
