@@ -189,3 +189,11 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 **Next:** 2027-01-10
 
 The job `alarm` of `.github/workflows/scheduled.yml` reads the forge answers from a directory that `mktemp` makes new for each run and hands to `Decide` as a step output, so no answer of an earlier attempt is read. Two other inputs still come from fixed paths under `$RUNNER_TEMP`: the listing of runs (`--runs`, made by `mkdir -p`) and the mutation report (`--summary`, downloaded under `continue-on-error`). A fresh runner holds neither, but nothing makes them new by construction: a step that fails under `continue-on-error` would leave whatever an earlier attempt wrote there. Each should get its own `mktemp` directory through a step output, as the forge answers do, with a step test that runs the step twice in one `RUNNER_TEMP`.
+
+## pin-main-branch-protection
+
+**Compare whether a branch protection rule of `main` requires a merge queue, if the job's token can read it.**
+
+**Next:** 2027-01-10
+
+The job's token does not read the branch protection rules of the classic kind, so `main-has-no-merge-queue` and `merge-method-rebase` name after `unchecked:` whether a branch protection rule of `main` requires a merge queue (`ABSENCE_UNSEEN` in `scripts/check-lines.ts`). `GET repos/unbound-logic/logic-spec/branches/main` gives `protected` and part of `protection` to a token that reads the contents. What it shows of a classic rule, and of a merge queue, is not known. A run of `.github/workflows/scheduled.yml` on a branch should first log that answer for the job's token. If it shows enough, a fifth call of `FORGE_CALLS` pins it, a change raises the alarm, and `ABSENCE_UNSEEN` drops the part for that call. If not, the entry is deleted with what the run showed.
