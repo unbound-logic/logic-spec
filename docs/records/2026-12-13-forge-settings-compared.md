@@ -34,6 +34,7 @@ The final review of this change found that a comparison of fields picked by hand
 
 The manager session, which runs the work, settled two more points:
 - `main-requires-checks` also compares that GitHub Actions (integration 15368) reports each required check, since the rule [`forge-settings`](../rules/merge-flow.md#forge-settings) claims "the required checks from GitHub Actions";
+- after the final review, `main-requires-code-owner-review` also shows that an approval is dismissed when new commits are pushed, on which [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval) rests, and the new setting `main-has-no-merge-queue` shows that no merge queue is set, which [`merge-by-rebase`](../rules/merge-flow.md#merge-by-rebase) claims;
 - the decision is written as this record.
 
 ## Consequences
@@ -72,6 +73,6 @@ The manager session, which runs the work, settled two more points:
 - [`forge-settings`](../rules/merge-flow.md#forge-settings): its Check line says that the scheduled run cannot read the repository's merge methods, the bypass list of `main` or the bypass list of `release-tags-create`. It cites, at the version of each that the pin holds, what Norman read on 2026-12-13: the list of `main` held no actor, and that of `release-tags-create` only `unbound-logic-agent`.
 - The Check line of each other rule that names a forge setting names after `unchecked:` the bypass list of the setting's ruleset at its pinned version, which the scheduled run cannot read, with what Norman read in it on 2026-12-13. Their rule text is unchanged.
   - [`confirm-before-changing`](../rules/agent-conduct.md#confirm-before-changing), [`agents-act-as-app`](../rules/agent-conduct.md#agents-act-as-app) and [`work-on-own-branch`](../rules/agent-conduct.md#work-on-own-branch): the bypass list of `main`, empty.
-  - [`merge-by-rebase`](../rules/merge-flow.md#merge-by-rebase): the bypass list of `main`, empty, and the repository's merge methods, which hold the pull requests to other branches.
+  - [`merge-by-rebase`](../rules/merge-flow.md#merge-by-rebase): the bypass list of `main`, empty, and the repository's merge methods, which hold the pull requests to other branches. Its Check line also names `main-has-no-merge-queue`, so that no merge queue is set is no longer unchecked.
   - [`required-checks`](../rules/merge-flow.md#required-checks) and [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval): the bypass list of `main`, empty.
   - [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the bypass lists of `release-tags-create`, which held only `unbound-logic-agent`, and `release-tags-immutable`, empty.

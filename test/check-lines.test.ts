@@ -458,6 +458,8 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
   "main-requires-code-owner-review": [
     [withParameter("pull_request", "require_code_owner_review", false), /no active rule of type pull_request on main has require_code_owner_review true/],
     [withParameter("pull_request", "require_code_owner_review", "true"), /require_code_owner_review true/],
+    [withParameter("pull_request", "dismiss_stale_reviews_on_push", false), /no active rule of type pull_request on main has dismiss_stale_reviews_on_push true/],
+    [withParameter("pull_request", "dismiss_stale_reviews_on_push", "true"), /dismiss_stale_reviews_on_push true/],
     [without("pull_request"), /require_code_owner_review true/],
     [[...without("pull_request"), NOT_PULL_REQUEST], /require_code_owner_review true/],
     [ERROR_BODY, /not a list of rules/],
@@ -476,6 +478,11 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /are not required on main by a rule with strict_required_status_checks_policy true/],
     [formalApart(false), /^"formal" is not required on main by a rule with strict/],
     [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main by a rule with strict/],
+    [ERROR_BODY, /not a list of rules/],
+  ],
+  "main-has-no-merge-queue": [
+    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "SQUASH" } }], /an active rule of type merge_queue applies to main/],
+    [[{ type: "merge_queue" }], /an active rule of type merge_queue applies to main/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-linear-history": [
@@ -544,9 +551,10 @@ const OF_TAGS = [
 ];
 const READS: Readonly<Record<string, readonly (readonly string[])[]>> = {
   "main-requires-pull-request": OF_MAIN,
-  "main-requires-code-owner-review": [...OF_MAIN, ["type=pull_request", "parameters", "require_code_owner_review"]],
+  "main-requires-code-owner-review": [...OF_MAIN, ["type=pull_request", "parameters", "require_code_owner_review"], ["type=pull_request", "parameters", "dismiss_stale_reviews_on_push"]],
   "main-requires-checks": [...OF_MAIN, [...CHECKS, "*", "context"], [...CHECKS, "*", "integration_id"]],
   "main-requires-up-to-date": [...OF_MAIN, [...CHECKS, "*", "context"], ["type=required_status_checks", "parameters", "strict_required_status_checks_policy"]],
+  "main-has-no-merge-queue": OF_MAIN,
   "main-requires-linear-history": OF_MAIN,
   "main-blocks-force-push": OF_MAIN,
   "main-blocks-deletion": OF_MAIN,
