@@ -211,11 +211,21 @@ The final review of the pull request added one hypothesis to settle (L-3). GitHu
 
 ## main-guard-through-link
 
-**Make `scripts/docs-only.ts` and `scripts/scheduled-alarm.ts` run when reached through a link.**
+**Make `scripts/docs-only.ts` and `scripts/scheduled-alarm.ts` run when reached through a link, and keep `isMain` from throwing when the entry names no path.**
 
 **Next:** 2027-01-10
 
 Code review r1 of the release gate on `spec-graph check --release` found that a script whose main guard compares `import.meta.url` with `pathToFileURL(path.resolve(process.argv[1]))` never runs its main when `process.argv[1]` reaches it through a symbolic link or a junction: node runs the real path of its entry, so the two never match, and the script exits 0 having done nothing. `scripts/register-form.ts` and `scripts/release-gate.ts` now compare real paths through `isMain`, which `scripts/register-form.ts` exports. `scripts/docs-only.ts:169` and `scripts/scheduled-alarm.ts:774` still hold the old guard. It is done when both know themselves through a link, and each has a test of its command line, run as written and through a link to the repository, that fails on the old guard, as `test/register-form.test.ts` and `test/release-gate.test.ts` have.
+
+The verification of those fixes found that `isMain` calls `fs.realpathSync(process.argv[1])` with no guard. When `process.argv[1]` is not an existing path, as with `node -e "import('./scripts/register-form.ts')" x`, importing `scripts/register-form.ts` or `scripts/release-gate.ts` throws `ENOENT`. That fails loudly, not open, and no caller does it today. `isMain` should give false for an entry that names no existing path, since node then runs no file as its entry, and a test should import a module that uses it with such an entry and see it neither throw nor run its main. The scripts above should take `isMain` with that guard.
+
+## test-gate-spawn-timeouts
+
+**Make a test fail when the 300 s timeout is removed from any process the release gate starts.**
+
+**Next:** 2027-01-10
+
+[`release-blockers-strict`](rules/release-process.md#release-blockers-strict) says the gate exits 2 on a git or spec-graph process that does not finish within 300 s. Each of the three calls that start one passes `timeout: TIMEOUT_MS`: `runNode` in `scripts/register-form.ts`, which runs spec-graph, `runGit` in `scripts/release-gate.ts`, and `gitLastChange` in `scripts/release-frontmatter.ts`. The tests hold what `stoppedBy` makes of a timeout, and that a stopped spec-graph or `git log` gives 2, but the verification of code review r1 found that removing `timeout: TIMEOUT_MS` from any of the three calls survives them: a process that never ends would then hold the gate until the job's own limit. It is done when each call takes its options from one place that a test reads, or starts through a seam a test can stub, so that a test fails when any of the three loses its timeout, without a test that waits 300 s.
 
 ## scripts-tests-out-of-mutation
 
