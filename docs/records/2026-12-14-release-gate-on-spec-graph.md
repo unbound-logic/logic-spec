@@ -48,6 +48,13 @@
    - A form violation or a disagreement exits 1, and a configuration that differs exits 2.
 5. **`scripts/release-frontmatter.ts` checks the frontmatter.** Each `spec/*.md` gives the release's version, as text, and a date no earlier than its last change. An empty `spec/` exits 2.
 
+The manager session folded four points of the code review of the pull request (2026-12-14, round 1) into steps 2 and 3:
+
+- **The tree.** `git ls-files -v` must tag no tracked file lowercase (assume-unchanged) or `S` (skip-worktree), before and after the parts run, since `git status` shows no change to such a file.
+- **Skipped files.** The report's `skipped` must be empty, as `suppressed` and `problems` must be. spec-graph 0.29.0 does not read a file over 20 MiB, and a `spec/` or `docs/` file it skips could hide a blocker. Its run of this repository on 2026-12-14, with the gate's arguments, skipped no file.
+- **`ok` and the findings.** The report's `ok` must agree with its findings as well as with the exit status. spec-graph 0.29.0 declares its result's `ok` true when nothing at error severity was found, and writes the JSON `ok` from that count.
+- **Timeouts.** Every git and spec-graph process that the three scripts start has a timeout of 300 s, and one that times out, is stopped by a signal or does not start exits 2.
+
 On the open question Norman answered 「照建議 (建議)」 ("as recommended (recommended)") on 2026-12-14. He was asked whether verify now fails outright when the register's form is wrong. So `npm run verify` runs `register-form`, and a form violation fails the pull request that brings it, not the next tag.
 
 The manager session settled by precedent who adds the CODEOWNERS lines. This change adds them for the gate's three scripts and their tests, in the commit that adds the files, as the pull request of `compare-forge-settings` did for its files. Norman's approval of the final head as code owner confirms them.
@@ -64,11 +71,12 @@ The manager session settled by precedent who adds the CODEOWNERS lines. This cha
 **What the gate refuses.** Whatever the script refused, the gate also refuses. Beyond that it refuses:
 
 - any configuration but the one it holds;
-- a dirty tree;
+- a dirty tree, or a tracked file that git marks assume-unchanged or skip-worktree;
 - a disagreement between the two readers;
-- a report outside the contract, including a Markdown parse problem in any file of the corpus;
+- a report outside the contract, including a Markdown parse problem in any file of the corpus, a skipped file, and an `ok` that disagrees with the findings;
 - a release name other than `vX.Y.Z`;
-- an empty `spec/`.
+- an empty `spec/`;
+- a git or spec-graph process that does not finish within 300 s.
 
 The gate also clears every `GIT_*` variable from the environment of git and spec-graph.
 
