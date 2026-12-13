@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// The dev-method conformance runner, version 1.9.0.
+// The dev-method conformance runner, version 1.10.0.
 //
 // From a project's root:
 //
-//   node .dev-method/1.9.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
+//   node .dev-method/1.10.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
 //
 // It reads dev-method.json, proves that the vendored copy beside it is the one
 // the project pinned, and runs the checks in this directory with the
