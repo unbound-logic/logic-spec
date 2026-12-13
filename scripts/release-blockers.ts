@@ -9,10 +9,14 @@
 // .spec-graph.json marks `closes: true`) and whose target is at or below V; for a major release
 // (X ≥ 1, Y = 0, Z = 0) also the rows with no target, by rule (3) of milestone-v1-evidence.
 //
-//   node scripts/release-blockers.ts                    report mode: lists the open targeted rows
-//                                                       by target and the untargeted ones; exits 0
-//   node scripts/release-blockers.ts --release vX.Y.Z   strict mode: exits 1 and lists the blockers
-//                                                       of vX.Y.Z if any remain
+//   node scripts/release-blockers.ts                    report mode: prints the warnings, lists the
+//                                                       open targeted rows by target and the
+//                                                       untargeted ones; exits 0
+//   node scripts/release-blockers.ts --release vX.Y.Z   strict mode: exits 1 and lists the warnings
+//                                                       and the blockers of vX.Y.Z if any remain
+//
+// Either mode exits 2 on a configuration or register it cannot read: missing, not valid UTF-8, or
+// with no register row.
 //
 // Strict mode also holds the documents of spec/ to the release: each Markdown file directly under
 // spec/ opens with a frontmatter whose `version` is X.Y.Z and whose `date` (YYYY-MM-DD) is no earlier
@@ -53,7 +57,7 @@ export interface RegisterRow {
   readonly target: Version | undefined;
   /** The cell writes a target that does not follow the pattern, not directly after the status word, or after another. */
   readonly malformedTarget: boolean;
-  /** The key cell opens with an anchor and holds no key after it, so the row cannot be named. */
+  /** The key cell names nothing, after its anchor or without one, so the row cannot be named. */
   readonly malformedKey: boolean;
 }
 
@@ -247,7 +251,10 @@ export function splitRow(line: string): string[] {
   return cellsAt(line, scan(line).bounds).map((cell) => cell.text);
 }
 
-/** The pipes of a line that are not escaped by a backslash, as GitHub splits a table row: inside code spans too. */
+/**
+ * The pipes of a line not escaped by a backslash, inside code spans too: a superset of the pipes GitHub splits a table row at,
+ * since GitHub takes a pipe after any backslash as escaped and this takes one after an even run as not.
+ */
 function unescapedPipes(line: string): number[] {
   const pipes: number[] = [];
   for (let i = 0; i < line.length; i += 1) {
@@ -534,7 +541,8 @@ export function blockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<st
 
 /**
  * The rows that fail the strict check of release `v`: its blockers, and every row whose target is
- * malformed, whatever `v` and the row's status, since the release that row meant cannot be read.
+ * malformed or whose key names nothing, whatever `v` and the row's status, since the release that row
+ * meant or the row it is cannot be read. The strict check also fails on every warning (`check`).
  */
 export function strictBlockersOf(rows: readonly RegisterRow[], closing: ReadonlySet<string>, v: Version): RegisterRow[] {
   const blockers = new Set(blockersOf(rows, closing, v));
@@ -608,8 +616,9 @@ export function readLedger(root: string): { ledger: Ledger; closing: ReadonlySet
   for (const file of config.files) {
     let text: string;
     try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(path.join(root, file)));
+      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(path.join(root, file)));
     } catch (error) {
+      // ignoreBOM keeps a leading U+FEFF in the text, a format character that parseRegister refuses.
       if (error instanceof TypeError) throw new Error(`${file} is not valid UTF-8`);
       throw error;
     }
