@@ -59,7 +59,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { FORGE, FORGE_CALLS, PIN_FILE, pinDifferences, readPins, restingOn, type ForgeCall, type ForgePin, type Got } from "./check-lines.ts";
+import { FORGE, FORGE_CALLS, FORGE_RULESETS, PIN_FILE, pinDifferences, readPins, restingOn, type ForgeCall, type ForgePin, type Got } from "./check-lines.ts";
 
 /** The results GitHub gives a job that `needs` names. */
 export const JOB_RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
@@ -364,7 +364,9 @@ const valueOf = (value: unknown): string => (value === undefined ? "absent" : co
  * cannot be read or is not JSON, each naming the forge settings that rest on the answer; an answer
  * that differs from its pin at any place (pinDifferences of scripts/check-lines.ts) is one reason
  * that names those settings, then one for each place, at most PLACES_CAP, and one for the rest.
- * Empty exactly when every answer's canonical text equals its pin's.
+ * Where the answer of a ruleset differs at its version, `updated_at`, the first of these says that
+ * its bypass list must be read again. Empty exactly when the pin can be read, each of its entries
+ * included, and every answer's canonical text equals its pin's.
  */
 export function forgeReasons(answers: ForgeAnswers, pins: Read<string>): string[] {
   const pinned: Readonly<Record<ForgeCall, Got<ForgePin>>> = pins.ok
@@ -397,7 +399,13 @@ export function forgeReasons(answers: ForgeAnswers, pins: Read<string>): string[
     }
     const differences = pinDifferences(pin.value.answer, parsed);
     if (differences.length === 0) continue;
-    reasons.push(`The answer of ${get} differs from its pin in ${PIN_FILE} at ${differences.length} place(s), ${unknown}. If GitHub changed on purpose, a pull request moves the pin.`);
+    // An edit of a ruleset moves its version, and the pin of a new version needs a new reading of its bypass list.
+    const ruleset = (Object.keys(FORGE_RULESETS) as (keyof typeof FORGE_RULESETS)[]).find((name) => FORGE_RULESETS[name] === call);
+    const moved =
+      ruleset !== undefined && differences.some((each) => each.at === "/updated_at")
+        ? ` The version of the ruleset \`${ruleset}\`, its \`updated_at\`, moved, so its bypass list must be read again: that pull request also gives Norman's reading of the new version's list, which every Check line citing the list restates.`
+        : "";
+    reasons.push(`The answer of ${get} differs from its pin in ${PIN_FILE} at ${differences.length} place(s), ${unknown}. If GitHub changed on purpose, a pull request moves the pin.${moved}`);
     for (const each of differences.slice(0, PLACES_CAP)) reasons.push(`In the answer of ${get}, ${placeOf(each.at)} was ${valueOf(each.pinned)} in the pin and is ${valueOf(each.now)}.`);
     if (differences.length > PLACES_CAP) reasons.push(`In the answer of ${get}, ${differences.length - PLACES_CAP} more place(s) differ from the pin.`);
   }
