@@ -839,6 +839,22 @@ test("a place's key holding ~ or / is escaped in its JSON Pointer, and a place s
   assert.ok(reasons.includes("In the answer of `GET repos/unbound-logic/logic-spec/rulesets/28298472`, `/a~1b~0c` was absent in the pin and is ``\"`@someone`\"``."), reasons.join("\n"));
 });
 
+test("an answer of a ruleset that differs at its version says that its bypass list must be read again, and no other answer does", () => {
+  const READ_AGAIN = /The version of the ruleset `([a-z-]+)`, its `updated_at`, moved, so its bypass list must be read again: that pull request also gives Norman's reading of the new version's list, which every Check line citing the list restates\.$/;
+  for (const call of ["ruleset-main", "release-tags-create", "release-tags-immutable"] as const) {
+    const moved = edited(call, (answer) => void (obj(answer)["updated_at"] = "2027-01-05T09:00:00.000Z"));
+    const reasons = forgeReasons(forgeAnswers({ [call]: { ok: true, value: JSON.stringify(moved) } }), PINS);
+    assert.equal(READ_AGAIN.exec(reasons[0] ?? "")?.[1], obj(PINNED[call])["name"], reasons.join("\n"));
+    assert.equal(reasons.filter((reason) => READ_AGAIN.test(reason)).length, 1);
+    // Another place of the same answer says nothing of the list.
+    const other = edited(call, (answer) => void (obj(answer)["enforcement"] = "disabled"));
+    assert.ok(!forgeReasons(forgeAnswers({ [call]: { ok: true, value: JSON.stringify(other) } }), PINS).some((reason) => READ_AGAIN.test(reason)));
+  }
+  // A list of rules has no version of its own, whatever its entries hold.
+  const rules = list(PINNED["rules-of-main"]).map((rule) => ({ ...obj(rule), updated_at: "2027-01-05T09:00:00.000Z" }));
+  assert.ok(!forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } }), PINS).some((reason) => READ_AGAIN.test(reason)));
+});
+
 test("an answer that differs at more than PLACES_CAP places lists PLACES_CAP of them and counts the rest", () => {
   const rules = edited("rules-of-main", (answer) => {
     for (let i = 0; i < PLACES_CAP + 10; i++) list(answer).push({ type: "deletion" });
