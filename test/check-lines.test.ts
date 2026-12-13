@@ -6,12 +6,16 @@
 // the check over this repository's own tree.
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, fsTree, readCheckValue, readYaml, ReadError, type Entry, type Reaches, type Tree } from "../scripts/check-lines.ts";
-import { RECORDED } from "./forge-answers.ts";
+import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, PIN_FILE, pinDifferences, pinFindings, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+
+/** The pin of the forge's answers as this checkout holds it, and the pinned answer of each call. */
+const PIN_TEXT = fs.readFileSync(new URL("../scripts/forge-answers.json", import.meta.url), "utf8");
+const PINNED = Object.fromEntries(Object.entries(JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>).map(([call, pin]) => [call, pin.answer])) as Record<ForgeCall, unknown>;
 
 /** A tree of the given files, of entries that are neither file nor directory, such as links, and of paths that cannot be read. */
 function memTree(files: Readonly<Record<string, string>>, others: readonly string[] = [], unreadable: readonly string[] = []): Tree {
@@ -46,6 +50,7 @@ function memTree(files: Readonly<Record<string, string>>, others: readonly strin
 const front = (fields: string): string => `---\n${fields}\n---\n# a check\n`;
 
 const BASE: Readonly<Record<string, string>> = {
+  [PIN_FILE]: PIN_TEXT,
   ".github/workflows/ci.yml": `name: ci
 # A comment at the top.
 on:
@@ -239,11 +244,8 @@ test("forge: a Check line names after unchecked:, word for word, each part its s
   assert.match(merge[1] ?? "", /forge `merge-method-rebase` cannot show the repository's merge methods/);
   // A part counts only after `unchecked:`, not in a holder's note.
   assertOneFinding(checkValue(`forge \`release-tags-immutable\` (names the bypass list of the ruleset \`release-tags-immutable\`); unchecked: review`), "docs/rules/topic-one.md:10", /cannot show the bypass list of the ruleset `release-tags-immutable`/);
-  // Every setting names the bypass list of the ruleset it reads, which the run's token never sees.
-  const rulesets: Readonly<Record<string, string>> = { "rules-of-main": "main", "release-tags-create": "release-tags-create", "release-tags-immutable": "release-tags-immutable" };
-  for (const [name, setting] of FORGE) {
-    assert.ok(setting.unseen.includes(`the bypass list of the ruleset \`${rulesets[setting.call] ?? "?"}\``), name);
-  }
+  // Every setting names the bypass list of the ruleset it rests on, which the run's token never sees.
+  for (const [name, setting] of FORGE) assert.ok(setting.unseen.includes(`the bypass list of the ruleset \`${setting.ruleset}\``), name);
 });
 
 test("forge: a setting counts only while CI runs the job that compares it with GitHub", () => {
@@ -263,22 +265,111 @@ test("forge: a setting counts only while CI runs the job that compares it with G
   assert.deepEqual(FORGE_JOB, { kind: "job", job: "alarm", workflow: "scheduled.yml" });
 });
 
-test("forge: each setting holds on the recorded answer of its call, and every call shows a setting", () => {
+test("forge: each setting holds on the pinned answer of its call, and every call shows a setting or answers with a ruleset a setting rests on", () => {
   assert.ok(FORGE.size > 0);
   for (const [name, setting] of FORGE) {
     assert.match(name, /^[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)+$/);
     assert.ok(setting.says.length > 0, name);
-    assert.equal(setting.differs(RECORDED[setting.call]), undefined, name);
+    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
   }
   for (const [call, path] of Object.entries(FORGE_CALLS)) {
     assert.match(call, /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/);
     assert.ok(path.startsWith(`${FORGE_REPO}/`), path);
-    assert.ok([...FORGE.values()].some((setting) => setting.call === call), `no setting reads ${call}`);
+    assert.ok([...FORGE.values()].some((setting) => setting.call === call || FORGE_RULESETS[setting.ruleset] === call), `no setting rests on ${call}`);
+  }
+  // Each ruleset a setting rests on is answered, as pinned, by its own call.
+  for (const [ruleset, call] of Object.entries(FORGE_RULESETS)) assert.equal((PINNED[call] as Json)["name"], ruleset, call);
+});
+
+/** The base tree with its pin edited: `edit` takes the parsed pin and returns the text to write, or changes the pin in place. */
+const withPin = (edit: (pin: Record<string, Json>) => string | void): Readonly<Record<string, string>> => {
+  const pin = JSON.parse(PIN_TEXT) as Record<string, Json>;
+  const text = edit(pin);
+  return { ...BASE, [PIN_FILE]: typeof text === "string" ? text : `${canonical(pin)}\n` };
+};
+const HOLDS_FORGE = "forge `main-requires-pull-request`; unchecked: the bypass list of the ruleset `main`";
+
+test("the pin: a Check line naming a forge setting needs the pin of every call, in canonical form, and no other", () => {
+  assert.deepEqual(pinFindings(PIN_TEXT), []);
+  assert.deepEqual(checkValue(HOLDS_FORGE, withPin(() => PIN_TEXT.replace(/\r?\n/g, "\r\n"))), [], "a carriage return before a line end is no change");
+  const { [PIN_FILE]: _, ...gone } = BASE;
+  assertOneFinding(checkValue(HOLDS_FORGE, gone), PIN_FILE, /^scripts\/forge-answers\.json: missing; it pins GitHub's answer to each call of FORGE_CALLS/);
+  assert.deepEqual(checkValue("`npm run verify`", gone), [], "no forge holder, no pin needed");
+  const cases: readonly (readonly [(pin: Record<string, Json>) => string | void, RegExp])[] = [
+    [() => "{", /it is not JSON/],
+    [() => "[]\n", /it is not an object of the calls of FORGE_CALLS/],
+    [(pin) => JSON.stringify(pin), /it is not in canonical form/],
+    [(pin) => `${JSON.stringify(Object.fromEntries(Object.entries(pin).reverse()), null, 2)}\n`, /it is not in canonical form/],
+    [(pin) => canonical(pin), /it is not in canonical form/],
+    [(pin) => void delete pin["ruleset-main"], /it pins release-tags-create, release-tags-immutable, rules-of-main, not exactly the calls of FORGE_CALLS, release-tags-create, release-tags-immutable, rules-of-main, ruleset-main/],
+    [(pin) => void (pin["zz-more"] = pin["ruleset-main"]!), /it pins .*zz-more, not exactly the calls of FORGE_CALLS/],
+    [(pin) => void (pin["rules-of-main"]!["note"] = "x"), /the pin of rules-of-main holds answer, note, read, not exactly answer, read/],
+    [(pin) => void delete pin["rules-of-main"]!["answer"], /the pin of rules-of-main holds read, not exactly answer, read/],
+    [(pin) => void (pin["ruleset-main"] = [] as unknown as Json), /the pin of ruleset-main is not an object/],
+  ];
+  for (const [edit, why] of cases) assertOneFinding(checkValue(HOLDS_FORGE, withPin(edit)), PIN_FILE, why);
+});
+
+test("the pin: each entry says who read it, as the UTC time, and GITHUB_TOKEN with its run or the App with none", () => {
+  const read = (value: unknown) => withPin((pin) => void (pin["release-tags-immutable"]!["read"] = value));
+  for (const ok of [
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN", run: 1 },
+    { at: "2026-12-12T19:57:47.123Z", by: "unbound-logic-agent", run: null },
+  ]) {
+    assert.deepEqual(checkValue(HOLDS_FORGE, read(ok)), [], JSON.stringify(ok));
+  }
+  for (const bad of [
+    "GITHUB_TOKEN",
+    { at: "2026-12-12 19:57:47", by: "GITHUB_TOKEN", run: 1 },
+    { at: "2026-12-12T19:57:47+08:00", by: "GITHUB_TOKEN", run: 1 },
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN", run: null },
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN", run: 0 },
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN", run: "49019252969" },
+    { at: "2026-12-12T19:57:47Z", by: "unbound-logic-agent", run: 1 },
+    { at: "2026-12-12T19:57:47Z", by: "App", run: null },
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN" },
+    { at: "2026-12-12T19:57:47Z", by: "GITHUB_TOKEN", run: 1, note: "x" },
+  ]) {
+    assertOneFinding(checkValue(HOLDS_FORGE, read(bad)), PIN_FILE, /the pin of release-tags-immutable says who read it other than as read: \{at, by, run\}/);
   }
 });
 
+test("the pin: a pinned list as long as a page of its call holds, or longer, is a finding, since a next page would go unseen", () => {
+  const padded = (length: number) =>
+    withPin((pin) => {
+      const rules = pin["rules-of-main"]!["answer"] as Json[];
+      while (rules.length < length) rules.push({ type: "deletion", ruleset_source_type: "Repository", ruleset_source: "unbound-logic/logic-spec", ruleset_id: 28298472 });
+    });
+  assert.deepEqual(checkValue(HOLDS_FORGE, padded(99)), []);
+  assertOneFinding(checkValue(HOLDS_FORGE, padded(100)), PIN_FILE, /the pinned answer of rules-of-main lists 100 items, as many as a page of its call holds \(per_page=100\) or more/);
+});
+
+test("the pin: a pin that does not show a setting of FORGE is a finding that names the setting, whatever Check line names it", () => {
+  const without = (type: string) => withPin((pin) => void (pin["rules-of-main"]!["answer"] = (pin["rules-of-main"]!["answer"] as Json[]).filter((rule) => rule["type"] !== type)));
+  assertOneFinding(checkValue(HOLDS_FORGE, without("deletion")), PIN_FILE, /the pinned answer of rules-of-main does not show the forge setting `main-blocks-deletion` \(main is never deleted\): no active rule of type deletion applies to main/);
+  const tags = withPin((pin) => void ((pin["release-tags-immutable"]!["answer"] as Json)["enforcement"] = "evaluate"));
+  assertOneFinding(checkValue(HOLDS_FORGE, tags), PIN_FILE, /does not show the forge setting `release-tags-immutable`.*is not active/);
+});
+
+test("pinDifferences: a key is present only as an own key, __proto__ included, and absent is not null", () => {
+  const proto = JSON.parse('{"__proto__": {}, "a": null}') as unknown;
+  assert.deepEqual(pinDifferences(proto, { a: null }), [{ at: "/__proto__", pinned: {}, now: undefined }]);
+  assert.deepEqual(pinDifferences({ a: null }, proto), [{ at: "/__proto__", pinned: undefined, now: {} }]);
+  assert.deepEqual(pinDifferences({ a: null }, {}), [{ at: "/a", pinned: null, now: undefined }]);
+  assert.deepEqual(pinDifferences({ constructor: {} }, {}), [{ at: "/constructor", pinned: {}, now: undefined }]);
+  assert.deepEqual(pinDifferences([1, "1"], ["1", 1]), [{ at: "/0", pinned: 1, now: "1" }, { at: "/1", pinned: "1", now: 1 }]);
+  assert.deepEqual(pinDifferences({ "a/b": [], "c~d": {} }, { "a/b": {}, "c~d": [] }), [{ at: "/a~1b", pinned: [], now: {} }, { at: "/c~0d", pinned: {}, now: [] }]);
+  assert.deepEqual(pinDifferences(PINNED, structuredClone(PINNED)), []);
+});
+
+test("the pin is a code-owned file, so no pull request moves it without the code owner", () => {
+  const owners = (fsTree(root).file(".github/CODEOWNERS") ?? "").split(/\r?\n/);
+  assert.ok(owners.includes(`/${PIN_FILE} @Dancraft3746`), "CODEOWNERS lists the pin");
+  assert.equal(fsTree(root).file(PIN_FILE), PIN_TEXT);
+});
+
 type Json = Record<string, unknown>;
-const mainRules = (): Json[] => structuredClone(RECORDED["rules-of-main"]) as Json[];
+const mainRules = (): Json[] => structuredClone(PINNED["rules-of-main"]) as Json[];
 const without = (type: string): Json[] => mainRules().filter((rule) => rule["type"] !== type);
 const withParameter = (type: string, key: string, value: unknown): Json[] =>
   mainRules().map((rule) => (rule["type"] === type ? { ...rule, parameters: { ...(rule["parameters"] as Json), [key]: value } } : rule));
@@ -289,7 +380,7 @@ const withChecks = (edit: (checks: Json[]) => unknown): Json[] =>
     return { ...rule, parameters: { ...parameters, required_status_checks: edit(parameters["required_status_checks"] as Json[]) } };
   });
 const ruleset = (call: "release-tags-create" | "release-tags-immutable", edit: (answer: Json) => void): Json => {
-  const answer = structuredClone(RECORDED[call]) as Json;
+  const answer = structuredClone(PINNED[call]) as Json;
   edit(answer);
   return answer;
 };
@@ -364,7 +455,7 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ruleset("release-tags-create", (answer) => (refs(answer)["include"] = ["refs/tags/release-*"])), /the ruleset release-tags-create does not include refs\/tags\/v\*/],
     [ruleset("release-tags-create", (answer) => ((answer["conditions"] as Json)["repository_name"] = { include: ["x"] })), /has a condition other than the names of refs/],
     [ruleset("release-tags-create", (answer) => (answer["rules"] = [])), /the ruleset release-tags-create has no rule of type creation/],
-    [RECORDED["release-tags-immutable"], /the answer is not the ruleset release-tags-create/],
+    [PINNED["release-tags-immutable"], /the answer is not the ruleset release-tags-create/],
     [ERROR_BODY, /the answer is not the ruleset release-tags-create/],
     [[], /the answer is not a ruleset/],
   ],
@@ -373,19 +464,19 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ruleset("release-tags-immutable", (answer) => (answer["rules"] = "none")), /the ruleset release-tags-immutable lists no rules/],
     [ruleset("release-tags-immutable", (answer) => (answer["enforcement"] = "disabled")), /is not active/],
     [ruleset("release-tags-immutable", (answer) => (refs(answer)["exclude"] = "none")), /excludes refs/],
-    [RECORDED["release-tags-create"], /the answer is not the ruleset release-tags-immutable \(28298503\)/],
+    [PINNED["release-tags-create"], /the answer is not the ruleset release-tags-immutable \(28298503\)/],
     [ruleset("release-tags-immutable", (answer) => (answer["id"] = 28298545)), /the answer is not the ruleset release-tags-immutable \(28298503\)/],
     [ERROR_BODY, /the answer is not the ruleset release-tags-immutable/],
     [[], /the answer is not a ruleset/],
   ],
 };
 
-test("forge: each setting tells how an answer that does not show it differs, for every setting of FORGE", () => {
+test("forge: each setting tells what an answer that does not show it lacks, for every setting of FORGE", () => {
   assert.deepEqual(Object.keys(BROKEN).sort(), [...FORGE.keys()].sort());
   for (const [name, broken] of Object.entries(BROKEN)) {
     const setting = FORGE.get(name);
     assert.ok(setting !== undefined && broken.length > 0, name);
-    for (const [answer, why] of broken) assert.match(setting.differs(answer) ?? "it holds", why, `${name}: ${JSON.stringify(answer).slice(0, 200)}`);
+    for (const [answer, why] of broken) assert.match(setting.lacks(answer) ?? "it holds", why, `${name}: ${JSON.stringify(answer).slice(0, 200)}`);
   }
 });
 
@@ -424,11 +515,11 @@ const kind = (value: unknown): string => (value === null ? "null" : Array.isArra
 const confused = (value: unknown): readonly unknown[] =>
   [null, String(value), Number.isFinite(Number(value)) ? Number(value) : 1, true, Array.isArray(value) ? { ...value } : {}, [value]].filter((each) => kind(each) !== kind(value));
 
-test("forge: each setting differs when a field it reads, or a field that holds one, has another type, and only then", () => {
+test("forge: each setting lacks when a field it reads, or a field that holds one, has another type, and only then", () => {
   assert.deepEqual(Object.keys(READS).sort(), [...FORGE.keys()].sort());
   const wrong: string[] = [];
   for (const [name, setting] of FORGE) {
-    const recorded = RECORDED[setting.call];
+    const pinned = PINNED[setting.call];
     // A path is read when it is, or holds, one that READS names.
     const reads = (at: readonly (string | number)[]): boolean =>
       (READS[name] ?? []).some(
@@ -437,25 +528,25 @@ test("forge: each setting differs when a field it reads, or a field that holds o
           at.every((segment, i) => {
             const want = read[i] ?? "";
             if (want === "*") return typeof segment === "number";
-            if (want.startsWith("type=")) return i === 0 && typeof segment === "number" && (recorded as Json[])[segment]?.["type"] === want.slice("type=".length);
+            if (want.startsWith("type=")) return i === 0 && typeof segment === "number" && (pinned as Json[])[segment]?.["type"] === want.slice("type=".length);
             return segment === want;
           }),
       );
-    for (const [at, value] of paths(recorded)) {
+    for (const [at, value] of paths(pinned)) {
       for (const replacement of confused(value)) {
-        const answer = at.length === 0 ? replacement : structuredClone(recorded);
+        const answer = at.length === 0 ? replacement : structuredClone(pinned);
         if (at.length > 0) {
           const parent = at.slice(0, -1).reduce<unknown>((node, segment) => (node as Record<string | number, unknown>)[segment], answer);
           (parent as Record<string | number, unknown>)[at.at(-1) ?? ""] = replacement;
         }
-        const differs = setting.differs(answer) !== undefined;
-        if (differs !== reads(at)) wrong.push(`${name} ${differs ? "differs" : "holds"} with ${JSON.stringify(replacement)} at ${at.join(".") || "the answer"}`);
+        const lacks = setting.lacks(answer) !== undefined;
+        if (lacks !== reads(at)) wrong.push(`${name} ${lacks ? "lacks" : "holds"} with ${JSON.stringify(replacement)} at ${at.join(".") || "the answer"}`);
       }
     }
   }
   assert.deepEqual(wrong, []);
   // One strict rule listing a check holds it, whatever another rule that lists it says.
-  assert.equal(FORGE.get("main-requires-up-to-date")?.differs(formalApart(true)), undefined);
+  assert.equal(FORGE.get("main-requires-up-to-date")?.lacks(formalApart(true)), undefined);
 });
 
 test("forge: a setting reads only what it says, so another rule, check or condition value does not touch it", () => {
@@ -471,8 +562,8 @@ test("forge: a setting reads only what it says, so another rule, check or condit
     answer["rules"] = [{ type: "creation" }, { type: "deletion" }];
   });
   for (const [name, setting] of FORGE) {
-    const answer = setting.call === "rules-of-main" ? more : setting.call === "release-tags-create" ? create : RECORDED[setting.call];
-    assert.equal(setting.differs(answer), undefined, name);
+    const answer = setting.call === "rules-of-main" ? more : setting.call === "release-tags-create" ? create : PINNED[setting.call];
+    assert.equal(setting.lacks(answer), undefined, name);
   }
 });
 

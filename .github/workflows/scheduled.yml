@@ -16,13 +16,15 @@ name: scheduled
 # public repository after 60 days without activity: no daily run then starts either, and nothing
 # raises the alarm.
 #
-# On every run, the alarm also compares each forge setting that a rule's Check line names (FORGE of
-# scripts/check-lines.ts) with what GitHub shows: a step reads each call that the decision lists, with
-# the job's own token, and a setting that is missing or differs, or an answer the step could not
-# save, raises the alarm. That token cannot read the repository's merge methods, a bypass of the
-# GitHub App or the Actions policy, so FORGE holds none of them. Nor does any ruleset show it its
-# bypass list, so the comparison is not complete: a setting holds only for the actors outside that
-# list, and each rule that names the setting says after `unchecked:` what the run cannot see. A forge
+# On every run, the alarm also compares GitHub's answer to each call that the decision lists, whole,
+# with its pin in scripts/forge-answers.json: a step reads each call, with the job's own token, and an
+# answer that differs from its pin at any place, whichever field it is, or one the step could not
+# save, raises the alarm. The pin shows each forge setting that a rule's Check line names (FORGE of
+# scripts/check-lines.ts), which check-lines holds on every pull request, so a change GitHub shows
+# on purpose moves the pin by a pull request the code owner approves. That token cannot read the
+# repository's merge methods, a bypass of the GitHub App or the Actions policy, so FORGE holds none
+# of them. Nor does any ruleset show it its bypass list: a setting holds only for the actors outside
+# that list, and each rule that names the setting says after `unchecked:` what the run cannot see. A forge
 # alarm on the weekly run fails its `alarm` job, so each daily run then reports that the newest full
 # run did not stand; the way out is to re-run that run's failed `alarm` job once the forge answer is
 # right again, since the daily run reads the latest attempt of each job.
@@ -141,7 +143,7 @@ jobs:
           echo "Listed $(jq '.workflow_runs | length' "$dir/runs.json") run(s) of this workflow on main since $since."
       - name: Read the forge settings that rules name
         # Read only, with this job's own token: each call that scripts/scheduled-alarm.ts --forge-calls
-        # lists, which show the settings of FORGE in scripts/check-lines.ts. An answer is written only
+        # lists, whose answers scripts/forge-answers.json pins. An answer is written only
         # when its call succeeds, and the decision raises the alarm on one that is missing. A call that
         # fails with no answer from GitHub or with a server error (5xx) is tried again, three times in
         # all; one that GitHub refuses (4xx), or that still fails, is left without an answer. Each

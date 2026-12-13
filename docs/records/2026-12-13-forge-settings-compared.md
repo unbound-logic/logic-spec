@@ -30,16 +30,19 @@ The same day, Norman read the bypass list of `release-tags-create` in GitHub's s
 
 After the review of this change, Norman sent screenshots of all three bypass lists, taken the same day. The lists of `main` (28298472) and `release-tags-immutable` (28298503) are empty. The list of `release-tags-create` (28298545) holds only `unbound-logic-agent`, always allowed. The Check lines that name the lists cite this reading. It is a check an admin made once: the scheduled run cannot read the lists, so it does not repeat it.
 
+The final review of this change found that a comparison of fields picked by hand leaves every other field unseen. Thirteen changes of the recorded answers raised no alarm, among them `dismiss_stale_reviews_on_push` turned off, a rule from another ruleset, an added merge queue, and a new `updated_at` of a ruleset of tags. It was the third finding of that kind, so the comparison was redesigned, and the review of the redesign approved it: GitHub's answer to each call is pinned whole in `scripts/forge-answers.json`, and the alarm compares every place of it. Norman's choices stand.
+
 The manager session, which runs the work, settled two more points:
 - `main-requires-checks` also compares that GitHub Actions (integration 15368) reports each required check, since the rule [`forge-settings`](../rules/merge-flow.md#forge-settings) claims "the required checks from GitHub Actions";
 - the decision is written as this record.
 
 ## Consequences
 
-- **What each run reads.** Every run of `.github/workflows/scheduled.yml` reads the answer of each call of `FORGE_CALLS` with the job's own token. `scripts/scheduled-alarm.ts` compares each setting of `FORGE` with its answer.
-- **How it fails.** A setting that is missing or differs, or an answer that cannot be read, is a reason of the existing alarm. It turns the run red, and on `main` it opens or comments on the issue "Scheduled checks need attention".
-- **What `FORGE` holds.** Only settings whose rule the token reads, each with its call and its comparison. A forge holder counts only while CI runs the job that compares it.
-- **What the comparison does not see.** A rule of a ruleset binds only the actors outside the ruleset's bypass list, and no ruleset shows the token that list. So each setting of `FORGE` names in `unseen` the bypass list of its ruleset, and anything else of it the token cannot read. `check-lines` requires each rule whose Check line names the setting to name each of those after `unchecked:`, word for word. Read through the App on 2026-12-13, the rulesets `main` (28298472) and `release-tags-immutable` (28298503) show `current_user_can_bypass` as `never`, so the App is on neither list, and Norman found both lists empty the same day. No list is compared, so a later change to one raises no alarm. The review of the change found this gap.
+- **What each run reads.** Every run of `.github/workflows/scheduled.yml` reads the answer of each call of `FORGE_CALLS` with the job's own token: the rules of `main`, the ruleset `main` (28298472) and the two rulesets of tags. `scripts/scheduled-alarm.ts` compares each answer, whole, with its pin in `scripts/forge-answers.json`, which it reads from its own checkout: lists by index, objects by the union of their keys, anything else by its JSON text.
+- **How it fails.** An answer that differs from its pin at any place, whichever field it is, or an answer or a pin that cannot be read, is a reason of the existing alarm, which names each place with its pinned and its current value. It turns the run red, and on `main` it opens or comments on the issue "Scheduled checks need attention".
+- **What `FORGE` holds.** Only settings whose rule the token reads, each with its call and what an answer that does not show it lacks. `check-lines` runs that on the pin, so a pin that does not show a setting a rule names fails every pull request; the alarm never runs it. A forge holder counts only while CI runs the job that compares the answers.
+- **The pin.** `scripts/forge-answers.json` is in canonical form and owned by the code owner. It holds the answers the job's token read in run 49019252969, and the App's answer of the ruleset `main`, read at 2026-12-12T18:33:59Z, which stands only if a run of the job reads the same answer. A field of the pin that no rule claims, such as `required_approving_review_count` 0, is accepted as it is by the code owner's approval of the pull request that sets or moves the pin. A change GitHub shows on purpose raises the alarm once, and a pull request moves the pin: it lists each place that changed, with its old and new value, and who changed it on GitHub and why. GitHub adding a field to an answer raises the alarm the same way.
+- **What the comparison does not see.** A rule of a ruleset binds only the actors outside the ruleset's bypass list, and no ruleset shows the token that list. So each setting of `FORGE` names in `unseen` the bypass list of its ruleset, and anything else of it the token cannot read. `check-lines` requires each rule whose Check line names the setting to name each of those after `unchecked:`, word for word. Read through the App on 2026-12-13, the rulesets `main` (28298472) and `release-tags-immutable` (28298503) show `current_user_can_bypass` as `never`, so the App is on neither list, and Norman found both lists empty the same day. No list is compared. But an edit of a ruleset moves its `updated_at`, which the pin holds, so a change to a list raises the alarm, though the run cannot see what changed. When Norman removed Repository admin from the list of `release-tags-create`, its `updated_at` moved from 2026-11-29T07:29:38.045Z to 2026-12-12T18:41:18.021Z, and nothing else the token sees changed.
 - **What narrows.**
   - `merge-method-rebase` now holds only that `main`'s ruleset allows rebase alone.
   - `release-tags-restricted` no longer says that the App has a bypass.
@@ -58,7 +61,9 @@ The manager session, which runs the work, settled two more points:
 
 **Reopen if:**
 - a setting that `FORGE` holds changes on GitHub and the next scheduled run raises no alarm;
-- the job's token can no longer read the rules of `main` or the rulesets of tags, so the alarm stays up with every setting unread;
+- a place of an answer changes between runs with no change of a setting: the first place the comparison would ignore is a change of its design, reviewed as one;
+- an edit of a bypass list does not move its ruleset's `updated_at`;
+- the job's token can no longer read the rules of `main` or the rulesets, so the alarm stays up with every answer unread;
 - or a rule comes to claim a part the token cannot read, such as the repository's merge methods for a branch other than `main`.
 
 ## Rules changed
