@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { checkFrontmatter, frontmatterBlockersOf, gitLastChange, readFrontmatter, specDocuments } from "../scripts/release-frontmatter.ts";
+import { checkFrontmatter, frontmatterBlockersOf, gitLastChange, readFrontmatter, specDocuments, type LastChange } from "../scripts/release-frontmatter.ts";
 import { childEnv } from "../scripts/register-form.ts";
 
 const roots: string[] = [];
@@ -30,7 +30,7 @@ function document(root: string, name: string, version: string | undefined, date:
   fs.writeFileSync(path.join(root, "spec", name), [...lines, "---", "", "# X", ""].join("\r\n"));
 }
 
-function run(root: string, version: string, lastChange: (file: string) => string | undefined): { code: number; out: string[]; err: string[] } {
+function run(root: string, version: string, lastChange: LastChange): { code: number; out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   const code = checkFrontmatter(root, version, { out: (line) => out.push(line), err: (line) => err.push(line) }, lastChange);
@@ -98,6 +98,16 @@ test("a spec/ that is missing or holds no Markdown file exits 2", () => {
   assert.equal(empty.code, 2);
   assert.match(empty.err.join("\n"), /^release-frontmatter: spec\/ holds no Markdown file;/);
   assert.deepEqual(specDocuments(root), []);
+});
+
+test("a git that does not finish by itself, for any document, exits 2", () => {
+  const root = temporary();
+  document(root, "a.md", "1.0.0", "2026-12-10");
+  document(root, "b.md", "1.0.0", "2026-12-10");
+  const stopped = run(root, "1.0.0", (file) => (file === "spec/b.md" ? { stopped: "git log did not finish within 300 s" } : "2026-12-01"));
+  assert.equal(stopped.code, 2);
+  assert.deepEqual([stopped.out, stopped.err], [[], ["release-frontmatter: the last change of spec/b.md is not known: git log did not finish within 300 s"]]);
+  assert.equal(run(root, "1.0.0", () => "2026-12-01").code, 0);
 });
 
 test("readFrontmatter reads the version and date of the frontmatter only", () => {

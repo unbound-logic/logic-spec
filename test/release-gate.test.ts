@@ -216,6 +216,11 @@ test("each run of spec-graph that does not finish by itself with a report under 
   const cases: [string, Partial<Run>, RegExp][] = [
     ["a spawn error", { status: null, error: new Error("spawn ENOENT") }, /spec-graph check --release v0\.7\.0 .* did not run: spawn ENOENT/],
     ["a signal", { status: null, signal: "SIGKILL" }, /was stopped by SIGKILL/],
+    [
+      "a timeout",
+      { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) },
+      /spec-graph check --release v0\.7\.0 .* did not finish within 300 s/,
+    ],
     ["status 3", { status: 3, stdout: BASE }, /exited 3/],
     ["status 2", { status: 2, stdout: BASE, stderr: "spec-graph: an unknown rule" }, /exited 2: a usage or configuration error, or git failed\nspec-graph: an unknown rule/],
     ["status 0 with empty output", { stdout: "" }, /\$: the output is not one JSON value \(it is empty\)/],
