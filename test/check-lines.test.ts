@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ABSENCE_UNSEEN, canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { ABSENCE_UNSEEN, ABSENT, canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -586,6 +586,9 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
   ],
   "merge-method-rebase": [
     [withParameter("pull_request", "allowed_merge_methods", ["rebase", "squash"]), /no active rule of type pull_request of the ruleset main has allowed_merge_methods \["rebase"\]/],
+    // A merge queue would merge by its own method, whichever ruleset requires it.
+    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "REBASE" }, ...MAIN_FROM }], /an active rule of type merge_queue applies to main/],
+    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "REBASE" }, ...ORG_FROM }], /an active rule of type merge_queue applies to main/],
     [elsewhere("pull_request"), /allowed_merge_methods \["rebase"\]/],
     [withParameter("pull_request", "allowed_merge_methods", ["merge"]), /allowed_merge_methods \["rebase"\]/],
     [withParameter("pull_request", "allowed_merge_methods", "rebase"), /allowed_merge_methods \["rebase"\]/],
@@ -771,13 +774,80 @@ const NO_RULES: Readonly<Record<ForgeCall, unknown>> = {
   "release-tags-immutable": { ...(PINNED["release-tags-immutable"] as Json), rules: [] },
 };
 
-test("forge: a setting that an answer with no rules shows claims an absence, and each absence names what its call cannot show of it", () => {
+/**
+ * Every type of rule GitHub's REST API lists for a ruleset (the rules API's documentation, read on
+ * 2026-12-13), and one it may add later, which a setting must treat as any other.
+ */
+const RULE_TYPES = [
+  ...["creation", "update", "deletion", "required_linear_history", "merge_queue", "required_deployments", "required_signatures", "pull_request", "required_status_checks"],
+  ...["non_fast_forward", "commit_message_pattern", "commit_author_email_pattern", "committer_email_pattern", "branch_name_pattern", "tag_name_pattern", "workflows"],
+  ...["code_scanning", "code_quality", "code_coverage", "copilot_code_review", "license_compliance_scanning", "file_path_restriction", "max_file_path_length"],
+  ...["file_extension_restriction", "max_file_size", "a_type_github_adds_later"],
+];
+
+/** The weakest parameters the API allows of the types whose parameters a setting reads: an added rule of the type then shows nothing more. */
+const WEAKEST: Readonly<Record<string, Json>> = {
+  pull_request: {
+    allowed_merge_methods: ["merge", "squash", "rebase"],
+    dismiss_stale_reviews_on_push: false,
+    require_code_owner_review: false,
+    require_last_push_approval: false,
+    required_approving_review_count: 0,
+    required_review_thread_resolution: false,
+  },
+  required_status_checks: { required_status_checks: [], strict_required_status_checks_policy: false },
+  merge_queue: {
+    check_response_timeout_minutes: 60,
+    grouping_strategy: "ALLGREEN",
+    max_entries_to_build: 5,
+    max_entries_to_merge: 5,
+    merge_method: "REBASE",
+    min_entries_to_merge: 1,
+    min_entries_to_merge_wait_minutes: 5,
+  },
+};
+
+/** A rule of `type`: with its weakest parameters, or, where a setting reads none, with no parameters and with none set. */
+const rulesOf = (type: string): Json[] => (WEAKEST[type] === undefined ? [{ type }, { type, parameters: {} }] : [{ type, parameters: WEAKEST[type] }]);
+
+/** The rulesets a rule of main can come from: main, another of the repository, and one of the organization. */
+const SOURCES: readonly Json[] = [MAIN_FROM, { ...MAIN_FROM, ruleset_id: 99999998 }, ORG_FROM];
+
+/** The pinned answer of `call` with `rule` added: for rules-of-main once from each source, for a ruleset once in its rules. */
+const added = (call: ForgeCall, rule: Json): readonly (readonly [string, unknown])[] =>
+  call === "rules-of-main"
+    ? SOURCES.map((from) => [`${String(rule["type"])} from ${String(from["ruleset_source_type"])} ${String(from["ruleset_id"])}`, [...mainRules(), { ...rule, ...from }]] as const)
+    : [[String(rule["type"]), { ...(PINNED[call] as Json), rules: [...((PINNED[call] as Json)["rules"] as Json[]), rule] }] as const];
+
+test("forge: a setting that claims a presence still holds when its pinned answer gains a rule of any type, from any ruleset", () => {
   for (const [name, setting] of FORGE) {
-    if (setting.lacks(NO_RULES[setting.call]) === undefined) assert.notEqual(setting.claims, "presence", `${name}: an answer with no rules shows it, so it claims an absence`);
+    if (setting.claims !== "presence") continue;
+    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
+    for (const rule of RULE_TYPES.flatMap(rulesOf)) {
+      for (const [what, answer] of added(setting.call, rule)) assert.equal(setting.lacks(answer), undefined, `${name} claims a presence, but a rule ${what} undoes it, so it claims an absence`);
+    }
+  }
+  // Twenty-five types the API documents and one it does not yet, none twice.
+  assert.equal(new Set(RULE_TYPES).size, 26);
+});
+
+test("forge: a setting that claims an absence fails when its pinned answer gains a rule of the absent type from any ruleset, and names what its call cannot show of it", () => {
+  for (const [name, setting] of FORGE) {
     if (setting.claims === "presence") continue;
+    const absent = setting.claims.absence;
+    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
+    for (const rule of rulesOf(absent)) {
+      for (const [what, answer] of added(setting.call, rule)) assert.notEqual(setting.lacks(answer), undefined, `${name} claims that no rule of type ${absent} applies, but a rule ${what} leaves it shown`);
+    }
     const unseen = (ABSENCE_UNSEEN as Partial<Record<ForgeCall, (thing: string) => string>>)[setting.call];
     assert.ok(unseen !== undefined, `${name}: no one has named what ${setting.call} cannot show of an absence`);
-    assert.ok(setting.claims.absence.length > 0 && setting.unseen.includes(unseen(setting.claims.absence)), `${name}: ${setting.unseen.join("; ")}`);
+    assert.ok(setting.unseen.includes(unseen(ABSENT[absent])), `${name}: ${setting.unseen.join("; ")}`);
+  }
+});
+
+test("forge: a setting that an answer with no rules shows claims an absence", () => {
+  for (const [name, setting] of FORGE) {
+    if (setting.lacks(NO_RULES[setting.call]) === undefined) assert.notEqual(setting.claims, "presence", `${name}: an answer with no rules shows it, so it claims an absence`);
   }
   // Today: no merge queue, and a merge by rebase only, which a merge queue would bypass.
   assert.deepEqual([...FORGE].filter(([, setting]) => setting.claims !== "presence").map(([name]) => name).sort(), ["main-has-no-merge-queue", "merge-method-rebase"]);
