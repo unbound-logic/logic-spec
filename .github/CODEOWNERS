@@ -29,6 +29,16 @@
 /scripts/check-lines.ts @Dancraft3746
 /test/check-lines.test.ts @Dancraft3746
 
+# The release gate and its tests ([[release-blockers-strict]]): the gate, the form and configuration
+# check with the contract it reads spec-graph's report by, and the frontmatter check, all of which
+# decide whether a commit may be tagged.
+/scripts/register-form.ts @Dancraft3746
+/scripts/release-frontmatter.ts @Dancraft3746
+/scripts/release-gate.ts @Dancraft3746
+/test/register-form.test.ts @Dancraft3746
+/test/release-frontmatter.test.ts @Dancraft3746
+/test/release-gate.test.ts @Dancraft3746
+
 # The test of the places rules live ([[history-rows-closed]] and [[instruction-load-within-budget]]):
 # its table fixes the rows of history as the move left them, and the budget of what every session loads.
 /test/rule-homes.test.ts @Dancraft3746

@@ -1,0 +1,414 @@
+// Tests of scripts/release-gate.ts ([[release-blockers-strict]], [[release-blockers-defined]]): the one argument it takes,
+// the clean tree at one HEAD, A's run of the pinned spec-graph and the contract of its report, and the gate's decision on
+// one register of every status and target at eleven releases, with the real spec-graph in a git root of its own.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
+import { runGate } from "../scripts/release-gate.ts";
+
+const REPO = fileURLToPath(new URL("../", import.meta.url));
+const REGISTER = "docs/design-review.md";
+/** The pinned spec-graph of this checkout, run as the gate runs it. */
+const REAL: Deps = { specGraph: () => resolveSpecGraph(REPO), runner: runNode };
+const PIN = resolveSpecGraph(REPO).pin;
+/** The arguments the gate gives spec-graph, by the rule. */
+const ARGV = (release: string): string[] => [
+  "check",
+  "--release",
+  release,
+  "--rule",
+  "unmet-release-target=error",
+  "--rule",
+  "malformed-release-target=error",
+  "--format",
+  "json",
+];
+/** Every step of a run that gets past the argument, in order. */
+const STEPS = ["tree", "config", "form", "spec-graph", "agreement", "frontmatter", "tree"];
+
+const roots: string[] = [];
+after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function temporary(prefix: string): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  roots.push(root);
+  return root;
+}
+
+function write(root: string, file: string, text: string): void {
+  fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  fs.writeFileSync(path.join(root, file), text);
+}
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", ["-C", cwd, ...args], { env: childEnv(), shell: false, encoding: "utf8" });
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+/** Commits everything under `root`, so that the gate reads a clean tree. */
+function commitAll(root: string, message = "chore: the fixture"): void {
+  git(root, "add", "-A");
+  git(root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--allow-empty", "-m", message);
+}
+
+/** Writes the one document of spec/, with its frontmatter at `version`. */
+function setVersion(root: string, version: string): void {
+  write(root, "spec/fixture.md", `---\nversion: ${version}\ndate: 2999-12-31\n---\n\n# Fixture\n\nNothing.\n`);
+}
+
+/** Writes the register, or removes it for null. */
+function setRegister(root: string, ledger: string | null): void {
+  if (ledger === null) fs.rmSync(path.join(root, REGISTER), { force: true });
+  else write(root, REGISTER, ledger);
+}
+
+/**
+ * A git root of its own, committed: the literal configuration, a README, one spec/ document at `version` and the register,
+ * with this repository's objects reachable through git's alternates and its first commit on this repository's HEAD, so
+ * that the commits a register cites resolve, as spec-graph requires.
+ */
+function scratchRoot(ledger: string | null, version = "0.7.0"): string {
+  const root = temporary("release-gate-git-");
+  git(root, "init", "--quiet");
+  const objects = path.resolve(REPO, git(REPO, "rev-parse", "--git-common-dir"), "objects");
+  write(root, ".git/objects/info/alternates", `${objects}\n`);
+  git(root, "update-ref", "HEAD", git(REPO, "rev-parse", "HEAD"));
+  write(root, ".spec-graph.json", `${JSON.stringify(SPEC_GRAPH_CONFIG, null, 2)}\n`);
+  write(root, "README.md", "# Fixture\n\nNothing.\n");
+  setVersion(root, version);
+  setRegister(root, ledger);
+  commitAll(root);
+  return root;
+}
+
+/** The gate on `argv` in `root`, with what it printed and the steps it ran. */
+function gate(argv: readonly string[], root: string, deps: Deps = REAL): { code: number; out: string[]; err: string[]; ran: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const ran: string[] = [];
+  const code = runGate(argv, { ...deps, root, io: { out: (line) => out.push(line), err: (line) => err.push(line) }, ran: (step) => ran.push(step) });
+  return { code, out, err, ran };
+}
+
+/** A runner that runs nothing and gives `run`. */
+function stub(run: Partial<Run>): Deps {
+  return {
+    specGraph: () => ({ bin: "stub", pin: PIN }),
+    runner: () => ({ status: 0, signal: null, stdout: "", stderr: "", error: undefined, ...run }),
+  };
+}
+
+/** A key cell as the ledger writes it: the anchor, then the same key in backticks. */
+const A = (id: string): string => `<a id="${id}"></a>\`${id}\``;
+const H = "| Key | Problem | Resolution | Status |\n|---|---|---|---|";
+/** A register of one row, on line 5. */
+const one = (row: string): string => `# R\n\n${H}\n${row}\n`;
+/** Open rows, none of which blocks v0.7.0. */
+const OPEN_LEDGER = `# R\n\n${H}\n| ${A("k-open")} | p | r | open |\n| ${A("k-eight")} | p | r | decided (before v0.8.0) |\n`;
+/** A committed root holding OPEN_LEDGER at v0.7.0, for the stub runs. */
+const STUB_ROOT = scratchRoot(OPEN_LEDGER);
+/** The stdout of a real run of spec-graph, with the gate's arguments at v0.7.0, on STUB_ROOT: it passes. */
+const BASE = ((): string => {
+  const run = runNode(resolveSpecGraph(REPO).bin, ARGV("v0.7.0"), STUB_ROOT);
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  return run.stdout;
+})();
+
+/** A copy of the base report, changed by `change`. */
+function changed(change: (report: Record<string, unknown>) => void): string {
+  const report = JSON.parse(BASE) as Record<string, unknown>;
+  change(report);
+  return JSON.stringify(report);
+}
+
+test("the gate takes exactly one argument, vX.Y.Z with no leading zero, and refuses anything else before any step", () => {
+  const nowhere = path.join(temporary("release-gate-args-"), "nowhere");
+  const never: Deps = { specGraph: () => assert.fail("spec-graph was resolved"), runner: () => assert.fail("spec-graph ran") };
+  const cases: string[][] = [
+    [],
+    ["v1.0.0", "v1.0.1"],
+    ["--help"],
+    ["v1.0.0", "--help"],
+    ["--rule", "unmet-release-target=off"],
+    ["V1.0.0"],
+    ["1.0.0"],
+    ["v01.0.0"],
+    ["v1.0"],
+    ["v1.0.0-rc.1"],
+    [""],
+    [" v1.0.0"],
+    ["v1.0.0\n"],
+    ["v1.0.0.0"],
+  ];
+  for (const argv of cases) {
+    const { code, out, err, ran } = gate(argv, nowhere, never);
+    assert.equal(code, 2, JSON.stringify(argv));
+    assert.deepEqual([ran, out], [[], []], JSON.stringify(argv));
+    assert.match(err[0]!, /^release-gate: takes exactly one argument, a release vX\.Y\.Z with no leading zero; got /, JSON.stringify(argv));
+    assert.match(err[1]!, /^usage: node scripts\/release-gate\.ts vX\.Y\.Z/, JSON.stringify(argv));
+  }
+  // The command line takes the same one argument.
+  const cli = spawnSync(process.execPath, [path.join(REPO, "scripts", "release-gate.ts"), "--help"], { cwd: REPO, env: childEnv(), shell: false, encoding: "utf8" });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr, /^release-gate: takes exactly one argument/);
+});
+
+test("A runs the pinned spec-graph under this Node, in the root, with the fixed arguments and no GIT_ variable", () => {
+  const calls: [string, readonly string[], string][] = [];
+  const recorded: Deps = {
+    specGraph: () => ({ bin: "stub", pin: PIN }),
+    runner: (bin, args, cwd) => {
+      calls.push([bin, args, cwd]);
+      return { status: 0, signal: null, stdout: BASE, stderr: "", error: undefined };
+    },
+  };
+  const { code, out, err, ran } = gate(["v0.7.0"], STUB_ROOT, recorded);
+  assert.equal(code, 0, err.join("\n"));
+  assert.deepEqual(calls, [["stub", ARGV("v0.7.0"), STUB_ROOT]]);
+  assert.deepEqual(ran, STEPS);
+  const head = git(STUB_ROOT, "rev-parse", "HEAD");
+  assert.equal(out[0], `release-gate: v0.7.0 at ${head}`);
+  assert.equal(out.at(-1), `release-gate: ${head} may be tagged v0.7.0`);
+  // runNode, which the gate and verify run spec-graph by: a bin that writes what it was given.
+  const bin = path.join(temporary("release-gate-bin-"), "echo.mjs");
+  fs.writeFileSync(
+    bin,
+    "process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), node: process.execPath, git: Object.keys(process.env).filter((name) => /^git_/i.test(name)) }));\n",
+  );
+  const saved = Object.entries(process.env).filter(([name]) => /^GIT_/i.test(name));
+  try {
+    process.env["GIT_DIR"] = path.join(STUB_ROOT, "elsewhere");
+    process.env["Git_Work_Tree"] = REPO;
+    const run = runNode(bin, ARGV("v0.7.0"), STUB_ROOT);
+    assert.deepEqual([run.status, run.signal, run.error], [0, null, undefined], run.stderr);
+    const seen = JSON.parse(run.stdout) as { argv: string[]; cwd: string; node: string; git: string[] };
+    assert.deepEqual(seen.argv, ARGV("v0.7.0"));
+    assert.equal(fs.realpathSync(seen.cwd), fs.realpathSync(STUB_ROOT));
+    assert.equal(seen.node, process.execPath);
+    assert.deepEqual(seen.git, []);
+  } finally {
+    for (const name of Object.keys(process.env)) if (/^GIT_/i.test(name)) delete process.env[name];
+    for (const [name, value] of saved) process.env[name] = value;
+  }
+});
+
+test("each run of spec-graph that does not finish by itself with a report under the contract exits 2, after every part", () => {
+  const cases: [string, Partial<Run>, RegExp][] = [
+    ["a spawn error", { status: null, error: new Error("spawn ENOENT") }, /spec-graph check --release v0\.7\.0 .* did not run: spawn ENOENT/],
+    ["a signal", { status: null, signal: "SIGKILL" }, /was stopped by SIGKILL/],
+    ["status 3", { status: 3, stdout: BASE }, /exited 3/],
+    ["status 2", { status: 2, stdout: BASE, stderr: "spec-graph: an unknown rule" }, /exited 2: a usage or configuration error, or git failed\nspec-graph: an unknown rule/],
+    ["status 0 with empty output", { stdout: "" }, /\$: the output is not one JSON value \(it is empty\)/],
+    ["status 0 with foreign JSON", { stdout: '{"hello":"world"}' }, /\$\.tool: missing/],
+    ["status 0 with ok false", { stdout: changed((report) => (report["ok"] = false)) }, /\$\.ok: false, with exit status 0/],
+    ["status 1 with ok true", { status: 1, stdout: BASE }, /\$\.ok: true, with exit status 1/],
+    ["a toolVersion other than the pin", { stdout: changed((report) => (report["toolVersion"] = "0.28.0")) }, /\$\.toolVersion: "0\.28\.0", not the pinned /],
+    ["a release other than X.Y.Z", { stdout: changed((report) => (report["release"] = "0.8.0")) }, /\$\.release: "0\.8\.0", not 0\.7\.0/],
+    ["a release in the form vX.Y.Z", { stdout: changed((report) => (report["release"] = "v0.7.0")) }, /\$\.release: "v0\.7\.0", not 0\.7\.0/],
+  ];
+  for (const [name, run, message] of cases) {
+    const { code, err, ran } = gate(["v0.7.0"], STUB_ROOT, stub(run));
+    assert.equal(code, 2, name);
+    assert.deepEqual(ran, STEPS, name);
+    const text = err.join("\n");
+    assert.match(text, message, name);
+    assert.match(text, /^release-gate: the agreement of the two readers is not checked: one of them read nothing$/m, name);
+    assert.equal(err.at(-1), "release-gate: v0.7.0 is refused (exit 2)", name);
+  }
+  // An installed spec-graph other than the pin of package-lock.json exits 2 before it runs.
+  const fake = temporary("release-gate-pin-");
+  write(fake, "package-lock.json", JSON.stringify({ packages: { "node_modules/@spec-family/spec-graph": { version: PIN } } }));
+  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: "0.0.1", bin: { "spec-graph": "bin/spec-graph.js" } }));
+  const pinned = gate(["v0.7.0"], STUB_ROOT, { specGraph: () => resolveSpecGraph(fake), runner: () => assert.fail("spec-graph ran") });
+  assert.equal(pinned.code, 2);
+  assert.match(pinned.err.join("\n"), /^release-gate: the installed spec-graph is "0\.0\.1", not .* as package-lock\.json pins it; run npm ci$/m);
+  // The control: the real spec-graph passes STUB_ROOT.
+  const control = gate(["v0.7.0"], STUB_ROOT);
+  assert.equal(control.code, 0, control.err.join("\n"));
+});
+
+test("the tree must be clean before and after the parts, at one HEAD", () => {
+  const root = scratchRoot(OPEN_LEDGER);
+  const passing = stub({ stdout: BASE });
+  assert.equal(gate(["v0.7.0"], root, passing).code, 0);
+  const before: [string, () => void, RegExp][] = [
+    ["a tracked change", () => write(root, "README.md", "# Changed\n"), /^ {2} M README\.md$/m],
+    ["an untracked file", () => write(root, "notes.txt", "x\n"), /^ {2}\?\? notes\.txt$/m],
+    ["an untracked file in an untracked directory", () => write(root, "docs/new/x.md", "# X\n"), /^ {2}\?\? docs\/new\/x\.md$/m],
+    ["a staged change", () => (write(root, "README.md", "# Staged\n"), git(root, "add", "README.md")), /^ {2}M {2}README\.md$/m],
+  ];
+  for (const [name, change, line] of before) {
+    change();
+    const { code, out, err, ran } = gate(["v0.7.0"], root, passing);
+    assert.equal(code, 2, name);
+    assert.deepEqual([ran, out], [["tree"], []], name);
+    assert.match(err[0]!, /^release-gate: the tree is not clean before the run; the gate reads only a committed tree:$/, name);
+    assert.match(err.join("\n"), line, name);
+    git(root, "reset", "--quiet", "--hard");
+    git(root, "clean", "--quiet", "-d", "--force");
+  }
+  const during: [string, () => void, RegExp][] = [
+    ["a file written during the run", () => write(root, "spec/new.md", "# New\n"), /^release-gate: the tree is not clean after the run;[^]*\?\? spec\/new\.md$/m],
+    ["a commit made during the run", () => commitAll(root, "chore: during the run"), /^release-gate: HEAD moved during the run, from [0-9a-f]{40} to [0-9a-f]{40}$/m],
+  ];
+  for (const [name, change, message] of during) {
+    const head = git(root, "rev-parse", "HEAD");
+    const { code, err, ran } = gate(["v0.7.0"], root, {
+      specGraph: () => ({ bin: "stub", pin: PIN }),
+      runner: () => {
+        change();
+        return { status: 0, signal: null, stdout: BASE, stderr: "", error: undefined };
+      },
+    });
+    assert.equal(code, 2, name);
+    assert.deepEqual(ran, STEPS, name);
+    assert.match(err.join("\n"), message, name);
+    git(root, "reset", "--quiet", "--hard", head);
+    git(root, "clean", "--quiet", "-d", "--force");
+  }
+  // A root that is no git repository has no tree to read.
+  const bare = temporary("release-gate-nogit-");
+  const outside = gate(["v0.7.0"], bare, passing);
+  assert.equal(outside.code, 2);
+  assert.match(outside.err[0]!, /^release-gate: git status failed before the run: /);
+});
+
+const STATUSES = ["open", "proposed", "decided", "done", "superseded"];
+const TARGETS = ["", "v0.7.0", "v0.10.0", "v1.0.0", "v1.2.3", "v2.0.0"];
+/** A status cell; a closed row cites what closed it, as the configuration requires. */
+function cell(status: string, target: string): string {
+  const t = target === "" ? "" : ` (before ${target})`;
+  if (status === "done") return `done${t}: [fixture](../spec/fixture.md) (commit "chore: the fixture")`;
+  if (status === "superseded") return `superseded${t}: by [fixture](../spec/fixture.md)`;
+  return `${status}${t}`;
+}
+const keyOf = (status: string, target: string): string => `${status}-${target === "" ? "none" : target.slice(1).replaceAll(".", "-")}`;
+/** One register of every status and target: the row of status s and target t is on line 5 + 6s + t. */
+const DECISION_LEDGER = `# R\n\n${H}\n${STATUSES.flatMap((s) => TARGETS.map((t) => `| ${A(keyOf(s, t))} | p | r | ${cell(s, t)} |`)).join("\n")}\n`;
+/**
+ * The targets whose open rows block each release, written from [[release-blockers-defined]]: an open row (open, proposed
+ * or decided; done and superseded close) blocks every release at or above its target, in numeric order, and an open row
+ * with no target blocks every major release, X >= 1 with Y = Z = 0.
+ */
+const BLOCKING: Readonly<Record<string, readonly string[]>> = {
+  "v0.6.9": [],
+  "v0.7.0": ["v0.7.0"],
+  "v0.9.9": ["v0.7.0"],
+  "v0.10.0": ["v0.7.0", "v0.10.0"],
+  "v0.11.0": ["v0.7.0", "v0.10.0"],
+  "v1.0.0": ["", "v0.7.0", "v0.10.0", "v1.0.0"],
+  "v1.2.2": ["v0.7.0", "v0.10.0", "v1.0.0"],
+  "v1.2.3": ["v0.7.0", "v0.10.0", "v1.0.0", "v1.2.3"],
+  "v1.3.0": ["v0.7.0", "v0.10.0", "v1.0.0", "v1.2.3"],
+  "v2.0.0": ["", "v0.7.0", "v0.10.0", "v1.0.0", "v1.2.3", "v2.0.0"],
+  "v3.0.0": ["", "v0.7.0", "v0.10.0", "v1.0.0", "v1.2.3", "v2.0.0"],
+};
+
+/** The release findings the gate printed, as `rule:line`, each an error on the register. */
+function findingsOf(lines: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const line of lines) {
+    const match = /^ {2}(\S+) (\S+) (\S+):(\d+): /.exec(line);
+    if (match === null) continue;
+    assert.deepEqual([match[1], match[3]], ["error", REGISTER], line);
+    found.push(`${match[2]}:${match[4]}`);
+  }
+  return found;
+}
+
+test("the decision table: one register of every status and target, with the real spec-graph, at eleven releases", () => {
+  const root = scratchRoot(DECISION_LEDGER, "0.6.9");
+  const blocked = new Set<number>();
+  for (const [release, targets] of Object.entries(BLOCKING)) {
+    setVersion(root, release.slice(1));
+    commitAll(root, `chore: set the frontmatter to ${release}`);
+    const lines = [0, 1, 2].flatMap((s) => targets.map((t) => 5 + 6 * s + TARGETS.indexOf(t))).sort((a, b) => a - b);
+    const { code, out, err, ran } = gate([release], root);
+    const all = [...out, ...err];
+    assert.equal(code, lines.length === 0 ? 0 : 1, `${release}:\n${all.join("\n")}`);
+    assert.deepEqual(ran, STEPS, release);
+    assert.deepEqual(findingsOf(all), lines.map((line) => `unmet-release-target:${line}`), release);
+    assert.ok(!all.some((line) => line.startsWith("register-form:")), `${release}: B passes the register:\n${all.join("\n")}`);
+    assert.ok(!all.some((line) => line.startsWith("release-frontmatter:")), `${release}: the frontmatter holds the release`);
+    for (const line of lines) blocked.add(line);
+  }
+  // Each of the 18 rows of an open status (lines 5 to 22) blocks some release, and no closed row blocks one.
+  assert.deepEqual([...blocked].sort((a, b) => a - b), Array.from({ length: 18 }, (_, i) => i + 5));
+});
+
+test("B1: a configuration that turns a release rule down exits 2 through B, and A's arguments alone still make it an error", () => {
+  // An unmet target and a malformed one, at v0.7.0.
+  const ledger = `# R\n\n${H}\n| ${A("k-seven")} | p | r | open (before v0.7.0) |\n| ${A("k-zero")} | p | r | open (before v0.07.0) |\n`;
+  const root = scratchRoot(ledger);
+  const { bin } = resolveSpecGraph(REPO);
+  const literal = (): Record<string, unknown> => structuredClone(SPEC_GRAPH_CONFIG) as unknown as Record<string, unknown>;
+  for (const [rule, line] of [["unmet-release-target", 5], ["malformed-release-target", 6]] as const) {
+    for (const level of ["off", "warn", "info"]) {
+      write(root, ".spec-graph.json", `${JSON.stringify({ ...literal(), severities: { [rule]: level } }, null, 2)}\n`);
+      commitAll(root, `chore: ${rule} ${level}`);
+      const { code, err, ran } = gate(["v0.7.0"], root);
+      assert.equal(code, 2, `${rule} ${level}`);
+      assert.deepEqual(ran, STEPS, `${rule} ${level}`);
+      assert.match(err.join("\n"), /^register-form: \.spec-graph\.json is not the configuration this repository holds .*, at \$\.severities: a key the literal does not hold$/m);
+      const alone = runNode(bin, ARGV("v0.7.0"), root);
+      assert.equal(alone.status, 1, `${rule} ${level}: ${alone.stdout}\n${alone.stderr}`);
+      const report = JSON.parse(alone.stdout) as { findings: { rule: string; severity: string; line: number }[] };
+      assert.ok(
+        report.findings.some((f) => f.rule === rule && f.severity === "error" && f.line === line),
+        `${rule} ${level}: A's --rule makes it an error: ${alone.stdout}`,
+      );
+    }
+  }
+  const closes = literal();
+  ((closes["registers"] as Record<string, unknown>)["statuses"] as Record<string, unknown>)["open"] = { closes: true };
+  write(root, ".spec-graph.json", `${JSON.stringify(closes, null, 2)}\n`);
+  commitAll(root, "chore: open closes");
+  const closing = gate(["v0.7.0"], root);
+  assert.equal(closing.code, 2);
+  assert.match(closing.err.join("\n"), /at \$\.registers\.statuses\.open\.closes: a key the literal does not hold$/m);
+});
+
+test("the edge cases spec-graph alone passes or reads apart: B refuses them, or A does with the gate's arguments", () => {
+  const root = scratchRoot(OPEN_LEDGER);
+  const cases: [string, string | null, number, RegExp][] = [
+    ["a missing register", null, 2, /^register-form: ENOENT/m],
+    ["an empty register", "", 2, /^register-form: docs\/design-review\.md holds no register row;/m],
+    ["a header with no row", `# R\n\n${H}\n`, 2, /^register-form: docs\/design-review\.md holds no register row;/m],
+    // spec-graph lists no register for a table whose one row has no key, so its report breaks the contract too.
+    ["an anchor-only key cell", one(`| <a id="k-anchor"></a> | p | r | open (before v0.7.0) |`), 2, /^register-form: warning: docs\/design-review\.md:5 [^]*\$\.registers: 0 entries/m],
+    ["'open, blocks v0.7.0'", one(`| ${A("k-blocks")} | p | r | open, blocks v0.7.0 |`), 1, /^register-form: warning: docs\/design-review\.md:5 /m],
+    ["the dash form", one(`| ${A("k-dash")} | p | r | open — before v0.7.0 |`), 1, /^register-form: warning: docs\/design-review\.md:5 /m],
+    ["two targets in one cell", one(`| ${A("k-two")} | p | r | open (before v2.0.0) (before v0.7.0) |`), 1, /^ {2}error malformed-release-target docs\/design-review\.md:5: /m],
+    ["a leading zero", one(`| ${A("k-zero")} | p | r | open (before v0.07.0) |`), 1, /^ {2}error malformed-release-target docs\/design-review\.md:5: /m],
+  ];
+  for (const [name, ledger, expected, message] of cases) {
+    setRegister(root, ledger);
+    commitAll(root, `chore: ${name}`);
+    const { code, out, err, ran } = gate(["v0.7.0"], root);
+    assert.equal(code, expected, `${name}:\n${[...out, ...err].join("\n")}`);
+    assert.deepEqual(ran, STEPS, name);
+    assert.match([...out, ...err].join("\n"), message, name);
+  }
+});
+
+test("a spec/ that holds no Markdown file, or a frontmatter at another version, refuses the release", () => {
+  const root = scratchRoot(OPEN_LEDGER, "0.6.0");
+  const stale = gate(["v0.7.0"], root, stub({ stdout: BASE }));
+  assert.equal(stale.code, 1);
+  assert.match(stale.err.join("\n"), /^ {2}spec\/fixture\.md: version 0\.6\.0, not 0\.7\.0$/m);
+  fs.rmSync(path.join(root, "spec", "fixture.md"));
+  write(root, "spec/README.txt", "no Markdown here\n");
+  commitAll(root, "chore: no Markdown in spec/");
+  const empty = gate(["v0.7.0"], root, stub({ stdout: BASE }));
+  assert.equal(empty.code, 2);
+  assert.match(empty.err.join("\n"), /^release-frontmatter: spec\/ holds no Markdown file;/m);
+});

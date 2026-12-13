@@ -2,7 +2,10 @@
 // scripts/release-blockers.ts, which decides a release today, against the release findings of the pinned spec-graph, run
 // with the arguments the gate gives it, `check --release V` with both release rules forced to error, in a git root of its
 // own. A: today's ledger at ten releases; C: one register of every status and target at eleven; D: edge cases, each of
-// which the script refuses, with what spec-graph alone makes of it. It lives as long as the script does.
+// which the script refuses, with what spec-graph alone makes of it. Each case also runs the gate, scripts/release-gate.ts,
+// on the root committed with its frontmatter at the release: it refuses wherever the script refuses, with 2 where the
+// script gives 2, and in A and C its release findings are the script's blockers, read alike by both readers. It lives as
+// long as the script does.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +14,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { resolveSpecGraph, runNode } from "../scripts/register-form.ts";
 import { check, parseVersion, readLedger, strictBlockersOf } from "../scripts/release-blockers.ts";
+import { runGate } from "../scripts/release-gate.ts";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const REGISTER = "docs/design-review.md";
@@ -115,6 +120,36 @@ function specGraph(root: string, release: string): { status: number; findings: s
   };
 }
 
+/**
+ * The gate on `release`, run on `root` once it is committed with the frontmatter of spec/ at the release: its exit, the
+ * lines of its release findings, and whether it found the two readers apart.
+ */
+function gate(root: string, release: string): { exit: number; lines: number[]; differ: boolean; output: string } {
+  write(root, "spec/fixture.md", `---\nversion: ${release.slice(1)}\ndate: 2999-12-31\n---\n\n# Fixture\n\nNothing.\n`);
+  git(root, "add", "-A");
+  git(root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--allow-empty", "-m", `chore: ${release}`);
+  const output: string[] = [];
+  const io = { out: (line: string) => output.push(line), err: (line: string) => output.push(line) };
+  const exit = runGate([release], { root, io, specGraph: () => resolveSpecGraph(REPO), runner: runNode });
+  const lines = new Set<number>();
+  for (const line of output) {
+    const found = /^ {2}error (?:unmet-release-target|malformed-release-target) docs\/design-review\.md:(\d+): /.exec(line);
+    if (found !== null) lines.add(Number(found[1]));
+  }
+  return {
+    exit,
+    lines: [...lines].sort((a, b) => a - b),
+    differ: output.some((line) => line.startsWith("register-form: the readers differ")),
+    output: output.join("\n"),
+  };
+}
+
+/** The gate refuses wherever the script refuses: with 2 where the script gives 2, and with at least 1 where it gives 1. */
+function refusesAsTheScript(script: number, gated: number, name: string): void {
+  if (script === 2) assert.equal(gated, 2, name);
+  else if (script === 1) assert.ok(gated >= 1, `${name}: the gate exits ${gated}`);
+}
+
 const TODAY = fs.readFileSync(path.join(REPO, REGISTER), "utf8");
 /** A key cell as the ledger writes it: the anchor, then the same key in backticks. */
 const A = (id: string): string => `<a id="${id}"></a>\`${id}\``;
@@ -128,6 +163,9 @@ test("A: on today's ledger, the script's blockers are spec-graph's release findi
     const ours = script(root, release);
     assert.equal(ours.warnings, 0, `${release}: the script reads today's ledger with no warning`);
     assert.deepEqual(specGraph(root, release).lines, ours.lines, release);
+    const gated = gate(root, release);
+    refusesAsTheScript(ours.exit, gated.exit, `${release}:\n${gated.output}`);
+    assert.deepEqual([gated.lines, gated.differ], [ours.lines, false], `${release}:\n${gated.output}`);
     compared += ours.lines.length;
   }
   // A sweep in which nothing blocks would compare nothing: the untargeted open rows block the major releases.
@@ -149,6 +187,9 @@ test("C: on one register of every status and target, the script's blockers are s
     const ours = script(root, release);
     assert.equal(ours.warnings, 0, `${release}: the script reads the register with no warning`);
     assert.deepEqual(specGraph(root, release).lines, ours.lines, release);
+    const gated = gate(root, release);
+    refusesAsTheScript(ours.exit, gated.exit, `${release}:\n${gated.output}`);
+    assert.deepEqual([gated.lines, gated.differ], [ours.lines, false], `${release}:\n${gated.output}`);
     for (const line of ours.lines) blocked.add(line);
   }
   // Each of the 18 rows of an open status (lines 5 to 22) blocks some release, and no closed row (lines 23 to 34) blocks one.
@@ -184,6 +225,8 @@ test("D: the script refuses each edge case, six of which spec-graph alone passes
     assert.equal(script(root, "v0.7.0").exit, c.script, `${c.name}: the script`);
     const theirs = specGraph(root, "v0.7.0");
     assert.deepEqual([theirs.status, theirs.findings], [c.status, c.findings], `${c.name}: spec-graph`);
+    const gated = gate(root, "v0.7.0");
+    refusesAsTheScript(c.script, gated.exit, `${c.name}: the gate\n${gated.output}`);
   }
   assert.equal(cases.filter((c) => c.status === 0).length, 6, "six cases pass spec-graph alone");
 });
