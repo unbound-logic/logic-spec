@@ -36,6 +36,7 @@
     "bypass": {
       "held": "only `unbound-logic-agent`",
       "read": "2026-12-13",
+      "version": "2026-12-12T18:41:18.021Z",
       "zone": "+08:00"
     },
     "read": {
@@ -87,6 +88,7 @@
     "bypass": {
       "held": "no actor",
       "read": "2026-12-13",
+      "version": "2026-11-28T16:40:24.709Z",
       "zone": "+08:00"
     },
     "read": {
@@ -259,6 +261,7 @@
     "bypass": {
       "held": "no actor",
       "read": "2026-12-13",
+      "version": "2026-11-29T10:10:31.940Z",
       "zone": "+08:00"
     },
     "read": {
