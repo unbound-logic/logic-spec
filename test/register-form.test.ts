@@ -738,6 +738,7 @@ test("verify passes a report under the contract that agrees, whatever its ok, an
   // verify does not judge ok: npm run spec-graph judges it in the same verify.
   const failing = changed((report) => {
     report["ok"] = false;
+    report["findings"] = [{ rule: "x", severity: "error", message: "m" }];
   });
   assert.equal(verify(VERIFY_ROOT, capture().io, stub({ status: 1, stdout: failing })), 0);
   const argued = capture();
@@ -782,6 +783,8 @@ test("each breach of the contract of spec-graph's report exits 2 and names its p
     ["strict false", changed((r) => (r["strict"] = false)), /\$\.strict: false/],
     ["a suppressed finding", changed((r) => (r["suppressed"] = [{ rule: "x" }])), /\$\.suppressed: not empty/],
     ["ok false at status 0", changed((r) => (r["ok"] = false)), /\$\.ok: false, with exit status 0/],
+    ["ok true with an error", changed((r) => (r["findings"] = [{ rule: "x", severity: "error", message: "m" }])), /\$\.ok: true, with 1 finding of severity error/],
+    ["a skipped file", changed((r) => (r["skipped"] = ["spec/huge.md"])), /\$\.skipped: not empty: spec-graph read no file of "spec\/huge\.md"/],
     ["a problem", changed((r) => (r["problems"] = [{ message: "an unclosed comment", file: "docs/other.md", line: 3 }])), /\$\.problems: .*docs\/other\.md:3: an unclosed comment/],
     ["a second register", changed((r, g) => (r["registers"] = [g, g])), /\$\.registers: 2 entries, not one for each of the 1 register files/],
     ["another register file", changed((_, g) => (g["file"] = "docs/other.md")), /\$\.registers\[0\]\.file: "docs\/other\.md", not the configured/],
@@ -807,6 +810,14 @@ test("each breach of the contract of spec-graph's report exits 2 and names its p
     assert.equal(verify(VERIFY_ROOT, io, stub({ stdout })), 2, name);
     assert.match(err.join("\n"), message, name);
   }
+  // ok false at status 1 with no finding of severity error: the exit status agrees, the findings do not.
+  const silent = changed((r) => {
+    r["ok"] = false;
+    r["findings"] = [{ rule: "x", severity: "warning", message: "m" }];
+  });
+  const quiet = capture();
+  assert.equal(verify(VERIFY_ROOT, quiet.io, stub({ status: 1, stdout: silent })), 2);
+  assert.match(quiet.err.join("\n"), /\$\.ok: false, with no finding of severity error/);
   // A run with a release holds release, as X.Y.Z, and only then.
   const release = changed((r) => (r["release"] = "0.7.0"));
   assert.deepEqual(validateReport(release, { pin: PIN, release: "0.7.0", status: 0 }).breaches, []);
