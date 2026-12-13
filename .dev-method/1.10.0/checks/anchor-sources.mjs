@@ -29,7 +29,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 
 // The method's version: the runner's, and the rename tool's beside it.
-export const VERSION = '1.9.0';
+export const VERSION = '1.10.0';
 
 // A value from dev-method.json, printed on one line by the runner and the
 // tool: each control character, a line break among them, and each line or

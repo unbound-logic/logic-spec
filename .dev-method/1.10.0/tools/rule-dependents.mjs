@@ -2,8 +2,8 @@
 // Lists the rules that depend on a rule, so that a change to it can confirm
 // each one. From a project's root:
 //
-//   node .dev-method/1.4.0/tools/rule-dependents.mjs <rule-slug> [--root <dir>]
-//   node .dev-method/1.4.0/tools/rule-dependents.mjs --changed-since <git-ref> [--root <dir>]
+//   node .dev-method/1.10.0/tools/rule-dependents.mjs <rule-slug> [--root <dir>]
+//   node .dev-method/1.10.0/tools/rule-dependents.mjs --changed-since <git-ref> [--root <dir>]
 //
 // A rule depends on another when a result it claims is realized by a
 // mechanism the other governs. It says so in its own section of its topic
@@ -23,7 +23,7 @@
 // those that did at <git-ref> and no longer do. On a pull request, give it
 // the commit the branch started from:
 //
-//   node .dev-method/1.4.0/tools/rule-dependents.mjs --changed-since "$(git merge-base origin/main HEAD)"
+//   node .dev-method/1.10.0/tools/rule-dependents.mjs --changed-since "$(git merge-base origin/main HEAD)"
 //
 // It lists, and never judges: whether each dependent still holds is for the
 // pull request to say. It sees only dependencies that are declared.
