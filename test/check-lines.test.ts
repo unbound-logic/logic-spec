@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -340,15 +340,24 @@ test("the pin: a pinned list as long as a page of its call holds, or longer, is 
   const padded = (length: number) =>
     withPin((pin) => {
       const rules = pin["rules-of-main"]!["answer"] as Json[];
-      while (rules.length < length) rules.push({ type: "deletion", ruleset_source_type: "Repository", ruleset_source: "unbound-logic/logic-spec", ruleset_id: 28298472 });
+      // Rules of the organization, which the ruleset main need not hold.
+      while (rules.length < length) rules.push({ type: "required_signatures", ruleset_source_type: "Organization", ruleset_source: "unbound-logic", ruleset_id: 99999999 });
     });
   assert.deepEqual(checkValue(HOLDS_FORGE, padded(99)), []);
   assertOneFinding(checkValue(HOLDS_FORGE, padded(100)), PIN_FILE, /the pinned answer of rules-of-main lists 100 items, as many as a page of its call holds \(per_page=100\) or more/);
 });
 
 test("the pin: a pin that does not show a setting of FORGE is a finding that names the setting, whatever Check line names it", () => {
-  const without = (type: string) => withPin((pin) => void (pin["rules-of-main"]!["answer"] = (pin["rules-of-main"]!["answer"] as Json[]).filter((rule) => rule["type"] !== type)));
-  assertOneFinding(checkValue(HOLDS_FORGE, without("deletion")), PIN_FILE, /the pinned answer of rules-of-main does not show the forge setting `main-blocks-deletion` \(main is never deleted\): no active rule of type deletion applies to main/);
+  // The rule gone from the ruleset main, and so from the rules of main.
+  const without = (type: string) =>
+    withPin((pin) => {
+      for (const [call, rules] of [["rules-of-main", pin["rules-of-main"]!["answer"] as Json[]], ["ruleset-main", (pin["ruleset-main"]!["answer"] as Json)["rules"] as Json[]]] as const) {
+        const kept = rules.filter((rule) => rule["type"] !== type);
+        if (call === "rules-of-main") pin[call]!["answer"] = kept;
+        else (pin[call]!["answer"] as Json)["rules"] = kept;
+      }
+    });
+  assertOneFinding(checkValue(HOLDS_FORGE, without("deletion")), PIN_FILE, /the pinned answer of rules-of-main does not show the forge setting `main-blocks-deletion` \(main is never deleted\): no active rule of type deletion of the ruleset main applies to main/);
   const tags = withPin((pin) => void ((pin["release-tags-immutable"]!["answer"] as Json)["enforcement"] = "evaluate"));
   assertOneFinding(checkValue(HOLDS_FORGE, tags), PIN_FILE, /does not show the forge setting `release-tags-immutable`.*is not active/);
 });
@@ -423,6 +432,11 @@ test("the pin is a code-owned file, so no pull request moves it without the code
 
 type Json = Record<string, unknown>;
 const mainRules = (): Json[] => structuredClone(PINNED["rules-of-main"]) as Json[];
+// Where a rule of main comes from, as rules/branches/main says it: the ruleset main, or a ruleset of the organization.
+const MAIN_FROM = { ruleset_source_type: "Repository", ruleset_source: "unbound-logic/logic-spec", ruleset_id: MAIN_RULESET_ID };
+const ORG_FROM = { ruleset_source_type: "Organization", ruleset_source: "unbound-logic", ruleset_id: 99999999 };
+// The rules of main with each rule of `type` moved to a ruleset of the organization.
+const elsewhere = (type: string): Json[] => mainRules().map((rule) => (rule["type"] === type ? { ...rule, ...ORG_FROM } : rule));
 const without = (type: string): Json[] => mainRules().filter((rule) => rule["type"] !== type);
 const withParameter = (type: string, key: string, value: unknown): Json[] =>
   mainRules().map((rule) => (rule["type"] === type ? { ...rule, parameters: { ...(rule["parameters"] as Json), [key]: value } } : rule));
@@ -440,65 +454,80 @@ const ruleset = (call: "release-tags-create" | "release-tags-immutable", edit: (
 const refs = (answer: Json): Json => (answer["conditions"] as Json)["ref_name"] as Json;
 const ERROR_BODY = { message: "Not Found", documentation_url: "https://docs.github.com/rest", status: "404" };
 // A rule of another type than pull_request that carries the parameters of one.
-const NOT_PULL_REQUEST = { type: "required_signatures", parameters: { require_code_owner_review: true, allowed_merge_methods: ["rebase"] } };
+const NOT_PULL_REQUEST = { type: "required_signatures", parameters: { require_code_owner_review: true, allowed_merge_methods: ["rebase"] }, ...MAIN_FROM };
 // The rules of main where "formal" is listed only by a second rule, which is not strict.
 const formalApart = (strict: unknown): Json[] => [
   ...withChecks((checks) => checks.filter((check) => check["context"] !== "formal")),
-  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: strict, required_status_checks: [{ context: "formal", integration_id: 15368 }] } },
+  { type: "required_status_checks", parameters: { strict_required_status_checks_policy: strict, required_status_checks: [{ context: "formal", integration_id: 15368 }] }, ...MAIN_FROM },
 ];
 
 /** For each setting, answers that must not show it, and what the setting must say of each. */
 const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> = {
   "main-requires-pull-request": [
-    [without("pull_request"), /no active rule of type pull_request applies to main/],
+    [without("pull_request"), /no active rule of type pull_request of the ruleset main applies to main/],
+    [elsewhere("pull_request"), /no active rule of type pull_request of the ruleset main applies to main/],
+    // The id of the ruleset main, from another source.
+    [mainRules().map((rule) => (rule["type"] === "pull_request" ? { ...rule, ruleset_source_type: "Organization" } : rule)), /no active rule of type pull_request of the ruleset main applies to main/],
     [ERROR_BODY, /the answer is not a list of rules/],
     [[{ parameters: {} }], /rule 0 of the answer has no type/],
     [[{ type: "pull_request", parameters: [] }], /the parameters of rule 0 are not an object/],
+    [[{ type: "pull_request", parameters: {} }], /rule 0 of the answer does not say which ruleset it comes from/],
+    [[{ type: "pull_request", parameters: {}, ...MAIN_FROM, ruleset_id: "28298472" }], /rule 0 of the answer does not say which ruleset it comes from/],
   ],
   "main-requires-code-owner-review": [
-    [withParameter("pull_request", "require_code_owner_review", false), /no active rule of type pull_request on main has require_code_owner_review true/],
+    [withParameter("pull_request", "require_code_owner_review", false), /no active rule of type pull_request of the ruleset main has require_code_owner_review true/],
     [withParameter("pull_request", "require_code_owner_review", "true"), /require_code_owner_review true/],
-    [withParameter("pull_request", "dismiss_stale_reviews_on_push", false), /no active rule of type pull_request on main has dismiss_stale_reviews_on_push true/],
+    [withParameter("pull_request", "dismiss_stale_reviews_on_push", false), /no active rule of type pull_request of the ruleset main has dismiss_stale_reviews_on_push true/],
     [withParameter("pull_request", "dismiss_stale_reviews_on_push", "true"), /dismiss_stale_reviews_on_push true/],
+    [elsewhere("pull_request"), /require_code_owner_review true/],
     [without("pull_request"), /require_code_owner_review true/],
     [[...without("pull_request"), NOT_PULL_REQUEST], /require_code_owner_review true/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-checks": [
-    [withChecks((checks) => checks.filter((check) => check["context"] !== "formal")), /^"formal" is not required on main from GitHub Actions \(integration 15368\)$/],
+    [withChecks((checks) => checks.filter((check) => check["context"] !== "formal")), /^"formal" is not required on main by the ruleset main from GitHub Actions \(integration 15368\)$/],
     [withChecks((checks) => checks.map((check) => (check["context"] === "formal" ? { context: "formal" } : check))), /^"formal" is not required/],
     [withChecks((checks) => checks.map((check) => ({ ...check, integration_id: 1 }))), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required/],
-    [without("required_status_checks"), /are not required on main from GitHub Actions/],
+    [without("required_status_checks"), /are not required on main by the ruleset main from GitHub Actions/],
+    [elsewhere("required_status_checks"), /are not required on main by the ruleset main from GitHub Actions/],
     [withChecks(() => "none"), /a rule of type required_status_checks lists no required checks/],
     [withChecks((checks) => [...checks, 42]), /a required check of main has no context/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-up-to-date": [
-    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main by a rule with strict_required_status_checks_policy true/],
-    [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /are not required on main by a rule with strict_required_status_checks_policy true/],
-    [formalApart(false), /^"formal" is not required on main by a rule with strict/],
-    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main by a rule with strict/],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main by a rule of the ruleset main with strict_required_status_checks_policy true/],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /are not required on main by a rule of the ruleset main with strict_required_status_checks_policy true/],
+    [formalApart(false), /^"formal" is not required on main by a rule of the ruleset main with strict/],
+    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main by a rule of the ruleset main with strict/],
+    [elsewhere("required_status_checks"), /are not required on main by a rule of the ruleset main with strict/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-has-no-merge-queue": [
-    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "SQUASH" } }], /an active rule of type merge_queue applies to main/],
-    [[{ type: "merge_queue" }], /an active rule of type merge_queue applies to main/],
+    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "SQUASH" }, ...MAIN_FROM }], /an active rule of type merge_queue applies to main/],
+    [[{ type: "merge_queue", ...MAIN_FROM }], /an active rule of type merge_queue applies to main/],
+    // A merge queue holds main whichever ruleset requires it, the organization's included.
+    [[...mainRules(), { type: "merge_queue", parameters: { merge_method: "SQUASH" }, ...ORG_FROM }], /an active rule of type merge_queue applies to main/],
+    [[{ type: "merge_queue" }], /rule 0 of the answer does not say which ruleset it comes from/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-linear-history": [
-    [without("required_linear_history"), /no active rule of type required_linear_history applies to main/],
+    [without("required_linear_history"), /no active rule of type required_linear_history of the ruleset main applies to main/],
+    [elsewhere("required_linear_history"), /no active rule of type required_linear_history of the ruleset main applies to main/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-blocks-force-push": [
-    [without("non_fast_forward"), /no active rule of type non_fast_forward applies to main/],
+    [without("non_fast_forward"), /no active rule of type non_fast_forward of the ruleset main applies to main/],
+    [elsewhere("non_fast_forward"), /no active rule of type non_fast_forward of the ruleset main applies to main/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-blocks-deletion": [
-    [without("deletion"), /no active rule of type deletion applies to main/],
+    [without("deletion"), /no active rule of type deletion of the ruleset main applies to main/],
+    [elsewhere("deletion"), /no active rule of type deletion of the ruleset main applies to main/],
     [ERROR_BODY, /not a list of rules/],
   ],
   "merge-method-rebase": [
-    [withParameter("pull_request", "allowed_merge_methods", ["rebase", "squash"]), /no active rule of type pull_request on main has allowed_merge_methods \["rebase"\]/],
+    [withParameter("pull_request", "allowed_merge_methods", ["rebase", "squash"]), /no active rule of type pull_request of the ruleset main has allowed_merge_methods \["rebase"\]/],
+    [elsewhere("pull_request"), /allowed_merge_methods \["rebase"\]/],
     [withParameter("pull_request", "allowed_merge_methods", ["merge"]), /allowed_merge_methods \["rebase"\]/],
     [withParameter("pull_request", "allowed_merge_methods", "rebase"), /allowed_merge_methods \["rebase"\]/],
     [without("pull_request"), /allowed_merge_methods \["rebase"\]/],
@@ -543,7 +572,7 @@ test("forge: each setting tells what an answer that does not show it lacks, for 
 // What each setting reads of its call's answer, as paths: a key, "*" for each element of a list, or
 // "type=<t>" for each rule of main of type <t>. Every setting of main reads the type and the
 // parameters of each rule; a ruleset of tags reads the same fields whatever it says.
-const OF_MAIN = [["*", "type"], ["*", "parameters"]];
+const OF_MAIN = [["*", "type"], ["*", "parameters"], ["*", "ruleset_source_type"], ["*", "ruleset_id"]];
 const CHECKS = ["type=required_status_checks", "parameters", "required_status_checks"];
 const OF_TAGS = [
   ["id"], ["name"], ["target"], ["enforcement"], ["conditions", "ref_name", "include", "*"],
@@ -613,9 +642,10 @@ test("forge: each setting lacks when a field it reads, or a field that holds one
 test("forge: a setting reads only what it says, so another rule, check or condition value does not touch it", () => {
   const more = [
     ...withChecks((checks) => [...checks, { context: "lint", integration_id: 15368 }]),
-    { type: "required_signatures" },
-    { type: "pull_request", parameters: { require_code_owner_review: false, allowed_merge_methods: ["squash"] } },
-    { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "formal", integration_id: 15368 }] } },
+    { type: "required_signatures", ...MAIN_FROM },
+    // A rule of another ruleset holds no setting of main, nor breaks one, a merge queue aside.
+    { type: "pull_request", parameters: { require_code_owner_review: false, allowed_merge_methods: ["squash"] }, ...ORG_FROM },
+    { type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: "formal", integration_id: 15368 }] }, ...MAIN_FROM },
   ];
   const create = ruleset("release-tags-create", (answer) => {
     refs(answer)["include"] = ["refs/tags/x*", "refs/tags/v*"];
@@ -626,6 +656,52 @@ test("forge: a setting reads only what it says, so another rule, check or condit
     const answer = setting.call === "rules-of-main" ? more : setting.call === "release-tags-create" ? create : PINNED[setting.call];
     assert.equal(setting.lacks(answer), undefined, name);
   }
+});
+
+test("the pin: the pinned ruleset main stands behind the settings of main, as this repository's ruleset main, active on the default branch alone, with exactly the rules main lists from it", () => {
+  const ofRuleset = (edit: (answer: Json) => void): Readonly<Record<string, string>> => withPin((pin) => void edit(pin["ruleset-main"]!["answer"] as Json));
+  const TIE = "the pinned answer of ruleset-main, the ruleset whose rules the settings of main rest on, ";
+  // In any order, and beside the rules of other rulesets.
+  assert.deepEqual(checkValue(HOLDS_FORGE, ofRuleset((answer) => void (answer["rules"] = [...(answer["rules"] as Json[])].reverse()))), []);
+  assert.deepEqual(checkValue(HOLDS_FORGE, withPin((pin) => void (pin["rules-of-main"]!["answer"] = [...mainRules(), { type: "required_signatures", ...ORG_FROM }]))), []);
+  const cases: readonly (readonly [(answer: Json) => void, RegExp])[] = [
+    [(answer) => void (answer["enforcement"] = "disabled"), /is not active$/],
+    [(answer) => void (answer["enforcement"] = "evaluate"), /is not active$/],
+    [(answer) => void (answer["rules"] = []), /does not hold exactly the rules that the pinned rules of main list from it$/],
+    [(answer) => void (answer["rules"] = "none"), /does not hold exactly the rules/],
+    [(answer) => void (answer["rules"] = (answer["rules"] as Json[]).filter((rule) => rule["type"] !== "deletion")), /does not hold exactly the rules/],
+    [(answer) => void (answer["rules"] = [...(answer["rules"] as Json[]), { type: "required_signatures" }]), /does not hold exactly the rules/],
+    [(answer) => void (((answer["rules"] as Json[]).find((rule) => rule["type"] === "pull_request")!["parameters"] as Json)["require_code_owner_review"] = false), /does not hold exactly the rules/],
+    [(answer) => void (((answer["conditions"] as Json)["ref_name"] as Json)["include"] = ["refs/heads/other"]), /does not cover the default branch alone/],
+    [(answer) => void (((answer["conditions"] as Json)["ref_name"] as Json)["include"] = ["~DEFAULT_BRANCH", "refs/heads/other"]), /does not cover the default branch alone/],
+    [(answer) => void (((answer["conditions"] as Json)["ref_name"] as Json)["exclude"] = ["refs/heads/main"]), /does not cover the default branch alone/],
+    [(answer) => void ((answer["conditions"] as Json)["repository_name"] = { include: ["logic-spec"], exclude: [] }), /does not cover the default branch alone/],
+    [(answer) => void (answer["target"] = "tag"), /does not target branches$/],
+    [(answer) => void (answer["id"] = 1), /is not the ruleset main \(28298472\) of unbound-logic\/logic-spec$/],
+    [(answer) => void (answer["source_type"] = "Organization"), /is not the ruleset main \(28298472\)/],
+    [(answer) => void (answer["source"] = "unbound-logic/other"), /is not the ruleset main \(28298472\)/],
+    [(answer) => void delete answer["conditions"], /does not cover the default branch alone/],
+  ];
+  for (const [edit, why] of cases) {
+    const findings = checkValue(HOLDS_FORGE, ofRuleset(edit));
+    assertOneFinding(findings, PIN_FILE, why);
+    assert.ok(findings[0]!.startsWith(`${PIN_FILE}: ${TIE}`), findings[0]);
+  }
+  // The rules of main moved to a ruleset of the organization, the ruleset main disabled: no setting of
+  // main stands on the pin, and neither does the ruleset whose bypass list their Check lines cite.
+  const moved = checkValue(
+    HOLDS_FORGE,
+    withPin((pin) => {
+      pin["rules-of-main"]!["answer"] = mainRules().map((rule) => ({ ...rule, ...ORG_FROM }));
+      (pin["ruleset-main"]!["answer"] as Json)["enforcement"] = "disabled";
+    }),
+  );
+  for (const name of [...FORGE].filter(([, setting]) => setting.call === "rules-of-main" && setting.ruleset === "main").map(([name]) => name).filter((name) => name !== "main-has-no-merge-queue")) {
+    assert.ok(moved.some((finding) => finding.includes(`does not show the forge setting \`${name}\``)), `${name}: ${moved.join("\n")}`);
+  }
+  assert.ok(moved.includes(`${PIN_FILE}: ${TIE}is not active`), moved.join("\n"));
+  // A rules-of-main that is no list is the settings' finding, not the tie's.
+  assert.ok(!checkValue(HOLDS_FORGE, withPin((pin) => void (pin["rules-of-main"]!["answer"] = {}))).some((finding) => finding.includes(TIE)));
 });
 
 test("a Check line outside the grammar is a finding", () => {
