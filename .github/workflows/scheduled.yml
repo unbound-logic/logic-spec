@@ -26,8 +26,10 @@ name: scheduled
 # of them. Nor does any ruleset show it its bypass list: a setting holds only for the actors outside
 # that list, and each rule that names the setting says after `unchecked:` what the run cannot see. A forge
 # alarm on the weekly run fails its `alarm` job, so each daily run then reports that the newest full
-# run did not stand; the way out is to re-run that run's failed `alarm` job once the forge answer is
-# right again, since the daily run reads the latest attempt of each job.
+# run did not stand. Once GitHub gives the pinned answers again, as after a call it left unanswered,
+# re-run that run's failed `alarm` job: the daily run reads the latest attempt of each job. Once a
+# pull request has moved the pin on main instead, start a new full run on main by hand, with the
+# mutation run: a re-run compares with the pin of its own commit.
 #
 # The job `alarm` decides with scripts/scheduled-alarm.ts, which is default-deny: anything it cannot
 # show to stand raises the alarm. Its result is the decision alone: it succeeds only on a decision
@@ -142,20 +144,24 @@ jobs:
           done
           echo "Listed $(jq '.workflow_runs | length' "$dir/runs.json") run(s) of this workflow on main since $since."
       - name: Read the forge settings that rules name
+        id: forge
         # Read only, with this job's own token: each call that scripts/scheduled-alarm.ts --forge-calls
         # lists, whose answers scripts/forge-answers.json pins. An answer is written only
         # when its call succeeds, and the decision raises the alarm on one that is missing. A call that
         # fails with no answer from GitHub or with a server error (5xx) is tried again, three times in
         # all; one that GitHub refuses (4xx), or that still fails, is left without an answer. Each
-        # answer is printed to the log: the settings are public.
+        # answer is printed to the log: the settings are public. The answers go to a directory mktemp
+        # makes new for this run, so none is left from an earlier attempt; the step hands it to Decide
+        # as its output `dir`, and a step that failed before making it hands none, which fails the
+        # decision.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ulimit -c 0
           set -euo pipefail
-          dir="$RUNNER_TEMP/forge"
-          mkdir -p "$dir"
+          dir="$(mktemp -d "$RUNNER_TEMP/forge.XXXXXX")"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
           node scripts/scheduled-alarm.ts --forge-calls > "$RUNNER_TEMP/forge-calls.txt"
           while read -r name call; do
             case "$name" in ''|*[!a-z0-9-]*) echo "::error::a forge call's name is not a slug"; exit 1 ;; esac
@@ -183,11 +189,12 @@ jobs:
           MUTATION: ${{ needs.mutation.result }}
           EXPECT: ${{ (github.event_name == 'workflow_dispatch' && inputs.mutation) || github.event.schedule == '17 18 * * 0' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FORGE_DIR: ${{ steps.forge.outputs.dir }}
         # issue.md is the text for the issue: the alarm's, or with no alarm the comment that closes it.
         run: |
           ulimit -c 0
           node scripts/scheduled-alarm.ts --todos "$TODOS" --mutation "$MUTATION" --expect-mutation "$EXPECT" \
-            --summary "$RUNNER_TEMP/report/summary.json" --runs "$RUNNER_TEMP/runs" --forge "$RUNNER_TEMP/forge" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
+            --summary "$RUNNER_TEMP/report/summary.json" --runs "$RUNNER_TEMP/runs" --forge "$FORGE_DIR" --run-url "$RUN_URL" --out "$RUNNER_TEMP/issue.md" > "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt"
           cat "$RUNNER_TEMP/decision.txt" >> "$GITHUB_OUTPUT"
       - name: Write the text for the issue

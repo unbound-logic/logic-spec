@@ -239,7 +239,7 @@ test("a full run must have its mutation report and its alarm each a success, wha
   assert.equal(decide(daily([run(22, { conclusion: "success", jobs: fullJobs({ alarm: "failure" }) })])).alarm, true, "a run whose alarm job failed did not stand, whatever its conclusion");
 });
 
-test("a full run whose job alarm failed names the way out: re-run that job once the forge answer is right again", () => {
+test("a full run whose job alarm failed names the way out: re-run that job once GitHub gives the pinned answers again, or start a new full run once the pin moved", () => {
   for (const jobs of [fullJobs({ alarm: "failure" }), fullJobs({ alarm: "cancelled", "mutation / report": "failure" })]) {
     const [reason = "", ...rest] = decide(daily([run(23, { conclusion: "failure", jobs })])).reasons;
     assert.deepEqual(rest, []);
@@ -250,7 +250,8 @@ test("a full run whose job alarm failed names the way out: re-run that job once 
     assert.match(reason, /did not stand/);
     assert.ok(!reason.includes(RERUN_ALARM), reason);
   }
-  assert.match(RERUN_ALARM, /re-run that job once the forge answer is right again/);
+  assert.match(RERUN_ALARM, /once GitHub gives the pinned answers again, as after a call it left unanswered, re-run that job/);
+  assert.match(RERUN_ALARM, /once a pull request has moved the pin on `main` instead, start a new full run on `main` by hand, with the mutation run, since a re-run compares with the pin of its own commit/);
 });
 
 test("only a run of the workflow on main, scheduled or started by hand, that ran the mutation run and is at most 8 days old is a full run", () => {
@@ -934,9 +935,8 @@ test("the forge step tries a call again only when GitHub gave no answer or a ser
   const script = stepScript(FORGE_STEP);
   const key = (call: string): string => FORGE_CALLS[call as ForgeCall].replace(/[^A-Za-z0-9]/g, "_");
   // Each call answers by its plan, one outcome an attempt: ok, net (no answer), or an HTTP status.
-  const read = (plans: Readonly<Record<string, readonly string[]>>): { files: string[]; tries: Record<string, number>; sleeps: string } => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "forge-step-"));
-    try {
+  // The stubs and the runner's temporary directory are one directory, which the step may run in more than once.
+  const stub = (dir: string): void => {
       const bin = path.join(dir, "bin");
       fs.mkdirSync(bin);
       const gh = [
@@ -953,18 +953,41 @@ test("the forge step tries a call again only when GitHub gave no answer or a ser
       ];
       fs.writeFileSync(path.join(bin, "gh"), `${gh.join("\n")}\n`, { mode: 0o755 });
       fs.writeFileSync(path.join(bin, "sleep"), '#!/bin/sh\nprintf "%s " "$1" >> "$STUB/sleeps"\n', { mode: 0o755 });
-      for (const [call, plan] of Object.entries(plans)) fs.writeFileSync(path.join(dir, `${key(call)}.plan`), `${plan.join("\n")}\n`);
       fs.writeFileSync(path.join(dir, "step.sh"), script);
-      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`, RUNNER_TEMP: dir, STUB: dir };
+  };
+  // One run of the step: the directory it named as its output `dir`, the answers it saved there, the tries of each call and the sleeps.
+  const runStep = (dir: string, plans: Readonly<Record<string, readonly string[]>>): { forge: string; files: string[]; tries: Record<string, number>; sleeps: string } => {
+      for (const file of fs.readdirSync(dir)) if (/\.(plan|tries)$/.test(file) || file === "sleeps" || file === "output") fs.rmSync(path.join(dir, file));
+      for (const [call, plan] of Object.entries(plans)) fs.writeFileSync(path.join(dir, `${key(call)}.plan`), `${plan.join("\n")}\n`);
+      fs.writeFileSync(path.join(dir, "output"), "");
+      const bin = path.join(dir, "bin");
+      const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`, RUNNER_TEMP: dir, STUB: dir, GITHUB_OUTPUT: path.join(dir, "output") };
       const run = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", path.join(dir, "step.sh")], { env, encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)) });
       assert.equal(run.status, 0, run.stderr);
+      const output = fs.readFileSync(path.join(dir, "output"), "utf8").split("\n").filter((line) => line !== "");
+      assert.equal(output.length, 1, output.join("\n"));
+      assert.match(output[0] ?? "", /^dir=./);
+      const forge = (output[0] ?? "").slice("dir=".length);
+      assert.equal(path.resolve(path.dirname(forge)), path.resolve(dir), forge);
+      assert.match(path.basename(forge), /^forge\.[A-Za-z0-9]{6}$/);
       const tries = Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, Number(fs.readFileSync(path.join(dir, `${key(call)}.tries`), "utf8"))]));
       const sleeps = fs.existsSync(path.join(dir, "sleeps")) ? fs.readFileSync(path.join(dir, "sleeps"), "utf8").trim() : "";
-      return { files: fs.readdirSync(path.join(dir, "forge")).filter((file) => file.endsWith(".json")).sort(), tries, sleeps };
+      return { forge, files: fs.readdirSync(forge).filter((file) => file.endsWith(".json")).sort(), tries, sleeps };
+  };
+  const inTemp = <T>(body: (dir: string) => T): T => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "forge-step-"));
+    try {
+      stub(dir);
+      return body(dir);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   };
+  const read = (plans: Readonly<Record<string, readonly string[]>>): { files: string[]; tries: Record<string, number>; sleeps: string } =>
+    inTemp((dir) => {
+      const { files, tries, sleeps } = runStep(dir, plans);
+      return { files, tries, sleeps };
+    });
   assert.deepEqual(read({}), {
     files: FORGE_CALL_NAMES.map((call) => `${call}.json`).sort(),
     tries: { "rules-of-main": 1, "ruleset-main": 1, "release-tags-create": 1, "release-tags-immutable": 1 },
@@ -980,6 +1003,42 @@ test("the forge step tries a call again only when GitHub gave no answer or a ser
     tries: { "rules-of-main": 1, "ruleset-main": 3, "release-tags-create": 1, "release-tags-immutable": 2 },
     sleeps: "15 30 15",
   });
+  // A second run in the same RUNNER_TEMP, as a re-run on one runner would be, writes to a directory of
+  // its own: the answer GitHub refuses it is missing there, though the first run saved one.
+  inTemp((dir) => {
+    const first = runStep(dir, {});
+    const second = runStep(dir, { "ruleset-main": ["403"] });
+    assert.notEqual(path.resolve(second.forge), path.resolve(first.forge));
+    assert.deepEqual(first.files, FORGE_CALL_NAMES.map((call) => `${call}.json`).sort());
+    assert.deepEqual(second.files, FORGE_CALL_NAMES.filter((call) => call !== "ruleset-main").map((call) => `${call}.json`).sort());
+    assert.deepEqual(fs.readdirSync(first.forge).filter((file) => file.endsWith(".json")).sort(), first.files, "the first run's answers stay where it saved them");
+  });
+});
+
+/** The lines of a step of .github/workflows/scheduled.yml, named `name`, up to the next step or the end of its job. */
+function stepLines(name: string): string[] {
+  const lines = fs.readFileSync(new URL("../.github/workflows/scheduled.yml", import.meta.url), "utf8").split(/\r?\n/);
+  const step = lines.indexOf(`      - name: ${name}`);
+  assert.ok(step >= 0, `the step ${name} is found`);
+  const end = lines.findIndex((line, i) => i > step && (line.startsWith("      - ") || (line.trim() !== "" && !line.startsWith("       "))));
+  return lines.slice(step, end < 0 ? undefined : end);
+}
+
+test("the forge step hands Decide the directory it made for this run, and Decide reads the forge answers from it alone", () => {
+  const forge = stepLines(FORGE_STEP);
+  assert.equal(forge[1], "        id: forge");
+  const script = stepScript(FORGE_STEP).split("\n");
+  const made = script.indexOf('dir="$(mktemp -d "$RUNNER_TEMP/forge.XXXXXX")"');
+  assert.ok(made > script.indexOf("set -euo pipefail") && script.indexOf("set -euo pipefail") >= 0, "the directory is made under set -e");
+  assert.equal(script[made + 1], 'echo "dir=$dir" >> "$GITHUB_OUTPUT"');
+  assert.ok(script.slice(0, made).every((line) => !line.includes("$dir")), "nothing uses the directory before it is made");
+  assert.equal(script.filter((line) => /\bdir=/.test(line)).length, 2, "the directory is set once and handed over once");
+  const decide = stepLines("Decide");
+  assert.ok(decide.includes("          FORGE_DIR: ${{ steps.forge.outputs.dir }}"), decide.join("\n"));
+  const run = stepScript("Decide");
+  assert.equal(run.match(/--forge /g)?.length, 1, run);
+  assert.match(run, / --forge "\$FORGE_DIR" /);
+  assert.doesNotMatch(fs.readFileSync(new URL("../.github/workflows/scheduled.yml", import.meta.url), "utf8"), /\$RUNNER_TEMP\/forge"/);
 });
 
 test("a forge answer that is missing or not JSON is one reason that names the settings resting on it, which is then not compared", () => {
