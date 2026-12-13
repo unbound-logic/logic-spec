@@ -74,11 +74,15 @@ jobs:
             *) echo "::error::the mode is none this step knows"; exit 1 ;;
           esac
       # A v* tag needs every open ledger row that targets it or an earlier release closed
-      # ([[release-blockers-at-tag]]), so a blocker turns the tag's run red.
+      # ([[release-blockers-at-tag]]): the release gate, scripts/release-gate.ts, runs with the tag's
+      # name on this clean checkout ([[release-blockers-strict]]), so a blocker, an input it refuses
+      # or a frontmatter of spec/ that does not give the release turns the tag's run red. The step
+      # runs the file with node, the command `npm run release-gate` runs, because check-lines counts
+      # `node <file>` with the tag's name as its argument, and not `npm run <script> -- <argument>`.
       - name: The release check of the tag
         if: steps.scope.outputs.mode == 'release'
         env:
           TAG: ${{ github.ref_name }}
         run: |
           ulimit -c 0
-          npm run release-blockers -- --release "$TAG"
+          node scripts/release-gate.ts "$TAG"

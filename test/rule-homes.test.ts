@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { parseRegister } from "../scripts/release-blockers.ts";
+import { parseRegister } from "../scripts/register-form.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string): string => readFileSync(root + p, "utf8").replace(/\r\n/g, "\n");
@@ -152,7 +152,7 @@ test("§8–§10 as a whole is its text at the move, apart from the anchors of t
 });
 
 test("each row of history is a row of a register table as GitHub renders the ledger, not text inside a fence", () => {
-  // The sums hold the text of §8–§10, not how it renders: a fence opened above §8 and closed below §10 keeps them. release-blockers
+  // The sums hold the text of §8–§10, not how it renders: a fence opened above §8 and closed below §10 keeps them. register-form
   // reads the ledger as GitHub renders it, so every key of HISTORY must be one of its rows.
   const ledger = read("docs/design-review.md");
   const rowsOf = (text: string): Set<string> => new Set(parseRegister(text, "docs/design-review.md").rows.map((row) => row.key));

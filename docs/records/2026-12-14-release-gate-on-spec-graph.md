@@ -58,8 +58,8 @@ The manager session settled by precedent who adds the CODEOWNERS lines. This cha
 
 - `npm run verify` runs `npm run spec-graph` and `npm run register-form`.
 - `npm run spec-graph` reports, per release target and for the next major release, the open rows the release waits on.
-- The run of a `v*` tag runs `npm run release-gate` with the tag's name.
-- The maintainer runs the same command after `npm ci`, on a clean checkout of the commit to tag, and confirms the tag by the commit it printed.
+- The run of a `v*` tag runs `scripts/release-gate.ts` with the tag's name.
+- The maintainer runs the same gate, `npm run release-gate -- vX.Y.Z`, after `npm ci`, on a clean checkout of the commit to tag, and confirms the tag by the commit it printed.
 
 **What the gate refuses.** Whatever the script refused, the gate also refuses. Beyond that it refuses:
 
@@ -71,6 +71,8 @@ The manager session settled by precedent who adds the CODEOWNERS lines. This cha
 - an empty `spec/`.
 
 The gate also clears every `GIT_*` variable from the environment of git and spec-graph.
+
+One deviation from the design: a register whose only row has an anchor-only key cell makes the gate exit 2, not 1, since spec-graph then lists no register, which breaches the report contract, so the gate still refuses.
 
 **What goes.** `scripts/release-blockers.ts` and its test go once the gate is in place, together with:
 
@@ -112,4 +114,4 @@ The gate also clears every `GIT_*` variable from the environment of git and spec
 - [`release-blockers-at-tag`](../rules/release-process.md#release-blockers-at-tag): verify runs `spec-graph` and `register-form`, and a tag runs `release-gate`.
 - [`release-frontmatter-set`](../rules/release-process.md#release-frontmatter-set): names `scripts/release-frontmatter.ts`, which compares the version as text and refuses an empty `spec/`.
 - [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the confirmation names the commit the gate printed.
-- [`no-second-verify-run`](../rules/ci-checks.md#no-second-verify-run): a `v*` tag runs only `npm run release-gate` with the tag's name.
+- [`no-second-verify-run`](../rules/ci-checks.md#no-second-verify-run): a `v*` tag runs only `scripts/release-gate.ts` with the tag's name.
