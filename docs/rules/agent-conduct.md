@@ -72,7 +72,7 @@ Write concise English Conventional Commits:
 **Status:** active
 **Check:** unchecked: review
 
-Keep commits small, atomic, and strictly scoped to confirmed changes ([`confirm-before-changing`](agent-conduct.md#confirm-before-changing)).
+Keep commits small, atomic, and strictly scoped to confirmed changes ([`confirm-before-changing`](agent-conduct.md#confirm-before-changing)). Rule text, and the decision record a change needs, land before that change or in the same commit, never after it in the same pull request, so that no commit's tree does what its own rules forbid.
 
 ## verify-each-commit
 
