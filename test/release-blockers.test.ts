@@ -106,7 +106,7 @@ test("the parser reads the rows of the register tables of the canonical form, an
     "| `k1` | p | r | decided |",
     "| [`k2`](#k2) | p | r | done: [a link](x.md) |",
     "",
-    "```md",
+    "```",
     "| Key | Problem | Resolution | Status |",
     "| --- | --- | --- | --- |",
     "| `fenced` | p | r | open (before v0.1.0) |",
@@ -136,7 +136,8 @@ test("the parser reads the rows of the register tables of the canonical form, an
   assert.deepEqual(other.rows, []);
   assert.deepEqual(
     other.warnings.map((w) => w.line),
-    [1, 3, 4, 5, 7, 8, 9],
+    // Each line of a pipe, and the delimiter rows (4 and 8) once more, as lines GFM reads as a delimiter row.
+    [1, 3, 4, 5, 7, 8, 9, 4, 8],
   );
 });
 
@@ -538,7 +539,7 @@ test("each input outside the canonical form, or a target outside the grammar, fa
   }
 });
 
-test("each rule of the canonical form is a warning of its own, naming its line", () => {
+test("each rule of the canonical form is a warning of its own", () => {
   // One input per rule, each outside the form for that rule's reason, with the message only that rule gives.
   const cases: [string, string, RegExp][] = [
     ["a lone CR", appended("one\rtwo\n"), /holds a lone CR/],
@@ -548,7 +549,7 @@ test("each rule of the canonical form is a warning of its own, naming its line",
     ["a key that names nothing", appended(`${H}\n| TBD | x | y | done: x |\n`), /the key cell names nothing/],
     ["a status word not written plainly", appended(`${H}\n| ${A("k")} | x | y | **done**: x |\n`), /not with a status word of \.spec-graph\.json written plainly/],
     ["an open status outside the grammar", appended(`${H}\n| ${A("k")} | x | y | open, later |\n`), /the status cell of an open row is its word alone/],
-    ["a target-like text that only the NFKC form holds", appended("Wait \uff08before v0.7.0\uff09 here.\n"), /its compatibility form holds a "\(before"/],
+    ["a target-like text that only the NFKC form holds", appended("Wait \uff08before v0.7.0\uff09 here.\n"), /as GitHub may show it, in compatibility form or without its marks, holds a "\(before"/],
     ["a target-like text in prose", appended("Wait (before v0.7.0) here.\n"), /holds a "\(before" outside a row/],
     ["a target-like text in a non-status cell", appended(`${H}\n| ${A("k")} | (before v0.7.0) | y | done: x |\n`), /outside its status cell and outside a code span/],
     ["a doubled backslash before a pipe in a row", appended(`${H}\n| ${A("k")} | a \\\\| y | done: x |\n`), /GitHub splits this row at other pipes/],
@@ -564,6 +565,49 @@ test("each rule of the canonical form is a warning of its own, naming its line",
     ["front matter with another key", TODAY.replace("\nstatus: ", "\nauthor: x\nstatus: "), /is no line of front matter/],
     ["front matter with a pipe", TODAY.replace("\nstatus: ", "\ntitle: a | b\nstatus: "), /holds a pipe outside a register table/],
     ["front matter never closed", "---\ntitle: x\n", /opens front matter that no --- line closes/],
+    ["a key written twice in front matter", TODAY.replace("\nstatus: ", "\ntitle: Again\nstatus: "), /is no line of front matter/],
+    ["a front matter value as a YAML mapping", TODAY.replace(/\ntitle: [^\n]*/, '\ntitle: {Key: hide-x, Problem: p, Resolution: r, Status: "open \\x28before v0.7.0)"}'), /is no line of front matter/],
+    ["a front matter value quoted", TODAY.replace(/\nstatus: [^\n]*/, '\nstatus: "open \\x28before v0.7.0)"'), /is no line of front matter/],
+    ["a fence-like run in front matter", TODAY.replace(/\ntitle: [^\n]*/, "\ntitle: ```x"), /run of three backticks or tildes/],
+    ["front matter opened with --- and a space", TODAY.replace(/^---/, "--- "), /open front matter with --- alone/],
+    ["a math fence", appended("```math\nx\n```\n"), /run of three backticks or tildes/],
+    ["a mermaid fence", appended("```mermaid\nx\n```\n"), /run of three backticks or tildes/],
+    ["a $$ block", appended("$$\nx\n$$\n"), /holds a \$/],
+    ["inline math in a row", appended(`${H}\n| ${A("k")} | $x$ | y | done: x |\n`), /holds a \$/],
+    ["a pipe-less delimiter row", appended("Status\n:-\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["a no-break space that would continue a table", appended(`${H}\n| ${A("k")} | x | y | done: x |\n\u00a0\nhide-x open\n`), /end a table with a blank line/],
+    ["a backtick in a link destination", appended(`${H}\n| ${A("k")} | [a](x\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a backtick in a reference label", appended("See [a][x`y].\n"), /link that is not \[text\]\(destination\)/],
+    ["`-:` under a line", appended("Status\n-:\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["`|-|` under a line", appended("Status\n|-|\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["`---|---` under a line", appended("Key | Status\n---|---\nk | open\n"), /GFM reads as the delimiter row of a table/],
+    ["an indented `| --- |`", appended("| Status |\n   | --- |\n| open |\n"), /GFM reads as the delimiter row of a table/],
+    ["a `---` outside front matter", appended("Some text.\n---\n"), /GFM reads as the delimiter row of a table/],
+    ["a thematic break `---` after a blank line", appended("---\n"), /GFM reads as the delimiter row of a table/],
+    ["a two-cell `| :--- | :--- |`", appended("| Key | Status |\n| :--- | :--- |\n| k | open |\n"), /GFM reads as the delimiter row of a table/],
+    ["a register delimiter row with no header above it", appended("| :--- | :--- | :--- | :--- |\n"), /GFM reads as the delimiter row of a table/],
+    ["a delimiter row as a row of a register table", appended(`${H}\n| :--- | :--- | :--- | :--- |\n`), /GFM reads as the delimiter row of a table/],
+    ["a form feed after a pipe-less delimiter", appended("Status\n:-\f\nopen\n"), /control character other than the tab/],
+    ["a vertical tab before a pipe-less delimiter", appended("Status\n\v-:\nopen\n"), /control character other than the tab/],
+    ["balanced parentheses in a link destination", appended(`${H}\n| ${A("k")} | [a](x(y)\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a parenthesis in a link title", appended(`${H}\n| ${A("k")} | [a](x ")\`") (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an angle-bracket destination", appended(`${H}\n| ${A("k")} | [a](<)\`>) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an escaped parenthesis in a destination", appended(`${H}\n| ${A("k")} | [a](x\\)\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a full reference and its definition", appended(`[x\\]\`]: /u\n\n${H}\n| ${A("k")} | [a][x\\]\`] (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare web address with a backtick", appended(`${H}\n| ${A("k")} | https://e.org/\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an email autolink in angle brackets", appended(`${H}\n| ${A("k")} | <\`b@x.org> (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an email autolink opening with a digit", appended(`${H}\n| ${A("k")} | <1\`b@x.org> (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare ftp address", appended(`${H}\n| ${A("k")} | ftp://e.org/\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare web address with a no-break space", appended(`${H}\n| ${A("k")} | https://e.org/\u00a0\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare email address", appended("Write to a@b.org.\n"), /link that is not \[text\]\(destination\)/],
+    ["a delimiter row in a block quote", appended("> Status\n> :-\n> open\n"), /GFM reads as the delimiter row of a table/],
+    ["a delimiter row in a nested block quote", appended("> > Key | Status\n> > --- | ---\n> > k | open\n"), /GFM reads as the delimiter row of a table/],
+    ["a link definition whose label holds an escaped bracket", appended("[x\\]y]: /u\n\nSee [x\\]y].\n"), /link that is not \[text\]\(destination\)/],
+    ["a C1 control character", appended("next\u0085line\n"), /control character other than the tab/],
+    ["a target split by code marks", appended("Not yet (b`e`fore v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target split by emphasis", appended("Not yet (*before* v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target split by a combining mark", appended("Not yet (\u0301before v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target in a heading", appended("### Wait (before v0.7.0)\n"), /holds a "\(before" outside a row/],
   ];
   for (const [name, text, message] of cases) {
     const { warnings } = parseRegister(text, "docs/ledger.md");
@@ -633,8 +677,11 @@ test("the closing statuses are those .spec-graph.json marks closes: true", () =>
   const config = readRegisterConfig(JSON.stringify(CONFIG));
   assert.deepEqual(config.files, ["docs/ledger.md"]);
   assert.deepEqual([...config.closing].sort(), ["done", "superseded"]);
-  const retired = { registers: { files: ["docs/ledger.md"], statuses: { open: {}, Retired: { closes: true }, done: {} } } };
+  const retired = { registers: { files: ["docs/ledger.md"], statuses: { open: {}, retired: { closes: true }, done: {} } } };
   assert.deepEqual([...readRegisterConfig(JSON.stringify(retired)).closing], ["retired"]);
+  // A status word is read as written, so a key that is not lower case would close a row for one reading and not another.
+  const upper = { registers: { files: ["docs/ledger.md"], statuses: { open: {}, Retired: { closes: true } } } };
+  assert.throws(() => readRegisterConfig(JSON.stringify(upper)), /registers.statuses key "Retired" is not lower case/);
   const { rows } = parseRegister(table(row("x", "retired (before v0.1.0)"), row("y", "done (before v0.1.0)")), "f.md");
   assert.deepEqual(keysOf(blockersOf(rows, readRegisterConfig(JSON.stringify(retired)).closing, v("v0.1.0"))), ["y"]);
   assert.throws(() => readRegisterConfig("{}"), /names no registers/);

@@ -99,12 +99,42 @@ const GLOB = /[*?[\]{}]/;
 const HEADER_ROW = "| Key | Problem | Resolution | Status |";
 /** Its delimiter row: four cells of hyphens, each with an optional colon at either end. */
 const DELIMITER_ROW = /^\|(?: *:?-+:? *\|){4}$/;
-/** A fence opener at the start of a line: three backticks or tildes, and a plain info string at most. */
-const FENCE_OPENER = /^(```|~~~)[A-Za-z0-9_+-]*$/;
+/**
+ * A fence opener at the start of a line: three backticks or tildes, alone or followed by `ts`. Other info strings, such as
+ * `math` or `mermaid`, GitHub renders as math or diagrams, not as code.
+ */
+const FENCE_OPENER = /^(```|~~~)(ts)?$/;
+/** A blank line, as CommonMark reads one: spaces and tabs only. */
+const BLANK = /^[ \t]*$/;
+/**
+ * A line that GFM reads as the delimiter row of a table, by cmark-gfm's `table_start`: cells of dashes, each with an optional colon
+ * at either end, split by pipes, with or without a pipe at either end, in its table spaces (space, tab, vertical tab, form feed),
+ * at any indentation. GFM opens a table only at such a line, so a register file holds none but a register table's own.
+ */
+const GFM_DELIMITER_ROW = /^[ \t\v\f]*\|?(?:[ \t\v\f]*:?-+:?[ \t\v\f]*\|)*[ \t\v\f]*:?-+:?[ \t\v\f]*\|?[ \t\v\f]*$/;
+/**
+ * A plain link, the only link form a register file holds: `[text](destination)`, its text plain or code spans, its destination
+ * free of spaces, parentheses, angle brackets, quotes, backslashes and backticks. In it the parser and GitHub read the same code
+ * spans; in any other link form, a title, a reference or a definition, they may not.
+ */
+const PLAIN_LINK = /\[(?:[^[\]\\`]|`[^`]*`)*\]\([^\s()<>`\\"']*\)/g;
+/** What remains of a link once the plain links are taken out: a link of another form. */
+const OTHER_LINK = /\]\(|\]\[|^ {0,3}\[(?:[^\]\\]|\\.)*\]:/;
+/**
+ * An autolink: a web address or an email address that GitHub links bare, or one in angle brackets. Each is a link of another
+ * form than `[text](destination)`, and binds tighter than a code span, so the parser and GitHub may read its backticks apart.
+ */
+const AUTOLINK = /[A-Za-z][A-Za-z0-9+.-]*:\/\/|www\.|[A-Za-z0-9._+-]@[A-Za-z0-9-]|<[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@|<[A-Za-z][A-Za-z0-9+.-]{1,31}:/i;
+/** The block-quote markers a line opens with, which GitHub reads as the container of what follows them. */
+const QUOTE_MARKERS = /^(?:[ \t]*>[ \t]?)+/;
+/** A control character but the tab, C0 or C1: a form feed or vertical tab is a space to GitHub's tables, and the rest render as nothing. */
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
+/** A link destination, and the marks of emphasis, code, escapes and link labels, which GitHub does not show as text. */
+const UNSHOWN = /\]\([^)]*\)|[*_~`\\[\]]/g;
 /** An ATX heading at the start of a line. */
 const HEADING = /^#{1,6} \S/;
-/** A line of front matter: one of the three keys GitHub shows, and a value. */
-const FRONT_MATTER_LINE = /^(title|status|date): \S/;
+/** A line of front matter: one of the three keys GitHub shows, and a plain value of letters, digits, spaces and `.,'-`. */
+const FRONT_MATTER_LINE = /^(title|status|date): [\p{L}\p{N}][\p{L}\p{N} .,'-]*$/u;
 /** The start of an HTML tag, comment or declaration. */
 const HTML = /<[A-Za-z/!?]/;
 /** A character reference, which GitHub renders as the character it names. */
@@ -305,10 +335,17 @@ export function parseRegister(
   // Lines end at LF or CRLF; a CR left in a line is a lone CR, which GitHub reads as a line end.
   const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   const fenced = new Set<number>();
+  // The only lines GFM may read as a delimiter row: each register table's own, under its header, and the --- lines of front matter.
+  const delimiters = new Set<number>();
   // Bans on every line outside fences: HTML but the key anchor, character references, and target-like text outside a row.
   const banned = (index: number, line: string): void => {
     if (HTML.test(line)) finding(index, "holds HTML; a register file holds none but the anchor that opens a row's key cell");
     if (CHARACTER_REFERENCE.test(line)) finding(index, "holds a character reference, which GitHub renders as the character it names; write the character");
+    if (line.includes("$")) finding(index, "holds a $, which GitHub may render as math");
+    const others = line.replace(PLAIN_LINK, "");
+    if (OTHER_LINK.test(others) || AUTOLINK.test(others)) {
+      finding(index, "holds a link that is not [text](destination) with a plain destination, which GitHub may read apart from the parser");
+    }
   };
   const unquoted = (index: number, line: string): void => {
     if (TRIGGER.test(line)) finding(index, 'holds a "(before" outside a row: a release target is written in a row\'s status cell, and quoted elsewhere only in a fence');
@@ -321,25 +358,28 @@ export function parseRegister(
   };
 
   let i = 0;
+  if (lines[0] !== "---" && /^(?:---|\+\+\+)/.test(lines[0] ?? "")) finding(0, "may open front matter where GitHub reads it; open front matter with --- alone");
   if (lines[0] === "---") {
     const seen = new Set<string>();
     let j = 1;
     for (; j < lines.length && lines[j] !== "---"; j += 1) {
       const line = lines[j]!;
       const m = FRONT_MATTER_LINE.exec(line);
-      if (m === null || seen.has(m[1]!)) finding(j, "is no line of front matter: one each of title, status and date, as `key: value`");
+      if (m === null || seen.has(m[1]!)) finding(j, "is no line of front matter: one each of title, status and date, as `key: value` with a plain value");
       else seen.add(m[1]!);
       if (unescapedPipes(line).length > 0) finding(j, "holds a pipe outside a register table");
+      if (/```|~~~/.test(line)) finding(j, "holds a run of three backticks or tildes that opens no fence of the canonical form");
       banned(j, line);
       unquoted(j, line);
     }
     if (j === lines.length) finding(0, "opens front matter that no --- line closes");
+    delimiters.add(0).add(j);
     i = j + 1;
   }
 
   while (i < lines.length) {
     const line = lines[i]!;
-    if (line.trim() === "") {
+    if (BLANK.test(line)) {
       i += 1;
       continue;
     }
@@ -362,8 +402,9 @@ export function parseRegister(
         i += 1;
         continue;
       }
+      delimiters.add(i + 1);
       let j = i + 2;
-      for (; j < lines.length && lines[j]!.trim() !== ""; j += 1) readRow(j, i);
+      for (; j < lines.length && !BLANK.test(lines[j]!); j += 1) readRow(j, i);
       i = j;
       continue;
     }
@@ -382,13 +423,23 @@ export function parseRegister(
     i += 1;
   }
 
-  // Every line, fences included: lone CRs and characters that render as nothing; outside fences, NFKC forms that add a target.
+  // Every line, fences included: lone CRs and characters that render as nothing. Outside fences, a target-like text that only
+  // the line as GitHub may show it holds: its compatibility form (NFKC), without combining marks, emphasis, code marks, escapes
+  // and links. A look-alike letter from another script is not read so; a row's status cell is held by its exact grammar instead.
   lines.forEach((line, index) => {
     if (line.includes("\r")) finding(index, "holds a lone CR, which GitHub reads as a line end");
     if (IGNORABLE.test(line)) finding(index, "holds a format or default-ignorable character, which renders as nothing");
+    if (CONTROL.test(line)) finding(index, "holds a control character other than the tab");
     if (fenced.has(index)) return;
+    // A delimiter row inside a block quote opens a table there too.
+    if (GFM_DELIMITER_ROW.test(line.replace(QUOTE_MARKERS, "")) && !delimiters.has(index)) {
+      finding(index, "is a line GFM reads as the delimiter row of a table; a register file holds none but the one under a register table's header");
+    }
     const raw = [...line.matchAll(TRIGGER)].length;
-    if ([...line.normalize("NFKC").matchAll(TRIGGER)].length > raw) finding(index, 'its compatibility form holds a "(before" its text does not; write it plainly');
+    const shown = line.replace(UNSHOWN, "").normalize("NFKD").replace(/\p{Mn}/gu, "").normalize("NFKC");
+    if ([...shown.matchAll(TRIGGER)].length > raw) {
+      finding(index, 'the line as GitHub may show it, in compatibility form or without its marks, holds a "(before" its text does not; write it plainly');
+    }
   });
 
   return { rows, warnings };
@@ -462,6 +513,7 @@ export function readRegisterConfig(configText: string): RegisterConfig {
   const closing = new Set<string>();
   const words = new Set<string>();
   for (const [word, status] of Object.entries(statuses)) {
+    if (word !== word.toLowerCase()) throw new Error(`.spec-graph.json: registers.statuses key "${word}" is not lower case`);
     words.add(word);
     if (isRecord(status) && status["closes"] === true) closing.add(word.toLowerCase());
   }
