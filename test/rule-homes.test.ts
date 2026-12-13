@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { parseRegister } from "../scripts/release-blockers.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string): string => readFileSync(root + p, "utf8").replace(/\r\n/g, "\n");
@@ -148,6 +149,19 @@ function historyRegionFindings(ledger: string, want = REGION_SHA256, headings: r
 
 test("§8–§10 as a whole is its text at the move, apart from the anchors of the keys", () => {
   assert.deepEqual(historyRegionFindings(read("docs/design-review.md")), []);
+});
+
+test("each row of history is a row of a register table as GitHub renders the ledger, not text inside a fence", () => {
+  // The sums hold the text of §8–§10, not how it renders: a fence opened above §8 and closed below §10 keeps them. release-blockers
+  // reads the ledger as GitHub renders it, so every key of HISTORY must be one of its rows.
+  const ledger = read("docs/design-review.md");
+  const rowsOf = (text: string): Set<string> => new Set(parseRegister(text, "docs/design-review.md").rows.map((row) => row.key));
+  const keys = rowsOf(ledger);
+  assert.deepEqual(Object.keys(HISTORY).filter((key) => !keys.has(key)), []);
+  const fenced = ledger.replace("\n## 8. Verification Process\n", "\n```\n## 8. Verification Process\n").replace(/\n*$/, "\n\n## 11. Notes\n\n```\n");
+  assert.deepEqual(historyRegionFindings(fenced), [], "the fence leaves the text of §8–§10 as it was");
+  const hidden = rowsOf(fenced);
+  assert.ok(Object.keys(HISTORY).some((key) => !hidden.has(key)), "so this test, and not the sums, refuses it");
 });
 
 test("the guard of §8–§10 fails on any line added, removed, moved or changed there, and on a lost or doubled heading", () => {
