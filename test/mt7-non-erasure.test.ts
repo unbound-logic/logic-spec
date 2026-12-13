@@ -4,8 +4,11 @@
  * every later state while a base counterexample `-A(w)` stays in force on `B` or a boundary above
  * it, with `w ∈ Dom(D)`. formal/ULFormal/Pi/MT7.lean proves it for the Lean transitions model
  * (`pi_mt7_non_erasure`), with no admission assumed; this test checks the kernel on the named and
- * random cases of test/random-refinements.ts, whose number UL_FUZZ_MULTIPLIER scales, and that
- * the admission alone leaves the status of the universal as M2 read it.
+ * random cases of test/random-refinements.ts, whose number UL_FUZZ_MULTIPLIER scales, and that,
+ * on those cases, the admission alone leaves the status of the universal as M2 read it. It does not
+ * in general: tracking the items of a refinement can close a possible conflict on the only Live
+ * premise of a derived counterexample and erase the refutation
+ * (test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample).
  *
  * Neither check is vacuous: some later state has its counterexample in force and the universal in
  * `Collision`, so "stays `Excluded`" would be false; and some later state whose counterexample was
@@ -38,7 +41,7 @@ function test_mt7_refinement_keeps_the_status_m2_read(): void {
       }
       const u = step.request.originalUniversal;
       const after = world.engine.evaluate([u]).localStatus(step.request.fromBoundary, u);
-      assert.equal(after, answer.statusBefore, `[${c.label}] step ${i}: RefineBoundary alone keeps the status of the universal on ${step.request.fromBoundary}`);
+      assert.equal(after, answer.statusBefore, `[${c.label}] step ${i}: on the named and random cases, RefineBoundary alone keeps the status of the universal on ${step.request.fromBoundary}`);
       admitted += 1;
     });
   }
@@ -196,6 +199,6 @@ function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample():
   assert.equal(tracked.authorityOf("X", "+", P("b")), "Undetermined");
 }
 
-test("MT-7: an admitted RefineBoundary alone keeps the status of the universal that M2 read", test_mt7_refinement_keeps_the_status_m2_read);
+test("MT-7: on the named and random cases, an admitted RefineBoundary alone keeps the status of the universal that M2 read", test_mt7_refinement_keeps_the_status_m2_read);
 test("MT-7 (1): the universal stays Excluded or in Collision while a base counterexample stays in force", test_mt7_refutation_survives_downstream_transitions);
 test("M2: a refinement can erase a refutation by a derived counterexample", test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample);

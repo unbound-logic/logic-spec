@@ -11,7 +11,7 @@ This document exercises [spec/core.md](core.md) end to end on four benchmark sce
 
 ---
 
-## 1. Multi-Regime Collision, Quarantine & `M2` Non-Erasure
+## 1. Multi-Regime Collision, Quarantine & Boundary Refinement
 
 1. `Tested` **WE-1: Boiling Point Under `1 atm` vs. `2 atm`** ([`core.md`](core.md) §2 items 4, 7; §3 items 8–12):
    - **Signature & Boundaries**:
@@ -54,8 +54,8 @@ This document exercises [spec/core.md](core.md) end to end on four benchmark sce
      Observe⁺(B_1atm, ∀(p : B_1atm) (HeatedAt(p) → BoilsAt(p)), w₄')
      ```
      - **M1 Check**: `δ(p) := Pressure(p, 1atm)` is non-circular (does not mention `BoilsAt`) and structurally definable (physical regime parameter); by domain binding (M1(iv)) the excised handle `2atm` carries `Live -Pressure(2atm, 1atm)` from `w_p2`, while `1atm` is kept. Admissible.
-     - **M2 Check**: `(B_all, Gen_all)` stays recorded as **`Excluded (-)`** (never erased), while `∀(p : B_1atm) (HeatedAt(p) → BoilsAt(p))` is **`Grounded (+)`** with explicit narrowing provenance. `O_rev` is empty: `Retract(w₁)` and `Retract(w₄)` ended the collisions that carried it, before the refinement.
-   <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_quarantine_upstream_obstruction_and_selective_survival" min="1" reason="Boiling-point multi-regime collision, selective quarantine, and M2 non-erasure are verified" -->
+     - **Refutation Check**: at `Σ₂`, `(B_all, Gen_all)` stays recorded as **`Excluded (-)`**, while `∀(p : B_1atm) (HeatedAt(p) → BoilsAt(p))` is **`Grounded (+)`**. `O_rev` is empty: `Retract(w₁)` and `Retract(w₄)` ended the collisions that carried it, before the refinement.
+   <!-- @assert-count target="test/calculus-and-quarantine.test.ts" symbol="function test_quarantine_upstream_obstruction_and_selective_survival" min="1" reason="Boiling-point multi-regime collision, selective quarantine, and the refutation that stays at Σ₂ are verified" -->
 
 ---
 
