@@ -122,8 +122,11 @@ const GFM_DELIMITER_ROW = /^[ \t\v\f]*\|?(?:[ \t\v\f]*:?-+:?[ \t\v\f]*\|)*[ \t\v
  * spans; in any other link form, a title, a reference or a definition, they may not.
  */
 const PLAIN_LINK = /\[(?:[^[\]\\`]|`[^`]*`)*\]\([^\s()<>`\\"']*\)/g;
-/** What remains of a link once the plain links are taken out: a link of another form. */
-const OTHER_LINK = /\]\(|\]\[|^ {0,3}\[(?:[^\]\\]|\\.)*\]:/;
+/**
+ * What remains of a link once the plain links are taken out: an inline link of another form, or a full or collapsed reference.
+ * A shortcut reference resolves only to a definition, and no line holds one (`]:`), so none is left to find.
+ */
+const OTHER_LINK = /\]\(|\]\[/;
 /**
  * An autolink: a web address or an email address that GitHub links bare, or one in angle brackets. Each is a link of another
  * form than `[text](destination)`, and binds tighter than a code span, so the parser and GitHub may read its backticks apart.
@@ -349,6 +352,9 @@ export function parseRegister(
     if (HTML.test(line)) finding(index, "holds HTML; a register file holds none but the anchor that opens a row's key cell");
     if (CHARACTER_REFERENCE.test(line)) finding(index, "holds a character reference, which GitHub renders as the character it names; write the character");
     if (line.includes("$")) finding(index, "holds a $, which GitHub may render as math");
+    // Every link and footnote definition holds ]: right after its label, wherever the label starts; refused even in code spans.
+    if (line.includes("]:")) finding(index, "holds ]:, which closes the label of a link or footnote definition; a register file holds none");
+    if (line.includes("![")) finding(index, "holds ![, which GitHub renders as an image; a register file holds none");
     const others = line.replace(PLAIN_LINK, "");
     if (OTHER_LINK.test(others) || AUTOLINK.test(others)) {
       finding(index, "holds a link that is not [text](destination) with a plain destination, which GitHub may read apart from the parser");
