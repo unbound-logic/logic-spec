@@ -1,0 +1,869 @@
+// Tests of scripts/register-form.ts ([[release-blockers-defined]], [[release-target-syntax]]): .spec-graph.json held to
+// the literal, the canonical form a register file is read in, how a status cell names the release its row must close
+// before, the contract of spec-graph's JSON report, the agreement of the two readers, and verify's run of spec-graph.
+
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  agree,
+  checkConfig,
+  checkForm,
+  childEnv,
+  jsonDifference,
+  keyText,
+  LITERAL,
+  main,
+  parseRegister,
+  resolveSpecGraph,
+  runNode,
+  SPEC_GRAPH_CONFIG,
+  splitRow,
+  statusWord,
+  validateReport,
+  verify,
+  type Deps,
+  type Output,
+  type RegisterRow,
+  type ReportRegister,
+  type Run,
+} from "../scripts/register-form.ts";
+import { runGate } from "../scripts/release-gate.ts";
+
+const REPO = fileURLToPath(new URL("../", import.meta.url));
+const REGISTER = "docs/design-review.md";
+/** The pinned spec-graph of this checkout, run as the gate and verify run it. */
+const REAL: Deps = { specGraph: () => resolveSpecGraph(REPO), runner: runNode };
+const PIN = resolveSpecGraph(REPO).pin;
+
+const roots: string[] = [];
+after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function temporary(prefix: string): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  roots.push(root);
+  return root;
+}
+
+function write(root: string, file: string, text: string | Uint8Array): void {
+  fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  fs.writeFileSync(path.join(root, file), text);
+}
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync("git", ["-C", cwd, ...args], { env: childEnv(), shell: false, encoding: "utf8" });
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+/** An Output that keeps what it is told. */
+function capture(): { io: Output; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { io: { out: (line) => out.push(line), err: (line) => err.push(line) }, out, err };
+}
+
+/** A root holding the register file only, as the form check reads it. */
+function formRoot(ledger: string | Uint8Array): string {
+  const root = temporary("register-form-");
+  write(root, REGISTER, ledger);
+  return root;
+}
+
+/**
+ * A git root of its own, holding the literal configuration, a README and a spec/ document whose frontmatter names v0.7.0,
+ * with its HEAD on this repository's HEAD and this repository's objects reachable through git's alternates, so that the
+ * commits today's ledger cites resolve. `commit` adds its register and commits it, so that the gate reads a clean tree.
+ */
+function scratchRoot(): string {
+  const root = temporary("register-form-git-");
+  git(root, "init", "--quiet");
+  const objects = path.resolve(REPO, git(REPO, "rev-parse", "--git-common-dir"), "objects");
+  write(root, ".git/objects/info/alternates", `${objects}\n`);
+  git(root, "update-ref", "HEAD", git(REPO, "rev-parse", "HEAD"));
+  write(root, ".spec-graph.json", `${JSON.stringify(SPEC_GRAPH_CONFIG, null, 2)}\n`);
+  write(root, "README.md", "# Fixture\n\nNothing.\n");
+  write(root, "spec/fixture.md", "---\nversion: 0.7.0\ndate: 2999-12-31\n---\n\n# Fixture\n\nNothing.\n");
+  return root;
+}
+
+function commit(root: string, ledger: string): void {
+  write(root, REGISTER, ledger);
+  git(root, "add", "-A");
+  git(root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--allow-empty", "-m", "chore: the fixture");
+}
+
+function table(...rows: string[]): string {
+  return ["| Key | Problem | Resolution | Status |", "| :--- | :--- | :--- | :--- |", ...rows].join("\r\n");
+}
+
+function row(key: string, status: string): string {
+  return `| \`${key}\` | A problem. | **Decided (Norman, 2026-11-30).** A rule. | ${status} |`;
+}
+
+function keysOf(rows: readonly RegisterRow[]): string[] {
+  return rows.map((r) => r.key);
+}
+
+test("the parser reads the rows of the register tables of the canonical form, and every other table is a warning", () => {
+  const text = [
+    "# Ledger",
+    "",
+    "| Key | Problem | Resolution | Status |",
+    "| --- | --- | --- | :---: |",
+    "| `k1` | p | r | decided |",
+    "| [`k2`](#k2) | p | r | done: [a link](x.md) |",
+    "",
+    "```",
+    "| Key | Problem | Resolution | Status |",
+    "| --- | --- | --- | --- |",
+    "| `fenced` | p | r | open (before v0.1.0) |",
+    "```",
+    "",
+    "| Key | Problem | Resolution | Status |",
+    "|---|---|---|---|",
+    "| `k3` | p | r | superseded |",
+  ].join("\r\n");
+  const { rows, warnings } = parseRegister(text, "docs/x.md");
+  assert.deepEqual(keysOf(rows), ["k1", "k2", "k3"]);
+  assert.deepEqual(
+    rows.map((r) => [r.line, r.status, r.rawStatus]),
+    [
+      [5, "decided", "decided"],
+      [6, "done", "done: a link"],
+      [16, "superseded", "superseded"],
+    ],
+  );
+  assert.equal(rows[0]!.file, "docs/x.md");
+  assert.deepEqual(warnings, []);
+  // A table of any other header, and a pipe in prose, are lines outside the canonical form: no rows, and a warning each.
+  const other = parseRegister(
+    ["Intro | with a pipe.", "", "| Key | Status |", "| --- | --- |", "| `n1` | decided |", "", "| Status | Note | ID |", "| --- | --- | --- |", "| open | x | `k3` |"].join("\n"),
+    "docs/x.md",
+  );
+  assert.deepEqual(other.rows, []);
+  assert.deepEqual(
+    other.warnings.map((w) => w.line),
+    // Each line of a pipe, and the delimiter rows (4 and 8) once more, as lines GFM reads as a delimiter row.
+    [1, 3, 4, 5, 7, 8, 9, 4, 8],
+  );
+});
+
+test("a key cell that opens with an explicit anchor is named by the key it shows, as spec-graph names it", () => {
+  const { rows } = parseRegister(
+    table(
+      '| <a id="k-anchored"></a>`k-anchored` | x | y | decided (before v0.7.0) |',
+      "| <span id='k-span'></span>`k-span` | x | y | open |",
+      '| <a name="k-name"></a>`k-name` | x | y | open |',
+      '| <b name="b-name"></b>`k-bold` | x | y | open |',
+      '| <a href="#x"></a>`k-href` | x | y | open |',
+    ),
+    "f.md",
+  );
+  // A `name` on any element but `<a>`, or no anchor at all, is no row anchor: the cell is read whole.
+  assert.deepEqual(keysOf(rows), ["k-anchored", "k-span", "k-name", '<b name="b-name"></b>k-bold', '<a href="#x"></a>k-href']);
+  assert.deepEqual(rows[0]!.target, { major: 0, minor: 7, patch: 0 });
+  assert.equal(keyText('<a id="k"></a> `k`'), "`k`");
+  assert.equal(keyText("`k`"), "`k`");
+});
+
+test("a key cell that names nothing is a row named by its whole cell and a warning, which fails the form check", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      '| <a id="x-alone"></a> | x | y | open (before v0.7.0) |',
+      '| <a id="x-tbd"></a>`TBD` | x | y | decided |',
+      "| - | a placeholder with no anchor is a row too | y | open |",
+      "|  | an empty key cell is a row too | y | open |",
+      '| <a id="k-ok"></a>`k-ok` | x | y | open (before v0.9.0) |',
+    ),
+    REGISTER,
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.malformedKey, r.target === undefined]),
+    [
+      ['<a id="x-alone"></a>', true, false],
+      ['<a id="x-tbd"></a>TBD', true, true],
+      ["-", true, true],
+      ["(line 6)", true, true],
+      ["k-ok", false, false],
+    ],
+  );
+  const named = warnings.filter((w) => /the key cell names nothing/.test(w.message));
+  assert.deepEqual(named.map((w) => [w.key, w.line]), [['<a id="x-alone"></a>', 3], ['<a id="x-tbd"></a>TBD', 4], ["-", 5], ["(line 6)", 6]]);
+  // An anchor that opens no key of its own id is HTML outside the canonical form, a warning of its own.
+  assert.deepEqual(
+    warnings.filter((w) => /holds HTML/.test(w.message)).map((w) => w.line),
+    [3, 4],
+  );
+  // A closed row whose key names nothing fails the form check all the same.
+  const { io, err } = capture();
+  assert.equal(checkForm(formRoot(table('| <a id="x-alone"></a> | x | y | done: `x` (commit "feat: y") |')), io).code, 1);
+  assert.match(err.join("\n"), /^register-form: warning: docs\/design-review\.md:3 <a id="x-alone"><\/a>: the key cell names nothing/m);
+});
+
+test("where the two readers would read a status cell apart, register-form refuses it", () => {
+  const text = table(
+    row("see-then-target", "open; see (before v0.8.0)"),
+    row("second-target", "open (before v0.8.0) (before v0.9.0)"),
+    row("off-pattern", "open (before v0.8)"),
+    '| <a id="x-alone"></a> | x | y | open (before v0.8.0) |',
+    row("no-space", "open (before0.7.0)"),
+    row("leading-zero", "open (before v0.07.0)"),
+  );
+  // spec-graph reads a target after other words and blocks v0.8.0 with it, reads no row for an anchor with no key, and
+  // refuses the rest as malformed-release-target; register-form refuses each as a malformed target or key, a warning.
+  const ours = parseRegister(text, "f.md").rows;
+  assert.deepEqual(
+    ours.map((r) => [r.key, r.malformedTarget || r.malformedKey]),
+    [
+      ["see-then-target", true],
+      ["second-target", true],
+      ["off-pattern", true],
+      ['<a id="x-alone"></a>', true],
+      ["no-space", true],
+      ["leading-zero", true],
+    ],
+  );
+  const { io } = capture();
+  assert.equal(checkForm(formRoot(text), io).code, 1);
+});
+
+test(".spec-graph.json is the literal: today's file passes, as do its CRLF and LF forms", () => {
+  const { io, err } = capture();
+  assert.equal(checkConfig(REPO, io), 0, err.join("\n"));
+  const text = `${JSON.stringify(SPEC_GRAPH_CONFIG, null, 2)}\n`;
+  for (const form of [text, text.replace(/\n/g, "\r\n")]) {
+    const root = temporary("register-form-config-");
+    write(root, ".spec-graph.json", form);
+    assert.equal(checkConfig(root, io), 0, JSON.stringify(form.slice(0, 20)));
+  }
+  assert.deepEqual(err, []);
+  // The literal is the configuration the reading uses: its register files, status words and closing statuses.
+  assert.deepEqual(LITERAL.files, [REGISTER]);
+  assert.deepEqual([...LITERAL.words], ["open", "proposed", "decided", "done", "superseded"]);
+  assert.deepEqual([...LITERAL.closing], ["done", "superseded"]);
+});
+
+test("any other .spec-graph.json exits 2 and names the path of the first difference", () => {
+  const literal = (): Record<string, unknown> => structuredClone(SPEC_GRAPH_CONFIG) as unknown as Record<string, unknown>;
+  const registers = (config: Record<string, unknown>): Record<string, unknown> => config["registers"] as Record<string, unknown>;
+  const cases: [string, Record<string, unknown>, RegExp][] = [];
+  for (const rule of ["unmet-release-target", "malformed-release-target"]) {
+    for (const level of ["off", "warn", "info"]) {
+      cases.push([`${rule} ${level}`, { ...literal(), severities: { [rule]: level } }, /at \$\.severities: a key the literal does not hold/]);
+    }
+  }
+  const closes = literal();
+  (registers(closes)["statuses"] as Record<string, unknown>)["open"] = { closes: true };
+  cases.push(["closes: true on open", closes, /at \$\.registers\.statuses\.open\.closes: a key the literal does not hold/]);
+  cases.push(["an added baseline", { ...literal(), baseline: "baseline.json" }, /at \$\.baseline: a key the literal does not hold/]);
+  cases.push(["an added ignore", { ...literal(), ignore: ["docs/x.md"] }, /at \$\.ignore: a key the literal does not hold/]);
+  cases.push(["an empty severities", { ...literal(), severities: {} }, /at \$\.severities: a key the literal does not hold/]);
+  const untargeted = literal();
+  delete registers(untargeted)["untargeted"];
+  cases.push(["no untargeted", untargeted, /at \$\.registers\.untargeted: missing/]);
+  cases.push(["strict as a string", { ...literal(), strict: "true" }, /at \$\.strict: a string, not a boolean/]);
+  const files = literal();
+  registers(files)["files"] = ["docs/design-review.md", "docs/other.md"];
+  cases.push(["a second register file", files, /at \$\.registers\.files: 2 entries, not 1/]);
+  for (const [name, config, message] of cases) {
+    const root = temporary("register-form-config-");
+    write(root, ".spec-graph.json", JSON.stringify(config));
+    const { io, err } = capture();
+    assert.equal(checkConfig(root, io), 2, name);
+    assert.match(err.join("\n"), message, name);
+  }
+  const bytes: [string, Uint8Array | undefined, RegExp][] = [
+    ["a byte order mark", Buffer.from(`\uFEFF${JSON.stringify(SPEC_GRAPH_CONFIG)}`), /opens with a byte order mark/],
+    ["bytes that are not UTF-8", Buffer.concat([Buffer.from(JSON.stringify(SPEC_GRAPH_CONFIG)), Buffer.from([0xff])]), /is not valid UTF-8/],
+    ["text that is not JSON", Buffer.from("{"), /is not JSON/],
+    ["no file", undefined, /cannot be read/],
+  ];
+  for (const [name, content, message] of bytes) {
+    const root = temporary("register-form-config-");
+    if (content !== undefined) write(root, ".spec-graph.json", content);
+    const { io, err } = capture();
+    assert.equal(checkConfig(root, io), 2, name);
+    assert.match(err.join("\n"), message, name);
+  }
+});
+
+test("jsonDifference compares type, key set and order at every node", () => {
+  assert.equal(jsonDifference({ a: [1, { b: null }] }, { a: [1, { b: null }] }), undefined);
+  assert.equal(jsonDifference({ a: [1, 2] }, { a: [2, 1] }), "$.a[0]: 1, not 2");
+  assert.equal(jsonDifference({ a: 1 }, { a: "1" }), "$.a: a number, not a string");
+  assert.equal(jsonDifference({ a: null }, { a: {} }), "$.a: a null, not a object");
+  assert.equal(jsonDifference({ a: [] }, { a: {} }), "$.a: a array, not a object");
+  assert.equal(jsonDifference({}, { "a b": 1 }), '$["a b"]: missing');
+  assert.equal(jsonDifference({ a: 1, b: 2 }, { a: 1 }), "$.b: a key the literal does not hold");
+  assert.equal(jsonDifference(-0, 0), "$: 0, not 0");
+});
+
+/** The fixture file written for each glob of .spec-graph.json that reads documents; every such glob must be here. */
+const FIXTURE_FOR_GLOB: Readonly<Record<string, string>> = { "spec/**/*.md": "spec/fixture.md", "README.md": "README.md" };
+
+/**
+ * Runs package.json's own spec-graph script, as npm runs it, in a root of its own holding the real .spec-graph.json, with
+ * `--format json` after it, and returns its exit code and the findings of its JSON report, which no platform's output style
+ * changes.
+ */
+function specGraphRun(ledger: string): { code: number | null; findings: { rule: string; file: string; line: number }[]; output: string } {
+  const script = (JSON.parse(fs.readFileSync(path.join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["spec-graph"];
+  assert.ok(script, "package.json has a spec-graph script");
+  const config = JSON.parse(fs.readFileSync(path.join(REPO, ".spec-graph.json"), "utf8")) as typeof SPEC_GRAPH_CONFIG;
+  const root = temporary("register-form-sg-");
+  fs.copyFileSync(path.join(REPO, ".spec-graph.json"), path.join(root, ".spec-graph.json"));
+  // One file for each place the configuration reads: the register files hold the ledger, the others a line of text.
+  for (const glob of [...config.claims.files, ...config.orientation.files]) {
+    const file = FIXTURE_FOR_GLOB[glob];
+    assert.ok(file !== undefined, `a fixture file is named for the glob ${glob}`);
+    write(root, file, "# Fixture\n\nNothing.\n");
+  }
+  for (const file of config.registers.files) write(root, file, ledger);
+  const bin = path.join(REPO, "node_modules", ".bin");
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+  const result = spawnSync(`${script} --format json`, { cwd: root, env, shell: true, encoding: "utf8" });
+  const output = `${result.stdout}\n${result.stderr}`;
+  const report = JSON.parse(result.stdout) as { tool?: string; schemaVersion?: number; findings?: { rule: string; file: string; line: number }[] };
+  assert.equal(report.tool, "spec-graph", output);
+  assert.equal(report.schemaVersion, 2, output);
+  assert.ok(Array.isArray(report.findings), output);
+  return { code: result.status, findings: report.findings, output };
+}
+
+test("npm run spec-graph, with the real configuration and script, fails on a malformed target", () => {
+  // release-target-syntax says so of `npm run spec-graph`; this holds the outcome, whatever the configuration, the
+  // script or the pinned spec-graph would make of it.
+  const ledger = (...statuses: string[]): string =>
+    `# Ledger\n\n${table(...statuses.map((status, i) => row(`fixture-row-${"abcd"[i]}`, status)))}\n`;
+  const good = specGraphRun(ledger("open (before v0.7.0)", "open (before v0.8.0)", "open (before v0.9.0)", "open"));
+  assert.equal(good.code, 0, `the control run passes: ${good.output}`);
+  assert.deepEqual(good.findings.filter((f) => f.rule === "malformed-release-target"), [], good.output);
+  const bad = specGraphRun(ledger("open (before v0.7)", "open (before v0.8.0) (before v0.9.0)", "open (before0.7.0)", "open (before v0.07.0)"));
+  assert.notEqual(bad.code, 0, "the run fails");
+  // The four rows are lines 5 to 8 of the register file, under its heading, a blank line, the header and the delimiter row.
+  assert.deepEqual(
+    bad.findings.filter((f) => f.rule === "malformed-release-target").map((f) => [f.file, f.line]),
+    [5, 6, 7, 8].map((line) => [REGISTER, line]),
+    bad.output,
+  );
+});
+
+test("a pipe inside a code span or escaped by a backslash does not split a cell", () => {
+  assert.deepEqual(splitRow("| `k` | `a | b` and \\| c | decided |"), ["`k`", "`a | b` and \\| c", "decided"]);
+  assert.deepEqual(splitRow("| ``a ` | b`` | x"), ["``a ` | b``", "x"]);
+  // An unclosed backtick is literal, so the pipe after it splits.
+  assert.deepEqual(splitRow("| `a | b |"), ["`a", "b"]);
+  assert.deepEqual(splitRow("no pipe here"), []);
+  const { rows } = parseRegister(table("| `k` | `|Dom(B)|` is empty | x | decided (before v0.7.0) |"), "f.md");
+  assert.deepEqual(rows.map((r) => [r.key, r.status, r.target]), [["k", "decided", { major: 0, minor: 7, patch: 0 }]]);
+});
+
+test("a status cell may name the release its row must close before, and spec-graph still reads the status word", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      row("plain", "decided (before v0.7.0)"),
+      row("ten", "proposed (before v0.10.0)"),
+      row("cited", 'done (before v0.6.0): `x` (commit "feat: y")'),
+      row("bare", "decided"),
+      row("spaced", "Decided (  BEFORE   V1.2.3 )"),
+      row("tight", "open(before v0.7.0)"),
+    ),
+    "f.md",
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.status, r.target]),
+    [
+      ["plain", "decided", { major: 0, minor: 7, patch: 0 }],
+      ["ten", "proposed", { major: 0, minor: 10, patch: 0 }],
+      ["cited", "done", { major: 0, minor: 6, patch: 0 }],
+      ["bare", "decided", undefined],
+      ["spaced", "decided", { major: 1, minor: 2, patch: 3 }],
+      ["tight", "open", { major: 0, minor: 7, patch: 0 }],
+    ],
+  );
+  // The target is read as spec-graph reads it, but an open row's status cell is written exactly: its word in the
+  // case .spec-graph.json writes it, then one space and the target, and nothing else.
+  assert.deepEqual(
+    warnings.map((w) => [w.key, w.message]),
+    [
+      ["spaced", 'the status cell opens with "Decided", not with a status word of .spec-graph.json written plainly'],
+      ["tight", 'the status cell of an open row is its word alone or "open (before vX.Y.Z)", not "open(before v0.7.0)"'],
+    ],
+  );
+  // spec-graph's statusWord cuts at whitespace and "(", so the target leaves the status as it was.
+  assert.equal(statusWord("decided (before v0.7.0)"), "decided");
+  assert.equal(statusWord("Done: x"), "done");
+  assert.equal(statusWord(""), "");
+});
+
+test("a malformed or misplaced target is a warning naming its row, and the row is read as untargeted", () => {
+  const { rows, warnings } = parseRegister(
+    table(
+      row("no-v", "decided (before 0.7.0)"),
+      row("two-numbers", "decided (before v0.7)"),
+      row("bare-v", "decided (before 0.7)"),
+      row("pre-release", "decided (before v0.7.0-rc.1)"),
+      row("unclosed", "decided (before v0.7.0"),
+      row("misplaced", "decided: wait (before v0.7.0)"),
+      row("second", "decided (before v0.7.0) (before v0.8.0)"),
+      row("prose", "decided (beforehand)"),
+    ),
+    REGISTER,
+  );
+  assert.ok(rows.every((r) => r.target === undefined && r.status === "decided"));
+  // Each open row's status cell is outside the exact grammar as well, "(beforehand)" included: a warning of its own.
+  const grammar = (w: { message: string }): boolean => /the status cell of an open row/.test(w.message);
+  assert.deepEqual(warnings.filter(grammar).map((w) => w.key), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced", "second", "prose"]);
+  const targets = warnings.filter((w) => !grammar(w));
+  assert.deepEqual(
+    targets.map((w) => [w.key, w.line, w.file]),
+    [
+      ["no-v", 3, REGISTER],
+      ["two-numbers", 4, REGISTER],
+      ["bare-v", 5, REGISTER],
+      ["pre-release", 6, REGISTER],
+      ["unclosed", 7, REGISTER],
+      ["misplaced", 8, REGISTER],
+      ["second", 9, REGISTER],
+    ],
+  );
+  assert.match(targets[1]!.message, /malformed release target "\(before v0\.7\)"/);
+  assert.match(targets[5]!.message, /must follow the status word directly/);
+  assert.match(targets[6]!.message, /a second release target follows "\(before v0\.7\.0\)"/);
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.malformedTarget]),
+    [
+      ["no-v", true],
+      ["two-numbers", true],
+      ["bare-v", true],
+      ["pre-release", true],
+      ["unclosed", true],
+      ["misplaced", true],
+      ["second", true],
+      ["prose", false],
+    ],
+  );
+});
+
+/** Today's register file, read as a checkout gives it. */
+const TODAY = fs.readFileSync(path.join(REPO, REGISTER), "utf8");
+/** A key cell as the ledger writes it: the anchor, then the same key in backticks. */
+const A = (id: string): string => `<a id="${id}"></a>\`${id}\``;
+const H = "| Key | Problem | Resolution | Status |\n|---|---|---|---|";
+
+/** Today's ledger with \`block\` after a new \`## 11. Notes\` heading, which the history guard allows. */
+function appended(block: string): string {
+  return `${TODAY.replace(/\s*$/, "")}\n\n## 11. Notes\n\n${block}`;
+}
+
+/** Today's ledger with \`line\` directly after the last row of §7's table. */
+function afterSection7Table(line: string): string {
+  const lines = TODAY.split("\n");
+  const end = lines.findIndex((l) => l.startsWith("## 8. "));
+  let last = end - 1;
+  while (last > 0 && !lines[last]!.startsWith("| ")) last -= 1;
+  assert.ok(last > 0 && lines.slice(0, last).some((l) => l.startsWith("## 7. ")), "§7 ends with a table");
+  lines.splice(last + 1, 0, lines[last]!.endsWith("\r") ? `${line}\r` : line);
+  return lines.join("\n");
+}
+
+const MUST_FAIL: Readonly<Record<string, string>> = {
+  "M1 input 1, a pipe-less line after §7's table": afterSection7Table("TBD | a problem not yet named | - | open (before v0.7.0) |"),
+  "a pipe-less line with no target after §7's table": afterSection7Table("TBD | x | - | open |"),
+  "M1 input 2, a table headed ID": appended("| ID | Problem | Resolution | Status |\n|---|---|---|---|\n| TBD | a problem | - | open (before v0.7.0) |\n"),
+  "a key TBD": appended(`${H}\n| TBD | x | y | open (before v0.7.0) |\n`),
+  "an empty key cell": appended(`${H}\n|  | x | y | open |\n`),
+  ...Object.fromEntries(
+    [
+      "open (before0.7.0)",
+      "open (before v0.07.0)",
+      "open; see (before v0.8.0)",
+      "open (before v0.8.0) (before v0.9.0)",
+      "open (until v0.7.0)",
+      "open, blocks v0.7.0",
+      "\u043epen (before v0.7.0)",
+      "open\u00a0(before v0.7.0)",
+      "open (before [v0.7.0](https://github.com/o/r/releases/tag/v0.7.0))",
+    ].map((status) => [`the status cell ${JSON.stringify(status)}`, appended(`${H}\n| ${A("k")} | x | y | ${status} |\n`)]),
+  ),
+  "a target in a Problem cell": appended(`${H}\n| ${A("k")} | (before v0.7.0) | y | open |\n`),
+  "a target in a paragraph between two tables": appended(`${H}\n| ${A("k")} | x | y | open |\n\nNot yet (before v0.7.0).\n\n${H}\n| ${A("m")} | x | y | open |\n`),
+  "a target in a code span of a paragraph between two tables": appended(`${H}\n| ${A("k")} | x | y | open |\n\nNot yet \`(before v0.7.0)\`.\n\n${H}\n| ${A("m")} | x | y | open |\n`),
+  "a table headed Problem and Status": appended("| Problem | Status |\n|---|---|\n| x | open |\n"),
+  "a row of too few cells": appended(`${H}\n| \`k\` |\n`),
+  "a header with no delimiter row": appended(`| Key | Problem | Resolution | Status |\n| ${A("k")} | x | y | open |\n`),
+  "a table that a heading follows with no blank line": appended(`${H}\n| ${A("k")} | x | y | done: x |\n## 12. More\n`),
+  "a table that a fence follows with no blank line": appended(`${H}\n| ${A("k")} | x | y | done: x |\n\`\`\`\nx\n\`\`\`\n`),
+  "line 97 as it stood, its pipes unescaped in a code span": appended(`${H}\n| ${A("k")} | \`2·|𝔅| + 3\` | y | done: x |\n`),
+  "a doubled backslash before a pipe in a row": appended(`${H}\n| ${A("k")} | a \\\\| b | y | done: x |\n`),
+  "a doubled backslash before a pipe in prose": appended("a \\\\| b\n"),
+  // The reviewer's E1–E11, as written in the review of design r2.
+  "E1 <!--> opens no comment in GFM": appended(`<!-->\n${H}\n| ${A("hide-alpha")} | p | r | open (before v0.7.0) |\n<!-- -->\n`),
+  "E2 indented <!-- is code in GFM": appended(`    <!--\n${H}\n| ${A("hide-bravo")} | p | r | open (before v0.7.0) |\n-->\n`),
+  "E3 backtick in a fence's info: no fence in GFM": appended("```a`b\n\n" + `${H}\n| ${A("hide-charlie")} | p | r | open (before v0.7.0) |\n\n` + "````\n```\n````\n"),
+  "E4 fence in a list item closes with the item": appended("- item\n  ```\n\n" + `${H}\n| ${A("hide-delta")} | p | r | open (before v0.7.0) |\n\n` + "````\n```\n````\n"),
+  "E5 unescaped pipe in a code span": appended(`${H}\n| ${A("hide-echo")} | \`p | r | open (before v0.7.0)\` | q | decided |\n`),
+  "E6 '#|' header: no heading in GFM": appended(`#| Key | Problem | Resolution | Status |\n|---|---|---|---|---|\n| 1 | ${A("hide-foxtrot")} | p | r | open |\n`),
+  "E7 lone CR splits a row in GFM": appended(`${H}\n| ${A("seen-golf")} | p | r | decided |\r| ${A("hide-golf")} | p | r | open |\n`),
+  "E8 full-width parentheses": appended(`${H}\n| ${A("hide-hotel")} | p | r | open （before v0.7.0） |\n`),
+  "E9 character references render as (before": appended(`${H}\n| ${A("hide-india")} | p | r | open &#40;before v0.7.0&#41; |\n`),
+  "E10 <div> HTML block hides a fence opener": appended("<div>\n```\n\n" + `${H}\n| ${A("hide-juliett")} | p | r | open (before v0.7.0) |\n\n` + "```\n"),
+  "E11 HTML table": appended(`<table><tr><th>Key</th><th>Status</th></tr><tr><td>hide-kilo</td><td>open</td></tr></table>\n`),
+  "a lone CR in prose": appended("one\rtwo\n"),
+  "a zero-width space": appended("zero\u200bwidth\n"),
+  "a soft hyphen, a format character": appended("soft\u00adhyphen\n"),
+  "a Hangul filler, default-ignorable but no format character": appended("a \u115f filler\n"),
+  "a character reference in prose": appended("A &#40; in prose.\n"),
+  "front matter with a key GitHub shows that the three are not": TODAY.replace("\nstatus: ", "\nauthor: x\nstatus: "),
+  "front matter with a pipe": TODAY.replace("\nstatus: ", "\ntitle: a | b\nstatus: "),
+  "a fence never closed": appended("```\ncode\n"),
+  "a line inside a fence that GitHub may read as its closer": appended("```\n  ```\n```\n"),
+};
+
+test("each input outside the canonical form, or a target outside the grammar, fails the form check and the gate at v0.7.0", () => {
+  assert.deepEqual(parseRegister(TODAY, REGISTER).warnings, [], "today's ledger warns of nothing");
+  const { io: quiet } = capture();
+  assert.equal(checkForm(formRoot(TODAY), quiet).code, 0, "today's ledger passes the form check");
+  const root = scratchRoot();
+  for (const [name, text] of Object.entries(MUST_FAIL)) {
+    assert.notEqual(text, TODAY, name);
+    const form = capture();
+    assert.equal(checkForm(formRoot(text), form.io).code, 1, name);
+    assert.ok(form.err.some((line) => line.startsWith("register-form: warning: ")), name);
+    commit(root, text);
+    const gate = capture();
+    assert.notEqual(runGate(["v0.7.0"], { root, io: gate.io, ...REAL }), 0, name);
+    assert.ok(gate.err.some((line) => line.startsWith("register-form: warning: ")), `${name}: the gate prints the form's warning`);
+  }
+});
+
+test("each rule of the canonical form is a warning of its own", () => {
+  // One input per rule, each outside the form for that rule's reason, with the message only that rule gives.
+  const cases: [string, string, RegExp][] = [
+    ["a lone CR", appended("one\rtwo\n"), /holds a lone CR/],
+    ["a default-ignorable character", appended("a \u115f filler\n"), /format or default-ignorable character/],
+    ["a character reference", appended("A &#40; in prose.\n"), /holds a character reference/],
+    ["HTML", appended("<div>x</div>\n"), /holds HTML/],
+    ["a key that names nothing", appended(`${H}\n| TBD | x | y | done: x |\n`), /the key cell names nothing/],
+    ["a status word not written plainly", appended(`${H}\n| ${A("k")} | x | y | **done**: x |\n`), /not with a status word of \.spec-graph\.json written plainly/],
+    ["an open status outside the grammar", appended(`${H}\n| ${A("k")} | x | y | open, later |\n`), /the status cell of an open row is its word alone/],
+    ["a target-like text that only the NFKC form holds", appended("Wait \uff08before v0.7.0\uff09 here.\n"), /as GitHub may show it, in compatibility form or without its marks, holds a "\(before"/],
+    ["a target-like text in prose", appended("Wait (before v0.7.0) here.\n"), /holds a "\(before" outside a row/],
+    ["a target-like text in a non-status cell", appended(`${H}\n| ${A("k")} | (before v0.7.0) | y | done: x |\n`), /outside its status cell and outside a code span/],
+    ["a doubled backslash before a pipe in a row", appended(`${H}\n| ${A("k")} | a \\\\| y | done: x |\n`), /GitHub splits this row at other pipes/],
+    ["a pipe in a code span of a row", appended(`${H}\n| ${A("k")} | \`a | b\` | y | done: x |\n`), /GitHub splits this row at other pipes/],
+    ["a pipe outside a register table", appended("a | b\n"), /holds a pipe outside a register table/],
+    ["a doubled backslash before a pipe in prose", appended("a \\\\| b\n"), /holds a pipe outside a register table/],
+    ["a fence-like run in prose", appended("a ``` b\n"), /run of three backticks or tildes/],
+    ["a fence never closed", appended("```\ncode\n"), /opens a fence that no line closes/],
+    ["a closer-like line inside a fence", appended("```\n  ```\n```\n"), /may close the fence of line/],
+    ["a non-blank line after a table", appended(`${H}\n| ${A("k")} | x | y | done: x |\n## 12. More\n`), /end a table with a blank line/],
+    ["too few cells", appended(`${H}\n| ${A("k")} | x | done: x |\n`), /holds 3 cells/],
+    ["a header with no delimiter row", appended(`| Key | Problem | Resolution | Status |\n| ${A("k")} | x | y | done: x |\n`), /no delimiter row of four cells/],
+    ["front matter with another key", TODAY.replace("\nstatus: ", "\nauthor: x\nstatus: "), /is no line of front matter/],
+    ["front matter with a pipe", TODAY.replace("\nstatus: ", "\ntitle: a | b\nstatus: "), /holds a pipe outside a register table/],
+    ["front matter never closed", "---\ntitle: x\n", /opens front matter that no --- line closes/],
+    ["a key written twice in front matter", TODAY.replace("\nstatus: ", "\ntitle: Again\nstatus: "), /is no line of front matter/],
+    ["a front matter value as a YAML mapping", TODAY.replace(/\ntitle: [^\n]*/, '\ntitle: {Key: hide-x, Problem: p, Resolution: r, Status: "open \\x28before v0.7.0)"}'), /is no line of front matter/],
+    ["a front matter value quoted", TODAY.replace(/\nstatus: [^\n]*/, '\nstatus: "open \\x28before v0.7.0)"'), /is no line of front matter/],
+    ["a fence-like run in front matter", TODAY.replace(/\ntitle: [^\n]*/, "\ntitle: ```x"), /run of three backticks or tildes/],
+    ["front matter opened with --- and a space", TODAY.replace(/^---/, "--- "), /open front matter with --- alone/],
+    ["a math fence", appended("```math\nx\n```\n"), /run of three backticks or tildes/],
+    ["a mermaid fence", appended("```mermaid\nx\n```\n"), /run of three backticks or tildes/],
+    ["a $$ block", appended("$$\nx\n$$\n"), /holds a \$/],
+    ["inline math in a row", appended(`${H}\n| ${A("k")} | $x$ | y | done: x |\n`), /holds a \$/],
+    ["a pipe-less delimiter row", appended("Status\n:-\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["a no-break space that would continue a table", appended(`${H}\n| ${A("k")} | x | y | done: x |\n\u00a0\nhide-x open\n`), /end a table with a blank line/],
+    ["a backtick in a link destination", appended(`${H}\n| ${A("k")} | [a](x\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a backtick in a reference label", appended("See [a][x`y].\n"), /link that is not \[text\]\(destination\)/],
+    ["`-:` under a line", appended("Status\n-:\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["`|-|` under a line", appended("Status\n|-|\nopen\n"), /GFM reads as the delimiter row of a table/],
+    ["`---|---` under a line", appended("Key | Status\n---|---\nk | open\n"), /GFM reads as the delimiter row of a table/],
+    ["an indented `| --- |`", appended("| Status |\n   | --- |\n| open |\n"), /GFM reads as the delimiter row of a table/],
+    ["a `---` outside front matter", appended("Some text.\n---\n"), /GFM reads as the delimiter row of a table/],
+    ["a thematic break `---` after a blank line", appended("---\n"), /GFM reads as the delimiter row of a table/],
+    ["a two-cell `| :--- | :--- |`", appended("| Key | Status |\n| :--- | :--- |\n| k | open |\n"), /GFM reads as the delimiter row of a table/],
+    ["a register delimiter row with no header above it", appended("| :--- | :--- | :--- | :--- |\n"), /GFM reads as the delimiter row of a table/],
+    ["a delimiter row as a row of a register table", appended(`${H}\n| :--- | :--- | :--- | :--- |\n`), /GFM reads as the delimiter row of a table/],
+    ["a form feed after a pipe-less delimiter", appended("Status\n:-\f\nopen\n"), /control character other than the tab/],
+    ["a vertical tab before a pipe-less delimiter", appended("Status\n\v-:\nopen\n"), /control character other than the tab/],
+    ["balanced parentheses in a link destination", appended(`${H}\n| ${A("k")} | [a](x(y)\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a parenthesis in a link title", appended(`${H}\n| ${A("k")} | [a](x ")\`") (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an angle-bracket destination", appended(`${H}\n| ${A("k")} | [a](<)\`>) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an escaped parenthesis in a destination", appended(`${H}\n| ${A("k")} | [a](x\\)\`) (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a full reference and its definition", appended(`[x\\]\`]: /u\n\n${H}\n| ${A("k")} | [a][x\\]\`] (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare web address with a backtick", appended(`${H}\n| ${A("k")} | https://e.org/\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an email autolink in angle brackets", appended(`${H}\n| ${A("k")} | <\`b@x.org> (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["an email autolink opening with a digit", appended(`${H}\n| ${A("k")} | <1\`b@x.org> (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare ftp address", appended(`${H}\n| ${A("k")} | ftp://e.org/\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare web address with a no-break space", appended(`${H}\n| ${A("k")} | https://e.org/\u00a0\`a (before v0.7.0) \`z | y | done: x |\n`), /link that is not \[text\]\(destination\)/],
+    ["a bare email address", appended("Write to a@b.org.\n"), /link that is not \[text\]\(destination\)/],
+    ["a delimiter row in a block quote", appended("> Status\n> :-\n> open\n"), /GFM reads as the delimiter row of a table/],
+    ["a delimiter row in a nested block quote", appended("> > Key | Status\n> > --- | ---\n> > k | open\n"), /GFM reads as the delimiter row of a table/],
+    ["a link definition whose label holds an escaped bracket", appended("[x\\]y]: /u\n\nSee [x\\]y].\n"), /holds \]:, which closes the label/],
+    ["a link definition in a block quote", appended("> [rx]: /u\n\nSee [rx].\n"), /holds \]:, which closes the label/],
+    ["a link definition in a list item", appended("- [ry]: /u\n\nSee [ry].\n"), /holds \]:, which closes the label/],
+    ["a link definition whose label spans two lines", appended("[\nrz]: /u\n\nSee [rz].\n"), /holds \]:, which closes the label/],
+    ["a footnote definition", appended("See [^n].\n\n[^n]: a note\n"), /holds \]:, which closes the label/],
+    ["]: in a code span", appended("Write `[a]: b` plainly.\n"), /holds \]:, which closes the label/],
+    ["an image", appended("![register](t.svg)\n"), /GitHub renders as an image/],
+    ["an image in a row cell", appended(`${H}\n| ${A("k")} | ![p](t.svg) | y | done: x |\n`), /GitHub renders as an image/],
+    ["a first line +++", TODAY.replace(/^---/, "+++"), /open front matter with --- alone/],
+    ["a front matter value that opens with a hyphen", TODAY.replace(/\ntitle: /, "\ntitle: -"), /is no line of front matter/],
+    ["a backslash in a link's text", appended("See [a\\b](x).\n"), /link that is not \[text\]\(destination\)/],
+    ["a quote in a link's destination", appended('See [a](x"y).\n'), /link that is not \[text\]\(destination\)/],
+    ["a hexadecimal character reference", appended("A &#x28; in prose.\n"), /holds a character reference/],
+    ["a www. autolink", appended("Not yet www.x.org/`a (before v0.7.0) `z.\n"), /link that is not \[text\]\(destination\)/],
+    ["a C1 control character", appended("next\u0085line\n"), /control character other than the tab/],
+    ["a target split by code marks", appended("Not yet (b`e`fore v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target split by emphasis", appended("Not yet (*before* v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target split by a combining mark", appended("Not yet (\u0301before v0.7.0).\n"), /without its marks, holds a "\(before"/],
+    ["a target in a heading", appended("### Wait (before v0.7.0)\n"), /holds a "\(before" outside a row/],
+  ];
+  for (const [name, text, message] of cases) {
+    const { warnings } = parseRegister(text, REGISTER);
+    assert.ok(warnings.some((w) => message.test(w.message)), `${name}: ${JSON.stringify(warnings.map((w) => w.message))}`);
+  }
+});
+
+test("the canonical form passes today's ledger, a well-formed target, and a target quoted in a code span of a row or in a fence", () => {
+  const MUST_PASS: Readonly<Record<string, string>> = {
+    "today's ledger": TODAY,
+    "today's ledger, CRLF": TODAY.replace(/\r?\n/g, "\r\n"),
+    "today's ledger, LF": TODAY.replace(/\r\n/g, "\n"),
+    "a well-formed target": appended(`${H}\n| ${A("ctl")} | p | r | open (before v0.7.0) |\n`),
+    "a target quoted in a code span of a Problem cell": appended(`${H}\n| ${A("k")} | \`(before vX.Y.Z)\` | y | done: x |\n`),
+    "a malformed target inside a fence": appended("```\n(before v0.7)\n```\n"),
+    "code inside a fence with an info string": appended("```ts\nassert.equal(before.x, 1);\n```\n"),
+    "a tilde fence": appended("~~~\n| a | b |\n~~~\n"),
+    "an escaped pipe in a row and in prose": appended(`${H}\n| ${A("k")} | \`a \\| b\` | y | done: x |\n\nOne \\| two.\n`),
+  };
+  for (const [name, text] of Object.entries(MUST_PASS)) {
+    assert.deepEqual(parseRegister(text, REGISTER).warnings, [], name);
+    const { io, err } = capture();
+    assert.equal(checkForm(formRoot(text), io).code, 0, name);
+    assert.deepEqual(err, [], name);
+  }
+});
+
+test("a register file that is missing, not UTF-8 or holds no row exits 2; a leading byte order mark is a warning", () => {
+  const cases: [string, string | Uint8Array | undefined, number, RegExp][] = [
+    ["no register", undefined, 2, /ENOENT/],
+    ["bytes that are not UTF-8", Uint8Array.from([...Buffer.from(TODAY), 0xff, 0xfe]), 2, /docs\/design-review\.md is not valid UTF-8/],
+    ["an empty register", "", 2, /docs\/design-review\.md holds no register row/],
+    ["a register with no table", "# Ledger\n\nNo table yet.\n", 2, /docs\/design-review\.md holds no register row/],
+    ["a header with no row", `# R\n\n${H}\n`, 2, /docs\/design-review\.md holds no register row/],
+    ["a byte order mark", `\uFEFF# Ledger\n\n${table(row("a", 'done: x (commit "y")'))}`, 1, /^register-form: warning: docs\/design-review\.md:1 .*format or default-ignorable character/],
+  ];
+  for (const [name, ledger, code, message] of cases) {
+    const root = temporary("register-form-");
+    if (ledger !== undefined) write(root, REGISTER, ledger);
+    const { io, err } = capture();
+    const form = checkForm(root, io);
+    assert.equal(form.code, code, name);
+    assert.equal(form.ledger === undefined, code === 2, name);
+    assert.match(err[0]!, message, name);
+  }
+});
+
+/** A register of three open rows: one untargeted, one targeted at v0.7.0 and one at v0.8.0. */
+const OPEN_LEDGER = `# R\n\n${H}\n| ${A("k-open")} | p | r | open |\n| ${A("k-seven")} | p | r | proposed (before v0.7.0) |\n| ${A("k-eight")} | p | r | decided (before v0.8.0) |\n`;
+
+/** The stdout of a real plain run of spec-graph on a committed root holding OPEN_LEDGER. */
+const BASE = ((): string => {
+  const root = scratchRoot();
+  commit(root, OPEN_LEDGER);
+  const { bin } = resolveSpecGraph(REPO);
+  const run = runNode(bin, ["check", "--format", "json"], root);
+  assert.ok(run.status === 0 || run.status === 1, run.stderr);
+  return run.stdout;
+})();
+
+type Json = Record<string, unknown>;
+
+/** A copy of the base report, changed by `change`. */
+function changed(change: (report: Json, register: Json) => void): string {
+  const report = JSON.parse(BASE) as Json;
+  change(report, (report["registers"] as Json[])[0]!);
+  return JSON.stringify(report);
+}
+
+/** A runner that runs nothing and gives `run`. */
+function stub(run: Partial<Run>): Deps {
+  return {
+    specGraph: () => ({ bin: "stub", pin: PIN }),
+    runner: () => ({ status: 0, signal: null, stdout: "", stderr: "", error: undefined, ...run }),
+  };
+}
+
+/** The root verify runs in for a stub report: the literal and OPEN_LEDGER, so that only the report differs. */
+const VERIFY_ROOT = ((): string => {
+  const root = temporary("register-form-verify-");
+  write(root, ".spec-graph.json", JSON.stringify(SPEC_GRAPH_CONFIG));
+  write(root, REGISTER, OPEN_LEDGER);
+  return root;
+})();
+
+test("verify passes a report under the contract that agrees, whatever its ok, and refuses any argument", () => {
+  const passed = capture();
+  assert.equal(verify(VERIFY_ROOT, passed.io, stub({ stdout: BASE })), 0, passed.err.join("\n"));
+  assert.match(passed.out.join("\n"), /spec-graph reads it as register-form does/);
+  // verify does not judge ok: npm run spec-graph judges it in the same verify.
+  const failing = changed((report) => {
+    report["ok"] = false;
+  });
+  assert.equal(verify(VERIFY_ROOT, capture().io, stub({ status: 1, stdout: failing })), 0);
+  const argued = capture();
+  assert.equal(main(["--release", "v1.0.0"], VERIFY_ROOT, argued.io, stub({ stdout: BASE })), 2);
+  assert.match(argued.err.join("\n"), /unexpected argument "--release"/);
+  assert.equal(main([], VERIFY_ROOT, capture().io, stub({ stdout: BASE })), 0);
+});
+
+test("verify, with the real spec-graph in a git root, reads today's ledger as spec-graph does", () => {
+  const root = scratchRoot();
+  commit(root, TODAY);
+  const { io, err } = capture();
+  assert.equal(verify(root, io, REAL), 0, err.join("\n"));
+});
+
+test("each breach of the contract of spec-graph's report exits 2 and names its path", () => {
+  const breaches: [string, string, RegExp][] = [
+    ["an extra envelope key", changed((r) => (r["extra"] = 1)), /\$\.extra: a key the contract does not hold/],
+    ["a missing envelope key", changed((r) => delete r["summary"]), /\$\.summary: missing/],
+    ["release in a plain run", changed((r) => (r["release"] = "0.7.0")), /\$\.release: a key the contract does not hold/],
+    ["another tool", changed((r) => (r["tool"] = "spec-graf")), /\$\.tool: "spec-graf", not "spec-graph"/],
+    ["another command", changed((r) => (r["command"] = "list")), /\$\.command: "list", not "check"/],
+    ["another schema", changed((r) => (r["schemaVersion"] = 3)), /\$\.schemaVersion: 3, not 2/],
+    ["another version", changed((r) => (r["toolVersion"] = "0.28.0")), /\$\.toolVersion: "0\.28\.0", not the pinned/],
+    ["strict false", changed((r) => (r["strict"] = false)), /\$\.strict: false/],
+    ["a suppressed finding", changed((r) => (r["suppressed"] = [{ rule: "x" }])), /\$\.suppressed: not empty/],
+    ["ok false at status 0", changed((r) => (r["ok"] = false)), /\$\.ok: false, with exit status 0/],
+    ["a problem", changed((r) => (r["problems"] = [{ message: "an unclosed comment", file: "docs/other.md", line: 3 }])), /\$\.problems: .*docs\/other\.md:3: an unclosed comment/],
+    ["a second register", changed((r, g) => (r["registers"] = [g, g])), /\$\.registers: 2 entries, not one for each of the 1 register files/],
+    ["another register file", changed((_, g) => (g["file"] = "docs/other.md")), /\$\.registers\[0\]\.file: "docs\/other\.md", not the configured/],
+    ["an extra key on an entry", changed((_, g) => (g["extra"] = 1)), /\$\.registers\[0\]\.extra: a key the contract does not hold/],
+    ["an extra key on an open row", changed((_, g) => ((g["open"] as Json[])[0]!["extra"] = 1)), /\$\.registers\[0\]\.open\[0\]\.extra: a key the contract does not hold/],
+    ["an empty target", changed((_, g) => ((g["open"] as Json[])[1]!["target"] = "")), /\$\.registers\[0\]\.open\[1\]\.target: "", not a version/],
+    ["a null target", changed((_, g) => ((g["open"] as Json[])[1]!["target"] = null)), /\$\.registers\[0\]\.open\[1\]\.target: null, not a version/],
+    ["a numeric target", changed((_, g) => ((g["open"] as Json[])[1]!["target"] = 5)), /\$\.registers\[0\]\.open\[1\]\.target: 5, not a version/],
+    ["a leading zero", changed((_, g) => ((g["open"] as Json[])[1]!["target"] = "01.0.0")), /\$\.registers\[0\]\.open\[1\]\.target: "01\.0\.0", not a version/],
+    ["line 0", changed((_, g) => ((g["open"] as Json[])[0]!["line"] = 0)), /\$\.registers\[0\]\.open\[0\]\.line: 0, not a line/],
+    ["a closed status in open", changed((_, g) => ((g["open"] as Json[])[0]!["status"] = "done")), /\$\.registers\[0\]\.open\[0\]\.status: "done", not one of/],
+    ["a status word missing", changed((_, g) => delete (g["statuses"] as Json)["superseded"]), /\$\.registers\[0\]\.statuses\.superseded: missing/],
+    ["a count that is no count", changed((_, g) => ((g["statuses"] as Json)["open"] = -1)), /\$\.registers\[0\]\.statuses\.open: -1, not a count/],
+    ["a target entry with no keys", changed((_, g) => ((g["targets"] as Json[])[0] = {})), /\$\.registers\[0\]\.targets\[0\]\.version: missing/],
+    ["untargeted not a list", changed((_, g) => (g["untargeted"] = "k-open")), /\$\.registers\[0\]\.untargeted: not an array of keys/],
+    ["a finding of no severity", changed((r) => (r["findings"] = [{ rule: "x", severity: "fatal", message: "m" }])), /\$\.findings\[0\]\.severity: "fatal", not a severity/],
+    ["no JSON", "not json", /\$: the output is not one JSON value/],
+    ["empty output", "", /\$: the output is not one JSON value \(it is empty\)/],
+    ["foreign JSON", "[1]", /\$: a array, not an object/],
+  ];
+  for (const [name, stdout, message] of breaches) {
+    const { io, err } = capture();
+    assert.equal(verify(VERIFY_ROOT, io, stub({ stdout })), 2, name);
+    assert.match(err.join("\n"), message, name);
+  }
+  // A run with a release holds release, as X.Y.Z, and only then.
+  const release = changed((r) => (r["release"] = "0.7.0"));
+  assert.deepEqual(validateReport(release, { pin: PIN, release: "0.7.0", status: 0 }).breaches, []);
+  assert.match(validateReport(release, { pin: PIN, release: "0.8.0", status: 0 }).breaches.join("\n"), /\$\.release: "0\.7\.0", not 0\.8\.0/);
+  assert.match(validateReport(BASE, { pin: PIN, release: "0.7.0", status: 0 }).breaches.join("\n"), /\$\.release: missing/);
+});
+
+test("a Markdown problem spec-graph meets in a file that is no register fails verify and names its place", () => {
+  const root = scratchRoot();
+  write(root, "docs/other.md", "# Other\n\n<!-- a comment never closed\n");
+  commit(root, OPEN_LEDGER);
+  const { io, err } = capture();
+  assert.equal(verify(root, io, REAL), 2, err.join("\n"));
+  assert.match(err.join("\n"), /\$\.problems: .*docs\/other\.md:\d+: /);
+});
+
+test("each field on which the readers differ, in either direction, is a difference that names the file, the row and the field", () => {
+  const rows = parseRegister(OPEN_LEDGER, REGISTER).rows;
+  const report = JSON.parse(BASE) as { registers: ReportRegister[] };
+  const base = report.registers[0]!;
+  assert.deepEqual(agree(rows, base), [], "the base agrees");
+  const theirs = (change: (register: Json) => void): ReportRegister => {
+    const copy = structuredClone(base) as unknown as Json;
+    change(copy);
+    return copy as unknown as ReportRegister;
+  };
+  const open = (register: Json): Json[] => register["open"] as Json[];
+  const cases: [string, readonly RegisterRow[], ReportRegister, RegExp][] = [
+    ["a count spec-graph gives", rows, theirs((g) => ((g["statuses"] as Json)["open"] = 2)), /statuses "open": spec-graph counts 2, register-form counts 1/],
+    ["a word only spec-graph counts", rows, theirs((g) => ((g["statuses"] as Json)["pending"] = 0)), /statuses "pending": spec-graph counts 0, register-form counts none/],
+    ["a word only register-form counts", rows.map((r, i) => (i === 0 ? { ...r, status: "pending" } : r)), base, /statuses "pending": spec-graph counts none, register-form counts 1/],
+    ["a row open only to register-form", rows, theirs((g) => (g["open"] = open(g).slice(1))), /row "k-open": open to register-form \(line 5\), not to spec-graph/],
+    ["a row open only to spec-graph", rows, theirs((g) => open(g).push({ key: "k-ghost", status: "open", line: 9 })), /row "k-ghost": open to spec-graph \(line 9\), not to register-form/],
+    ["a status", rows, theirs((g) => (open(g)[0]!["status"] = "decided")), /row "k-open": status: spec-graph reads "decided", register-form reads "open"/],
+    ["a line", rows, theirs((g) => (open(g)[0]!["line"] = 6)), /row "k-open": line: spec-graph reads 6, register-form reads 5/],
+    ["a target only spec-graph reads", rows, theirs((g) => (open(g)[0]!["target"] = "1.0.0")), /row "k-open": target: spec-graph reads "1\.0\.0", register-form reads none/],
+    ["a target only register-form reads", rows, theirs((g) => delete open(g)[1]!["target"]), /row "k-seven": target: spec-graph reads none, register-form reads "0\.7\.0"/],
+    ["another target", rows, theirs((g) => (open(g)[1]!["target"] = "0.7.1")), /row "k-seven": target: spec-graph reads "0\.7\.1", register-form reads "0\.7\.0"/],
+    ["a row listed twice", rows, theirs((g) => open(g).push({ ...open(g)[0]! })), /row "k-open": spec-graph lists it open more than once/],
+    ["a release only spec-graph lists", rows, theirs((g) => (g["targets"] as Json[]).push({ version: "9.0.0", open: ["k-open"] })), /targets 9\.0\.0: spec-graph lists open rows before it \(k-open\), register-form reads none/],
+    ["a release only register-form reads", rows, theirs((g) => (g["targets"] = (g["targets"] as Json[]).slice(1))), /targets 0\.7\.0: register-form reads open rows before it \(k-seven\), spec-graph lists none/],
+    ["a key only spec-graph lists before a release", rows, theirs((g) => ((g["targets"] as Json[])[0]!["open"] = ["k-seven", "k-open"])), /targets 0\.7\.0: row "k-open": spec-graph lists it, register-form does not read it/],
+    ["a key only register-form reads before a release", rows, theirs((g) => ((g["targets"] as Json[])[0]!["open"] = [])), /targets 0\.7\.0: row "k-seven": register-form reads it, spec-graph does not list it/],
+    ["a key only spec-graph lists untargeted", rows, theirs((g) => (g["untargeted"] = ["k-open", "k-eight"])), /untargeted: row "k-eight": spec-graph lists it untargeted, register-form does not read it so/],
+    ["a key only register-form reads untargeted", rows, theirs((g) => (g["untargeted"] = [])), /untargeted: row "k-open": register-form reads it untargeted, spec-graph does not list it/],
+  ];
+  for (const [name, ours, register, message] of cases) {
+    const differences = agree(ours, register);
+    assert.ok(differences.length > 0, name);
+    assert.ok(differences.every((d) => d.startsWith(`${REGISTER}: `)), name);
+    assert.match(differences.join("\n"), message, name);
+    // Through verify, a report that holds the contract and differs exits 1. A status word the literal does not hold breaks
+    // the contract first, and the rows of this script are the register's own, so those two cases end here.
+    if (ours !== rows || Object.keys(register.statuses).length !== LITERAL.words.size) continue;
+    const { io, err } = capture();
+    assert.equal(verify(VERIFY_ROOT, io, stub({ stdout: changed((report) => (report["registers"] = [register])) })), 1, name);
+    assert.match(err.join("\n"), new RegExp(`^register-form: the readers differ: docs/design-review\\.md: ${message.source}`, "m"), name);
+  }
+});
+
+test("verify's run of spec-graph exits 2 unless spec-graph finishes by itself with 0 or 1 and a report", () => {
+  const dir = temporary("register-form-bin-");
+  const bins: [string, string | undefined, RegExp][] = [
+    ["exits 2", "process.stderr.write('a usage error\\n'); process.exit(2);", /exited 2[^]*a usage error/],
+    ["exits 3", "process.exit(3);", /exited 3/],
+    ["is killed", "process.kill(process.pid, 'SIGKILL');", process.platform === "win32" ? /./ : /was stopped by SIGKILL/],
+    ["is missing", undefined, /./],
+    ["writes nothing", "process.exit(0);", /the output is not one JSON value \(it is empty\)/],
+    ["writes past the buffer", "process.stdout.write(Buffer.alloc(65 * 1024 * 1024, 0x20), () => process.exit(0));", /did not run: .*ENOBUFS/],
+  ];
+  for (const [name, body, message] of bins) {
+    const bin = path.join(dir, `${name.replace(/\W+/g, "-")}.mjs`);
+    if (body !== undefined) fs.writeFileSync(bin, `${body}\n`);
+    const { io, err } = capture();
+    assert.equal(verify(VERIFY_ROOT, io, { specGraph: () => ({ bin, pin: PIN }), runner: runNode }), 2, name);
+    assert.match(err.join("\n"), message, name);
+  }
+  const runs: [string, Partial<Run>, RegExp][] = [
+    ["a signal", { status: null, signal: "SIGTERM" }, /was stopped by SIGTERM/],
+    ["a spawn error", { status: null, error: new Error("spawn EACCES") }, /did not run: spawn EACCES/],
+    ["no status", { status: null }, /exited null/],
+  ];
+  for (const [name, run, message] of runs) {
+    const { io, err } = capture();
+    assert.equal(verify(VERIFY_ROOT, io, stub(run)), 2, name);
+    assert.match(err.join("\n"), message, name);
+  }
+  // An installed spec-graph other than the pin exits 2 before it runs.
+  const fake = temporary("register-form-pin-");
+  write(fake, "package-lock.json", JSON.stringify({ packages: { "node_modules/@spec-family/spec-graph": { version: PIN } } }));
+  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: "0.0.1", bin: { "spec-graph": "bin/spec-graph.js" } }));
+  const { io, err } = capture();
+  assert.equal(verify(VERIFY_ROOT, io, { specGraph: () => resolveSpecGraph(fake), runner: () => assert.fail("spec-graph ran") }), 2);
+  assert.match(err.join("\n"), /the installed spec-graph is "0\.0\.1", not .* as package-lock\.json pins it; run npm ci/);
+  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: PIN, bin: { "spec-graph": "../../x.js" } }));
+  assert.throws(() => resolveSpecGraph(fake), /lies outside its package/);
+});

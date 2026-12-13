@@ -525,6 +525,20 @@ test("the pin is a code-owned file, so no pull request moves it without the code
   assert.equal(fsTree(root).file(PIN_FILE), PIN_TEXT);
 });
 
+test("the release gate's scripts and their tests are code-owned, so no pull request weakens the gate without the code owner", () => {
+  const codeowners = fsTree(root).file(".github/CODEOWNERS") ?? "";
+  for (const file of [
+    "scripts/register-form.ts",
+    "scripts/release-frontmatter.ts",
+    "scripts/release-gate.ts",
+    "test/register-form.test.ts",
+    "test/release-frontmatter.test.ts",
+    "test/release-gate.test.ts",
+  ]) {
+    assert.deepEqual(ownersOf(codeowners, file), ["@Dancraft3746"], file);
+  }
+});
+
 type Json = Record<string, unknown>;
 const mainRules = (): Json[] => structuredClone(PINNED["rules-of-main"]) as Json[];
 // Where a rule of main comes from, as rules/branches/main says it: the ruleset main, or a ruleset of the organization.
