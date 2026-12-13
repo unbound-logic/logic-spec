@@ -459,7 +459,7 @@ test("the edge cases spec-graph alone passes or reads apart: B refuses them, or 
   }
 });
 
-test("a spec/ that holds no Markdown file, or a frontmatter at another version, refuses the release", () => {
+test("a spec/ that is missing or holds no Markdown file, or a frontmatter at another version, refuses the release", () => {
   const root = scratchRoot(OPEN_LEDGER, "0.6.0");
   const stale = gate(["v0.7.0"], root, stub({ stdout: BASE }));
   assert.equal(stale.code, 1);
@@ -470,4 +470,10 @@ test("a spec/ that holds no Markdown file, or a frontmatter at another version, 
   const empty = gate(["v0.7.0"], root, stub({ stdout: BASE }));
   assert.equal(empty.code, 2);
   assert.match(empty.err.join("\n"), /^release-frontmatter: spec\/ holds no Markdown file;/m);
+  fs.rmSync(path.join(root, "spec"), { recursive: true });
+  commitAll(root, "chore: no spec/");
+  const missing = gate(["v0.7.0"], root, stub({ stdout: BASE }));
+  assert.equal(missing.code, 2);
+  assert.deepEqual(missing.ran, STEPS);
+  assert.match(missing.err.join("\n"), /^release-frontmatter: spec\/ is missing; a release holds the documents of spec\/ to its version$/m);
 });
