@@ -1,6 +1,6 @@
 # Adopt dev-method 1.9.0 and give the ledger's rows anchors that render
 
-**Decided:** 2026-12-13 by Norman, in his answers that the manager session relayed: the order of the work on 2026-12-12 and the wait for dev-method 1.9.0 on 2026-12-13, and the rule text below on 2026-12-13, "all as recommended" (「全部照建議」), and the escape of one row's pipes on 2026-12-13, "escape them as `\|`" (「跳脫成 `\|`」); the pull request that closes `anchor-ledger-rows` chose the rest within that todo
+**Decided:** 2026-12-13 by Norman, in his answers that the manager session relayed: the order of the work on 2026-12-12 and the wait for dev-method 1.9.0 on 2026-12-13, and the rule text below on 2026-12-13, "all as recommended" (「全部照建議」), and the escape of one row's pipes on 2026-12-13, "escape them as `\|`" (「跳脫成 `\|`」), and the rule text of the three guards and of the order of commits on 2026-12-13, again "all as recommended" (「全部照建議」), with "white space" for "a space" in the end of the region that `history-rows-closed` holds; the pull request that closes `anchor-ledger-rows` chose the rest within that todo
 
 ## Context
 
@@ -44,4 +44,5 @@ One decided row changed in markup only. The Problem cell of [`audit-closure-pass
 - [`decision-home`](../rules/project-records.md#decision-home): the anchor of a key, and a key renamed with every citation of it, change no decision; a row of §8–§10 takes no link, and its record names the rule it changes under `## Rules changed`.
 - [`release-blockers-defined`](../rules/release-process.md#release-blockers-defined): a second target is malformed, and `npm run spec-graph` refuses a target off the pattern and a second target too.
 - [`release-blockers-strict`](../rules/release-process.md#release-blockers-strict): a key cell that holds an anchor and no key blocks every strict check.
+- [`small-scoped-commits`](../rules/agent-conduct.md#small-scoped-commits): rule text, and the record a change needs, land before that change or in the same commit, never after it in the same pull request.
 - [`records-by-tokens`](../rules/mutation-runs.md#records-by-tokens): names dev-method 1.9.0, whose `mutation-testing` part 2 is unchanged.
