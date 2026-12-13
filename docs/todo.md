@@ -200,7 +200,7 @@ The job's token does not read the branch protection rules of the classic kind, s
 
 ## tighten-forge-data
 
-**Close what the code review of the forge settings as data left: the scope of a ruleset of tags, a whole-value `equals`, the unseen text of an absence's call, and two stale names.**
+**Close what the reviews of the forge settings as data left: the scope of a ruleset of tags, a whole-value `equals`, the unseen text of an absence's call, two stale names, and whether a private repository would leave the settings green.**
 
 **Next:** 2027-01-10
 
@@ -210,3 +210,5 @@ The code review of the commit that made each forge setting data, `chore: make ea
 - A pattern's `equals` on a list or an object is sound only where the job's token reads the whole field: one that GitHub documents with no condition on who sees it and that holds no actors, today `allowed_merge_methods` alone. That definition is written only in the design, outside the repository. `readForge` should refuse an `equals` of a list or an object on any field outside a list of such fields in `scripts/check-lines.ts`, with the definition beside it (L4).
 - `unseenOf` reads `ABSENCE_UNSEEN["rules-of-main"]` for every setting. It should read `ABSENCE_UNSEEN[callOf(setting)]`, so that a second call whose settings hold an absence cannot borrow the texts of `main` (L6).
 - The header comment of `scripts/check-lines.ts` still names the fields `lacks` and `unseen`, which a setting no longer has, and so does "What the comparison does not see" in [the record of the comparison](records/2026-12-13-forge-settings-compared.md) (`unseen`). They should name `lacksOf` and `unseenOf`; the record's wording goes to Norman first (L5).
+
+The final review of the pull request added one hypothesis to settle (L-3). GitHub enforces rulesets on a private repository only on a paid plan, and the free plan of `unbound-logic` offers none, as [`org-repositories-flow`](rules/merge-flow.md#org-repositories-flow) says of `reviewer-notes`. If `logic-spec` were made private, nothing shown so far says that the answers of `rules/branches/main` and of each ruleset would change: they describe the rulesets as configured, and `enforcement` would stay `active`, so every setting of `FORGE` would stay green while none binds. Only an admin can change the visibility. The first step is to learn what the two calls answer for a private repository of a free organization, from GitHub's documentation or a throwaway repository. If they do not show it, either every setting names after `unchecked:` that the repository stays public, which rulesets need on the free plan, or a call that shows the visibility is added with its own narrow comparison, since `GET repos/unbound-logic/logic-spec` changes with every push and cannot be pinned whole.
