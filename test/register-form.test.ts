@@ -527,20 +527,40 @@ const MUST_FAIL: Readonly<Record<string, string>> = {
   "a line inside a fence that GitHub may read as its closer": appended("```\n  ```\n```\n"),
 };
 
-test("each input outside the canonical form, or a target outside the grammar, fails the form check and the gate at v0.7.0", () => {
+/**
+ * The inputs of MUST_FAIL that the gate also runs on, with the real spec-graph: a line after §7's table, an opener of a
+ * comment that GFM does not read as one, and the front matter. The gate's form part is the same checkForm on the same
+ * file, and the gate exits with the larger code of its parts, so an input that fails the form check fails the gate too.
+ * These three show that the gate runs the check on the committed register and prints its warnings. Running the gate on
+ * every input, with a spawn of spec-graph each, kept this file past the mutation runner's bounds.
+ */
+const GATE_ON: readonly string[] = ["M1 input 1, a pipe-less line after §7's table", "E1 <!--> opens no comment in GFM", "front matter with a pipe"];
+
+test("each input outside the canonical form, or a target outside the grammar, fails the form check", () => {
   assert.deepEqual(parseRegister(TODAY, REGISTER).warnings, [], "today's ledger warns of nothing");
   const { io: quiet } = capture();
   assert.equal(checkForm(formRoot(TODAY), quiet).code, 0, "today's ledger passes the form check");
-  const root = scratchRoot();
   for (const [name, text] of Object.entries(MUST_FAIL)) {
     assert.notEqual(text, TODAY, name);
     const form = capture();
     assert.equal(checkForm(formRoot(text), form.io).code, 1, name);
     assert.ok(form.err.some((line) => line.startsWith("register-form: warning: ")), name);
+  }
+});
+
+test("the gate at v0.7.0 runs the form check on the committed register and refuses an input outside the form", () => {
+  const root = scratchRoot();
+  for (const name of GATE_ON) {
+    const text = MUST_FAIL[name];
+    assert.ok(text !== undefined, name);
+    const form = capture();
+    checkForm(formRoot(text), form.io);
     commit(root, text);
     const gate = capture();
     assert.notEqual(runGate(["v0.7.0"], { root, io: gate.io, ...REAL }), 0, name);
-    assert.ok(gate.err.some((line) => line.startsWith("register-form: warning: ")), `${name}: the gate prints the form's warning`);
+    const warnings = form.err.filter((line) => line.startsWith("register-form: warning: "));
+    assert.ok(warnings.length > 0, name);
+    for (const warning of warnings) assert.ok(gate.err.includes(warning), `${name}: the gate prints the form's warning ${warning}`);
   }
 });
 
