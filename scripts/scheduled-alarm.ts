@@ -227,12 +227,11 @@ export const FULL_RUN_EVENTS = ["schedule", "workflow_dispatch"] as const;
 /** The jobs of a full run that must have succeeded: the mutation run's report, and the alarm that judged it, whose result is its decision alone. */
 export const FULL_RUN_JOBS = ["mutation / report", "alarm"] as const;
 /** What this check cannot see, which every alarm it raises names. */
+export const FULL_RUN_LIMIT =
+  "This check cannot see a schedule that GitHub has switched off, as it does to the schedules of a public repository after 60 days without activity: no daily run then starts, and nothing raises this alarm.";
 /** The way out when the newest full run's job `alarm` failed, as it does on a forge alarm. */
 export const RERUN_ALARM =
   "If its job `alarm` failed on a forge setting, re-run that job once the forge answer is right again: this check reads the latest attempt of each job.";
-
-export const FULL_RUN_LIMIT =
-  "This check cannot see a schedule that GitHub has switched off, as it does to the schedules of a public repository after 60 days without activity: no daily run then starts, and nothing raises this alarm.";
 
 /** A job of a run, as GitHub lists it. */
 export interface RunJob {
