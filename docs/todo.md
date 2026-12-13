@@ -1,6 +1,6 @@
 # Todo
 
-Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where `npm run release-blockers` holds it to its release; it is not copied here.
+Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where the release gate holds it to its release; it is not copied here.
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
@@ -14,19 +14,11 @@ The release check is logic-spec's own script, `scripts/release-blockers.ts`: it 
 
 ## tidy-release-blockers-nits
 
-**Make release-blockers' delimiter warning name the grammar it refuses, and test a single quote in a link destination.**
+**Make register-form's delimiter warning name the grammar it refuses, and test a single quote in a link destination.**
 
 **Next:** 2026-12-16
 
-The verification of the final review of the canonical form left two nits. The warning for a delimiter-row line in `scripts/release-blockers.ts` and the comment on `GFM_DELIMITER_ROW` still say the line is one "GFM reads as the delimiter row of a table". [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) no longer says so: the script refuses every line of the delimiter-row grammar after any block-quote markers, a superset of the lines GFM reads as one. `test/release-blockers.test.ts` holds a quote in a link's destination only with `"`, so a copy of the script that lets `'` in still passes. GitHub renders such a link as a link, so nothing is hidden from the parser, but the clause has no test. It is done when the warning and the comment name the grammar, and a case with `'` fails without its clause. If [switch-to-spec-graph-release](#switch-to-spec-graph-release) deletes the script first, this todo closes with it.
-
-## codeowners-release-blockers
-
-**Make the release check's script and its test gate files of `.github/CODEOWNERS`.**
-
-**Next:** after [switch-to-spec-graph-release](#switch-to-spec-graph-release)
-
-The run of a `v*` tag performs one check of the ledger, the strict mode of `scripts/release-blockers.ts`, yet neither that script nor `test/release-blockers.test.ts` is in `.github/CODEOWNERS`, so a pull request can weaken the gate a tag passes without the maintainer's approval as code owner. The ledger and `.spec-graph.json` are code-owned already. The switch to `spec-graph check --release` decides which files remain the gate: this entry adds the script and its test if they stay, or whatever replaces them. A change to `.github/` is the maintainer's.
+The verification of the final review of the canonical form left two nits. The warning for a delimiter-row line in `scripts/register-form.ts` and the comment on `GFM_DELIMITER_ROW` still say the line is one "GFM reads as the delimiter row of a table". [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) no longer says so: the script refuses every line of the delimiter-row grammar after any block-quote markers, a superset of the lines GFM reads as one. `test/register-form.test.ts` holds a quote in a link's destination only with `"`, so a copy of the script that lets `'` in still passes. GitHub renders such a link as a link, so nothing is hidden from the parser, but the clause has no test. It is done when the warning and the comment name the grammar, and a case with `'` fails without its clause. The two nits moved with the form check from `scripts/release-blockers.ts`, which the switch to `spec-graph check --release` deleted.
 
 ## tags-outside-v-pattern
 
@@ -34,7 +26,15 @@ The run of a `v*` tag performs one check of the ledger, the strict mode of `scri
 
 **Next:** 2026-12-19
 
-`.github/workflows/verify.yml` runs the release check on `v*` tags only, so a tag such as `0.7.0` or `V0.7.0` runs none. This entry confirms that the forge's tag rules, forge `release-tags-restricted` of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag), stop every tag outside `v*`, and if they do not, widens the workflow's tag filter and has `scripts/release-blockers.ts` refuse a tag name that is not `vX.Y.Z`.
+`.github/workflows/verify.yml` runs the release check on `v*` tags only, so a tag such as `0.7.0` or `V0.7.0` runs none. This entry confirms that the forge's tag rules, forge `release-tags-restricted` of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag), stop every tag outside `v*`, and if they do not, widens the workflow's tag filter, so that such a tag runs the release gate, which refuses a name that is not `vX.Y.Z`.
+
+## tag-commit-on-main
+
+**Check, on the run of a release tag, that the tagged commit is on `main`.**
+
+**Next:** 2026-12-19
+
+The release gate checks the commit a tag names, whatever branch holds it, and [`confirm-each-tag`](rules/release-process.md#confirm-each-tag) names the commit the gate printed, but nothing checks that the commit is on `main`. The tag step of `.github/workflows/verify.yml` should first run `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` and fail when it does not hold; the checkout's `fetch-depth: 0` already brings `main`. A tag cannot be moved once pushed, so the check catches a tag off `main` only after the fact, before its Release is published ([`publish-checked-tag-release`](rules/release-process.md#publish-checked-tag-release)). The change is to `.github/`, which the maintainer approves.
 
 ## cite-sections-by-heading
 

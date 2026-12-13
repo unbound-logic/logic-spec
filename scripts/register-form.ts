@@ -277,7 +277,7 @@ function readTarget(rawStatus: string): { target: Version | undefined; problem: 
     if (TARGET_ANYWHERE.test(rest.slice(m[0].length))) {
       return {
         target: undefined,
-        problem: `a second release target follows "${m[0].trim()}": a row names one release; it blocks every strict check, and report mode counts the row as untargeted`,
+        problem: `a second release target follows "${m[0].trim()}": a row names one release; register-form refuses it, so verify and the release gate fail`,
       };
     }
     return { target: { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) }, problem: undefined };
@@ -286,13 +286,13 @@ function readTarget(rawStatus: string): { target: Version | undefined; problem: 
   if (attempt !== null) {
     return {
       target: undefined,
-      problem: `malformed release target "${attempt[0].trim()}": write "(before vX.Y.Z)" with the leading v and all three numbers; it blocks every strict check, and report mode counts the row as untargeted`,
+      problem: `malformed release target "${attempt[0].trim()}": write "(before vX.Y.Z)" with the leading v and all three numbers; register-form refuses it, so verify and the release gate fail`,
     };
   }
   if (TARGET_ANYWHERE.test(rest)) {
     return {
       target: undefined,
-      problem: `a release target must follow the status word directly, as in "decided (before vX.Y.Z)"; it blocks every strict check, and report mode counts the row as untargeted`,
+      problem: `a release target must follow the status word directly, as in "decided (before vX.Y.Z)"; register-form refuses it, so verify and the release gate fail`,
     };
   }
   return { target: undefined, problem: undefined };
@@ -473,7 +473,7 @@ export function parseRegister(
     const { target, problem } = readTarget(rawStatus);
     const word = /^[^\s:;,(]*/.exec(status.text)![0];
     rows.push({ file, line: j + 1, key, rawStatus, status: statusWord(rawStatus), target, malformedTarget: problem !== undefined, malformedKey: !named });
-    if (!named) finding(j, "the key cell names nothing; it blocks every strict check", key);
+    if (!named) finding(j, "the key cell names nothing; register-form refuses it, so verify and the release gate fail", key);
     if (problem !== undefined) finding(j, problem, key);
     if (!words.has(word)) {
       finding(j, `the status cell opens with "${word}", not with a status word of .spec-graph.json written plainly`, key);
