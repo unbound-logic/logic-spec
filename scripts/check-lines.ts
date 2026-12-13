@@ -161,10 +161,13 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 
 export const FORGE_REPO = "repos/unbound-logic/logic-spec";
 
+/** The id of the ruleset main: the settings of main rest on its rules, and their Check lines cite its bypass list. */
+export const MAIN_RULESET_ID = 28298472;
+
 /** The read-only calls whose answers are pinned, by the name of the file that holds each answer. */
 export const FORGE_CALLS = {
   "rules-of-main": `${FORGE_REPO}/rules/branches/main?per_page=100`,
-  "ruleset-main": `${FORGE_REPO}/rulesets/28298472`,
+  "ruleset-main": `${FORGE_REPO}/rulesets/${MAIN_RULESET_ID}`,
   "release-tags-create": `${FORGE_REPO}/rulesets/28298545`,
   "release-tags-immutable": `${FORGE_REPO}/rulesets/28298503`,
 } as const;
@@ -364,8 +367,9 @@ export function readPins(text: string): Readonly<Record<ForgeCall, Got<ForgePin>
 /**
  * Why the pin, PIN_FILE's text or undefined when it is missing, does not stand, each as
  * `<PIN_FILE>: <why>`: an entry that cannot be read, a pinned list as long as a page of its call or
- * longer, since a next page would go unseen, and each setting of FORGE that the pinned answer of its
- * call lacks. Empty when it stands.
+ * longer, since a next page would go unseen, each setting of FORGE that the pinned answer of its
+ * call lacks, and a pinned ruleset main that does not stand behind the settings of main (mainTie).
+ * Empty when it stands.
  */
 export function pinFindings(text: string | undefined): string[] {
   if (text === undefined) return [`${PIN_FILE}: missing; it pins GitHub's answer to each call of FORGE_CALLS, which the scheduled run compares`];
@@ -388,7 +392,44 @@ export function pinFindings(text: string | undefined): string[] {
     const lacks = pin.ok ? setting.lacks(pin.value.answer) : undefined;
     if (lacks !== undefined) found.add(`${PIN_FILE}: the pinned answer of ${setting.call} does not show the forge setting \`${name}\` (${setting.says}): ${lacks}`);
   }
+  const rulesOfMain = pins["rules-of-main"];
+  const rulesetMain = pins["ruleset-main"];
+  const tie = rulesOfMain.ok && rulesetMain.ok ? mainTie(rulesOfMain.value.answer, rulesetMain.value.answer) : undefined;
+  if (tie !== undefined) found.add(`${PIN_FILE}: the pinned answer of ruleset-main, the ruleset whose rules the settings of main rest on, ${tie}`);
   return [...found];
+}
+
+/** This repository, as a ruleset and the rules from it name their source. */
+const FORGE_SOURCE = FORGE_REPO.slice("repos/".length);
+
+/** Whether an entry of an answer of rules/branches/<branch> is a rule of the ruleset main. */
+const ofMainRuleset = (entry: unknown): boolean => isRecord(entry) && entry["ruleset_source_type"] === "Repository" && entry["ruleset_id"] === MAIN_RULESET_ID;
+
+// Why the pinned ruleset main does not stand behind the settings of main, or undefined. They read only
+// the rules that rules/branches/main lists from the ruleset main, and their Check lines cite its bypass
+// list, so its answer must be the ruleset main of this repository, active on the default branch alone,
+// and hold exactly those rules, in any order. A rules-of-main that is no list is the settings' finding.
+function mainTie(rulesOfMain: unknown, rulesetMain: unknown): string | undefined {
+  if (!Array.isArray(rulesOfMain)) return undefined;
+  if (!isRecord(rulesetMain)) return "is not a ruleset";
+  if (rulesetMain["id"] !== MAIN_RULESET_ID || rulesetMain["name"] !== "main" || rulesetMain["source_type"] !== "Repository" || rulesetMain["source"] !== FORGE_SOURCE) {
+    return `is not the ruleset main (${MAIN_RULESET_ID}) of ${FORGE_SOURCE}`;
+  }
+  if (rulesetMain["target"] !== "branch") return "does not target branches";
+  if (rulesetMain["enforcement"] !== "active") return "is not active";
+  const conditions = rulesetMain["conditions"];
+  const refs = isRecord(conditions) ? conditions["ref_name"] : undefined;
+  if (!isRecord(conditions) || keysOf(conditions) !== "ref_name" || !isRecord(refs) || keysOf(refs) !== "exclude, include" || canonical(refs["include"]) !== canonical(["~DEFAULT_BRANCH"]) || canonical(refs["exclude"]) !== "[]") {
+    return 'does not cover the default branch alone, by the one condition ref_name with include ["~DEFAULT_BRANCH"] and exclude []';
+  }
+  const rules = rulesetMain["rules"];
+  const listed = rulesOfMain
+    .filter(ofMainRuleset)
+    .map((entry) => canonical(Object.fromEntries(Object.entries(entry as Record<string, unknown>).filter(([key]) => !["ruleset_id", "ruleset_source", "ruleset_source_type"].includes(key)))))
+    .sort();
+  const held = Array.isArray(rules) ? rules.map((rule) => canonical(rule)).sort() : undefined;
+  if (held === undefined || held.join("\n") !== listed.join("\n")) return "does not hold exactly the rules that the pinned rules of main list from it";
+  return undefined;
 }
 
 /** The merge methods of the repository, which hold the pull requests to branches no ruleset covers. */
@@ -408,9 +449,12 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 interface BranchRule {
   readonly type: string;
   readonly parameters: Readonly<Record<string, unknown>>;
+  /** Whether it is a rule of the ruleset main, rather than of another ruleset of the repository or of the organization. */
+  readonly fromMain: boolean;
 }
 
-// The rules an answer of rules/branches/<branch> lists, which are the active ones, or why it cannot be read.
+// The rules an answer of rules/branches/<branch> lists, which are the active ones, each with the ruleset
+// it comes from, or why it cannot be read.
 function branchRules(answer: unknown): readonly BranchRule[] | string {
   if (!Array.isArray(answer)) return "the answer is not a list of rules";
   const rules: BranchRule[] = [];
@@ -419,7 +463,8 @@ function branchRules(answer: unknown): readonly BranchRule[] | string {
     // A rule without parameters has no such key; one that is null is not read.
     const parameters = each["parameters"] === undefined ? {} : each["parameters"];
     if (!isRecord(parameters)) return `the parameters of rule ${i} are not an object`;
-    rules.push({ type: each["type"], parameters });
+    if (typeof each["ruleset_source_type"] !== "string" || typeof each["ruleset_id"] !== "number") return `rule ${i} of the answer does not say which ruleset it comes from`;
+    rules.push({ type: each["type"], parameters, fromMain: ofMainRuleset(each) });
   }
   return rules;
 }
@@ -448,8 +493,9 @@ function requiredChecks(rules: readonly BranchRule[]): readonly RequiredCheck[] 
 
 const named = (checks: readonly string[]): string => `${checks.map((check) => `"${check}"`).join(", ")} ${checks.length === 1 ? "is" : "are"}`;
 
-// A setting of the rules that apply to main; under rulesets every active rule applies, so a setting
-// holds when one rule shows it.
+// A setting of the rules that apply to main, shown by the rules of the ruleset main alone: its Check
+// lines cite that ruleset's bypass list, which a rule of another ruleset does not share. Under
+// rulesets every active rule applies, so a setting holds when one rule of the ruleset main shows it.
 function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
   return {
     says,
@@ -458,7 +504,22 @@ function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | 
     unseen: alsoUnseen,
     lacks: (answer) => {
       const rules = branchRules(answer);
-      return typeof rules === "string" ? rules : lacks(rules);
+      return typeof rules === "string" ? rules : lacks(rules.filter((rule) => rule.fromMain));
+    },
+  };
+}
+
+// An absence on main: no active rule of `type` applies to main, from the ruleset main or any other.
+function noRuleOnMain(says: string, type: string): ForgeSetting {
+  return {
+    says,
+    call: "rules-of-main",
+    ruleset: "main",
+    unseen: [],
+    lacks: (answer) => {
+      const rules = branchRules(answer);
+      if (typeof rules === "string") return rules;
+      return rules.some((rule) => rule.type === type) ? `an active rule of type ${type} applies to main` : undefined;
     },
   };
 }
@@ -466,12 +527,12 @@ function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | 
 const hasRule =
   (type: string) =>
   (rules: readonly BranchRule[]): string | undefined =>
-    rules.some((rule) => rule.type === type) ? undefined : `no active rule of type ${type} applies to main`;
+    rules.some((rule) => rule.type === type) ? undefined : `no active rule of type ${type} of the ruleset main applies to main`;
 
 const pullRequestRule =
   (field: string, shows: (value: unknown) => boolean, wanted: string) =>
   (rules: readonly BranchRule[]): string | undefined =>
-    rules.some((rule) => rule.type === "pull_request" && shows(rule.parameters[field])) ? undefined : `no active rule of type pull_request on main has ${field} ${wanted}`;
+    rules.some((rule) => rule.type === "pull_request" && shows(rule.parameters[field])) ? undefined : `no active rule of type pull_request of the ruleset main has ${field} ${wanted}`;
 
 // A ruleset of tags, read by its id: it must be the named ruleset, active, on the tags RELEASE_TAGS
 // with no exclusion and no other condition, and hold a rule of each of `types`.
@@ -518,7 +579,7 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
       const checks = requiredChecks(rules);
       if (typeof checks === "string") return checks;
       const missing = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.app === ACTIONS_APP_ID));
-      return missing.length === 0 ? undefined : `${named(missing)} not required on main from GitHub Actions (integration ${ACTIONS_APP_ID})`;
+      return missing.length === 0 ? undefined : `${named(missing)} not required on main by the ruleset main from GitHub Actions (integration ${ACTIONS_APP_ID})`;
     }),
   ],
   [
@@ -528,13 +589,13 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
       if (typeof checks === "string") return checks;
       // GitHub applies the most restrictive of the rules that list a check, so one strict rule holds it.
       const loose = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.strict === true));
-      return loose.length === 0 ? undefined : `${named(loose)} not required on main by a rule with strict_required_status_checks_policy true`;
+      return loose.length === 0 ? undefined : `${named(loose)} not required on main by a rule of the ruleset main with strict_required_status_checks_policy true`;
     }),
   ],
   ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
   [
     "main-has-no-merge-queue",
-    ofMain("a pull request to main merges without a merge queue", (rules) => (rules.some((rule) => rule.type === "merge_queue") ? "an active rule of type merge_queue applies to main" : undefined)),
+    noRuleOnMain("a pull request to main merges without a merge queue", "merge_queue"),
   ],
   ["main-blocks-force-push", ofMain("main is never force-pushed", hasRule("non_fast_forward"))],
   ["main-blocks-deletion", ofMain("main is never deleted", hasRule("deletion"))],
