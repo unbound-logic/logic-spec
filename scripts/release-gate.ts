@@ -4,8 +4,9 @@
 //
 // It accepts exactly one argument, vX.Y.Z with no leading zero; anything else exits 2 before any
 // other step. The tree, at the parent of this script's directory, must be clean, by
-// `git status --porcelain=v1 --untracked-files=all`; the gate prints the commit it reads, HEAD. Then
-// every part runs, so that one run lists everything:
+// `git status --porcelain=v1 --untracked-files=all`, with no tracked file that `git ls-files -v` tags
+// lowercase (assume-unchanged) or S (skip-worktree), whose changes git status does not show; the gate
+// prints the commit it reads, HEAD. Then every part runs, so that one run lists everything:
 //
 // 1. B (scripts/register-form.ts): .spec-graph.json is the literal, and the register is canonical;
 // 2. A: the pinned spec-graph, the only child process but git, runs
@@ -70,6 +71,18 @@ function cleanHead(root: string, io: Output, when: string): string | undefined {
   if (status.stdout !== "") {
     io.err(`release-gate: the tree is not clean ${when}; the gate reads only a committed tree:`);
     for (const line of status.stdout.split("\n")) if (line !== "") io.err(`  ${line}`);
+    return undefined;
+  }
+  // git status shows no change to a file that git assumes unchanged (a lowercase tag) or skips in the worktree (S).
+  const files = runGit(root, ["ls-files", "-v"]);
+  if (!files.ok) {
+    io.err(`release-gate: git ls-files failed ${when}: ${files.stderr.trim()}`);
+    return undefined;
+  }
+  const marked = files.stdout.split("\n").filter((line) => /^(?:[a-z]|S) /.test(line));
+  if (marked.length > 0) {
+    io.err(`release-gate: git marks tracked files assume-unchanged or skip-worktree ${when}, so git status may hide their changes:`);
+    for (const line of marked) io.err(`  ${line}`);
     return undefined;
   }
   const head = runGit(root, ["rev-parse", "HEAD"]);

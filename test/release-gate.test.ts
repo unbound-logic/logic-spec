@@ -266,8 +266,34 @@ test("the tree must be clean before and after the parts, at one HEAD", () => {
     git(root, "reset", "--quiet", "--hard");
     git(root, "clean", "--quiet", "-d", "--force");
   }
+  // git status shows no change to a file that git assumes unchanged or skips in the worktree, so the gate reads the marks
+  // of `git ls-files -v` too: a lowercase tag is assume-unchanged, S is skip-worktree, and s is both.
+  const marked: [string, string[], RegExp][] = [
+    ["assume-unchanged", ["--assume-unchanged"], /^ {2}h README\.md$/m],
+    ["skip-worktree", ["--skip-worktree"], /^ {2}S README\.md$/m],
+    ["assume-unchanged and skip-worktree", ["--assume-unchanged", "--skip-worktree"], /^ {2}s README\.md$/m],
+  ];
+  for (const [name, flags, line] of marked) {
+    // update-index applies one mark of its arguments, so each is set, and cleared, by a run of its own.
+    for (const flag of flags) git(root, "update-index", flag, "README.md");
+    write(root, "README.md", "# Hidden\n");
+    assert.equal(git(root, "status", "--porcelain=v1", "--untracked-files=all"), "", `${name}: git status shows no change`);
+    const { code, out, err, ran } = gate(["v0.7.0"], root, passing);
+    assert.equal(code, 2, name);
+    assert.deepEqual([ran, out], [["tree"], []], name);
+    assert.equal(err[0], "release-gate: git marks tracked files assume-unchanged or skip-worktree before the run, so git status may hide their changes:", name);
+    assert.match(err.join("\n"), line, name);
+    git(root, "update-index", "--no-assume-unchanged", "README.md");
+    git(root, "update-index", "--no-skip-worktree", "README.md");
+    git(root, "reset", "--quiet", "--hard");
+  }
   const during: [string, () => void, RegExp][] = [
     ["a file written during the run", () => write(root, "spec/new.md", "# New\n"), /^release-gate: the tree is not clean after the run;[^]*\?\? spec\/new\.md$/m],
+    [
+      "a file marked assume-unchanged during the run",
+      () => git(root, "update-index", "--assume-unchanged", "README.md"),
+      /^release-gate: git marks tracked files assume-unchanged or skip-worktree after the run, so git status may hide their changes:\n {2}h README\.md$/m,
+    ],
     ["a commit made during the run", () => commitAll(root, "chore: during the run"), /^release-gate: HEAD moved during the run, from [0-9a-f]{40} to [0-9a-f]{40}$/m],
   ];
   for (const [name, change, message] of during) {
@@ -280,8 +306,9 @@ test("the tree must be clean before and after the parts, at one HEAD", () => {
       },
     });
     assert.equal(code, 2, name);
-    assert.deepEqual(ran, STEPS, name);
+    assert.deepEqual(ran, STEPS, `${name}:\n${err.join("\n")}`);
     assert.match(err.join("\n"), message, name);
+    git(root, "update-index", "--no-assume-unchanged", "README.md");
     git(root, "reset", "--quiet", "--hard", head);
     git(root, "clean", "--quiet", "-d", "--force");
   }
