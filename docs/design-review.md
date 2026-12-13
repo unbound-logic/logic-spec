@@ -128,6 +128,7 @@ No Phase 1 (Layers 1–8) question remains open. The entries below were found on
 | <a id="audit-stale-texts-at-v1"></a>`audit-stale-texts-at-v1` | **Four texts lag behind the repository of v1.0.0.** (1) The proof of MT-4 says that every derivation the proof checker admits is chained, which is tested, "and MT-8a's model of the proof checker would prove it": the model, `ULFormal.ND`, exists and does not prove it. (2) The summary of `src/engine.ts` in `README.md` says that stage-less reflections and `ref` items "stay `Open`", the wording that [`audit-formal-layer-observed-values`](design-review.md#audit-formal-layer-observed-values) replaced with "no value of their own". (3) The MT-7 section of [`formal/README.md`](../formal/README.md) lists the examples on the swan inquiry without `nonvacuous_m1m2_sound` and `nonvacuous_refinement_obligation`, the two witnesses MT-7 binds. (4) Neither README says that a full `lake build` needs about 12 GB of memory, as `formal.yml` measured with `LEAN_NUM_THREADS=1`. No claim and no label depends on them. (1)–(3) were raised by an external review of v1.0.0 (2026-12-07, findings I-1, I-4 and I-3); it also found that the list of reproduction commits stopped at `53d8723`, which the slug rename had already replaced with the commit under each reproduction's title (commit "docs: name the audit reproductions by slug"). (4) was found while checking that review. | **Decided (Norman, 2026-12-07).** Each text is corrected to what the repository holds, in one pull request, and the proof that (1) lacks becomes its own entry, [`formal-derivations-chained`](design-review.md#formal-derivations-chained). *Permits*: texts that state what the repository holds and what rebuilding it takes. *Excludes*: a text that credits a module with a proof it does not give. *Rejected*: a patch release for these alone (none changes a normative statement); proving the chaining in the same pull request (a Lean proof, not a correction of wording). **Reopen if:** one of the corrected texts again names a proof the repository lacks or a value the kernel does not give. | done: (1) in the proof of [MT-4](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability.1) (commit "spec: say that MT-8a's model does not yet prove the chaining of derivations"), (2) in `README.md`, (3) and (4) in [`formal/README.md`](../formal/README.md) (commit "docs: correct the texts the review of v1.0.0 found stale") |
 | <a id="formal-derivations-chained"></a>`formal-derivations-chained` | **That every derivation the proof checker admits is chained is tested, not proved.** The Lean proof of MT-4 takes `State.ThmChained` as a condition of a valid `Σ`, which `checkState` checks before `evalPi` evaluates (`checkState_chained`): each premise of a recorded theorem lies on a boundary that its own boundary reaches by `Climb`. The kernel records a theorem only from a derivation its proof checker admits, and MT-4's proof in [`metatheory.md`](../spec/metatheory.md) argues that each rule of the checker, read from conclusion to premises, moves only so; `test/theorem-chained.test.ts` tests that of the kernel. `ULFormal.ND`, the model of the proof checker in which MT-8a is proved, now exists, so the argument can be proved there. Raised by an external review of v1.0.0 (2026-12-07, finding I-1). | **Decided (Norman, 2026-12-07).** Prove in Lean, over `ULFormal.ND`, that each derivation the model accepts is chained in the sense of `Climb`, and cite that proof in MT-4's proof in place of the test. Until then MT-4's proof says that the model does not yet prove it. MT-4 stays `Proved` meanwhile: its Lean proof holds for every state `checkState` accepts, and `checkState` refuses a state with a theorem that is not chained. *Permits*: the condition to be discharged, by proof, for the derivations the proof checker admits. *Excludes*: reading the test, or the existence of the model, as that proof. *Rejected*: dropping the condition from MT-4's Lean statement (a state built outside the proof checker can hold an unchained theorem, and the condition is what `checkState` enforces); leaving the test as the only evidence (MT-8a's model puts a proof within reach). **Reopen if:** a rule of the proof checker places a premise where `Climb` does not reach, so that the kernel admits a theorem that `checkState` refuses. | done: proved in [`formal/ULFormal/ND/Chained.lean`](../formal/ULFormal/ND/Chained.lean) (commit "feat: prove in Lean that every derivation the proof checker accepts is chained"), witnessed in [`formal/ULFormal/ND/ExamplesChained.lean`](../formal/ULFormal/ND/ExamplesChained.lean) (commit "test: give a non-vacuity witness for the chaining of admitted derivations"), described in [`formal/README.md`](../formal/README.md) (commit "docs: describe the proof that admitted derivations are chained"), and cited in the proof of [MT-4](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability.1) in place of the test (commit "spec: cite the Lean proof that admitted derivations are chained in MT-4") |
 | <a id="kernel-meet-replacement"></a>`kernel-meet-replacement` | **A meet that `defineMeet` replaces takes refinements with it, which can leave a recorded theorem in force that is no longer chained.** `defineMeet` in `src/boundary.ts` overwrites the registered meet of a pair, and `#computeUp` infers refinements only from the meets registered now. Declare `m1`, `m2` and `x`, each with the parents `a` and `b`, and register `a ⊓ b = m1`: `x ⊑ m1` and `m2 ⊑ m1` are inferred. `defineMeet(a, b, m2)` is accepted, after which `x ⊑ m1` no longer holds and `m1 ⊑ m2` does. A theorem on `x` admitted by Weaken-Boundary from `m1` before the replacement is no longer chained after it: a climb from `x` reaches only `a`, `b`, `m2` and `⊤_B`, none of which refines `m1`. The kernel keeps the theorem in force and fires its rule, while `checkState` refuses the state (`checkState_chained`), so none of the theorems of [MT-4](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability.1) speaks of it. Under `monotoneOnly` the engine refuses a Declare that withdraws a cover, leaves one unwitnessed or invalidates a closure (`#revocation`), not one that drops a refinement, and no test replaces a meet by another that the boundary system accepts: the tests that register a second meet for a pair expect it refused. No other edit of the boundary system removes a boundary or a refinement, which is what MT-4's proof needs of a later stage (`BoundaryAlgebra.Keeps`, `State.thmChained_of_admitted`). Found while proving [`formal-derivations-chained`](design-review.md#formal-derivations-chained) (2026-12-08). | Options, none ratified. (a) `defineMeet` refuses to replace a registered meet other than `⊥_B` by a different boundary, as `defineBoundary` refuses to redefine a boundary: no edit of the boundary system then removes a refinement, and correcting a meet registered in error takes a new boundary system. (b) The replacement stays and the engine re-checks the recorded theorems after it: `#revocation` counts a dropped refinement, so `monotoneOnly` refuses the Declare, and otherwise a theorem that is no longer chained leaves force, so that a boundary edit can retire theorems. (c) The kernel stays as it is, and MT-4 keeps stating kernel states past a replaced meet as outside its theorems, as its proof does now. *Recommended:* (a). [CORE-4](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.1) reads a registered meet as the greatest lower bound of its pair, which is unique, so a second registration of a different boundary says the first was not that bound, while earlier stages relied on what it inferred. (a) keeps those inferences, matches the rule `defineBoundary` already keeps, and closes the case by construction with no check of recorded theorems; (b) lets a boundary edit retire theorems, and (c) leaves reachable kernel states outside MT-4. | open |
+| <a id="audit-chosen-derived-erasure"></a>`audit-chosen-derived-erasure` | **A party that `M1` and `M2` constrain chooses the items a transition tracks, and with them can erase a refutation by a derived counterexample.** `RefineBoundary` tracks its universal and the criterion instances `δ(h)` (item 14, Universe), and tracking an item that has no record of its own can close a possible conflict ([`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report)). When the conflict it closes is on the only `Live` premise of a derived counterexample, the refutation is erased. In [`repro-chosen-derived-erasure`](design-review.md#repro-chosen-derived-erasure) the criterion `R(x)` keeps `∀(x : X) A(x)` `Excluded`, while `R(x) ∧ (Z ∨ R(x))`, which the requester chooses and `M1` admits, turns it `Open` and leaves `(X, P(b))` in `Collision` with `Rev(X, P(b))`; a universal that carries `Z` does the same (`test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample`). `M2` covers only base counterexamples, so the specification allows this ([`2026-12-13-core-summary-wording`](records/2026-12-13-core-summary-wording.md)), but neither decided row weighed the choice: `audit-wfs-collision-over-report` weighed the over-report as a reading of the program, and [`audit-mt7-statement`](design-review.md#audit-mt7-statement) confined `M2` to base counterexamples knowing that a derived one can vanish after a refinement ([`repro-derived-counterexample-vanishes`](design-review.md#repro-derived-counterexample-vanishes)), there through a later observation. The question is whether anti-immunization should cover an erasure of a refutation by a derived counterexample that the items a transition tracks produce, when a party chooses those items. It concerns tracking as a whole, not `RefineBoundary` alone: with no refinement, `Observe⁺(X, R(b) ∨ Z)` erases the same refutation, so a guard on `δ` alone would leave that erasure to an observation. An observation is evidence; `δ` and the universal are chosen by the party that `M1` and `M2` constrain. Raised by review r2 of the second core wording batch on 2026-12-13, and opened by Norman the same day with no release target. | Options, none ratified. (a) An admission condition on `RefineBoundary`: refuse a request whose tracked items, its universal and its criterion instances, would erase a refutation that stood before it, checked by evaluating `Σ` with them tracked before admitting (the kernel already evaluates `Σ` before, to read `originalStatusBefore`), or by a condition of `M1` on what `δ` and the universal may carry. An observation that tracks the same item stays under the reading `audit-wfs-collision-over-report` decided. (b) An `M2` that covers derived counterexamples: a refutation on `B` stays after an admitted refinement whatever refutes it. This states the guarantee, which (a) or (c) would hold. (c) A change to what tracking may do, for every transition that tracks an item, observations included, so that tracking an item with no record of its own closes no possible conflict. This is the second reopening condition of `audit-wfs-collision-over-report`, and changes its reading of the program. (d) No change: the erasure stays the reading `audit-wfs-collision-over-report` decided, as the record of the core wording states it. *Recommended:* (a), by evaluation. It closes by construction the route that the constrained party chooses, whatever `δ` or the universal carries, leaves an observation, which is evidence, under the decided reading, and gives the field `originalExcludedPreserved` of [`check-core-unsure-sentences`](todo.md#check-core-unsure-sentences) a computed value. (c) would close more, but by changing a decided reading for transitions that are evidence; (b) names no mechanism; (d) leaves the choice to the refiner. | open |
 
 ### Audit Reproductions
 
@@ -2377,6 +2378,68 @@ for (const [s, q] of [[s0, q0], [s1, q1]] as const) {
   assert.ok(row);
   assert.equal(row.authority["+"], q.authorityOf("B1", "+", W)); // the oracle reads it as the kernel does
 }
+```
+
+#### repro-chosen-derived-erasure
+
+**A criterion that the requester chooses erases a refutation by a derived counterexample, and an observation of the same item does too**
+
+At commit `f20e850`.
+
+```ts
+import assert from "node:assert/strict";
+import { BoundarySystem } from "./src/boundary.ts";
+import { InquiryEngine } from "./src/engine.ts";
+import { and, atom, flip, forall, or, type Item } from "./src/syntax.ts";
+
+const rel = (r: string) => (h: string): Item => atom(r, [{ role: "arg", handle: h }]);
+const [P, Q, R, A] = [rel("P"), rel("Q"), rel("R"), rel("A")];
+// Z is the universal of repro-tracked-universal-changes-slot: tracking it closes a possible conflict on (X, P(b)).
+const Z = forall("y", "X", flip(P("y")), flip(Q("y")));
+const all = forall("x", "X", A("x"));
+const sigma = (): InquiryEngine => {
+  const b = new BoundarySystem();
+  b.defineBoundary("X", {
+    nativeRelations: ["P", "Q", "R", "A"],
+    handles: [
+      { id: "b", criterion: "I(b)", kind: "structural" },
+      { id: "w", criterion: "I(c)", kind: "contingent" },
+      { id: "u", criterion: "I(c)", kind: "contingent" },
+    ],
+  });
+  b.defineBoundary("X1", { parents: ["X"], handleFilter: (h) => h.id !== "w" });
+  const e = new InquiryEngine(b);
+  e.observePositive("X", P("b"), "wp");
+  e.observeNegative("X", Q("b"), "wq");
+  e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
+  e.observePositive("X", Q("w"), "qw");
+  e.observePositive("X", Q("u"), "qu");
+  e.closeDomain("X");
+  // The counterexample -A(w) is derived from Live +P(b) by the incompatibility; nothing observes it.
+  e.addIncompatibility("X", P("b"), A("w"), "inc");
+  e.observeNegative("X", R("w"), "rw");
+  e.observePositive("X", R("u"), "ru");
+  return e;
+};
+const refine = (criterion: Item): InquiryEngine => {
+  const e = sigma();
+  assert.equal(e.evaluate([all]).localStatus("X", all), "Excluded");
+  const r = e.refineBoundary({ fromBoundary: "X", toBoundary: "X1", originalUniversal: all, targetRelation: "A", criterionItem: criterion });
+  assert.equal(r.ok, true);
+  return e;
+};
+// The criterion R(x) keeps the refutation.
+assert.equal(refine(R("x")).evaluate([all]).localStatus("X", all), "Excluded");
+// The criterion R(x) ∧ (Z ∨ R(x)), which the requester chooses, also passes M1, and erases it.
+const chosen = refine(and(R("x"), or(Z, R("x")))).evaluate([all]);
+assert.equal(chosen.localStatus("X", all), "Open");
+assert.equal(chosen.hasRecord("X", "-", A("w")), false);
+assert.equal(chosen.localStatus("X", P("b")), "Collision");
+assert.equal(chosen.authorityOf("X", "+", P("b")), "Undetermined");
+// With no refinement, an observation that tracks Z erases the same refutation.
+const observed = sigma();
+observed.observePositive("X", or(R("b"), Z), "wor");
+assert.equal(observed.evaluate([all]).localStatus("X", all), "Open");
 ```
 
 ## 8. Verification Process
