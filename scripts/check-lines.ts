@@ -148,9 +148,13 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 //
 // The vocabulary is default-deny, and what no call shows stays unchecked. A setting is here only when
 // that token reads the rule it says. But a rule of a ruleset binds only the actors outside the
-// ruleset's bypass list, and no ruleset shows that token its bypass list. So each setting names in
-// `unseen` that list and anything else of it the token cannot read, and each rule whose Check line
-// names the setting names each of those after `unchecked:` (readTopic below). What the token cannot
+// ruleset's bypass list, and no ruleset shows that token its bypass list. So the pin of each ruleset
+// holds Norman's reading of its list, dated, and each rule whose Check line names a setting names
+// after `unchecked:` the list of the setting's ruleset at the ruleset's pinned version, with that
+// reading (bypassText below), and anything else of the setting the token cannot read (`unseen`). An
+// edit of a ruleset moves its `updated_at`, which the pin holds: the alarm then fires, and the pull
+// request that moves the pin must restate the reading, dated no earlier than the new version, in
+// every Check line that cites the list (readTopic below). What the token cannot
 // read at all stays out of FORGE: the repository's merge methods (GitHub shows them only to a token
 // that may also write contents), a bypass of the GitHub App (a ruleset shows each caller only its
 // own), the App's permissions, and the Actions policy of the repository and of the organization.
@@ -190,7 +194,7 @@ export interface ForgeSetting {
   readonly ruleset: ForgeRuleset;
   /** What an answer of the call, parsed as JSON, lacks of the setting; undefined when it shows the setting. This check runs it on the pin; the alarm never does. */
   readonly lacks: (answer: unknown) => string | undefined;
-  /** What of the setting the call cannot show, which every rule that names the setting names after `unchecked:`, word for word. */
+  /** What of the setting the call cannot show beside its ruleset's bypass list, which every rule that names the setting names after `unchecked:`, word for word. */
   readonly unseen: readonly string[];
 }
 
@@ -211,10 +215,17 @@ export interface PinRead {
   readonly run: number | null;
 }
 
-/** GitHub's answer to one call, as pinned. */
+/** Norman's reading of a ruleset's bypass list, which no call shows: its UTC date, and what the list held. */
+export interface BypassReading {
+  readonly read: string;
+  readonly held: string;
+}
+
+/** GitHub's answer to one call, as pinned, with the reading of the bypass list when the answer is a ruleset's. */
 export interface ForgePin {
   readonly answer: unknown;
   readonly read: PinRead;
+  readonly bypass?: BypassReading;
 }
 
 /** A value, or why it cannot be had. */
@@ -273,11 +284,20 @@ export function pinDifferences(pinned: unknown, now: unknown, at = ""): PinDiffe
 
 const keysOf = (value: Readonly<Record<string, unknown>>): string => Object.keys(value).sort().join(", ");
 
-// One call's entry of the pin, or why it is not one.
+const UTC_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (text: string): boolean => UTC_DATE.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);
+
+/** The ruleset a call answers with, when it answers with one. */
+const rulesetOf = (call: ForgeCall): ForgeRuleset | undefined => (Object.keys(FORGE_RULESETS) as ForgeRuleset[]).find((name) => FORGE_RULESETS[name] === call);
+
+// One call's entry of the pin, or why it is not one. The entry of a ruleset holds the reading of its
+// bypass list, dated no earlier than the UTC date of the ruleset's version, its `updated_at`.
 function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
   const bad = (why: string): Got<ForgePin> => ({ ok: false, why: `the pin of ${call} ${why}` });
   if (!isRecord(entry)) return bad("is not an object");
-  if (keysOf(entry) !== "answer, read") return bad(`holds ${keysOf(entry) || "nothing"}, not exactly answer, read`);
+  const ruleset = rulesetOf(call);
+  const keys = ruleset === undefined ? "answer, read" : "answer, bypass, read";
+  if (keysOf(entry) !== keys) return bad(`holds ${keysOf(entry) || "nothing"}, not exactly ${keys}`);
   const read = entry["read"];
   const run = isRecord(read) ? read["run"] : undefined;
   const shaped =
@@ -287,7 +307,36 @@ function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
     UTC_TIME.test(read["at"]) &&
     (read["by"] === "GITHUB_TOKEN" ? typeof run === "number" && Number.isSafeInteger(run) && run > 0 : read["by"] === "unbound-logic-agent" && run === null);
   if (!shaped) return bad("says who read it other than as read: {at, by, run}, the UTC time and GITHUB_TOKEN with the number of its run, or unbound-logic-agent with null");
-  return { ok: true, value: { answer: entry["answer"], read: read as unknown as PinRead } };
+  if (ruleset === undefined) return { ok: true, value: { answer: entry["answer"], read: read as unknown as PinRead } };
+  const answer = entry["answer"];
+  const version = isRecord(answer) ? answer["updated_at"] : undefined;
+  if (!isRecord(answer) || answer["name"] !== ruleset) return bad(`is not the answer of the ruleset ${ruleset}`);
+  if (typeof version !== "string" || !UTC_TIME.test(version)) return bad("gives no version of its ruleset as updated_at, a UTC time");
+  const bypass = entry["bypass"];
+  const date = isRecord(bypass) ? bypass["read"] : undefined;
+  const held = isRecord(bypass) ? bypass["held"] : undefined;
+  if (!isRecord(bypass) || keysOf(bypass) !== "held, read" || typeof date !== "string" || !isDate(date) || typeof held !== "string" || !/^[^\p{Cc}\p{Cf}]{1,120}$/u.test(held)) {
+    return bad("says what its bypass list held other than as bypass: {read, held}, the UTC date Norman read it and what it held, in one line of at most 120 characters");
+  }
+  if (date < version.slice(0, 10)) return bad(`gives a reading of its bypass list, of ${date}, made before the version it pins, of ${version}: that version's list has not been read`);
+  return { ok: true, value: { answer, read: read as unknown as PinRead, bypass: { read: date, held } } };
+}
+
+/**
+ * The bypass list of a ruleset at the version its pin holds, with Norman's reading of it, as a Check
+ * line names it after `unchecked:`; undefined when the pin of the ruleset cannot be read, which
+ * pinFindings reports.
+ */
+export function bypassText(ruleset: ForgeRuleset, pins: Readonly<Record<ForgeCall, Got<ForgePin>>>): string | undefined {
+  const pin = pins[FORGE_RULESETS[ruleset]];
+  if (!pin.ok || pin.value.bypass === undefined || !isRecord(pin.value.answer)) return undefined;
+  return `the bypass list of the ruleset \`${ruleset}\` at its version of ${String(pin.value.answer["updated_at"])}, which held ${pin.value.bypass.held} when Norman read it on ${pin.value.bypass.read}`;
+}
+
+/** What a Check line that names the setting names after `unchecked:`, word for word: its ruleset's bypass list as the pin gives it, and its `unseen`. */
+export function unseenOf(setting: ForgeSetting, pins: Readonly<Record<ForgeCall, Got<ForgePin>>> | undefined): string[] {
+  const bypass = pins === undefined ? undefined : bypassText(setting.ruleset, pins);
+  return [...(bypass === undefined ? [] : [bypass]), ...setting.unseen];
 }
 
 /**
@@ -341,9 +390,6 @@ export function pinFindings(text: string | undefined): string[] {
   }
   return [...found];
 }
-
-/** Who may bypass a ruleset, which no ruleset shows the run's token. */
-const bypassList = (ruleset: string): string => `the bypass list of the ruleset \`${ruleset}\``;
 
 /** The merge methods of the repository, which hold the pull requests to branches no ruleset covers. */
 const REPO_MERGE_METHODS = "the repository's merge methods";
@@ -409,7 +455,7 @@ function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | 
     says,
     call: "rules-of-main",
     ruleset: "main",
-    unseen: [bypassList("main"), ...alsoUnseen],
+    unseen: alsoUnseen,
     lacks: (answer) => {
       const rules = branchRules(answer);
       return typeof rules === "string" ? rules : lacks(rules);
@@ -434,7 +480,7 @@ function tagRuleset(says: string, name: "release-tags-create" | "release-tags-im
     says,
     call: FORGE_RULESETS[name],
     ruleset: name,
-    unseen: [bypassList(name)],
+    unseen: [],
     lacks: (answer) => {
       if (!isRecord(answer)) return "the answer is not a ruleset";
       if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
@@ -1670,7 +1716,7 @@ function blockWhy(content: string): string | undefined {
   return undefined;
 }
 
-function readTopic(file: string, source: string, todos: ReadonlySet<string>, holders: Located[]): string[] {
+function readTopic(file: string, source: string, todos: ReadonlySet<string>, holders: Located[], pins: Readonly<Record<ForgeCall, Got<ForgePin>>> | undefined): string[] {
   const findings: string[] = [];
   const say = (index: number, reason: string): void => {
     findings.push(`${file}:${index + 1}: ${reason}`);
@@ -1762,7 +1808,8 @@ function readTopic(file: string, source: string, todos: ReadonlySet<string>, hol
     const unseen = new Map<string, Set<string>>();
     for (const holder of value.holders) {
       if (holder.kind !== "forge") continue;
-      for (const part of FORGE.get(holder.setting)?.unseen ?? []) {
+      const setting = FORGE.get(holder.setting);
+      for (const part of setting === undefined ? [] : unseenOf(setting, pins)) {
         if (!(value.unchecked ?? "").includes(part)) unseen.set(part, (unseen.get(part) ?? new Set<string>()).add(holder.setting));
       }
     }
@@ -1820,6 +1867,14 @@ export function checkLines(tree: Tree): string[] {
   } catch (e) {
     findings.push(located("docs/todo.md", e));
   }
+  // The pin, read once: its text, undefined when it is missing, or why it cannot be read.
+  let pinText: Got<string | undefined>;
+  try {
+    pinText = { ok: true, value: tree.file(PIN_FILE) };
+  } catch (e) {
+    pinText = { ok: false, why: located(PIN_FILE, e) };
+  }
+  const pins = pinText.ok && pinText.value !== undefined ? readPins(pinText.value) : undefined;
   const holders: Located[] = [];
   for (const entry of entries) {
     const file = `${RULES}/${entry.name}`;
@@ -1829,19 +1884,13 @@ export function checkLines(tree: Tree): string[] {
       else if (source === undefined) findings.push(`${file}: not a regular file; docs/rules holds topic documents only, each a regular file <slug>.md at its top level`);
       else if (!entry.name.endsWith(".md") || !TOPIC_NAME.test(entry.name.slice(0, -3))) {
         findings.push(`${file}: not the name of a topic document, <slug>.md: two or more words of lowercase letters and digits joined by single hyphens, starting with a letter, 3 to 40 characters`);
-      } else findings.push(...readTopic(file, source, todos, holders));
+      } else findings.push(...readTopic(file, source, todos, holders, pins));
     } catch (e) {
       findings.push(located(file, e));
     }
   }
   if (holders.length === 0) return findings;
-  if (holders.some(({ holder }) => holder.kind === "forge")) {
-    try {
-      findings.push(...pinFindings(tree.file(PIN_FILE)));
-    } catch (e) {
-      findings.push(located(PIN_FILE, e));
-    }
-  }
+  if (holders.some(({ holder }) => holder.kind === "forge")) findings.push(...(pinText.ok ? pinFindings(pinText.value) : [pinText.why]));
   const reach = ciReach(tree);
   findings.push(...reach.findings);
   for (const { at, holder } of holders) {
