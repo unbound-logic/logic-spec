@@ -453,14 +453,22 @@ test("pinDifferences: a key is present only as an own key, __proto__ included, a
   assert.deepEqual(pinDifferences(PINNED, structuredClone(PINNED)), []);
 });
 
-/** Whether a pattern of CODEOWNERS matches a path of the repository, by gitignore's rules: rooted when it holds a slash before its end, a directory when it ends in one. */
+/**
+ * Whether a pattern of CODEOWNERS matches a path of the repository, by gitignore's rules: rooted when
+ * it holds a slash before its end, a directory when it ends in one, and a `**` segment for any number
+ * of directories, none included.
+ */
 function codeownersMatch(pattern: string, file: string): boolean {
   const body = pattern.replace(/^\//, "").replace(/\/$/, "");
   const rooted = pattern.startsWith("/") || body.includes("/");
-  const glob = body
-    .split("/")
-    .map((segment) => (segment === "**" ? ".*" : segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")))
-    .join("/");
+  const segments = body.split("/");
+  const glob = segments
+    .map((segment, i) => {
+      const last = i === segments.length - 1;
+      if (segment === "**") return last ? ".*" : "(?:.*/)?";
+      return `${segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}${last ? "" : "/"}`;
+    })
+    .join("");
   return new RegExp(`^${rooted ? "" : "(?:.*/)?"}${glob}${pattern.endsWith("/") ? "/.*" : "(?:/.*)?"}$`).test(file);
 }
 
@@ -476,10 +484,12 @@ const ownersOf = (text: string, file: string): string[] | undefined =>
     ?.slice(1);
 
 test("CODEOWNERS: a pattern matches as GitHub reads it, and the last line that matches a path names its owners", () => {
-  for (const pattern of ["*", "*.json", "/scripts/", "scripts/", "/scripts/*.json", "scripts/*.json", "/scripts/**", "forge-answers.json", `/${PIN_FILE}`, "/scripts/forge-answers.*"]) assert.ok(codeownersMatch(pattern, PIN_FILE), pattern);
-  for (const pattern of ["/forge-answers.json", "/scripts/mutation/", "/scripts/*.ts", "/script/", "/scripts/forge-answers.json/", "*.md"]) assert.ok(!codeownersMatch(pattern, PIN_FILE), pattern);
+  for (const pattern of ["*", "*.json", "/scripts/", "scripts/", "/scripts/*.json", "scripts/*.json", "/scripts/**", "forge-answers.json", `/${PIN_FILE}`, "/scripts/forge-answers.*", "/scripts/**/forge-answers.json", "**/forge-answers.json", "/**/forge-answers.json", "/**/scripts/**"]) assert.ok(codeownersMatch(pattern, PIN_FILE), pattern);
+  for (const pattern of ["/forge-answers.json", "/scripts/mutation/", "/scripts/*.ts", "/script/", "/scripts/forge-answers.json/", "*.md", "/scripts/**/mutation/forge-answers.json", "/**/forge-answers.md"]) assert.ok(!codeownersMatch(pattern, PIN_FILE), pattern);
+  assert.ok(codeownersMatch("/scripts/**/forge-answers.json", "scripts/a/b/forge-answers.json"));
   assert.deepEqual(ownersOf(`/scripts/ @a\n/${PIN_FILE} @b\n`, PIN_FILE), ["@b"]);
   assert.deepEqual(ownersOf(`/${PIN_FILE} @b\n/scripts/\n`, PIN_FILE), [], "a later line with no owner undoes it");
+  assert.deepEqual(ownersOf(`/${PIN_FILE} @b\n/scripts/**/forge-answers.json\n`, PIN_FILE), [], "a ** segment may stand for no directory");
   assert.deepEqual(ownersOf(`/${PIN_FILE} @b\n*.json @c # data\n`, PIN_FILE), ["@c"]);
   assert.equal(ownersOf("# /scripts/ @a\n", PIN_FILE), undefined);
 });
