@@ -90,6 +90,7 @@ One deviation from the design: a register whose only row has an anchor-only key 
   - `--release` forcing `unmet-release-target`, or its documentation saying that it does not;
   - an optional strict register form.
 - A new todo checks that a tagged commit is on `main`.
+- The todo `switch-to-spec-graph-release` is deleted. The record of 2026-12-13 on dev-method 1.10.0 and spec-graph 0.29.0 linked to it, so the destination of that one link now points to this record, and its text is unchanged. Norman approved that edit on 2026-12-14 with 「核准改連結 (建議)」 ("approve the link change (recommended)").
 
 **What this permits, excludes and rejects.**
 

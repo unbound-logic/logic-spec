@@ -4,14 +4,6 @@ Every todo of `logic-spec` that no row of the [design review ledger](design-revi
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
-## switch-to-spec-graph-release
-
-**Run `spec-graph check --release` in place of `scripts/release-blockers.ts`, now that spec-graph ships it.**
-
-**Next:** 2026-12-16
-
-The release check is logic-spec's own script, `scripts/release-blockers.ts`: it lists the blockers of a release and fails closed ([`release-blockers-strict`](rules/release-process.md#release-blockers-strict)), at three points ([`release-blockers-at-tag`](rules/release-process.md#release-blockers-at-tag)). spec-graph ships the same feature, `spec-graph check --release`, since 0.27.0, and under `--release` it makes `malformed-release-target` an error on any row, whatever `strict` and `severities` say, so the gate stays fail-closed. logic-spec runs that command at the three points, sets `"registers": { "untargeted": "major" }` in `.spec-graph.json`, so that an untargeted open row blocks the next major release as it does today, and deletes the script. Of release targets, the script refuses a superset of what spec-graph refuses, and `test/release-blockers.test.ts` compares the two readers' rows, statuses and targets with the pinned spec-graph's, on the ledger and on the status cells and key cells they read apart. They differ in three ways. The script reads a register file only in a canonical form of GitHub Flavored Markdown and refuses every line outside it, such as a comment, raw HTML, a character reference or a table of another header, which spec-graph reads or skips; it refuses an open row whose status cell is more than its word and one target, such as `open; see (before v0.8.0)`, which spec-graph reads as a target; and it refuses a key cell that names nothing, which spec-graph skips and dev-method `slugs-resolve` refuses only in a table headed `Key`. The switch settles each before the script goes, in spec-graph or in a check of its own.
-
 ## tidy-release-blockers-nits
 
 **Make register-form's delimiter warning name the grammar it refuses, and test a single quote in a link destination.**
