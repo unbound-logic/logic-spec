@@ -12,7 +12,7 @@ logic-spec followed dev-method 1.9.0, pinned on 2026-12-13 by [the adoption of 1
 ## Options
 
 - **The method.** (a) Move to 1.10.0 now. (b) Stay on 1.9.0 until a release that changes a check: the pin then lags behind the review the sessions already follow.
-- **The engine.** (a) Move to spec-graph 0.29.0 in the same pull request, past the 0.28.x that the 1.10.0 runner was proved with, which it warns about on every run. (b) Stay on 0.28.0, the version that runner was proved with, and keep the misread phases and the looser rendered mode. (c) Move it in the pull request of [`switch-to-spec-graph-release`](../todo.md#switch-to-spec-graph-release), which replaces `scripts/release-blockers.ts` with `spec-graph check --release` and also changes `package.json`.
+- **The engine.** (a) Move to spec-graph 0.29.0 in the same pull request, past the 0.28.x that the 1.10.0 runner was proved with, which it warns about on every run. (b) Stay on 0.28.0, the version that runner was proved with, and keep the misread phases and the looser rendered mode. (c) Move it in the pull request of [`switch-to-spec-graph-release`](2026-12-14-release-gate-on-spec-graph.md), which replaces `scripts/release-blockers.ts` with `spec-graph check --release` and also changes `package.json`.
 - **The rules that touch review.** (a) Align each rule of `docs/rules/` that restates how a change is reviewed with Review, or cite it. (b) Change no rule where none restates it.
 
 ## Decision
