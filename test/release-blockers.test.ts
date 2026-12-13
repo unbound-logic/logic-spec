@@ -603,6 +603,12 @@ test("each rule of the canonical form is a warning of its own", () => {
     ["a delimiter row in a block quote", appended("> Status\n> :-\n> open\n"), /GFM reads as the delimiter row of a table/],
     ["a delimiter row in a nested block quote", appended("> > Key | Status\n> > --- | ---\n> > k | open\n"), /GFM reads as the delimiter row of a table/],
     ["a link definition whose label holds an escaped bracket", appended("[x\\]y]: /u\n\nSee [x\\]y].\n"), /link that is not \[text\]\(destination\)/],
+    ["a first line +++", TODAY.replace(/^---/, "+++"), /open front matter with --- alone/],
+    ["a front matter value that opens with a hyphen", TODAY.replace(/\ntitle: /, "\ntitle: -"), /is no line of front matter/],
+    ["a backslash in a link's text", appended("See [a\\b](x).\n"), /link that is not \[text\]\(destination\)/],
+    ["a quote in a link's destination", appended('See [a](x"y).\n'), /link that is not \[text\]\(destination\)/],
+    ["a hexadecimal character reference", appended("A &#x28; in prose.\n"), /holds a character reference/],
+    ["a www. autolink", appended("Not yet www.x.org/`a (before v0.7.0) `z.\n"), /link that is not \[text\]\(destination\)/],
     ["a C1 control character", appended("next\u0085line\n"), /control character other than the tab/],
     ["a target split by code marks", appended("Not yet (b`e`fore v0.7.0).\n"), /without its marks, holds a "\(before"/],
     ["a target split by emphasis", appended("Not yet (*before* v0.7.0).\n"), /without its marks, holds a "\(before"/],
@@ -795,6 +801,11 @@ test("a bad argument, version, configuration or register exits 2", () => {
     assert.equal(none.code, 2, JSON.stringify(empty));
     assert.match(none.err[0]!, /docs\/ledger\.md holds no register row/);
   }
+  // A leading byte order mark is kept, a format character the canonical form refuses: strict mode fails on it.
+  const bom = run(["--release", "v1.0.0"], rootWith(`\uFEFF# Ledger\n\n${table(row("a", "done: x (commit \"y\")"))}`));
+  assert.equal(bom.code, 1);
+  assert.match(bom.err[0]!, /^warning: docs\/ledger\.md:1 .*format or default-ignorable character/);
+  assert.equal(run(["--release", "v1.0.0"], rootWith(table(row("a", "done: x (commit \"y\")")))).code, 0);
   const badConfig = run(["--release", "v0.7.0"], rootWith(LEDGER, { patterns: [] }));
   assert.equal(badConfig.code, 2);
   assert.match(badConfig.err[0]!, /names no registers/);
