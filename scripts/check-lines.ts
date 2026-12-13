@@ -21,7 +21,10 @@
 //   is the rule's clock;
 // - each Check line is in the closed grammar below, and each check it names exists and is run by CI;
 // - a Check line that names a forge setting names after `unchecked:`, word for word, each part of it
-//   the scheduled run cannot see (`unseen` of FORGE below).
+//   the scheduled run cannot see (`unseen` of FORGE below);
+// - where a Check line names a forge setting, the pin of GitHub's answers, scripts/forge-answers.json,
+//   is in canonical form, pins each call of FORGE_CALLS and nothing else, and shows each setting of
+//   FORGE (pinFindings below).
 //
 // The grammar of a Check line's value; anything else is a finding:
 //   Value     := Unchecked | Holder { "; " Holder } [ "; " Unchecked ]
@@ -31,7 +34,7 @@
 //              | "`<path>`"                                          a file CI runs
 //              | "job `<id>` of `.github/workflows/<name>.yml`"      a job of a workflow CI runs
 //              | "dev-method `<check>`"                              a check of dev-method that runs
-//              | "forge `<setting>`"                                 a setting of FORGE below, which a job CI runs compares
+//              | "forge `<setting>`"                                 a setting of FORGE below, whose pinned answer a job CI runs compares
 //
 // What CI runs is read from the files alone, never from git, so that the check runs as well in
 // Stryker's sandbox, which copies the tree without .git. A check counts as run only where its failure
@@ -129,45 +132,214 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 const located = (file: string, e: unknown): string => (e instanceof ReadError && e.line !== undefined ? `${file}:${e.line}: ${why(e)}` : `${file}: ${why(e)}`);
 
 // ---------------------------------------------------------------------------------------------
-// The forge settings a Check line may name, each with the read-only call that shows it, how its
-// answer is compared, and what of it the call cannot show. The job `alarm` of
-// .github/workflows/scheduled.yml reads each call of FORGE_CALLS on every run of the workflow, with
-// that job's own GITHUB_TOKEN, and scripts/scheduled-alarm.ts raises the alarm on a setting whose
-// answer is missing or differs. So a forge holder counts only while CI runs that job (FORGE_JOB).
+// The forge settings a Check line may name, each with the read-only call that shows it, what of it
+// no call shows, and what an answer that does not show it lacks. GitHub's answer to each call of
+// FORGE_CALLS is pinned whole in scripts/forge-answers.json (PIN_FILE). The job `alarm` of
+// .github/workflows/scheduled.yml reads each call on every run of the workflow, with that job's own
+// GITHUB_TOKEN, and scripts/scheduled-alarm.ts raises the alarm on an answer that is missing or that
+// differs from its pin at any place (pinDifferences below), whichever field it is. So a forge holder
+// counts only while CI runs that job (FORGE_JOB).
 //
-// The vocabulary is default-deny, and the comparison is not complete. A setting is here only when
-// that token reads the rule it says, and its `differs` shows that rule. But a rule of a ruleset binds
-// only the actors outside the ruleset's bypass list, and no ruleset shows that token its bypass list.
-// So each setting names in `unseen` that list and anything else of it the token cannot read, and
-// each rule whose Check line names the setting names each of those after `unchecked:` (readTopic
-// below). What the token cannot read at all stays out of FORGE: the repository's merge methods
-// (GitHub shows them only to a token that may also write contents), a bypass of the GitHub App (a
-// ruleset shows each caller only its own), the App's permissions, and the Actions policy of the
-// repository and of the organization.
+// The pin is the record of what the forge holds. A change GitHub shows on purpose moves the pin, by
+// a pull request that the code owner approves, and this check refuses a pin that is not in canonical
+// form, that pins other calls than FORGE_CALLS, or that does not show a setting of FORGE (`lacks`,
+// which only this check runs: it never decides the alarm). So a setting holds while GitHub's answer
+// equals the pin, which the alarm compares, and the pin shows the setting, which this check holds.
+//
+// The vocabulary is default-deny, and what no call shows stays unchecked. A setting is here only when
+// that token reads the rule it says. But a rule of a ruleset binds only the actors outside the
+// ruleset's bypass list, and no ruleset shows that token its bypass list. So each setting names in
+// `unseen` that list and anything else of it the token cannot read, and each rule whose Check line
+// names the setting names each of those after `unchecked:` (readTopic below). What the token cannot
+// read at all stays out of FORGE: the repository's merge methods (GitHub shows them only to a token
+// that may also write contents), a bypass of the GitHub App (a ruleset shows each caller only its
+// own), the App's permissions, and the Actions policy of the repository and of the organization.
 
 export const FORGE_REPO = "repos/unbound-logic/logic-spec";
 
-/** The read-only calls that show the forge settings, by the name of the file that holds each answer. */
+/** The read-only calls whose answers are pinned, by the name of the file that holds each answer. */
 export const FORGE_CALLS = {
   "rules-of-main": `${FORGE_REPO}/rules/branches/main?per_page=100`,
+  "ruleset-main": `${FORGE_REPO}/rulesets/28298472`,
   "release-tags-create": `${FORGE_REPO}/rulesets/28298545`,
   "release-tags-immutable": `${FORGE_REPO}/rulesets/28298503`,
 } as const;
 
 export type ForgeCall = keyof typeof FORGE_CALLS;
 
-/** The job that compares the forge settings with GitHub. */
+const CALLS = Object.keys(FORGE_CALLS) as ForgeCall[];
+
+/** The rulesets the forge settings rest on, each by the call that answers with the ruleset itself. */
+export const FORGE_RULESETS = {
+  main: "ruleset-main",
+  "release-tags-create": "release-tags-create",
+  "release-tags-immutable": "release-tags-immutable",
+} as const satisfies Readonly<Record<string, ForgeCall>>;
+
+export type ForgeRuleset = keyof typeof FORGE_RULESETS;
+
+/** The job that compares GitHub's answers with their pins. */
 export const FORGE_JOB = { kind: "job", job: "alarm", workflow: "scheduled.yml" } as const;
 
 export interface ForgeSetting {
-  /** What the setting makes true, no more than `differs` shows. */
+  /** What the setting makes true, no more than `lacks` shows. */
   readonly says: string;
-  /** The call whose answer shows it. */
+  /** The call whose pinned answer shows it. */
   readonly call: ForgeCall;
-  /** How the call's answer, parsed as JSON, differs from the setting; undefined when it shows the setting. */
-  readonly differs: (answer: unknown) => string | undefined;
+  /** The ruleset whose rules it rests on. */
+  readonly ruleset: ForgeRuleset;
+  /** What an answer of the call, parsed as JSON, lacks of the setting; undefined when it shows the setting. This check runs it on the pin; the alarm never does. */
+  readonly lacks: (answer: unknown) => string | undefined;
   /** What of the setting the call cannot show, which every rule that names the setting names after `unchecked:`, word for word. */
   readonly unseen: readonly string[];
+}
+
+/** The forge settings that rest on the answer of a call: those it shows, and those whose ruleset it answers with. */
+export const restingOn = (call: ForgeCall): string[] =>
+  [...FORGE].filter(([, setting]) => setting.call === call || FORGE_RULESETS[setting.ruleset] === call).map(([name]) => name);
+
+// ---------------------------------------------------------------------------------------------
+// The pin of GitHub's answers.
+
+/** Where GitHub's answer to each call of FORGE_CALLS is pinned, from the root of the repository. */
+export const PIN_FILE = "scripts/forge-answers.json";
+
+/** Who read a pinned answer, and when: the UTC time, and the job's GITHUB_TOKEN with its run, or the GitHub App with none. */
+export interface PinRead {
+  readonly at: string;
+  readonly by: "GITHUB_TOKEN" | "unbound-logic-agent";
+  readonly run: number | null;
+}
+
+/** GitHub's answer to one call, as pinned. */
+export interface ForgePin {
+  readonly answer: unknown;
+  readonly read: PinRead;
+}
+
+/** A value, or why it cannot be had. */
+export type Got<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string };
+
+const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+/**
+ * The canonical text of a JSON value: as JSON.stringify(value, null, 2) writes it, with the keys of
+ * every object sorted. The order of a list is kept.
+ */
+export function canonical(value: unknown, indent = ""): string {
+  const inner = `${indent}  `;
+  if (Array.isArray(value)) {
+    return value.length === 0 ? "[]" : `[\n${value.map((each) => `${inner}${canonical(each, inner)}`).join(",\n")}\n${indent}]`;
+  }
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort();
+    return keys.length === 0 ? "{}" : `{\n${keys.map((key) => `${inner}${JSON.stringify(key)}: ${canonical(value[key], inner)}`).join(",\n")}\n${indent}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
+/** A place where an answer differs from its pin: a JSON Pointer (RFC 6901), and the value at it in each, undefined where it is absent. */
+export interface PinDifference {
+  readonly at: string;
+  readonly pinned: unknown;
+  readonly now: unknown;
+}
+
+const pointer = (key: string | number): string => `/${String(key).replaceAll("~", "~0").replaceAll("/", "~1")}`;
+
+/**
+ * Every place where `now` differs from `pinned`, both parsed JSON: two lists by index, up to the
+ * longer; two objects over the union of their own keys, a key one of them lacks being absent there,
+ * which is not null; anything else by its canonical text, so a change of type is one place. An
+ * absent value's canonical text is `undefined`, which no JSON value has. Empty exactly when the
+ * canonical texts of the two are equal.
+ */
+export function pinDifferences(pinned: unknown, now: unknown, at = ""): PinDifference[] {
+  if (Array.isArray(pinned) && Array.isArray(now)) {
+    const found: PinDifference[] = [];
+    for (let i = 0; i < Math.max(pinned.length, now.length); i++) {
+      found.push(...pinDifferences(i < pinned.length ? pinned[i] : undefined, i < now.length ? now[i] : undefined, `${at}${pointer(i)}`));
+    }
+    return found;
+  }
+  if (isRecord(pinned) && isRecord(now)) {
+    const keys = [...new Set([...Object.keys(pinned), ...Object.keys(now)])].sort();
+    return keys.flatMap((key) =>
+      pinDifferences(Object.hasOwn(pinned, key) ? pinned[key] : undefined, Object.hasOwn(now, key) ? now[key] : undefined, `${at}${pointer(key)}`),
+    );
+  }
+  return canonical(pinned) === canonical(now) ? [] : [{ at, pinned, now }];
+}
+
+const keysOf = (value: Readonly<Record<string, unknown>>): string => Object.keys(value).sort().join(", ");
+
+// One call's entry of the pin, or why it is not one.
+function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
+  const bad = (why: string): Got<ForgePin> => ({ ok: false, why: `the pin of ${call} ${why}` });
+  if (!isRecord(entry)) return bad("is not an object");
+  if (keysOf(entry) !== "answer, read") return bad(`holds ${keysOf(entry) || "nothing"}, not exactly answer, read`);
+  const read = entry["read"];
+  const run = isRecord(read) ? read["run"] : undefined;
+  const shaped =
+    isRecord(read) &&
+    keysOf(read) === "at, by, run" &&
+    typeof read["at"] === "string" &&
+    UTC_TIME.test(read["at"]) &&
+    (read["by"] === "GITHUB_TOKEN" ? typeof run === "number" && Number.isSafeInteger(run) && run > 0 : read["by"] === "unbound-logic-agent" && run === null);
+  if (!shaped) return bad("says who read it other than as read: {at, by, run}, the UTC time and GITHUB_TOKEN with the number of its run, or unbound-logic-agent with null");
+  return { ok: true, value: { answer: entry["answer"], read: read as unknown as PinRead } };
+}
+
+/**
+ * The pin of each call of FORGE_CALLS in the text of PIN_FILE, or why it cannot be read: a text
+ * that is not JSON, not in canonical form (canonical above, a line end at the end, a carriage
+ * return before a line end aside) or not an object with exactly the calls of FORGE_CALLS gives each
+ * call that why.
+ */
+export function readPins(text: string): Readonly<Record<ForgeCall, Got<ForgePin>>> {
+  const all = (why: string): Record<ForgeCall, Got<ForgePin>> => Object.fromEntries(CALLS.map((call) => [call, { ok: false, why }])) as Record<ForgeCall, Got<ForgePin>>;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return all(`it is not JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!isRecord(parsed)) return all("it is not an object of the calls of FORGE_CALLS");
+  const pinned = parsed;
+  const want = [...CALLS].sort().join(", ");
+  if (keysOf(pinned) !== want) return all(`it pins ${keysOf(pinned) || "nothing"}, not exactly the calls of FORGE_CALLS, ${want}`);
+  if (text.replace(/\r\n/g, "\n") !== `${canonical(pinned)}\n`) return all("it is not in canonical form: the keys of every object sorted, two spaces of indent as JSON.stringify writes it, and a line end at the end");
+  return Object.fromEntries(CALLS.map((call) => [call, readPin(call, pinned[call])])) as Record<ForgeCall, Got<ForgePin>>;
+}
+
+/**
+ * Why the pin, PIN_FILE's text or undefined when it is missing, does not stand, each as
+ * `<PIN_FILE>: <why>`: an entry that cannot be read, a pinned list as long as a page of its call or
+ * longer, since a next page would go unseen, and each setting of FORGE that the pinned answer of its
+ * call lacks. Empty when it stands.
+ */
+export function pinFindings(text: string | undefined): string[] {
+  if (text === undefined) return [`${PIN_FILE}: missing; it pins GitHub's answer to each call of FORGE_CALLS, which the scheduled run compares`];
+  const pins = readPins(text);
+  const found = new Set<string>();
+  for (const call of CALLS) {
+    const pin = pins[call];
+    if (!pin.ok) {
+      found.add(`${PIN_FILE}: ${pin.why}`);
+      continue;
+    }
+    const page = /[?&]per_page=(\d+)/.exec(FORGE_CALLS[call])?.[1];
+    const answer = pin.value.answer;
+    if (page !== undefined && Array.isArray(answer) && answer.length >= Number(page)) {
+      found.add(`${PIN_FILE}: the pinned answer of ${call} lists ${answer.length} items, as many as a page of its call holds (per_page=${page}) or more, so a next page would go unseen`);
+    }
+  }
+  for (const [name, setting] of FORGE) {
+    const pin = pins[setting.call];
+    const lacks = pin.ok ? setting.lacks(pin.value.answer) : undefined;
+    if (lacks !== undefined) found.add(`${PIN_FILE}: the pinned answer of ${setting.call} does not show the forge setting \`${name}\` (${setting.says}): ${lacks}`);
+  }
+  return [...found];
 }
 
 /** Who may bypass a ruleset, which no ruleset shows the run's token. */
@@ -232,14 +404,15 @@ const named = (checks: readonly string[]): string => `${checks.map((check) => `"
 
 // A setting of the rules that apply to main; under rulesets every active rule applies, so a setting
 // holds when one rule shows it.
-function ofMain(says: string, differs: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
+function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
   return {
     says,
     call: "rules-of-main",
+    ruleset: "main",
     unseen: [bypassList("main"), ...alsoUnseen],
-    differs: (answer) => {
+    lacks: (answer) => {
       const rules = branchRules(answer);
-      return typeof rules === "string" ? rules : differs(rules);
+      return typeof rules === "string" ? rules : lacks(rules);
     },
   };
 }
@@ -256,12 +429,13 @@ const pullRequestRule =
 
 // A ruleset of tags, read by its id: it must be the named ruleset, active, on the tags RELEASE_TAGS
 // with no exclusion and no other condition, and hold a rule of each of `types`.
-function tagRuleset(says: string, call: ForgeCall, id: number, name: string, types: readonly string[]): ForgeSetting {
+function tagRuleset(says: string, name: "release-tags-create" | "release-tags-immutable", id: number, types: readonly string[]): ForgeSetting {
   return {
     says,
-    call,
+    call: FORGE_RULESETS[name],
+    ruleset: name,
     unseen: [bypassList(name)],
-    differs: (answer) => {
+    lacks: (answer) => {
       if (!isRecord(answer)) return "the answer is not a ruleset";
       if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
       if (answer["target"] !== "tag") return `the ruleset ${name} does not target tags`;
@@ -322,11 +496,11 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
   ],
   [
     "release-tags-restricted",
-    tagRuleset("creating a v* tag needs a bypass of the active ruleset release-tags-create", "release-tags-create", 28298545, "release-tags-create", ["creation"]),
+    tagRuleset("creating a v* tag needs a bypass of the active ruleset release-tags-create", "release-tags-create", 28298545, ["creation"]),
   ],
   [
     "release-tags-immutable",
-    tagRuleset("a v* tag is never moved or deleted", "release-tags-immutable", 28298503, "release-tags-immutable", ["deletion", "non_fast_forward", "update"]),
+    tagRuleset("a v* tag is never moved or deleted", "release-tags-immutable", 28298503, ["deletion", "non_fast_forward", "update"]),
   ],
 ]);
 
@@ -1417,7 +1591,7 @@ function holderWhy(tree: Tree, reach: Reach, holder: Holder): string | undefined
     case "method":
       return methodWhy(tree, reach, holder.check);
     case "forge": {
-      if (!FORGE.has(holder.setting)) return `forge \`${holder.setting}\` is not a setting of FORGE in scripts/check-lines.ts, each of which says the call that shows it and how its answer is compared`;
+      if (!FORGE.has(holder.setting)) return `forge \`${holder.setting}\` is not a setting of FORGE in scripts/check-lines.ts, each of which says the call whose pinned answer shows it`;
       const job = holderWhy(tree, reach, FORGE_JOB);
       return job === undefined ? undefined : `forge \`${holder.setting}\` is compared with GitHub by the job ${FORGE_JOB.job} of .github/workflows/${FORGE_JOB.workflow}, and ${job}`;
     }
@@ -1661,6 +1835,13 @@ export function checkLines(tree: Tree): string[] {
     }
   }
   if (holders.length === 0) return findings;
+  if (holders.some(({ holder }) => holder.kind === "forge")) {
+    try {
+      findings.push(...pinFindings(tree.file(PIN_FILE)));
+    } catch (e) {
+      findings.push(located(PIN_FILE, e));
+    }
+  }
   const reach = ciReach(tree);
   findings.push(...reach.findings);
   for (const { at, holder } of holders) {

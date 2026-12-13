@@ -15,6 +15,8 @@ import {
   ALARM_TITLE,
   ERRORS,
   FORGE_CALL_NAMES,
+  PIN_PATH,
+  PLACES_CAP,
   FULL_RUN_LIMIT,
   RERUN_ALARM,
   LIST_CAP,
@@ -43,8 +45,13 @@ import {
   type RunJob,
   type WorkflowRun,
 } from "../scripts/scheduled-alarm.ts";
-import { FORGE, FORGE_CALLS, type ForgeCall } from "../scripts/check-lines.ts";
-import { RECORDED } from "./forge-answers.ts";
+import { canonical, FORGE, FORGE_CALLS, pinFindings, restingOn, type ForgeCall } from "../scripts/check-lines.ts";
+
+/** The pin of the forge's answers as this checkout holds it, and the pinned answer of each call. */
+const PIN_TEXT = fs.readFileSync(new URL("../scripts/forge-answers.json", import.meta.url), "utf8");
+const PINNED = Object.fromEntries(Object.entries(JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>).map(([call, pin]) => [call, pin.answer])) as Record<ForgeCall, unknown>;
+/** The directory, an absolute path, where the workflow saves the forge's answers. */
+const FORGE_DIR = path.resolve("/forge");
 
 const RUN = "https://github.com/unbound-logic/logic-spec/actions/runs/1";
 const OUTCOMES = Object.fromEntries(STATUSES.map((status) => [status, 0]));
@@ -103,18 +110,18 @@ function run(id: number, changes: Partial<WorkflowRun> = {}): WorkflowRun {
   return { id, path: WORKFLOW_PATH, branch: "main", event: "schedule", status: "completed", conclusion: "success", created: NOW - DAY, url: `${RUNS}/${id}`, jobs: fullJobs(), ...changes };
 }
 
-/** The answers of the forge settings' calls as the recorded ones, with `changes` laid over them. */
+/** The answers of the forge's calls as pinned, with `changes` laid over them. */
 const forgeAnswers = (changes: Partial<Record<ForgeCall, Read<string>>> = {}): ForgeAnswers => {
   const answers = {} as Record<ForgeCall, Read<string>>;
-  for (const call of FORGE_CALL_NAMES) answers[call] = changes[call] ?? { ok: true, value: JSON.stringify(RECORDED[call]) };
+  for (const call of FORGE_CALL_NAMES) answers[call] = changes[call] ?? { ok: true, value: JSON.stringify(PINNED[call]) };
   return answers;
 };
 
-/** The files of the forge settings' answers under forge/, as the workflow saves them. */
-const forgeFiles = (): Record<string, string> => Object.fromEntries(FORGE_CALL_NAMES.map((call) => [path.join("forge", `${call}.json`), JSON.stringify(RECORDED[call])]));
+/** The files of the forge's answers as pinned, under FORGE_DIR, as the workflow saves them. */
+const forgeFiles = (): Record<string, string> => Object.fromEntries(FORGE_CALL_NAMES.map((call) => [path.join(FORGE_DIR, `${call}.json`), JSON.stringify(PINNED[call])]));
 
 function inputs(changes: Partial<Inputs> = {}): Inputs {
-  return { todos: "success", mutation: "success", expectMutation: true, summary: text(summary()), runs: { ok: true, value: [run(10)] }, forge: forgeAnswers(), now: NOW, ...changes };
+  return { todos: "success", mutation: "success", expectMutation: true, summary: text(summary()), runs: { ok: true, value: [run(10)] }, forge: forgeAnswers(), pins: { ok: true, value: PIN_TEXT }, now: NOW, ...changes };
 }
 
 /** A daily run's inputs, with `runs` as the runs of the workflow it reads. */
@@ -138,18 +145,18 @@ function runFiles(runs: readonly WorkflowRun[]): Record<string, string> {
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "scheduled-alarm-"));
 after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
 
-/** Runs the command line; `files`, over the recorded forge answers, stands in for the disk it reads, and what it writes is returned. */
+/** Runs the command line; `files`, over the pin and the forge's answers as pinned, stands in for the disk it reads, and what it writes is returned. */
 function cli(argv: readonly string[], given: Record<string, string> = {}) {
   const out: string[] = [];
   const err: string[] = [];
   const written = new Map<string, string>();
-  const files = { ...forgeFiles(), ...given };
+  const files = { [PIN_PATH]: PIN_TEXT, ...forgeFiles(), ...given };
   const read = (file: string): Read<string> => (file in files ? { ok: true, value: files[file]! } : { ok: false, why: `${file} is missing` });
   const code = main(argv, { out: (line) => out.push(line), err: (line) => err.push(line) }, read, (file, value) => written.set(file, value), () => NOW);
   return { code, out, err, written };
 }
 
-const args = (todos: string, mutation: string, expect: string) => ["--todos", todos, "--mutation", mutation, "--expect-mutation", expect, "--summary", "report/summary.json", "--runs", "runs", "--forge", "forge", "--run-url", RUN, "--out", "alarm.md"];
+const args = (todos: string, mutation: string, expect: string) => ["--todos", todos, "--mutation", mutation, "--expect-mutation", expect, "--summary", "report/summary.json", "--runs", "runs", "--forge", FORGE_DIR, "--run-url", RUN, "--out", "alarm.md"];
 
 test("a weekly run whose todos and full mutation run pass, with no unexplained survivor or Timeout, raises no alarm", () => {
   const decision = decide(inputs());
@@ -162,7 +169,7 @@ test("a weekly run whose todos and full mutation run pass, with no unexplained s
 });
 
 test("a daily run, with no mutation run due, stands on its todos, the newest full run and the forge settings, and reads no summary", () => {
-  const files = { ...runFiles([run(10)]), ...forgeFiles() };
+  const files = { ...runFiles([run(10)]), ...forgeFiles(), [PIN_PATH]: PIN_TEXT };
   const reads: string[] = [];
   const out: string[] = [];
   const written = new Map<string, string>();
@@ -173,7 +180,7 @@ test("a daily run, with no mutation run due, stands on its todos, the newest ful
   assert.equal(code, 0);
   assert.deepEqual(out, ["alarm=false", `full_run=${RUNS}/10`], "it names the full run it stands on");
   assert.deepEqual([...written], [["alarm.md", standText(RUN, `${RUNS}/10`)]], "the closing comment names this run and the full run");
-  assert.deepEqual(reads, [path.join("runs", "runs.json"), path.join("runs", "jobs", "10.json"), ...Object.keys(forgeFiles())], "it reads the runs and the forge answers, never the summary");
+  assert.deepEqual(reads, [path.join("runs", "runs.json"), path.join("runs", "jobs", "10.json"), ...Object.keys(forgeFiles()), PIN_PATH], "it reads the runs, the forge answers and their pin, never the summary");
   const decision = decide(daily([run(10)]));
   assert.equal(decision.alarm, false);
   assert.equal(decision.fullRun?.id, 10);
@@ -182,12 +189,12 @@ test("a daily run, with no mutation run due, stands on its todos, the newest ful
 test("a full run reads no listing of runs: its own summary and the forge settings judge it", () => {
   const reads: string[] = [];
   const out: string[] = [];
-  const files: Record<string, string> = { "report/summary.json": JSON.stringify(summary()), ...forgeFiles() };
+  const files: Record<string, string> = { "report/summary.json": JSON.stringify(summary()), ...forgeFiles(), [PIN_PATH]: PIN_TEXT };
   main(args("success", "success", "true"), { out: (line) => out.push(line), err: () => {} }, (file) => {
     reads.push(file);
     return file in files ? { ok: true, value: files[file]! } : { ok: false, why: "unread" };
   }, () => {}, () => NOW);
-  assert.deepEqual(reads, ["report/summary.json", ...Object.keys(forgeFiles())]);
+  assert.deepEqual(reads, ["report/summary.json", ...Object.keys(forgeFiles()), PIN_PATH]);
   assert.deepEqual(out, ["alarm=false", `full_run=${RUN}`]);
   assert.equal(decide(inputs({ runs: { ok: false, why: "unread" } })).alarm, false);
 });
@@ -666,8 +673,8 @@ test("pages of issues it cannot read, or an issue without a field it reads, say 
 });
 
 test("the closing comment names the run whose checks stand, and the full run they stand on", () => {
-  assert.equal(standText(RUN, `${RUNS}/10`), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThe newest full run, which stood: ${RUNS}/10\n\nEach of the 10 forge settings that rules name matches what GitHub shows.\n`);
-  assert.equal(standText(RUN, RUN), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThis run is the full run, and it stood.\n\nEach of the 10 forge settings that rules name matches what GitHub shows.\n`);
+  assert.equal(standText(RUN, `${RUNS}/10`), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThe newest full run, which stood: ${RUNS}/10\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which shows each of the 10 forge settings that rules name.\n`);
+  assert.equal(standText(RUN, RUN), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThis run is the full run, and it stood.\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which shows each of the 10 forge settings that rules name.\n`);
   assert.equal(FORGE.size, 10);
 });
 
@@ -694,32 +701,192 @@ test("--alarm-issues prints the open alarm issues one a line, and exits 2 with n
   }
 });
 
-test("the forge settings stand on the recorded answers, and each setting an answer does not show is one reason that names it", () => {
-  assert.deepEqual(forgeReasons(forgeAnswers()), []);
-  const rules = (RECORDED["rules-of-main"] as { type: string }[]).filter((rule) => rule.type !== "deletion" && rule.type !== "required_linear_history");
-  const reasons = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } }));
-  assert.deepEqual(reasons, [
-    "The forge setting `main-requires-linear-history` differs from what GitHub shows: `no active rule of type required_linear_history applies to main`. It says: main holds no merge commit.",
-    "The forge setting `main-blocks-deletion` differs from what GitHub shows: `no active rule of type deletion applies to main`. It says: main is never deleted.",
+const PINS: Read<string> = { ok: true, value: PIN_TEXT };
+const MAIN_RULES = "`GET repos/unbound-logic/logic-spec/rules/branches/main?per_page=100`";
+const named = (call: ForgeCall): string => restingOn(call).map((name) => `\`${name}\``).join(", ");
+/** A copy of a pinned answer with `edit` applied to it. */
+const edited = (call: ForgeCall, edit: (answer: unknown) => void): unknown => {
+  const answer = structuredClone(PINNED[call]);
+  edit(answer);
+  return answer;
+};
+const obj = (value: unknown): Record<string, unknown> => value as Record<string, unknown>;
+const list = (value: unknown): unknown[] => value as unknown[];
+/** The same JSON with the keys of every object in reverse order. */
+const reorder = (value: unknown): unknown =>
+  Array.isArray(value) ? value.map(reorder) : typeof value === "object" && value !== null ? Object.fromEntries(Object.entries(value).reverse().map(([key, each]) => [key, reorder(each)])) : value;
+
+test("the forge's answers stand when each equals its pin, whatever its key order or white space, and a call that differs names the settings resting on it, then each place", () => {
+  assert.deepEqual(forgeReasons(forgeAnswers(), PINS), []);
+  const respaced = Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, { ok: true, value: JSON.stringify(reorder(PINNED[call]), null, 4) }]));
+  assert.deepEqual(forgeReasons(forgeAnswers(respaced), PINS), []);
+  const rules = edited("rules-of-main", (answer) => {
+    assert.equal(obj(list(answer)[2])["type"], "pull_request");
+    obj(obj(list(answer)[2])["parameters"])["dismiss_stale_reviews_on_push"] = false;
+    list(answer).push({ type: "merge_queue", parameters: { merge_method: "SQUASH" } });
+  });
+  assert.deepEqual(forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } }), PINS), [
+    `The answer of ${MAIN_RULES} differs from its pin in scripts/forge-answers.json at 2 place(s), so whether GitHub still has the forge setting(s) ${named("rules-of-main")} is not known. If GitHub changed on purpose, a pull request moves the pin.`,
+    `In the answer of ${MAIN_RULES}, \`/2/parameters/dismiss_stale_reviews_on_push\` was \`true\` in the pin and is \`false\`.`,
+    `In the answer of ${MAIN_RULES}, \`/5\` was absent in the pin and is \`{"type":"merge_queue","parameters":{"merge_method":"SQUASH"}}\`.`,
   ]);
+  // The settings of main rest on the ruleset main's own answer as well.
+  assert.deepEqual(restingOn("ruleset-main"), restingOn("rules-of-main"));
+  assert.equal(restingOn("rules-of-main").length, 8);
+  assert.deepEqual(restingOn("release-tags-create"), ["release-tags-restricted"]);
 });
 
-test("a forge answer that is missing or not JSON is one reason that names the settings it shows, which are then not compared", () => {
-  assert.deepEqual(forgeReasons(forgeAnswers({ "release-tags-create": { ok: false, why: "forge/release-tags-create.json is missing" } })), [
-    "The answer of `GET repos/unbound-logic/logic-spec/rulesets/28298545` cannot be read, so whether GitHub still has the forge setting(s) `release-tags-restricted` is not known: `forge/release-tags-create.json is missing`.",
-  ]);
-  const notJson = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: "<html>" } }));
-  assert.equal(notJson.length, 1, notJson.join("\n"));
-  const settings = [...FORGE].filter(([, setting]) => setting.call === "rules-of-main").map(([name]) => `\`${name}\``);
-  assert.equal(settings.length, 8);
-  assert.ok(notJson[0]!.startsWith(`The answer of \`GET repos/unbound-logic/logic-spec/rules/branches/main?per_page=100\` cannot be read, so whether GitHub still has the forge setting(s) ${settings.join(", ")} is not known: \`it is not JSON: `), notJson[0]);
+test("each change the final review of the hand-picked comparison found unseen raises the alarm, naming its place", () => {
+  const probes: readonly (readonly [ForgeCall, string, (answer: unknown) => void])[] = [
+    ["rules-of-main", "/2/parameters/dismiss_stale_reviews_on_push", (a) => (obj(obj(list(a)[2])["parameters"])["dismiss_stale_reviews_on_push"] = false)],
+    ["rules-of-main", "/2/parameters/require_extra_approval_for_unattributed_changes", (a) => (obj(obj(list(a)[2])["parameters"])["require_extra_approval_for_unattributed_changes"] = false)],
+    ["rules-of-main", "/3/parameters/do_not_enforce_on_create", (a) => (obj(obj(list(a)[3])["parameters"])["do_not_enforce_on_create"] = true)],
+    ["rules-of-main", "/0/ruleset_id", (a) => list(a).forEach((rule) => (obj(rule)["ruleset_id"] = 1))],
+    ["rules-of-main", "/0/ruleset_source_type", (a) => list(a).forEach((rule) => (obj(rule)["ruleset_source_type"] = "Organization"))],
+    ["rules-of-main", "/5", (a) => list(a).push({ type: "merge_queue", parameters: { merge_method: "SQUASH" } })],
+    ["release-tags-create", "/updated_at", (a) => (obj(a)["updated_at"] = "2026-12-14T00:00:00.000Z")],
+    ["release-tags-immutable", "/updated_at", (a) => (obj(a)["updated_at"] = "2026-12-14T00:00:00.000Z")],
+    ["release-tags-immutable", "/current_user_can_bypass", (a) => (obj(a)["current_user_can_bypass"] = "always")],
+    ["release-tags-create", "/current_user_can_bypass", (a) => (obj(a)["current_user_can_bypass"] = "always")],
+    ["ruleset-main", "/current_user_can_bypass", (a) => (obj(a)["current_user_can_bypass"] = "always")],
+    ["release-tags-immutable", "/rules/2/parameters", (a) => (obj(list(obj(a)["rules"])[2])["parameters"] = { update_allows_fetch_and_merge: true })],
+    ["ruleset-main", "/brand_new", (a) => (obj(a)["brand_new"] = 1)],
+    ["ruleset-main", "/created_at", (a) => (obj(a)["created_at"] = "2026-11-28T16:39:02.000Z")],
+    ["ruleset-main", "/node_id", (a) => (obj(a)["node_id"] = "RRS_other")],
+  ];
+  for (const [call, place, edit] of probes) {
+    const reasons = forgeReasons(forgeAnswers({ [call]: { ok: true, value: JSON.stringify(edited(call, edit)) } }), PINS);
+    assert.ok(reasons[0]?.startsWith(`The answer of \`GET ${FORGE_CALLS[call]}\` differs from its pin`), `${call} ${place}: ${reasons.join("\n")}`);
+    assert.ok(reasons.some((reason) => reason.startsWith(`In the answer of \`GET ${FORGE_CALLS[call]}\`, ${code(place)} was `)), `${call} ${place}: ${reasons.join("\n")}`);
+  }
+});
+
+/** Each place of a JSON value, the value itself first, with the value at it. */
+function* places(value: unknown, at: readonly (string | number)[] = []): Generator<readonly [readonly (string | number)[], unknown]> {
+  yield [at, value];
+  if (Array.isArray(value)) for (const [i, each] of value.entries()) yield* places(each, [...at, i]);
+  else if (typeof value === "object" && value !== null) for (const [key, each] of Object.entries(value)) yield* places(each, [...at, key]);
+}
+
+const pointerOf = (at: readonly (string | number)[]): string => at.map((segment) => `/${String(segment).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+const kindOf = (value: unknown): string => (value === null ? "null" : Array.isArray(value) ? "list" : typeof value);
+/** A value of the same type as `value` that differs from it, and one of each other JSON type. */
+const others = (value: unknown): readonly unknown[] => [
+  ...(typeof value === "string" ? [`${value}x`] : typeof value === "number" ? [value + 1] : typeof value === "boolean" ? [!value] : []),
+  ...[null, "x", 1, true, {}, []].filter((each) => kindOf(each) !== kindOf(value)),
+];
+/** Sets a key as an own, enumerable property, `__proto__` included. */
+const own = (target: Record<string, unknown>, key: string, value: unknown): void => {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+};
+
+test("every place of every pinned answer is compared: a value or type changed, a key removed or added beside it, or a list element appended or removed gives a reason naming that place", () => {
+  const missed: string[] = [];
+  let variants = 0;
+  for (const call of FORGE_CALL_NAMES) {
+    const get = `\`GET ${FORGE_CALLS[call]}\``;
+    const expect = (answer: unknown, at: string, what: string): void => {
+      variants++;
+      const reasons = forgeReasons(forgeAnswers({ [call]: { ok: true, value: JSON.stringify(answer) } }), PINS);
+      const place = at === "" ? "the whole answer" : code(at);
+      // Every variant is a change, so its canonical text differs and it raises the alarm at its place.
+      if (canonical(answer) === canonical(PINNED[call]) || !reasons.some((reason) => reason.startsWith(`In the answer of ${get}, ${place} was `))) missed.push(`${call} ${what} at ${at || "the answer"}`);
+    };
+    for (const [at, value] of places(PINNED[call])) {
+      const pointer = pointerOf(at);
+      const set = (replacement: unknown): unknown => {
+        if (at.length === 0) return replacement;
+        const answer = structuredClone(PINNED[call]);
+        const parent = at.slice(0, -1).reduce<unknown>((node, segment) => obj(node)[segment], answer);
+        obj(parent)[at.at(-1) ?? ""] = replacement;
+        return answer;
+      };
+      for (const replacement of others(value)) expect(set(replacement), pointer, `${JSON.stringify(replacement)} for ${JSON.stringify(value)}`);
+      if (at.length > 0 && !Array.isArray(at.slice(0, -1).reduce<unknown>((node, segment) => obj(node)[segment], PINNED[call]))) {
+        const answer = structuredClone(PINNED[call]);
+        delete obj(at.slice(0, -1).reduce<unknown>((node, segment) => obj(node)[segment], answer))[at.at(-1) ?? ""];
+        expect(answer, pointer, "the key removed");
+      }
+      if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+        for (const key of ["__proto__", "added~/key"]) {
+          const answer = structuredClone(PINNED[call]);
+          own(obj(at.reduce<unknown>((node, segment) => obj(node)[segment], answer)), key, {});
+          expect(answer, `${pointer}${pointerOf([key])}`, `the key ${key} added`);
+        }
+      }
+      if (Array.isArray(value)) {
+        const appended = structuredClone(PINNED[call]);
+        list(at.reduce<unknown>((node, segment) => obj(node)[segment], appended)).push("added");
+        expect(appended, `${pointer}/${value.length}`, "an element appended");
+        if (value.length > 0) {
+          const removed = structuredClone(PINNED[call]);
+          list(at.reduce<unknown>((node, segment) => obj(node)[segment], removed)).pop();
+          expect(removed, `${pointer}/${value.length - 1}`, "the last element removed");
+        }
+      }
+    }
+  }
+  assert.deepEqual(missed, []);
+  assert.ok(variants > 400, `${variants} variants`);
+});
+
+test("a place's key holding ~ or / is escaped in its JSON Pointer, and a place stands in code", () => {
+  const answer = edited("ruleset-main", (a) => {
+    own(obj(a), "a/b~c", "`@someone`");
+  });
+  const reasons = forgeReasons(forgeAnswers({ "ruleset-main": { ok: true, value: JSON.stringify(answer) } }), PINS);
+  assert.ok(reasons.includes("In the answer of `GET repos/unbound-logic/logic-spec/rulesets/28298472`, `/a~1b~0c` was absent in the pin and is ``\"`@someone`\"``."), reasons.join("\n"));
+});
+
+test("an answer that differs at more than PLACES_CAP places lists PLACES_CAP of them and counts the rest", () => {
+  const rules = edited("rules-of-main", (answer) => {
+    for (let i = 0; i < PLACES_CAP + 10; i++) list(answer).push({ type: "deletion" });
+  });
+  const reasons = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } }), PINS);
+  assert.equal(reasons.length, 1 + PLACES_CAP + 1);
+  assert.match(reasons[0]!, new RegExp(`at ${PLACES_CAP + 10} place\\(s\\)`));
+  assert.equal(reasons.at(-1), `In the answer of ${MAIN_RULES}, 10 more place(s) differ from the pin.`);
+});
+
+test("a pin that cannot be read is one reason for each call it fails, which is then not compared", () => {
+  const all = (why: string): string[] =>
+    FORGE_CALL_NAMES.map((call) => `The pin of \`GET ${FORGE_CALLS[call]}\` in scripts/forge-answers.json cannot be read, so whether GitHub still has the forge setting(s) ${named(call)} is not known: ${code(why)}.`);
+  assert.deepEqual(forgeReasons(forgeAnswers(), { ok: false, why: "scripts/forge-answers.json is missing" }), all("scripts/forge-answers.json is missing"));
+  const notJson = forgeReasons(forgeAnswers(), { ok: true, value: "{" });
+  assert.equal(notJson.length, FORGE_CALL_NAMES.length);
+  assert.ok(notJson.every((reason) => reason.includes("cannot be read") && reason.includes("it is not JSON")), notJson.join("\n"));
+  const compact = forgeReasons(forgeAnswers(), { ok: true, value: JSON.stringify(JSON.parse(PIN_TEXT)) });
+  assert.ok(compact.length === FORGE_CALL_NAMES.length && compact.every((reason) => reason.includes("not in canonical form")), compact.join("\n"));
+  // An entry that cannot be read fails only its own call.
+  const pin = JSON.parse(PIN_TEXT) as Record<string, Record<string, unknown>>;
+  pin["ruleset-main"]!["read"] = "the App";
+  const one = forgeReasons(forgeAnswers(), { ok: true, value: `${canonical(pin)}\n` });
+  assert.equal(one.length, 1, one.join("\n"));
+  assert.match(one[0]!, /^The pin of `GET repos\/unbound-logic\/logic-spec\/rulesets\/28298472` in scripts\/forge-answers\.json cannot be read, .*the pin of ruleset-main says who read it other than as read/);
+});
+
+test("the alarm never runs a setting's lacks: an answer equal to a pin that lacks a setting stands, and check-lines refuses that pin", () => {
+  const pin = JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>;
+  pin["rules-of-main"]!.answer = list(pin["rules-of-main"]!.answer).filter((rule) => obj(rule)["type"] !== "deletion");
+  const text = `${canonical(pin)}\n`;
+  const answers = forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(pin["rules-of-main"]!.answer) } });
+  assert.deepEqual(forgeReasons(answers, { ok: true, value: text }), []);
+  assert.ok(pinFindings(text).some((finding) => finding.includes("does not show the forge setting `main-blocks-deletion`")), pinFindings(text).join("\n"));
+});
+
+test("the alarm reads the pin from its own checkout, scripts/forge-answers.json, and from no argument", () => {
+  assert.equal(PIN_PATH, fileURLToPath(new URL("../scripts/forge-answers.json", import.meta.url)));
+  const broken = cli(args("success", "skipped", "false"), { ...runFiles([run(10)]), [PIN_PATH]: "{" });
+  assert.deepEqual(broken.out, ["alarm=true"]);
+  assert.match(broken.written.get("alarm.md") ?? "", /- The pin of `GET repos\/unbound-logic\/logic-spec\/rulesets\/28298545` in scripts\/forge-answers\.json cannot be read/);
 });
 
 test("readForge reads <dir>/<call>.json for each call of FORGE_CALLS", () => {
-  const file = (call: string): string => path.join("forge", `${call}.json`);
+  const file = (call: string): string => path.join(FORGE_DIR, `${call}.json`);
   const read = (name: string): Read<string> => (name === file("rules-of-main") ? { ok: true, value: "[]" } : { ok: false, why: `${name} is missing` });
-  assert.deepEqual(readForge("forge", read), {
+  assert.deepEqual(readForge(FORGE_DIR, read), {
     "rules-of-main": { ok: true, value: "[]" },
+    "ruleset-main": { ok: false, why: `${file("ruleset-main")} is missing` },
     "release-tags-create": { ok: false, why: `${file("release-tags-create")} is missing` },
     "release-tags-immutable": { ok: false, why: `${file("release-tags-immutable")} is missing` },
   });
@@ -800,55 +967,70 @@ test("the forge step tries a call again only when GitHub gave no answer or a ser
   };
   assert.deepEqual(read({}), {
     files: FORGE_CALL_NAMES.map((call) => `${call}.json`).sort(),
-    tries: { "rules-of-main": 1, "release-tags-create": 1, "release-tags-immutable": 1 },
+    tries: { "rules-of-main": 1, "ruleset-main": 1, "release-tags-create": 1, "release-tags-immutable": 1 },
     sleeps: "",
   });
-  assert.deepEqual(read({ "rules-of-main": ["502", "net", "ok"], "release-tags-create": ["404", "ok"], "release-tags-immutable": ["net", "500", "503", "ok"] }), {
+  assert.deepEqual(read({ "rules-of-main": ["502", "net", "ok"], "ruleset-main": ["401"], "release-tags-create": ["404", "ok"], "release-tags-immutable": ["net", "500", "503", "ok"] }), {
     files: ["rules-of-main.json"],
-    tries: { "rules-of-main": 3, "release-tags-create": 1, "release-tags-immutable": 3 },
+    tries: { "rules-of-main": 3, "ruleset-main": 1, "release-tags-create": 1, "release-tags-immutable": 3 },
     sleeps: "15 30 15 30",
   });
-  assert.deepEqual(read({ "rules-of-main": ["403"], "release-tags-create": ["429", "ok"], "release-tags-immutable": ["net", "ok"] }), {
-    files: ["release-tags-immutable.json"],
-    tries: { "rules-of-main": 1, "release-tags-create": 1, "release-tags-immutable": 2 },
-    sleeps: "15",
+  assert.deepEqual(read({ "rules-of-main": ["403"], "ruleset-main": ["net", "502", "ok"], "release-tags-create": ["429", "ok"], "release-tags-immutable": ["net", "ok"] }), {
+    files: ["release-tags-immutable.json", "ruleset-main.json"],
+    tries: { "rules-of-main": 1, "ruleset-main": 3, "release-tags-create": 1, "release-tags-immutable": 2 },
+    sleeps: "15 30 15",
   });
 });
 
-test("a forge setting that differs, or a forge answer the run could not save, raises the alarm on every run, weekly or daily", () => {
-  const rules = (RECORDED["rules-of-main"] as { type: string }[]).filter((rule) => rule.type !== "non_fast_forward");
+test("a forge answer that is missing or not JSON is one reason that names the settings resting on it, which is then not compared", () => {
+  assert.deepEqual(forgeReasons(forgeAnswers({ "release-tags-create": { ok: false, why: "forge/release-tags-create.json is missing" } }), PINS), [
+    "The answer of `GET repos/unbound-logic/logic-spec/rulesets/28298545` cannot be read, so whether GitHub still has the forge setting(s) `release-tags-restricted` is not known: `forge/release-tags-create.json is missing`.",
+  ]);
+  const notJson = forgeReasons(forgeAnswers({ "rules-of-main": { ok: true, value: "<html>" } }), PINS);
+  assert.equal(notJson.length, 1, notJson.join("\n"));
+  assert.ok(notJson[0]!.startsWith(`The answer of ${MAIN_RULES} cannot be read, so whether GitHub still has the forge setting(s) ${named("rules-of-main")} is not known: \`it is not JSON: `), notJson[0]);
+});
+
+test("an answer that differs from its pin, or one the run could not save, raises the alarm on every run, weekly or daily", () => {
+  const rules = list(PINNED["rules-of-main"]).filter((rule) => obj(rule)["type"] !== "non_fast_forward");
   const differs = forgeAnswers({ "rules-of-main": { ok: true, value: JSON.stringify(rules) } });
   for (const decision of [decide(inputs({ forge: differs })), decide({ ...daily([run(10)]), forge: differs })]) {
     assert.equal(decision.alarm, true);
-    assert.deepEqual(decision.reasons, forgeReasons(differs));
-    assert.match(decision.reasons[0]!, /^The forge setting `main-blocks-force-push` differs from what GitHub shows/);
+    assert.deepEqual(decision.reasons, forgeReasons(differs, PINS));
+    assert.ok(decision.reasons[0]!.startsWith(`The answer of ${MAIN_RULES} differs from its pin`), decision.reasons[0]);
   }
   const both = decide(inputs({ todos: "failure", forge: differs }));
-  assert.equal(both.reasons.length, 2);
+  assert.equal(both.reasons.length, 1 + forgeReasons(differs, PINS).length);
   assert.match(both.reasons[0]!, /^The job `todos`/);
-  assert.deepEqual(cli(args("success", "skipped", "false"), runFiles([run(10)])).out, ["alarm=false", `full_run=${RUNS}/10`], "the recorded answers stand");
-  const unsaved: Record<string, string> = { ...runFiles([run(10)]), ...forgeFiles() };
-  const lost = path.join("forge", "release-tags-immutable.json");
+  assert.deepEqual(cli(args("success", "skipped", "false"), runFiles([run(10)])).out, ["alarm=false", `full_run=${RUNS}/10`], "the pinned answers stand");
+  const unsaved: Record<string, string> = { [PIN_PATH]: PIN_TEXT, ...runFiles([run(10)]), ...forgeFiles() };
+  const lost = path.join(FORGE_DIR, "release-tags-immutable.json");
   delete unsaved[lost];
   const out: string[] = [];
   const written = new Map<string, string>();
   const missing = main(args("success", "skipped", "false"), { out: (line) => out.push(line), err: () => {} }, (file) => (file in unsaved ? { ok: true, value: unsaved[file]! } : { ok: false, why: `${file} is missing` }), (file, value) => written.set(file, value), () => NOW);
   assert.equal(missing, 0);
   assert.deepEqual(out, ["alarm=true"]);
-  assert.ok((written.get("alarm.md") ?? "").includes(`whether GitHub still has the forge setting(s) \`release-tags-immutable\` is not known: \`${lost} is missing\`.`), written.get("alarm.md"));
-  const alarm = cli(args("success", "skipped", "false"), { ...runFiles([run(10)]), [path.join("forge", "release-tags-immutable.json")]: "{" });
+  assert.ok((written.get("alarm.md") ?? "").includes(`whether GitHub still has the forge setting(s) \`release-tags-immutable\` is not known: ${code(`${lost} is missing`)}.`), written.get("alarm.md"));
+  const alarm = cli(args("success", "skipped", "false"), { ...runFiles([run(10)]), [path.join(FORGE_DIR, "release-tags-immutable.json")]: "{" });
   assert.deepEqual(alarm.out, ["alarm=true"]);
   const text = alarm.written.get("alarm.md") ?? "";
   assert.match(text, /- The answer of `GET repos\/unbound-logic\/logic-spec\/rulesets\/28298503` cannot be read, so whether GitHub still has the forge setting\(s\) `release-tags-immutable` is not known: `it is not JSON: /);
 });
 
-test("the decision cannot run without the forge answers: --forge is required", () => {
+test("the decision cannot run without the forge answers: --forge is required, as an absolute path", () => {
   const argv = args("success", "success", "true");
   const at = argv.indexOf("--forge");
   const run2 = cli([...argv.slice(0, at), ...argv.slice(at + 2)], { "report/summary.json": JSON.stringify(summary()) });
   assert.equal(run2.code, 2);
   assert.deepEqual(run2.out, []);
   assert.match(run2.err.join("\n"), /missing --forge/);
+  for (const dir of ["", ".", "forge", path.join("..", "forge")]) {
+    const relative = cli([...argv.slice(0, at + 1), dir, ...argv.slice(at + 2)], { "report/summary.json": JSON.stringify(summary()) });
+    assert.equal(relative.code, 2, dir);
+    assert.deepEqual(relative.out, [], dir);
+    assert.match(relative.err.join("\n"), /is not an absolute path/, dir);
+  }
 });
 
 test("the alarm job runs no npm ci, so scripts/scheduled-alarm.ts and each file it imports import only node: built-ins and files of this repository", () => {

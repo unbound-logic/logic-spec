@@ -9,15 +9,17 @@
 // cancelled or skipped. --expect-mutation says whether the run was due, as the workflow decides it.
 // --summary is the summary.json of the run's mutation report (scripts/mutation/report.mjs). --runs
 // is the directory where the workflow saved GitHub's listing of its runs of the last FULL_RUN_DAYS
-// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`. --forge is the directory
-// where it saved the answer of each call of FORGE_CALLS (scripts/check-lines.ts), `<call>.json`,
-// written only when the call succeeded.
+// days on `main`, `runs.json`, with the jobs of each, `jobs/<id>.json`. --forge is the directory,
+// given as an absolute path, where it saved the answer of each call of FORGE_CALLS
+// (scripts/check-lines.ts), `<call>.json`, written only when the call succeeded. The pin of each
+// answer is read from this script's own checkout, scripts/forge-answers.json, and from no argument.
 //
 // The decision is default-deny: the scheduled checks stand only when each of these is shown, and
 // anything else, a result or a summary this script cannot read included, raises the alarm:
 // - todos is `success`;
-// - on every run, each forge setting that a rule's Check line names, FORGE of
-//   scripts/check-lines.ts, shows in the saved answer of its call (forgeReasons below);
+// - on every run, the saved answer of each call of FORGE_CALLS equals its pin in
+//   scripts/forge-answers.json at every place, whichever field it is (forgeReasons below); the pin
+//   shows each forge setting that a rule's Check line names, which scripts/check-lines.ts holds;
 // - when the mutation run was due, mutation is `success`, and summary.json is a well-formed
 //   summary of format 2 of a full run at bound scale 1, not a gate, that stands and plans at least
 //   one mutant, with no unexplained survivor (Survived or NoCoverage), no Timeout, no refuted
@@ -50,14 +52,14 @@
 //
 //   node scripts/scheduled-alarm.ts --forge-calls
 //
-// prints the read-only calls that show the forge settings of FORGE in scripts/check-lines.ts, one a
-// line as `<name> <path>`, for the workflow to save the answer of each as `<name>.json`
-// (forgeReasons below compares them).
+// prints the read-only calls whose answers scripts/forge-answers.json pins, FORGE_CALLS of
+// scripts/check-lines.ts, one a line as `<name> <path>`, for the workflow to save the answer of each
+// as `<name>.json` (forgeReasons below compares them with their pins).
 
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { FORGE, FORGE_CALLS, type ForgeCall } from "./check-lines.ts";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { FORGE, FORGE_CALLS, PIN_FILE, pinDifferences, readPins, restingOn, type ForgeCall, type ForgePin, type Got } from "./check-lines.ts";
 
 /** The results GitHub gives a job that `needs` names. */
 export const JOB_RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
@@ -347,35 +349,57 @@ export function readForge(dir: string, read: (file: string) => Read<string>): Fo
   return answers;
 }
 
+/** Where this script reads the pin of the forge's answers: scripts/forge-answers.json of its own checkout. */
+export const PIN_PATH = fileURLToPath(new URL("forge-answers.json", import.meta.url));
+
+/** How many places where an answer differs from its pin the alarm lists, for each call. */
+export const PLACES_CAP = 20;
+
+const placeOf = (at: string): string => (at === "" ? "the whole answer" : code(at));
+const valueOf = (value: unknown): string => (value === undefined ? "absent" : code(JSON.stringify(value)));
+
 /**
- * Why the forge settings that rules name (FORGE of scripts/check-lines.ts) do not stand, default-deny:
- * an answer that cannot be read or is not JSON is one reason, which names the settings it shows; a
- * setting whose answer does not show it is one reason, which says how the answer differs. Empty when
- * every setting holds.
+ * Why GitHub's answers do not stand, default-deny: for each call of FORGE_CALLS, a pin (the text of
+ * scripts/forge-answers.json, `pins`) that cannot be read is one reason, and so is an answer that
+ * cannot be read or is not JSON, each naming the forge settings that rest on the answer; an answer
+ * that differs from its pin at any place (pinDifferences of scripts/check-lines.ts) is one reason
+ * that names those settings, then one for each place, at most PLACES_CAP, and one for the rest.
+ * Empty exactly when every answer's canonical text equals its pin's.
  */
-export function forgeReasons(answers: ForgeAnswers): string[] {
+export function forgeReasons(answers: ForgeAnswers, pins: Read<string>): string[] {
+  const pinned: Readonly<Record<ForgeCall, Got<ForgePin>>> = pins.ok
+    ? readPins(pins.value)
+    : (Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, { ok: false, why: pins.why }])) as Record<ForgeCall, Got<ForgePin>>);
   const reasons: string[] = [];
-  const parsed = new Map<ForgeCall, unknown>();
   for (const call of FORGE_CALL_NAMES) {
+    const get = `\`GET ${FORGE_CALLS[call]}\``;
+    const unknown = `so whether GitHub still has the forge setting(s) ${restingOn(call).map((name) => `\`${name}\``).join(", ")} is not known`;
+    const pin = pinned[call];
+    if (!pin.ok) {
+      reasons.push(`The pin of ${get} in ${PIN_FILE} cannot be read, ${unknown}: ${code(pin.why)}.`);
+      continue;
+    }
     const answer = answers[call];
+    let parsed: unknown;
     let why: string | undefined;
     if (!answer.ok) {
       why = answer.why;
     } else {
       try {
-        parsed.set(call, JSON.parse(answer.value));
+        parsed = JSON.parse(answer.value);
       } catch (error) {
         why = `it is not JSON: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-    if (why === undefined) continue;
-    const settings = [...FORGE].filter(([, setting]) => setting.call === call).map(([name]) => `\`${name}\``);
-    reasons.push(`The answer of \`GET ${FORGE_CALLS[call]}\` cannot be read, so whether GitHub still has the forge setting(s) ${settings.join(", ")} is not known: ${code(why)}.`);
-  }
-  for (const [name, setting] of FORGE) {
-    if (!parsed.has(setting.call)) continue;
-    const differs = setting.differs(parsed.get(setting.call));
-    if (differs !== undefined) reasons.push(`The forge setting \`${name}\` differs from what GitHub shows: ${code(differs)}. It says: ${setting.says}.`);
+    if (why !== undefined) {
+      reasons.push(`The answer of ${get} cannot be read, ${unknown}: ${code(why)}.`);
+      continue;
+    }
+    const differences = pinDifferences(pin.value.answer, parsed);
+    if (differences.length === 0) continue;
+    reasons.push(`The answer of ${get} differs from its pin in ${PIN_FILE} at ${differences.length} place(s), ${unknown}. If GitHub changed on purpose, a pull request moves the pin.`);
+    for (const each of differences.slice(0, PLACES_CAP)) reasons.push(`In the answer of ${get}, ${placeOf(each.at)} was ${valueOf(each.pinned)} in the pin and is ${valueOf(each.now)}.`);
+    if (differences.length > PLACES_CAP) reasons.push(`In the answer of ${get}, ${differences.length - PLACES_CAP} more place(s) differ from the pin.`);
   }
   return reasons;
 }
@@ -440,6 +464,8 @@ export interface Inputs {
   readonly runs: Read<readonly WorkflowRun[]>;
   /** The saved answers of the calls that show the forge settings (readForge). */
   readonly forge: ForgeAnswers;
+  /** The text of the pin of those answers, scripts/forge-answers.json, or why it could not be read. */
+  readonly pins: Read<string>;
   /** The time of the decision, in milliseconds since the epoch. */
   readonly now: number;
 }
@@ -459,7 +485,7 @@ export function decide(inputs: Inputs): Decision {
   if (inputs.todos !== "success") {
     reasons.push(`The job \`todos\`, dev-method's checks with the dates of docs/todo.md, ended \`${inputs.todos}\`: its log says which todo's trigger has come or which check failed.`);
   }
-  reasons.push(...forgeReasons(inputs.forge));
+  reasons.push(...forgeReasons(inputs.forge, inputs.pins));
   if (!inputs.expectMutation) {
     if (inputs.mutation !== "skipped") {
       reasons.push(`The full mutation run was not due, yet the job \`mutation\` ended \`${inputs.mutation}\`, not \`skipped\`.`);
@@ -619,11 +645,11 @@ export function alarmIssues(text: string): Read<number[]> {
   return { ok: true, value: [...found].sort((a, b) => a - b) };
 }
 
-/** The comment that closes the alarm issue: the run whose checks stand, the full run they stand on, and the forge settings. */
+/** The comment that closes the alarm issue: the run whose checks stand, the full run they stand on, and the forge's answers. */
 export function standText(runUrl: string, fullRunUrl: string): string {
   const lines = ["The scheduled checks stand again, so this issue is closed.", "", `Run: ${runUrl}`];
   lines.push("", fullRunUrl === runUrl ? "This run is the full run, and it stood." : `The newest full run, which stood: ${fullRunUrl}`);
-  lines.push("", `Each of the ${FORGE.size} forge settings that rules name matches what GitHub shows.`);
+  lines.push("", `GitHub's answer to each of the ${FORGE_CALL_NAMES.length} forge calls equals its pin in ${PIN_FILE}, which shows each of the ${FORGE.size} forge settings that rules name.`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -694,6 +720,11 @@ export function main(
     io.err(USAGE);
     return 2;
   }
+  const forge = given.get("--forge")!;
+  if (!path.isAbsolute(forge)) {
+    io.err(`scheduled-alarm: --forge "${forge}" is not an absolute path; the workflow gives the directory it made for this run`);
+    return 2;
+  }
   const todos = given.get("--todos")!;
   const mutation = given.get("--mutation")!;
   const expect = given.get("--expect-mutation")!;
@@ -714,7 +745,8 @@ export function main(
     expectMutation,
     summary: expectMutation ? read(given.get("--summary")!) : { ok: false, why: "not due" },
     runs: expectMutation ? { ok: false, why: "not read on a full run" } : readRuns(given.get("--runs")!, read),
-    forge: readForge(given.get("--forge")!, read),
+    forge: readForge(forge, read),
+    pins: read(PIN_PATH),
     now: now(),
   });
   const runUrl = given.get("--run-url")!;

@@ -1,0 +1,255 @@
+{
+  "release-tags-create": {
+    "answer": {
+      "_links": {
+        "html": {
+          "href": "https://github.com/unbound-logic/logic-spec/rules/28298545"
+        },
+        "self": {
+          "href": "https://api.github.com/repos/unbound-logic/logic-spec/rulesets/28298545"
+        }
+      },
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/tags/v*"
+          ]
+        }
+      },
+      "created_at": "2026-11-28T16:41:23.062Z",
+      "current_user_can_bypass": "never",
+      "enforcement": "active",
+      "id": 28298545,
+      "name": "release-tags-create",
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5XoyW9zgGvzTE",
+      "rules": [
+        {
+          "type": "creation"
+        }
+      ],
+      "source": "unbound-logic/logic-spec",
+      "source_type": "Repository",
+      "target": "tag",
+      "updated_at": "2026-12-12T18:41:18.021Z"
+    },
+    "read": {
+      "at": "2026-12-12T19:57:47Z",
+      "by": "GITHUB_TOKEN",
+      "run": 49019252969
+    }
+  },
+  "release-tags-immutable": {
+    "answer": {
+      "_links": {
+        "html": {
+          "href": "https://github.com/unbound-logic/logic-spec/rules/28298503"
+        },
+        "self": {
+          "href": "https://api.github.com/repos/unbound-logic/logic-spec/rulesets/28298503"
+        }
+      },
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "refs/tags/v*"
+          ]
+        }
+      },
+      "created_at": "2026-11-28T16:40:24.669Z",
+      "current_user_can_bypass": "never",
+      "enforcement": "active",
+      "id": 28298503,
+      "name": "release-tags-immutable",
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5XoyW9zgGvzQc",
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "type": "update"
+        }
+      ],
+      "source": "unbound-logic/logic-spec",
+      "source_type": "Repository",
+      "target": "tag",
+      "updated_at": "2026-11-28T16:40:24.709Z"
+    },
+    "read": {
+      "at": "2026-12-12T19:57:47Z",
+      "by": "GITHUB_TOKEN",
+      "run": 49019252969
+    }
+  },
+  "rules-of-main": {
+    "answer": [
+      {
+        "ruleset_id": 28298472,
+        "ruleset_source": "unbound-logic/logic-spec",
+        "ruleset_source_type": "Repository",
+        "type": "deletion"
+      },
+      {
+        "ruleset_id": 28298472,
+        "ruleset_source": "unbound-logic/logic-spec",
+        "ruleset_source_type": "Repository",
+        "type": "non_fast_forward"
+      },
+      {
+        "parameters": {
+          "allowed_merge_methods": [
+            "rebase"
+          ],
+          "dismiss_stale_reviews_on_push": true,
+          "dismissal_restriction": {
+            "allowed_actors": [],
+            "enabled": false
+          },
+          "require_code_owner_review": true,
+          "require_extra_approval_for_unattributed_changes": true,
+          "require_last_push_approval": false,
+          "required_approving_review_count": 0,
+          "required_review_thread_resolution": false,
+          "required_reviewers": []
+        },
+        "ruleset_id": 28298472,
+        "ruleset_source": "unbound-logic/logic-spec",
+        "ruleset_source_type": "Repository",
+        "type": "pull_request"
+      },
+      {
+        "parameters": {
+          "do_not_enforce_on_create": false,
+          "required_status_checks": [
+            {
+              "context": "verify (22)",
+              "integration_id": 15368
+            },
+            {
+              "context": "verify (24)",
+              "integration_id": 15368
+            },
+            {
+              "context": "mutation gate",
+              "integration_id": 15368
+            },
+            {
+              "context": "formal",
+              "integration_id": 15368
+            }
+          ],
+          "strict_required_status_checks_policy": true
+        },
+        "ruleset_id": 28298472,
+        "ruleset_source": "unbound-logic/logic-spec",
+        "ruleset_source_type": "Repository",
+        "type": "required_status_checks"
+      },
+      {
+        "ruleset_id": 28298472,
+        "ruleset_source": "unbound-logic/logic-spec",
+        "ruleset_source_type": "Repository",
+        "type": "required_linear_history"
+      }
+    ],
+    "read": {
+      "at": "2026-12-12T19:57:47Z",
+      "by": "GITHUB_TOKEN",
+      "run": 49019252969
+    }
+  },
+  "ruleset-main": {
+    "answer": {
+      "_links": {
+        "html": {
+          "href": "https://github.com/unbound-logic/logic-spec/rules/28298472"
+        },
+        "self": {
+          "href": "https://api.github.com/repos/unbound-logic/logic-spec/rulesets/28298472"
+        }
+      },
+      "conditions": {
+        "ref_name": {
+          "exclude": [],
+          "include": [
+            "~DEFAULT_BRANCH"
+          ]
+        }
+      },
+      "created_at": "2026-11-28T16:39:01.727Z",
+      "current_user_can_bypass": "never",
+      "enforcement": "active",
+      "id": 28298472,
+      "name": "main",
+      "node_id": "RRS_lACqUmVwb3NpdG9yec5XoyW9zgGvzOg",
+      "rules": [
+        {
+          "type": "deletion"
+        },
+        {
+          "type": "non_fast_forward"
+        },
+        {
+          "parameters": {
+            "allowed_merge_methods": [
+              "rebase"
+            ],
+            "dismiss_stale_reviews_on_push": true,
+            "dismissal_restriction": {
+              "allowed_actors": [],
+              "enabled": false
+            },
+            "require_code_owner_review": true,
+            "require_extra_approval_for_unattributed_changes": true,
+            "require_last_push_approval": false,
+            "required_approving_review_count": 0,
+            "required_review_thread_resolution": false,
+            "required_reviewers": []
+          },
+          "type": "pull_request"
+        },
+        {
+          "parameters": {
+            "do_not_enforce_on_create": false,
+            "required_status_checks": [
+              {
+                "context": "verify (22)",
+                "integration_id": 15368
+              },
+              {
+                "context": "verify (24)",
+                "integration_id": 15368
+              },
+              {
+                "context": "mutation gate",
+                "integration_id": 15368
+              },
+              {
+                "context": "formal",
+                "integration_id": 15368
+              }
+            ],
+            "strict_required_status_checks_policy": true
+          },
+          "type": "required_status_checks"
+        },
+        {
+          "type": "required_linear_history"
+        }
+      ],
+      "source": "unbound-logic/logic-spec",
+      "source_type": "Repository",
+      "target": "branch",
+      "updated_at": "2026-11-29T10:10:31.940Z"
+    },
+    "read": {
+      "at": "2026-12-12T18:33:59Z",
+      "by": "unbound-logic-agent",
+      "run": null
+    }
+  }
+}
