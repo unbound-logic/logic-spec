@@ -506,8 +506,10 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
   [
     "main-requires-code-owner-review",
     ofMain(
-      "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves it",
-      pullRequestRule("require_code_owner_review", (value) => value === true, "true"),
+      "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves its latest changes",
+      (rules) =>
+        pullRequestRule("require_code_owner_review", (value) => value === true, "true")(rules) ??
+        pullRequestRule("dismiss_stale_reviews_on_push", (value) => value === true, "true")(rules),
     ),
   ],
   [
@@ -530,6 +532,10 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
     }),
   ],
   ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
+  [
+    "main-has-no-merge-queue",
+    ofMain("a pull request to main merges without a merge queue", (rules) => (rules.some((rule) => rule.type === "merge_queue") ? "an active rule of type merge_queue applies to main" : undefined)),
+  ],
   ["main-blocks-force-push", ofMain("main is never force-pushed", hasRule("non_fast_forward"))],
   ["main-blocks-deletion", ofMain("main is never deleted", hasRule("deletion"))],
   [

@@ -7,7 +7,7 @@ How a change reaches `main`: through a pull request, merged by rebase once its r
 **Pull requests merge by rebase alone, and the history of main stays linear.**
 
 **Status:** active
-**Check:** forge `merge-method-rebase`; forge `main-requires-linear-history`; forge `main-blocks-force-push`; forge `main-blocks-deletion`; unchecked: that no merge queue is set, the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, and the repository's merge methods, which hold the pull requests to other branches, neither of which the scheduled run can read
+**Check:** forge `merge-method-rebase`; forge `main-has-no-merge-queue`; forge `main-requires-linear-history`; forge `main-blocks-force-push`; forge `main-blocks-deletion`; unchecked: the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13, and the repository's merge methods, which hold the pull requests to other branches, neither of which the scheduled run can read
 
 `main` takes changes only through pull requests, merged by rebase alone, with linear history required and no merge queue. A rebase merge keeps each commit as written, so the commit rules of [`conventional-commits`](agent-conduct.md#conventional-commits) and [`small-scoped-commits`](agent-conduct.md#small-scoped-commits) hold for each commit, and the commits the [design review ledger](../design-review.md) cites by title stay on `main`.
 
