@@ -388,7 +388,7 @@ test("the pin: each ruleset's entry holds Norman's reading of its bypass list, d
     if (none === undefined) assertOneFinding(checkValue(HOLDS_FORGE, entry(call, edit)), PIN_FILE, why);
     else assert.ok(!checkValue(HOLDS_FORGE, entry(call, edit)).some((finding) => why.test(finding)), String(why));
   }
-  // The date is compared in the reading's own zone, whatever it is.
+  // The date is compared in Taipei, the zone every reading gives.
   const zoned = (version: string, read: string, zone: string) =>
     entry("release-tags-create", (pin) => {
       (pin["answer"] as Json)["updated_at"] = version;
@@ -396,12 +396,12 @@ test("the pin: each ruleset's entry holds Norman's reading of its bypass list, d
     });
   const stale = /the pin of release-tags-create gives a reading of its bypass list, of .* made before the version it pins/;
   const findings = (version: string, read: string, zone: string) => checkValue(HOLDS_FORGE, zoned(version, read, zone)).filter((finding) => finding.startsWith(PIN_FILE));
-  assert.deepEqual(findings("2026-12-12T18:41:18.021Z", "2026-12-12", "+00:00"), []);
-  assert.deepEqual(findings("2026-11-29T20:00:00.000Z", "2026-11-29", "-05:00"), []);
+  assert.deepEqual(findings("2026-12-12T15:59:59.999Z", "2026-12-12", "+08:00"), []);
+  assert.match(findings("2026-12-12T16:00:00.000Z", "2026-12-12", "+08:00").join("\n"), stale, "midnight in Taipei is 16:00 UTC");
   assert.match(findings("2026-11-29T20:00:00.000Z", "2026-11-29", "+08:00").join("\n"), stale);
-  assert.match(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-02:00").join("\n"), stale);
-  assert.match(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-03:00").join("\n"), stale, "local midnight is the next day");
-  assert.deepEqual(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-03:01"), [], "the minutes of an offset count");
+  // No other zone is accepted, so no zone to the west dates a reading before the version.
+  const shape = /the pin of release-tags-create says what its bypass list held other than as bypass: \{read, zone, held\}, the date Norman read it, its time zone, \+08:00 since he reads in Taipei/;
+  for (const zone of ["-12:00", "+00:00", "+09:00"]) assertOneFinding(findings("2027-01-05T09:00:00.000Z", "2027-01-04", zone), PIN_FILE, shape);
   for (const bypass of [
     "no actor",
     { read: "2026-12-13", zone: "+08:00" },
@@ -414,9 +414,9 @@ test("the pin: each ruleset's entry holds Norman's reading of its bypass list, d
     { read: "2026-12-13T00:00:00Z", zone: "+08:00", held: "no actor" },
     { read: "13 December 2026", zone: "+08:00", held: "no actor" },
     { read: "2026-12-13", zone: "+08:00", held: "no actor", by: "Norman" },
-    // The zone is said, as an offset from UTC.
+    // The zone is said, as Taipei's offset from UTC and no other.
     { read: "2026-12-13", held: "no actor" },
-    ...["", "Z", "UTC", "UTC+8", "+8:00", "+0800", "08:00", "+15:00", "+08:60", "Asia/Taipei", 8].map((zone) => ({ read: "2026-12-13", zone, held: "no actor" })),
+    ...["", "Z", "UTC", "UTC+8", "+8:00", "+0800", "08:00", "+15:00", "+08:60", "Asia/Taipei", 8, "+00:00", "-05:00", "+09:00", "+08:01", "-08:00"].map((zone) => ({ read: "2026-12-13", zone, held: "no actor" })),
   ]) {
     assertOneFinding(checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void (pin["bypass"] = bypass))), PIN_FILE, /the pin of ruleset-main says what its bypass list held other than as bypass: \{read, zone, held\}/);
   }
