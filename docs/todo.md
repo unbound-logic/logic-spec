@@ -62,6 +62,26 @@ Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `rea
 
 CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in the well-founded model, and calls the undefined case a possible conflict, but nothing reported tells the two apart. The authority of the records separates them only in part: a slot whose `coll` is true has every present record `Quarantined`, and an `Undetermined` record lies on a slot whose `coll` is not true, but a slot whose present records are all `Quarantined` may hold either. [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) keeps the well-founded reading (Norman, 2026-11-30), and this changes no local status, no authority and no rule of `Π(Σ)`. The work: CORE-14 says that a slot in `Collision` holds a settled conflict when `coll(B, A)` is true and a possible conflict when it is undefined; the kernel and the oracle each give that value for a slot; the differential suites and `test/formal/lean-pi.ts`, where the output of `pieval` already carries the value of `coll`, compare it; and a test bound in `spec/core.md` shows both, with [`repro-tracked-universal-changes-slot`](design-review.md#repro-tracked-universal-changes-slot) as a possible conflict. No Lean proof changes. Norman chose this on 2026-12-12; a diagnostic that names the items of the undefined cycle is not part of it.
 
+## check-core-unsure-sentences
+
+**Check the sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` that the core wording sync left unsure, and restate each that fails; and stop the kernel's refinement result from claiming `M2` for every admitted refinement.**
+
+**Next:** after [report-possible-conflicts](#report-possible-conflicts)
+
+The sweep of 2026-12-09 and the reviews of the core wording sync ([record](records/2026-12-13-core-summary-wording.md)) left these sentences unchecked, or held by no test:
+
+- CORE-10's "while `Y` remains `Live` if it possesses an independent well-founded DAG `π'_Y` whose nodes are all `Live`", and the last clause of the glossary's **Well-Founded Provenance** entry, "quarantined intermediates suspend only conclusions lacking an independent uncollided path". Read across the transition, they are MT-4 (3), which needs premises neither states: the node condition, no prior `Collision`, items already in `U(Σ₀, ∅)`, the cover condition and the reflection premise. `upstream_counterexample` and `ancestor_counterexample₀`/`₁` refute the unconditioned form.
+- CORE-11's Non-Monotonicity, "non-monotonic whenever they introduce a new `Collision` or `Retract` a base leaf". Read as "only when", it fails: `queriedAll_refutes` loses a query-level answer with neither, and a first reflection value can quarantine a ground. Read as "if", it says little.
+- CORE-12's `⟺` rules. Read as equivalences over records, they fail for observed compounds: a base `-(A ∧ C)` gives neither `-A` nor `-C`, and a non-`Live` base `+(A ∧ C)` gives no `+A`. CORE-14 says that where items 8–12 disagree with it, it governs.
+- CORE-14's "A provenance DAG of a `Live` record is any finite derivation of it by rule instances whose premises are `Live`" presumes that every `Live` record has one. No Lean theorem states it: `pi_mt3_non_explosion` gives derivations by `recordRules`, whose nodes need not be `Live`.
+- WE-1's heading of stage `Σ₂`, "Discharge via `Retract` + `RefineBoundary`", reads against CORE-10: the `Retract`s end the collisions, and the refinement discharges nothing.
+- `M2`'s "while `(B', ∀(x : B') A(x))` carries explicit narrowing provenance": no test asserts it.
+- The glossary's **Well-Founded Provenance** entry lists "recorded theorems that require no ground" among the premise-free sources, without CORE-8's "in force" and "that name no base observation". Its set contains CORE-8's, so the anchoring claim stays true.
+
+The claim sweep of the core wording sync found the refinement claim in the kernel's code. `refineBoundary` returns `originalExcludedPreserved: true` for every admitted refinement (`src/engine.ts:90`, `:1358`), and its doc comment says it "verifies that M2 preserves Excluded (-)" (`src/engine.ts:1137`). It verifies nothing, and a refinement can erase a refutation by a derived counterexample (`test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample`). Three assertions check only the constant: `test/property-fuzz.test.ts:2035`, `:2055` and `test/engine-refinement-mutants.test.ts:68`. The fix computes the field from the status of the universal after the refinement, or removes it with its doc clause, and makes those assertions check the status.
+
+Each sentence that fails is restated, and each restated clause gets a test or a Lean theorem that fails if it is false, bound by `@assert-count`. The kernel fix gets a test that fails while the field says `true` after a refinement that erases the refutation, and the mutation runs of `docs/rules/mutation-runs.md`.
+
 ## evaluate-boundary-system-model
 
 **Decide whether the Lean proofs should build the boundary system instead of taking its laws as hypotheses.**
