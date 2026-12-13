@@ -657,7 +657,7 @@ export function alarmIssues(text: string): Read<number[]> {
 export function standText(runUrl: string, fullRunUrl: string): string {
   const lines = ["The scheduled checks stand again, so this issue is closed.", "", `Run: ${runUrl}`];
   lines.push("", fullRunUrl === runUrl ? "This run is the full run, and it stood." : `The newest full run, which stood: ${fullRunUrl}`);
-  lines.push("", `GitHub's answer to each of the ${FORGE_CALL_NAMES.length} forge calls equals its pin in ${PIN_FILE}, which shows each of the ${FORGE.size} forge settings that rules name.`);
+  lines.push("", `GitHub's answer to each of the ${FORGE_CALL_NAMES.length} forge calls equals its pin in ${PIN_FILE}, which check-lines holds to show each of the ${FORGE.size} forge settings.`);
   return `${lines.join("\n")}\n`;
 }
 

@@ -674,8 +674,8 @@ test("pages of issues it cannot read, or an issue without a field it reads, say 
 });
 
 test("the closing comment names the run whose checks stand, and the full run they stand on", () => {
-  assert.equal(standText(RUN, `${RUNS}/10`), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThe newest full run, which stood: ${RUNS}/10\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which shows each of the 11 forge settings that rules name.\n`);
-  assert.equal(standText(RUN, RUN), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThis run is the full run, and it stood.\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which shows each of the 11 forge settings that rules name.\n`);
+  assert.equal(standText(RUN, `${RUNS}/10`), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThe newest full run, which stood: ${RUNS}/10\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which check-lines holds to show each of the 11 forge settings.\n`);
+  assert.equal(standText(RUN, RUN), `The scheduled checks stand again, so this issue is closed.\n\nRun: ${RUN}\n\nThis run is the full run, and it stood.\n\nGitHub's answer to each of the 4 forge calls equals its pin in scripts/forge-answers.json, which check-lines holds to show each of the 11 forge settings.\n`);
   assert.equal(FORGE.size, 11);
 });
 
