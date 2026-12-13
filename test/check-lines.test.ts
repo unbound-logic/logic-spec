@@ -913,6 +913,36 @@ test("forge: readForge refuses a setting whose data is not what the evaluator wo
   assert.match(refusal(setting({ strict_required_status_checks_policy: { equals: undefined } })), /equals is undefined, not JSON$/);
 });
 
+test("forge: readForge refuses data whose JSON copy holds less or other than the data as written (L1, L2)", () => {
+  const main = (...conditions: unknown[]): unknown => ({ says: "x", ruleset: "main", conditions, alsoUnseen: [] });
+  const rebase = { present: "pull_request", where: { allowed_merge_methods: { equals: ["rebase"] } } };
+  // L1: an extra property of a list holds an absence, which the source shows and JSON drops.
+  const conditions = Object.assign([rebase], { absent: { absent: "merge_queue" } });
+  assert.match(refusal({ says: "x", ruleset: "main", conditions, alsoUnseen: [] }), /^FORGE\.main-requires-checks\.conditions holds own keys that JSON does not keep$/);
+  // A hole in a list, which JSON fills with null.
+  const holed: string[] = [];
+  holed[1] = "rebase";
+  assert.match(refusal(main({ present: "pull_request", where: { allowed_merge_methods: { equals: holed } } })), /^FORGE\.main-requires-checks\.conditions\.0\.where\.allowed_merge_methods\.equals holds own keys that JSON does not keep$/);
+  // L2: a proxy that shows a walk of its fields one where and gives JSON another.
+  const shown = { require_code_owner_review: { equals: true } };
+  const given = { dismiss_stale_reviews_on_push: { equals: true } };
+  const twoFaced = new Proxy({ present: "pull_request", where: shown }, { get: (target, key, receiver) => (key === "where" ? given : Reflect.get(target, key, receiver)) });
+  assert.match(refusal(main(twoFaced)), /^FORGE\.main-requires-checks\.conditions\.0 is a proxy$/);
+  // A proxy that shows its first reader one where and every later reader another, so the copy matches what is read after it.
+  let reads = 0;
+  const turning = new Proxy(
+    { present: "pull_request", where: shown },
+    {
+      getOwnPropertyDescriptor: (target, key) => (key === "where" && reads++ > 0 ? { value: given, writable: true, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(target, key)),
+      get: (target, key, receiver) => (key === "where" ? given : Reflect.get(target, key, receiver)),
+    },
+  );
+  assert.match(refusal(main(turning)), /^FORGE\.main-requires-checks\.conditions\.0 is a proxy$/);
+  // A proxy as the whole of FORGE.
+  const whole = readForge(new Proxy(Object.fromEntries(FORGE), {}));
+  assert.equal(whole.ok ? "read" : whole.why, "FORGE is a proxy");
+});
+
 test("forge: readForge refuses every shape but the ones lacksOf reads", () => {
   const main = (...conditions: unknown[]): unknown => ({ says: "x", ruleset: "main", conditions, alsoUnseen: [] });
   const cases: readonly (readonly [unknown, RegExp])[] = [

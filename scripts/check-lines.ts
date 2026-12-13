@@ -69,6 +69,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { types } from "node:util";
 
 /** One entry of a directory, and whether it is a regular file, a directory, or anything else, a link included. */
 export interface Entry {
@@ -726,12 +727,15 @@ const FORGE_WRITTEN: Readonly<Record<string, ForgeSetting>> = {
 };
 
 // Why a value as written is not plain JSON data: anything but null, a boolean, a finite number, a
-// string, or a list or object of the plain prototype whose every property is an own, enumerable value.
-// So no getter, symbol, other prototype (a literal `__proto__` key sets one) or hidden property passes.
+// string, or a list or object of the plain prototype, not a proxy, whose every property is an own,
+// enumerable value. So no getter, symbol, proxy, other prototype (a literal `__proto__` key sets one)
+// or hidden property passes.
 function plainFindings(value: unknown, at: string): string[] {
   if (value === null || typeof value === "boolean" || typeof value === "string") return [];
   if (typeof value === "number") return Number.isFinite(value) ? [] : [`${at} is not a finite number`];
   if (typeof value !== "object") return [`${at} is ${typeof value}, not JSON`];
+  // A proxy can show this walk one value and JSON another.
+  if (types.isProxy(value)) return [`${at} is a proxy`];
   const list = Array.isArray(value);
   if (Object.getPrototypeOf(value) !== (list ? Array.prototype : Object.prototype)) return [`${at} is not a plain ${list ? "list" : "object"}`];
   const found: string[] = [];
@@ -797,15 +801,28 @@ function settingShape(setting: unknown, at: string): string[] {
   return [...found, ...conditions.flatMap((condition, i) => conditionShape(condition, main, `${at}.conditions.${i}`))];
 }
 
+// Why the JSON copy of plain data is not the data as written: every object and list of the copy must
+// hold exactly the own keys of the one written, each with the same value, so nothing written is
+// dropped, such as an extra property of a list or a hole in it, and nothing is changed.
+function copyFindings(written: unknown, copy: unknown, at: string): string[] {
+  if (typeof written !== "object" || written === null) return written === copy ? [] : [`${at} is not kept by JSON`];
+  if (typeof copy !== "object" || copy === null || Array.isArray(copy) !== Array.isArray(written)) return [`${at} is not kept by JSON`];
+  const keys = Reflect.ownKeys(written).map(String).sort();
+  if (JSON.stringify(keys) !== JSON.stringify(Reflect.ownKeys(copy).map(String).sort())) return [`${at} holds own keys that JSON does not keep`];
+  return keys.flatMap((key) => copyFindings(Object.getOwnPropertyDescriptor(written, key)?.value, (copy as Readonly<Record<string, unknown>>)[key], `${at}.${key}`));
+}
+
 /**
  * The forge settings as lacksOf reads them, or why they cannot be: the settings as written must be
- * plain data; they are then copied through JSON, and the copy, which alone is read afterwards, must
- * hold only the forms lacksOf reads.
+ * plain data; they are then copied through JSON, the copy must hold exactly what was written, and the
+ * copy, which alone is read afterwards, must hold only the forms lacksOf reads.
  */
 export function readForge(written: unknown): Got<ReadonlyMap<string, ForgeSetting>> {
   const plain = plainFindings(written, "FORGE");
   if (plain.length > 0) return { ok: false, why: plain.join("; ") };
   const copy: unknown = JSON.parse(JSON.stringify(written));
+  const kept = copyFindings(written, copy, "FORGE");
+  if (kept.length > 0) return { ok: false, why: kept.join("; ") };
   if (!isRecord(copy)) return { ok: false, why: "FORGE is not an object of settings by name" };
   const shape = Object.entries(copy).flatMap(([name, setting]) => [...(/^[a-z][a-z0-9-]*$/.test(name) ? [] : [`FORGE.${name} is not the name of a setting`]), ...settingShape(setting, `FORGE.${name}`)]);
   return shape.length > 0 ? { ok: false, why: shape.join("; ") } : { ok: true, value: new Map(Object.entries(copy as Readonly<Record<string, ForgeSetting>>)) };
