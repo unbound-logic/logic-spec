@@ -739,7 +739,7 @@ function test_coreference_multi_granularity_and_anti_equivocation(): void {
 }
 
 function test_retract_is_pure_cancellation_and_vertically_non_commutative(): void {
-  // Part A: Pure Cancellation Retract returns to Open without fabricating opposite polarity
+  // Part A: Retract adds nothing, and this slot, which rested on the retracted ground alone, becomes Open (MT-6 (1))
   const b0 = new BoundarySystem();
   b0.defineBoundary("B", { handles: [{ id: "planet_x", criterion: "I(planet_x)", kind: "contingent" }] });
   const e0 = new InquiryEngine(b0);
