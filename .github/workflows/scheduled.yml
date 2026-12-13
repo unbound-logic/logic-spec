@@ -148,12 +148,12 @@ jobs:
         # Read only, with this job's own token: each call that scripts/scheduled-alarm.ts --forge-calls
         # lists, whose answers scripts/forge-answers.json pins. An answer is written only
         # when its call succeeds, and the decision raises the alarm on one that is missing. A call that
-        # fails with no answer from GitHub or with a server error (5xx) is tried again, three times in
-        # all; one that GitHub refuses (4xx), or that still fails, is left without an answer. Each
-        # answer is printed to the log: the settings are public. The answers go to a directory mktemp
-        # makes new for this run, so none is left from an earlier attempt; the step hands it to Decide
-        # as its output `dir`, and a step that failed before making it hands none, which fails the
-        # decision.
+        # fails other than by GitHub's refusal (4xx), with no answer, a server error (5xx) or any other
+        # failure, is tried again, three times in all; one that GitHub refuses, or that still fails, is
+        # left without an answer. Each answer is printed to the log: the settings are public. The
+        # answers, and the list of calls and the errors beside them, go to a directory mktemp makes new
+        # for this run, so none is left from an earlier attempt; the step hands it to Decide as its
+        # output `dir`, and a step that failed before making it hands none, which fails the decision.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -162,26 +162,26 @@ jobs:
           set -euo pipefail
           dir="$(mktemp -d "$RUNNER_TEMP/forge.XXXXXX")"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          node scripts/scheduled-alarm.ts --forge-calls > "$RUNNER_TEMP/forge-calls.txt"
+          node scripts/scheduled-alarm.ts --forge-calls > "$dir/calls.txt"
           while read -r name call; do
             case "$name" in ''|*[!a-z0-9-]*) echo "::error::a forge call's name is not a slug"; exit 1 ;; esac
             case "$call" in ''|*[!A-Za-z0-9/._?=-]*) echo "::error::a forge call's path holds a character it may not"; exit 1 ;; esac
             for attempt in 1 2 3; do
-              if gh api "$call" > "$dir/$name.part" 2> "$RUNNER_TEMP/forge-error.txt"; then
+              if gh api "$call" > "$dir/$name.part" 2> "$dir/error.txt"; then
                 mv "$dir/$name.part" "$dir/$name.json"
                 echo "GET $call:"
                 cat "$dir/$name.json"
                 echo
                 break
               fi
-              cat "$RUNNER_TEMP/forge-error.txt" >&2
-              if [ "$attempt" -eq 3 ] || grep -q 'HTTP 4[0-9][0-9]' "$RUNNER_TEMP/forge-error.txt"; then
+              cat "$dir/error.txt" >&2
+              if [ "$attempt" -eq 3 ] || grep -q 'HTTP 4[0-9][0-9]' "$dir/error.txt"; then
                 echo "::warning::GET $call failed, so the decision raises the alarm"
                 break
               fi
               sleep $((attempt * 15))
             done
-          done < "$RUNNER_TEMP/forge-calls.txt"
+          done < "$dir/calls.txt"
       - name: Decide
         id: decide
         env:

@@ -945,7 +945,7 @@ test("--forge-calls prints each call of FORGE_CALLS as its name and its path, on
   assert.deepEqual(extra.out, []);
 });
 
-test("the forge step tries a call again only when GitHub gave no answer or a server error, three times in all", () => {
+test("the forge step tries a call again unless GitHub refused it (4xx), three times in all, and keeps its own files in the directory it made", () => {
   // On Windows `bash` may be WSL's, with no distribution; CI's Linux jobs run the step.
   if (process.platform === "win32") return;
   const script = stepScript(FORGE_STEP);
@@ -988,6 +988,8 @@ test("the forge step tries a call again only when GitHub gave no answer or a ser
       assert.match(path.basename(forge), /^forge\.[A-Za-z0-9]{6}$/);
       const tries = Object.fromEntries(FORGE_CALL_NAMES.map((call) => [call, Number(fs.readFileSync(path.join(dir, `${key(call)}.tries`), "utf8"))]));
       const sleeps = fs.existsSync(path.join(dir, "sleeps")) ? fs.readFileSync(path.join(dir, "sleeps"), "utf8").trim() : "";
+      // Nothing of the step is left outside the directory it made.
+      assert.deepEqual(fs.readdirSync(dir).filter((file) => file.startsWith("forge") && path.join(dir, file) !== path.resolve(forge) && !/^forge\.[A-Za-z0-9]{6}$/.test(file)), []);
       return { forge, files: fs.readdirSync(forge).filter((file) => file.endsWith(".json")).sort(), tries, sleeps };
   };
   const inTemp = <T>(body: (dir: string) => T): T => {
