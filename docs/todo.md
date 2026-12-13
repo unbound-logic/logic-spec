@@ -208,3 +208,19 @@ The code review of the commit that made each forge setting data, `chore: make ea
 - The header comment of `scripts/check-lines.ts` still names the fields `lacks` and `unseen`, which a setting no longer has, and so does "What the comparison does not see" in [the record of the comparison](records/2026-12-13-forge-settings-compared.md) (`unseen`). They should name `lacksOf` and `unseenOf`; the record's wording goes to Norman first (L5).
 
 The final review of the pull request added one hypothesis to settle (L-3). GitHub enforces rulesets on a private repository only on a paid plan, and the free plan of `unbound-logic` offers none, as [`org-repositories-flow`](rules/merge-flow.md#org-repositories-flow) says of `reviewer-notes`. If `logic-spec` were made private, nothing shown so far says that the answers of `rules/branches/main` and of each ruleset would change: they describe the rulesets as configured, and `enforcement` would stay `active`, so every setting of `FORGE` would stay green while none binds. Only an admin can change the visibility. The first step is to learn what the two calls answer for a private repository of a free organization, from GitHub's documentation or a throwaway repository. If they do not show it, either every setting names after `unchecked:` that the repository stays public, which rulesets need on the free plan, or a call that shows the visibility is added with its own narrow comparison, since `GET repos/unbound-logic/logic-spec` changes with every push and cannot be pinned whole.
+
+## main-guard-through-link
+
+**Make `scripts/docs-only.ts` and `scripts/scheduled-alarm.ts` run when reached through a link.**
+
+**Next:** 2027-01-10
+
+Code review r1 of the release gate on `spec-graph check --release` found that a script whose main guard compares `import.meta.url` with `pathToFileURL(path.resolve(process.argv[1]))` never runs its main when `process.argv[1]` reaches it through a symbolic link or a junction: node runs the real path of its entry, so the two never match, and the script exits 0 having done nothing. `scripts/register-form.ts` and `scripts/release-gate.ts` now compare real paths through `isMain`, which `scripts/register-form.ts` exports. `scripts/docs-only.ts:169` and `scripts/scheduled-alarm.ts:774` still hold the old guard. It is done when both know themselves through a link, and each has a test of its command line, run as written and through a link to the repository, that fails on the old guard, as `test/register-form.test.ts` and `test/release-gate.test.ts` have.
+
+## scripts-tests-out-of-mutation
+
+**Leave out of each mutant's run the test files that reach no module of `src/`.**
+
+**Next:** 2027-01-10
+
+Stryker mutates only `src/`, but `scripts/mutation/run-tests.mjs` runs every `test/*.test.ts` for each mutant, until one fails. A test file that reaches no module of `src/` cannot kill a mutant, so every mutant that survives pays for it in full. In the plan of the head that switched the release gate to spec-graph, `test/register-form.test.ts` took 6.4 s and `test/release-gate.test.ts` 3.7 s, run one at a time. Today seven test files import from `scripts/` and not from `src/`: `check-lines`, `docs-only`, `register-form`, `release-frontmatter`, `release-gate`, `rule-homes` and `scheduled-alarm`, and none of those scripts imports from `src/`; `citation` and `register-headings` import only node's modules. `theorem-chained` imports from neither directly, but reaches `src/` through `test/differential-states.ts` and `test/random-derivations.ts`, so the set must come from each file's imports, followed through every module, not from a list kept by hand, or a test of `src/` could fall out of the runs. It is done when the plan prints the files it leaves out, a test of the runner fails if a file that reaches `src/` is among them, and [`mutation-runs`](rules/mutation-runs.md) says which files a mutant runs.
