@@ -1,6 +1,6 @@
-// Tests of the places rules live (docs/rules/project-records.md): history-rows-closed holds the
-// rows of §8–§10 of the design review ledger, whose rules moved to docs/rules/ or which decided no
-// rule, to what they were at the move, and instruction-load-within-budget holds what a session loads through CLAUDE.md, its imports
+// Tests of the places rules live (docs/rules/project-records.md): history-rows-closed holds
+// §8–§10 of the design review ledger, whose rows' rules moved to docs/rules/ or which decided no
+// rule, row by row and as a whole, to what it was at the move, and instruction-load-within-budget holds what a session loads through CLAUDE.md, its imports
 // included, to dev-method's instruction budget.
 
 import assert from "node:assert/strict";
@@ -106,6 +106,96 @@ function historyFindings(ledger: string, history: Readonly<Record<string, Closed
   });
   return out;
 }
+
+/** The headings §8–§10 open and close on, each written once, in this order. */
+const REGION_HEADINGS = ["## 8. Verification Process", "## 9. Repository Governance", "## 10. Machine-Checked Metatheory"] as const;
+/** The sha256 of §8–§10 at f20e850, where the move ended, as `historyRegion` reads it; never read from the file it guards. */
+const REGION_SHA256 = "6816bebb66e8deec9e3b1674f7db72a20532c530d703c9030045e72c2060cc41";
+
+/**
+ * §8–§10 of the ledger: it starts at the first of `headings`, takes in the others, each written exactly once and in this order,
+ * and ends before the first level-2 heading after the last of them (`^## \S`, as GFM reads one at the start of a line), or at
+ * the end of the file; with only the anchor `<a id="K"></a>` taken off each row whose key is K; or why it
+ * cannot be read so. Lines are split at LF alone, so a lone CR stays in the text the sum covers.
+ */
+function historyRegion(ledger: string, headings: readonly string[] = REGION_HEADINGS): string | { readonly problem: string } {
+  const lines = ledger.split("\n");
+  let previous = -1;
+  for (const heading of headings) {
+    const at = lines.flatMap((line, i) => (line === heading ? [i] : []));
+    if (at.length !== 1) return { problem: `the heading "${heading}" is written ${at.length} times, not once` };
+    if (at[0]! < previous) return { problem: `the heading "${heading}" is not written after "${headings[headings.indexOf(heading) - 1]}"` };
+    previous = at[0]!;
+  }
+  const first = lines.indexOf(headings[0]!);
+  const close = previous;
+  let end = lines.length;
+  for (let i = close + 1; i < lines.length; i += 1) {
+    if (/^## \S/.test(lines[i]!)) { end = i; break; }
+  }
+  return lines.slice(first, end).map((line) => {
+    const m = ANCHORED_ROW.exec(line);
+    return m?.[1] !== undefined && m[1] === m[2] ? unanchored(m[1], line) : line;
+  }).join("\n");
+}
+
+/** Default-deny: any change to §8–§10 but the anchor of a key fails, a line added, removed or moved included. */
+function historyRegionFindings(ledger: string, want = REGION_SHA256, headings: readonly string[] = REGION_HEADINGS): string[] {
+  const region = historyRegion(ledger, headings);
+  if (typeof region !== "string") return [`§8–§10: ${region.problem}`];
+  return sha256(region) === want ? [] : ["§8–§10: apart from the anchors of the keys, the region differs from its text at the move; the history is not amended"];
+}
+
+test("§8–§10 as a whole is its text at the move, apart from the anchors of the keys", () => {
+  assert.deepEqual(historyRegionFindings(read("docs/design-review.md")), []);
+});
+
+test("the guard of §8–§10 fails on any line added, removed, moved or changed there, and on a lost or doubled heading", () => {
+  const S = "## 8. S";
+  const M = "## 9. M";
+  const L = "## 10. L";
+  const r1 = "| `k-r` | **P.** x | y | `done` |";
+  const r2 = "| `k-s` | **Q.** x | y | `done` |";
+  const head = "| Key | Problem | Resolution | Status |\n|---|---|---|---|";
+  const base = `# Ledger\n\n${S}\n\n${head}\n${r1}\n${r2}\n\n${M}\n\nText.\n\n${L}\n\n${head}\n${r1.replace("k-r", "k-t")}\n`;
+  const want = sha256(historyRegion(base, [S, M, L]) as string);
+  const findings = (ledger: string): string[] => historyRegionFindings(ledger, want, [S, M, L]);
+  const anchored = (line: string): string => line.replace(/^\| `([a-z0-9-]+)`/, '| <a id="$1"></a>`$1`');
+  assert.deepEqual(findings(base), []);
+  assert.deepEqual(findings(base.split("\n").map(anchored).join("\n")), []);
+  // A section added after the region is no part of it.
+  assert.deepEqual(findings(`${base}\n## 11. N\n\nNew text.\n`), []);
+  const fails = (ledger: string, why: RegExp): void => assert.match(findings(ledger).join(), why);
+  const differs = /region differs from its text at the move/;
+  fails(base.replace(`${r2}\n`, `${r2}\n**Amended 2027-01-02.** The rule now says Y.\n`), differs);
+  fails(base.replace(`${r1}\n`, `\n${head}\n${r1}\n`), differs);
+  fails(base.replace("## 9. M", "Note.\n\n## 9. M"), differs);
+  fails(base.replace(/\n$/, `\n${r2.replace("k-s", "k-u")}\n`), differs);
+  fails(base.replace(`${r2}\n`, ""), differs);
+  fails(base.replace(`${r1}\n${r2}`, `${r2}\n${r1}`), differs);
+  fails(base.replace("| `k-r`", '| <a id="k-x"></a>`k-r`'), differs);
+  fails(base.replace(/\n$/, "\n##x | open |\n"), differs);
+  fails(base.replace("Text.", "Te\rxt."), differs);
+  fails(base.replace(S, "## 8. Renamed"), /written 0 times, not once/);
+  fails(`${S}\n${base}`, /written 2 times, not once/);
+  fails(base.replace(M, "## 9. Renamed"), /"## 9\. M" is written 0 times, not once/);
+  fails(base.replace(L, "## 10. Renamed"), /"## 10\. L" is written 0 times, not once/);
+  fails(base.replace("Text.", `Text.\n\n${M}`), /"## 9\. M" is written 2 times, not once/);
+  fails(base.replace(`\n\n${M}\n\nText.`, "").replace(/\n$/, `\n\n${M}\n\nText.\n`), /"## 10\. L" is not written after "## 9\. M"/);
+  // On the ledger itself: a line changed in §9, and one in §10, each fails.
+  const ledger = read("docs/design-review.md");
+  const lines = ledger.split("\n");
+  for (const [from, to] of [["## 9. Repository Governance", "## 10. Machine-Checked Metatheory"], ["## 10. Machine-Checked Metatheory", undefined]] as const) {
+    const start = lines.indexOf(from);
+    const stop = to === undefined ? lines.length : lines.indexOf(to);
+    const i = lines.findIndex((line, j) => j > start && j < stop && line.startsWith("| ") && !line.startsWith("| Key"));
+    assert.ok(i > start, `${from} holds a row`);
+    const changed = [...lines];
+    changed[i] = changed[i]!.replace(" | ", " | Amended. ");
+    assert.notEqual(changed[i], lines[i]);
+    assert.match(historyRegionFindings(changed.join("\n")).join(), differs, from);
+  }
+});
 
 test("each row of history is its text at the move, apart from the anchor of its key, and no other line carries a pointer", () => {
   assert.deepEqual(historyFindings(read("docs/design-review.md"), HISTORY), []);
