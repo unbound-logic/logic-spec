@@ -112,7 +112,7 @@ These are the choices it made:
 - The decided ledger rows (a).
 - The todo's trigger (a).
 - The test titles, messages and comments, and the doc comment of `retract` (a).
-- A ledger row for an erasure that the refiner can choose (b).
+- A ledger row for an erasure that the refiner can choose (b): [`audit-chosen-derived-erasure`](../design-review.md#audit-chosen-derived-erasure).
 
 These bindings and links come with them:
 - New bindings: `test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample` under CORE-7 and under MT-7, and `test_handle_authentication_checks_the_criterion` and `test_a_record_about_an_individual_b_does_not_admit_reaches_b` under CORE-6. The three tests were committed before the wording, to pin what review r1 found.
@@ -133,6 +133,8 @@ The summary sentences of items 5 to 10, WE-1 and WE-4 of `spec/worked-examples.m
 - A refinement keeps a refutation by a base counterexample and can erase one by a derived counterexample: tracking its universal or its criterion instances can close a possible conflict on the counterexample's only `Live` premise. An observation that tracks the same item erases the same refutation with no refinement.
 - A cover's judgment does not depend on when it was registered, but the order of requests can decide what is registered.
 - Anti-Equivocation is the admission guard of `I_B` together with the congruence condition; a record about an individual that `B` does not admit can still reach `B`, and evidence can still travel between handles through items that link them.
+
+The refiner chooses `δ` and the universal, so the erasure of a refutation by a derived counterexample can be chosen. Norman opened the row [`audit-chosen-derived-erasure`](../design-review.md#audit-chosen-derived-erasure) for it (option (b)), on the manager's recommendation: an observation is evidence, while `δ` is a choice by the party that `M1` and `M2` constrain, and neither [`audit-wfs-collision-over-report`](../design-review.md#audit-wfs-collision-over-report) nor [`audit-mt7-statement`](../design-review.md#audit-mt7-statement) weighed that the tracked items can be chosen. On 2026-12-13 Norman approved the text of the row and of its reproduction as drafted: 「照草稿核准」 ("approved as drafted"). The batch had recommended no row (option (a)) on this evidence, which the row keeps: an `Observe⁺` that tracks the same item erases the same refutation with no refinement (`test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample`), so the erasure is the reading `audit-wfs-collision-over-report` decided for every transition that tracks such an item, and a guard on `δ` alone would not prevent it; `audit-mt7-statement` confined `M2` to base counterexamples, knowing that a derived one can vanish; and the erasure leaves a revision obligation on the premise whose conflict it closed. Until the row is decided, the restated sentences hold as written: a refinement can erase a refutation by a derived counterexample.
 
 Each of the six Lean theorems is bound under the item whose sentence it stands behind, so renaming or deleting one fails `npm run verify`. Every item stays `Tested`. No kernel code and no Lean proof changed; the doc comment of `retract` in `src/engine.ts` was reworded.
 
@@ -162,6 +164,7 @@ Rejected alternatives:
 - Keeping WE-1's label `M2 Check` and its section heading, since WE-1's counterexample is derived and `M2` does not cover it.
 - Leaving the decided ledger rows without a link, since a reader of a row would find no pointer to the restatement.
 - A date as the todo's trigger, since a date fires the daily alarm while the todos ahead of it are unfinished; and the trigger after `prove-tested-core-claims`, which is five todos away.
+- No ledger row for an erasure that the refiner can choose, with the caveat stated in this record alone, since the decided rows weighed the over-report as a reading of the program, not as a choice of the party that `M1` and `M2` constrain.
 
 **Reopen if:** a kernel run or a Lean proof gives a counterexample to a restated sentence. Examples:
 - a record present after a retraction, under the reflection premise, that `Π⁺` did not derive before it;
