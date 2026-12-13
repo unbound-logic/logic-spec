@@ -16,7 +16,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 /** The pin of the forge's answers as this checkout holds it, and the pinned answer of each call. */
 const PIN_TEXT = fs.readFileSync(new URL("../scripts/forge-answers.json", import.meta.url), "utf8");
 /** The bypass list of the ruleset main as the pin gives it, which every Check line naming a setting of main names. */
-const MAIN_BYPASS = "the bypass list of the ruleset `main` at its version of 2026-11-29T10:10:31.940Z, which held no actor when Norman read it on 2026-12-13";
+const MAIN_BYPASS = bypassText("main", readPins(PIN_TEXT)) ?? assert.fail("the pin of the ruleset main cannot be read");
 const PINNED = Object.fromEntries(Object.entries(JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>).map(([call, pin]) => [call, pin.answer])) as Record<ForgeCall, unknown>;
 
 /** A tree of the given files, of entries that are neither file nor directory, such as links, and of paths that cannot be read. */
@@ -422,8 +422,10 @@ test("the pin: a Check line names each bypass list at the version its pin holds,
   // The settings of main cite the list of main, and each setting of tags the list of its own ruleset.
   const pins = readPins(PIN_TEXT);
   for (const [name, setting] of FORGE) assert.ok(unseenOf(setting, pins).some((part) => part.startsWith(`the bypass list of the ruleset \`${setting.ruleset}\` at its version of `)), name);
-  assert.equal(bypassText("release-tags-create", pins), "the bypass list of the ruleset `release-tags-create` at its version of 2026-12-12T18:41:18.021Z, which held only `unbound-logic-agent` when Norman read it on 2026-12-13");
-  assert.equal(bypassText("release-tags-immutable", pins), "the bypass list of the ruleset `release-tags-immutable` at its version of 2026-11-28T16:40:24.709Z, which held no actor when Norman read it on 2026-12-13");
+  const synthetic = JSON.parse(PIN_TEXT) as Record<string, Json>;
+  (synthetic["release-tags-create"]!["answer"] as Json)["updated_at"] = "2030-01-02T03:04:05.000Z";
+  synthetic["release-tags-create"]!["bypass"] = { read: "2030-01-03", zone: "+08:00", held: "only `someone`" };
+  assert.equal(bypassText("release-tags-create", readPins(`${canonical(synthetic)}\n`)), "the bypass list of the ruleset `release-tags-create` at its version of 2030-01-02T03:04:05.000Z, which held only `someone` when Norman read it on 2030-01-03");
   const moved = (read: string) =>
     withPin((pin) => {
       (pin["ruleset-main"]!["answer"] as Json)["updated_at"] = "2027-01-05T09:00:00.000Z";
@@ -447,9 +449,39 @@ test("pinDifferences: a key is present only as an own key, __proto__ included, a
   assert.deepEqual(pinDifferences(PINNED, structuredClone(PINNED)), []);
 });
 
+/** Whether a pattern of CODEOWNERS matches a path of the repository, by gitignore's rules: rooted when it holds a slash before its end, a directory when it ends in one. */
+function codeownersMatch(pattern: string, file: string): boolean {
+  const body = pattern.replace(/^\//, "").replace(/\/$/, "");
+  const rooted = pattern.startsWith("/") || body.includes("/");
+  const glob = body
+    .split("/")
+    .map((segment) => (segment === "**" ? ".*" : segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")))
+    .join("/");
+  return new RegExp(`^${rooted ? "" : "(?:.*/)?"}${glob}${pattern.endsWith("/") ? "/.*" : "(?:/.*)?"}$`).test(file);
+}
+
+/** The owners the last line of a CODEOWNERS text that matches a path gives it, which GitHub applies; undefined when none matches. */
+const ownersOf = (text: string, file: string): string[] | undefined =>
+  text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(^|\s)#.*$/, "").trim())
+    .filter((line) => line !== "")
+    .map((line) => line.split(/\s+/))
+    .filter(([pattern]) => codeownersMatch(pattern ?? "", file))
+    .at(-1)
+    ?.slice(1);
+
+test("CODEOWNERS: a pattern matches as GitHub reads it, and the last line that matches a path names its owners", () => {
+  for (const pattern of ["*", "*.json", "/scripts/", "scripts/", "/scripts/*.json", "scripts/*.json", "/scripts/**", "forge-answers.json", `/${PIN_FILE}`, "/scripts/forge-answers.*"]) assert.ok(codeownersMatch(pattern, PIN_FILE), pattern);
+  for (const pattern of ["/forge-answers.json", "/scripts/mutation/", "/scripts/*.ts", "/script/", "/scripts/forge-answers.json/", "*.md"]) assert.ok(!codeownersMatch(pattern, PIN_FILE), pattern);
+  assert.deepEqual(ownersOf(`/scripts/ @a\n/${PIN_FILE} @b\n`, PIN_FILE), ["@b"]);
+  assert.deepEqual(ownersOf(`/${PIN_FILE} @b\n/scripts/\n`, PIN_FILE), [], "a later line with no owner undoes it");
+  assert.deepEqual(ownersOf(`/${PIN_FILE} @b\n*.json @c # data\n`, PIN_FILE), ["@c"]);
+  assert.equal(ownersOf("# /scripts/ @a\n", PIN_FILE), undefined);
+});
+
 test("the pin is a code-owned file, so no pull request moves it without the code owner", () => {
-  const owners = (fsTree(root).file(".github/CODEOWNERS") ?? "").split(/\r?\n/);
-  assert.ok(owners.includes(`/${PIN_FILE} @Dancraft3746`), "CODEOWNERS lists the pin");
+  assert.deepEqual(ownersOf(fsTree(root).file(".github/CODEOWNERS") ?? "", PIN_FILE), ["@Dancraft3746"], "the last line of CODEOWNERS that matches the pin names the code owner alone");
   assert.equal(fsTree(root).file(PIN_FILE), PIN_TEXT);
 });
 
