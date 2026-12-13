@@ -161,12 +161,15 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 //
 // Nor does the token read the branch protection rules of the classic kind, which only an admin reads:
 // rules/branches/main lists the active rules of every ruleset, the organization's included, but none
-// of them. Such a rule only adds restrictions, so it touches no setting that says something is
-// present; but it can require a merge queue, so an answer that lists no merge queue shows no absence
-// of one. So each setting says whether it claims a presence or an absence (`claims`), and one that
-// claims an absence names in `unseen` each source of the absent thing that its call cannot read
-// (ABSENCE_UNSEEN); a call that has none named can carry no absence. A test fails a setting that an
-// answer with no rules shows, which is an absence, unless it says so.
+// of them. Such a rule only adds restrictions, so it cannot undo a setting that holds whatever rules
+// are added; but it can require a merge queue, so an answer that lists no merge queue shows no absence
+// of one. So each setting says what it claims (`claims`), and tests hold the claim by what the setting
+// does. One that claims a presence must still hold when its answer gains a rule of any type, from any
+// ruleset. One that claims an absence names the type of rule that is absent (ABSENT), fails when its
+// answer lists a rule of that type from any ruleset, and names in `unseen` what its call cannot show
+// of it (ABSENCE_UNSEEN); its type allows an absence only on a call named there. Whether a setting that
+// holds whatever rules are added still rests on an absence, as a merge by rebase only rests on there
+// being no merge queue, no test decides: review does.
 
 export const FORGE_REPO = "repos/unbound-logic/logic-spec";
 
@@ -197,7 +200,7 @@ export type ForgeRuleset = keyof typeof FORGE_RULESETS;
 /** The job that compares GitHub's answers with their pins. */
 export const FORGE_JOB = { kind: "job", job: "alarm", workflow: "scheduled.yml" } as const;
 
-export interface ForgeSetting {
+interface Setting {
   /** What the setting makes true, no more than `lacks` shows. */
   readonly says: string;
   /** The call whose pinned answer shows it. */
@@ -208,17 +211,20 @@ export interface ForgeSetting {
   readonly lacks: (answer: unknown) => string | undefined;
   /** What of the setting the call cannot show beside its ruleset's bypass list, which every rule that names the setting names after `unchecked:`, word for word. */
   readonly unseen: readonly string[];
-  /** Whether it says that something is present, or that a thing is absent, which its call shows only of the rules it reads. */
-  readonly claims: Claims;
 }
 
-/** What a forge setting says: that something is present, or that a thing, named as a noun, is absent. */
-export type Claims = "presence" | { readonly absence: string };
+/** Each type of rule whose absence a setting may claim, with the thing such a rule sets, named as a noun. */
+export const ABSENT = { merge_queue: "a merge queue" } as const;
+
+export type AbsentType = keyof typeof ABSENT;
+
+/** What a forge setting says: that something is present, or that no rule of a type of ABSENT applies. */
+export type Claims = "presence" | { readonly absence: AbsentType };
 
 /**
  * What each call that can carry an absence cannot show of it: the sources of the absent thing beside
- * the rules it reads, which the job's token cannot read. A setting that claims an absence on another
- * call cannot be made until its sources are named here.
+ * the rules it reads, which the job's token cannot read. A setting claims an absence only on a call
+ * named here.
  */
 export const ABSENCE_UNSEEN = {
   "rules-of-main": (thing: string): string => `whether a branch protection rule of \`main\` requires ${thing}`,
@@ -227,9 +233,10 @@ export const ABSENCE_UNSEEN = {
 /** The calls that can carry an absence. */
 export type AbsenceCall = keyof typeof ABSENCE_UNSEEN;
 
-/** What a setting of `call` that claims `claims` names in `unseen` beside `also`. */
-const unseenFor = (call: AbsenceCall, claims: Claims, also: readonly string[]): readonly string[] =>
-  claims === "presence" ? also : [ABSENCE_UNSEEN[call](claims.absence), ...also];
+/** A setting of the forge, with what it claims: a presence on any call, an absence only on a call of ABSENCE_UNSEEN. */
+export type ForgeSetting =
+  | (Setting & { readonly claims: "presence" })
+  | (Setting & { readonly call: AbsenceCall; readonly claims: { readonly absence: AbsentType } });
 
 /** The forge settings that rest on the answer of a call: those it shows, and those whose ruleset it answers with. */
 export const restingOn = (call: ForgeCall): string[] =>
@@ -553,13 +560,14 @@ const named = (checks: readonly string[]): string => `${checks.map((check) => `"
 // A setting of the rules that apply to main, shown by the rules of the ruleset main alone: its Check
 // lines cite that ruleset's bypass list, which a rule of another ruleset does not share. Under
 // rulesets every active rule applies, so a setting holds when one rule of the ruleset main shows it.
-function ofMain(says: string, claims: Claims, lacks: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
+// It claims a presence.
+function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
   return {
     says,
     call: "rules-of-main",
     ruleset: "main",
-    claims,
-    unseen: unseenFor("rules-of-main", claims, alsoUnseen),
+    claims: "presence",
+    unseen: alsoUnseen,
     lacks: (answer) => {
       const rules = branchRules(answer);
       return typeof rules === "string" ? rules : lacks(rules.filter((rule) => rule.fromMain));
@@ -567,20 +575,21 @@ function ofMain(says: string, claims: Claims, lacks: (rules: readonly BranchRule
   };
 }
 
-// An absence on main: no active rule of `type` applies to main, from the ruleset main or any other.
-// `thing` names what such a rule would set, as ABSENCE_UNSEEN words it.
-function noRuleOnMain(says: string, type: string, thing: string): ForgeSetting {
-  const claims: Claims = { absence: thing };
+// A setting of main that claims an absence: no active rule of type `absent` applies to main, from the
+// ruleset main or any other, the organization's included, since a rule of any of them binds main.
+// Beside that, it holds what `lacks`, when given, shows of the rules of the ruleset main, as ofMain.
+function absentOnMain(says: string, absent: AbsentType, lacks?: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
   return {
     says,
     call: "rules-of-main",
     ruleset: "main",
-    claims,
-    unseen: unseenFor("rules-of-main", claims, []),
+    claims: { absence: absent },
+    unseen: [ABSENCE_UNSEEN["rules-of-main"](ABSENT[absent]), ...alsoUnseen],
     lacks: (answer) => {
       const rules = branchRules(answer);
       if (typeof rules === "string") return rules;
-      return rules.some((rule) => rule.type === type) ? `an active rule of type ${type} applies to main` : undefined;
+      if (rules.some((rule) => rule.type === absent)) return `an active rule of type ${absent} applies to main`;
+      return lacks?.(rules.filter((rule) => rule.fromMain));
     },
   };
 }
@@ -625,12 +634,11 @@ function tagRuleset(says: string, name: "release-tags-create" | "release-tags-im
 }
 
 export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSetting>([
-  ["main-requires-pull-request", ofMain("a change reaches main only through a pull request", "presence", hasRule("pull_request"))],
+  ["main-requires-pull-request", ofMain("a change reaches main only through a pull request", hasRule("pull_request"))],
   [
     "main-requires-code-owner-review",
     ofMain(
       "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves its latest changes",
-      "presence",
       (rules) =>
         pullRequestRule("require_code_owner_review", (value) => value === true, "true")(rules) ??
         pullRequestRule("dismiss_stale_reviews_on_push", (value) => value === true, "true")(rules),
@@ -638,7 +646,7 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
   ],
   [
     "main-requires-checks",
-    ofMain("a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions", "presence", (rules) => {
+    ofMain("a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions", (rules) => {
       const checks = requiredChecks(rules);
       if (typeof checks === "string") return checks;
       const missing = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.app === ACTIONS_APP_ID));
@@ -647,7 +655,7 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
   ],
   [
     "main-requires-up-to-date",
-    ofMain("the required checks pass on the pull request brought up to date with main", "presence", (rules) => {
+    ofMain("the required checks pass on the pull request brought up to date with main", (rules) => {
       const checks = requiredChecks(rules);
       if (typeof checks === "string") return checks;
       // GitHub applies the most restrictive of the rules that list a check, so one strict rule holds it.
@@ -655,19 +663,19 @@ export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSet
       return loose.length === 0 ? undefined : `${named(loose)} not required on main by a rule of the ruleset main with strict_required_status_checks_policy true`;
     }),
   ],
-  ["main-requires-linear-history", ofMain("main holds no merge commit", "presence", hasRule("required_linear_history"))],
+  ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
   [
     "main-has-no-merge-queue",
-    noRuleOnMain("a pull request to main merges without a merge queue", "merge_queue", "a merge queue"),
+    absentOnMain("a pull request to main merges without a merge queue", "merge_queue"),
   ],
-  ["main-blocks-force-push", ofMain("main is never force-pushed", "presence", hasRule("non_fast_forward"))],
-  ["main-blocks-deletion", ofMain("main is never deleted", "presence", hasRule("deletion"))],
+  ["main-blocks-force-push", ofMain("main is never force-pushed", hasRule("non_fast_forward"))],
+  ["main-blocks-deletion", ofMain("main is never deleted", hasRule("deletion"))],
   [
     "merge-method-rebase",
-    ofMain(
+    absentOnMain(
       "a pull request to main merges by rebase only",
       // Only: a merge queue would merge by its own method.
-      { absence: "a merge queue" },
+      "merge_queue",
       pullRequestRule("allowed_merge_methods", (value) => Array.isArray(value) && value.length === 1 && value[0] === "rebase", '["rebase"]'),
       [REPO_MERGE_METHODS],
     ),
