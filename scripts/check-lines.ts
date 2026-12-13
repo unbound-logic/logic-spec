@@ -154,8 +154,8 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 // after `unchecked:` the list of the setting's ruleset at the ruleset's pinned version, with that
 // reading (bypassText below), and anything else of the setting the token cannot read (`unseen`). An
 // edit of a ruleset moves its `updated_at`, which the pin holds: the alarm then fires, and the pull
-// request that moves the pin must restate the reading, dated no earlier than the new version, in
-// every Check line that cites the list (readTopic below). What the token cannot
+// request that moves the pin must give a new reading, which names the new version and is dated no
+// earlier than it, and restate it in every Check line that cites the list (readTopic below). What the token cannot
 // read at all stays out of FORGE: the repository's merge methods (GitHub shows them only to a token
 // that may also write contents), a bypass of the GitHub App (a ruleset shows each caller only its
 // own), the App's permissions, and the Actions policy of the repository and of the organization.
@@ -300,12 +300,12 @@ export interface PinRead {
 }
 
 /**
- * Norman's reading of a ruleset's bypass list, which no call shows: the date he read it, as his
- * calendar gives it, the time zone of that calendar as an offset from UTC, +08:00 since he reads in
- * Taipei, and
- * what the list held.
+ * Norman's reading of a ruleset's bypass list, which no call shows: the version of the ruleset he
+ * read it at, its `updated_at`, the date he read it, as his calendar gives it, the time zone of that
+ * calendar as an offset from UTC, +08:00 since he reads in Taipei, and what the list held.
  */
 export interface BypassReading {
+  readonly version: string;
   readonly read: string;
   readonly zone: string;
   readonly held: string;
@@ -322,6 +322,9 @@ export interface ForgePin {
 export type Got<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string };
 
 const UTC_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+/** Whether a text is a UTC time of that form that names a real time: no 25th hour, no 30 February. */
+const isUtcTime = (text: string): boolean => UTC_TIME.test(text) && !Number.isNaN(Date.parse(text)) && new Date(Date.parse(text)).toISOString().slice(0, 19) === text.slice(0, 19);
 
 /**
  * The canonical text of a JSON value: as JSON.stringify(value, null, 2) writes it, with the keys of
@@ -387,8 +390,10 @@ const dateInTaipei = (time: string): string => new Date(Date.parse(time) + 8 * 6
 const rulesetOf = (call: ForgeCall): ForgeRuleset | undefined => (Object.keys(FORGE_RULESETS) as ForgeRuleset[]).find((name) => FORGE_RULESETS[name] === call);
 
 // One call's entry of the pin, or why it is not one. The entry of a ruleset holds the reading of its
-// bypass list, dated no earlier than the date of the ruleset's version, its `updated_at`, in Taipei,
-// the zone every reading gives: a date and a time compare only in one zone.
+// bypass list, which names the version of the ruleset it was made at, the version the entry pins, its
+// `updated_at`, so a pin moved to a new version needs a new reading. The reading is dated no earlier
+// than the date of that version in Taipei, the zone every reading gives: a date and a time compare only
+// in one zone.
 function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
   const bad = (why: string): Got<ForgePin> => ({ ok: false, why: `the pin of ${call} ${why}` });
   if (!isRecord(entry)) return bad("is not an object");
@@ -401,32 +406,36 @@ function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
     isRecord(read) &&
     keysOf(read) === "at, by, run" &&
     typeof read["at"] === "string" &&
-    UTC_TIME.test(read["at"]) &&
+    isUtcTime(read["at"]) &&
     (read["by"] === "GITHUB_TOKEN" ? typeof run === "number" && Number.isSafeInteger(run) && run > 0 : read["by"] === "unbound-logic-agent" && run === null);
   if (!shaped) return bad("says who read it other than as read: {at, by, run}, the UTC time and GITHUB_TOKEN with the number of its run, or unbound-logic-agent with null");
   if (ruleset === undefined) return { ok: true, value: { answer: entry["answer"], read: read as unknown as PinRead } };
   const answer = entry["answer"];
   const version = isRecord(answer) ? answer["updated_at"] : undefined;
   if (!isRecord(answer) || answer["name"] !== ruleset) return bad(`is not the answer of the ruleset ${ruleset}`);
-  if (typeof version !== "string" || !UTC_TIME.test(version)) return bad("gives no version of its ruleset as updated_at, a UTC time");
+  if (typeof version !== "string" || !isUtcTime(version)) return bad("gives no version of its ruleset as updated_at, a UTC time");
   const bypass = entry["bypass"];
+  const readAt = isRecord(bypass) ? bypass["version"] : undefined;
   const date = isRecord(bypass) ? bypass["read"] : undefined;
   const held = isRecord(bypass) ? bypass["held"] : undefined;
   const zone = isRecord(bypass) ? bypass["zone"] : undefined;
   if (
     !isRecord(bypass) ||
-    keysOf(bypass) !== "held, read, zone" ||
+    keysOf(bypass) !== "held, read, version, zone" ||
+    typeof readAt !== "string" ||
+    !isUtcTime(readAt) ||
     typeof date !== "string" ||
     !isDate(date) ||
     zone !== READING_ZONE ||
     typeof held !== "string" ||
     !/^[^\p{Cc}\p{Cf}]{1,120}$/u.test(held)
   ) {
-    return bad("says what its bypass list held other than as bypass: {read, zone, held}, the date Norman read it, its time zone, +08:00 since he reads in Taipei, and what the list held, in one line of at most 120 characters");
+    return bad("says what its bypass list held other than as bypass: {version, read, zone, held}, the version of the ruleset Norman read it at, the date he read it, its time zone, +08:00 since he reads in Taipei, and what the list held, in one line of at most 120 characters");
   }
+  if (readAt !== version) return bad(`gives a reading of its bypass list made at the version ${readAt}, not at the version it pins, ${version}: that version's list has not been read`);
   const versionDate = dateInTaipei(version);
   if (date < versionDate) return bad(`gives a reading of its bypass list, of ${date} at UTC${zone}, made before the version it pins, of ${version}, which is ${versionDate} there: that version's list has not been read`);
-  return { ok: true, value: { answer, read: read as unknown as PinRead, bypass: { read: date, zone, held } } };
+  return { ok: true, value: { answer, read: read as unknown as PinRead, bypass: { version: readAt, read: date, zone, held } } };
 }
 
 /**
