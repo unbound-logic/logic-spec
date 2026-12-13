@@ -1,6 +1,6 @@
-// Tests of scripts/release-blockers.ts ([[release-blockers-strict]]): how a
-// register row's status cell names the release it must close before, which rows block a release,
-// and the report and strict modes of the command line.
+// Tests of scripts/release-blockers.ts ([[release-blockers-strict]], [[release-blockers-defined]]):
+// the canonical form a register file is read in, how a register row's status cell names the release
+// it must close before, which rows block a release, and the report and strict modes of the command line.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -66,7 +66,7 @@ after(() => {
 });
 
 /** A root holding `.spec-graph.json` and `docs/ledger.md` with `ledger`, removed once the tests end. */
-function rootWith(ledger: string, config: unknown = CONFIG): string {
+function rootWith(ledger: string | Uint8Array, config: unknown = CONFIG): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "release-blockers-"));
   roots.push(root);
   fs.mkdirSync(path.join(root, "docs"));
@@ -97,38 +97,24 @@ const LEDGER = [
   "",
 ].join("\r\n");
 
-test("the parser reads the key and status of each register row, as spec-graph finds them", () => {
+test("the parser reads the rows of the register tables of the canonical form, and every other table is a warning", () => {
   const text = [
-    "Intro | with a pipe, not a table.",
+    "# Ledger",
     "",
-    "| Key | Status |",
-    "| --- | :---: |",
-    "| `k1` | decided |",
-    "| [`k2`](#k2) | **done**: [a link](x.md) |",
-    "",
-    "A table with no status column is no register:",
-    "",
-    "| Key | Note |",
-    "| --- | --- |",
-    "| `n1` | decided (before v0.1.0) |",
+    "| Key | Problem | Resolution | Status |",
+    "| --- | --- | --- | :---: |",
+    "| `k1` | p | r | decided |",
+    "| [`k2`](#k2) | p | r | done: [a link](x.md) |",
     "",
     "```md",
-    "| Key | Status |",
-    "| --- | --- |",
-    "| `fenced` | open (before v0.1.0) |",
+    "| Key | Problem | Resolution | Status |",
+    "| --- | --- | --- | --- |",
+    "| `fenced` | p | r | open (before v0.1.0) |",
     "```",
     "",
-    "<!--",
-    "| Key | Status |",
-    "| --- | --- |",
-    "| `commented` | open |",
-    "-->",
-    "",
-    "| Status | Note | ID |",
-    "| --- | --- | --- |",
-    "| superseded | x | `k3` |",
-    "| open | a row with no key |  |",
-    "| open | a placeholder key | - |",
+    "| Key | Problem | Resolution | Status |",
+    "|---|---|---|---|",
+    "| `k3` | p | r | superseded |",
   ].join("\r\n");
   const { rows, warnings } = parseRegister(text, "docs/x.md");
   assert.deepEqual(keysOf(rows), ["k1", "k2", "k3"]);
@@ -137,11 +123,21 @@ test("the parser reads the key and status of each register row, as spec-graph fi
     [
       [5, "decided", "decided"],
       [6, "done", "done: a link"],
-      [28, "superseded", "superseded"],
+      [16, "superseded", "superseded"],
     ],
   );
   assert.equal(rows[0]!.file, "docs/x.md");
   assert.deepEqual(warnings, []);
+  // A table of any other header, and a pipe in prose, are lines outside the canonical form: no rows, and a warning each.
+  const other = parseRegister(
+    ["Intro | with a pipe.", "", "| Key | Status |", "| --- | --- |", "| `n1` | decided |", "", "| Status | Note | ID |", "| --- | --- | --- |", "| open | x | `k3` |"].join("\n"),
+    "docs/x.md",
+  );
+  assert.deepEqual(other.rows, []);
+  assert.deepEqual(
+    other.warnings.map((w) => w.line),
+    [1, 3, 4, 5, 7, 8, 9],
+  );
 });
 
 test("a key cell that opens with an explicit anchor is named by the key it shows, as spec-graph 0.28.0 names it", () => {
@@ -162,12 +158,13 @@ test("a key cell that opens with an explicit anchor is named by the key it shows
   assert.equal(keyText("`k`"), "`k`");
 });
 
-test("a key cell that holds an anchor and no key is a row named by its whole cell, a warning and a blocker of every strict check", () => {
+test("a key cell that names nothing is a row named by its whole cell, a warning and a blocker of every strict check", () => {
   const { rows, warnings } = parseRegister(
     table(
       '| <a id="x-alone"></a> | x | y | open (before v0.7.0) |',
       '| <a id="x-tbd"></a>`TBD` | x | y | decided |',
-      "| - | a placeholder with no anchor is no row | y | open |",
+      "| - | a placeholder with no anchor is a row too | y | open |",
+      "|  | an empty key cell is a row too | y | open |",
       '| <a id="k-ok"></a>`k-ok` | x | y | open (before v0.9.0) |',
     ),
     "docs/ledger.md",
@@ -177,12 +174,19 @@ test("a key cell that holds an anchor and no key is a row named by its whole cel
     [
       ['<a id="x-alone"></a>', true, false],
       ['<a id="x-tbd"></a>TBD', true, true],
+      ["-", true, true],
+      ["(line 6)", true, true],
       ["k-ok", false, false],
     ],
   );
-  assert.deepEqual(warnings.map((w) => [w.key, w.line]), [['<a id="x-alone"></a>', 3], ['<a id="x-tbd"></a>TBD', 4]]);
-  assert.match(warnings[0]!.message, /holds an anchor and no key/);
-  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ['<a id="x-alone"></a>', '<a id="x-tbd"></a>TBD']);
+  const named = warnings.filter((w) => /the key cell names nothing/.test(w.message));
+  assert.deepEqual(named.map((w) => [w.key, w.line]), [['<a id="x-alone"></a>', 3], ['<a id="x-tbd"></a>TBD', 4], ["-", 5], ["(line 6)", 6]]);
+  // An anchor that opens no key of its own id is HTML outside the canonical form, a warning of its own.
+  assert.deepEqual(
+    warnings.filter((w) => /holds HTML/.test(w.message)).map((w) => w.line),
+    [3, 4],
+  );
+  assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ['<a id="x-alone"></a>', '<a id="x-tbd"></a>TBD', "-", "(line 6)"]);
   const root = rootWith(table('| <a id="x-alone"></a> | x | y | done: `x` (commit "feat: y") |'));
   const strict = run(["--release", "v0.1.0"], root);
   assert.equal(strict.code, 1);
@@ -199,7 +203,8 @@ async function specGraphReading(text: string, file: string): Promise<{ key: stri
   const { releaseTargetOf } = (await import(url.href)) as {
     releaseTargetOf(raw: string): { target: Version | null; malformed: readonly unknown[] };
   };
-  return extractSpecifications({ path: file, text, ledger: true })
+  // The configured run reads a register file as no status ledger; so does this.
+  return extractSpecifications({ path: file, text })
     .filter((entry) => entry.row !== null && entry.row !== undefined)
     .map((entry) => {
       const raw = entry.document.rawStatus ?? "";
@@ -209,16 +214,19 @@ async function specGraphReading(text: string, file: string): Promise<{ key: stri
 }
 
 test("on the ledger, release-blockers reads every register row's key, status and target as the pinned spec-graph reads them", async () => {
-  const file = "docs/design-review.md";
-  const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-  const ours = parseRegister(text, file);
-  const theirs = await specGraphReading(text, file);
-  assert.ok(theirs.length > 0, "spec-graph reads the ledger's rows");
-  assert.deepEqual(
-    ours.rows.map((r) => [r.key, r.status, r.target, r.malformedTarget || r.malformedKey]),
-    theirs.map((r) => [r.key, r.status, r.target, r.malformed]),
-  );
-  assert.deepEqual(ours.warnings, []);
+  const config = readRegisterConfig(fs.readFileSync(new URL("../.spec-graph.json", import.meta.url), "utf8"));
+  assert.ok(config.files.length > 0);
+  for (const file of config.files) {
+    const text = fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    const ours = parseRegister(text, file, config.words, config.closing);
+    const theirs = await specGraphReading(text, file);
+    assert.ok(theirs.length > 0, `spec-graph reads the rows of ${file}`);
+    assert.deepEqual(
+      ours.rows.map((r) => [r.key, r.status, r.target, r.malformedTarget || r.malformedKey]),
+      theirs.map((r) => [r.key, r.status, r.target, r.malformed]),
+    );
+    assert.deepEqual(ours.warnings, []);
+  }
 });
 
 test("where release-blockers and spec-graph read a status cell apart, release-blockers refuses it, and so does spec-graph or dev-method", async () => {
@@ -227,6 +235,8 @@ test("where release-blockers and spec-graph read a status cell apart, release-bl
     row("second-target", "open (before v0.8.0) (before v0.9.0)"),
     row("off-pattern", "open (before v0.8)"),
     '| <a id="x-alone"></a> | x | y | open (before v0.8.0) |',
+    row("no-space", "open (before0.7.0)"),
+    row("leading-zero", "open (before v0.07.0)"),
   );
   const ours = parseRegister(text, "f.md").rows;
   const theirs = await specGraphReading(text, "f.md");
@@ -240,8 +250,13 @@ test("where release-blockers and spec-graph read a status cell apart, release-bl
   assert.deepEqual([ours[2]!.key, ours[2]!.malformedTarget], ["off-pattern", true]);
   assert.deepEqual([theirs[2]!.key, theirs[2]!.malformed], ["off-pattern", true]);
   // An anchor and no key: spec-graph reads no row, which dev-method refuses in a Key table; release-blockers refuses it.
-  assert.equal(theirs.length, 3);
+  assert.equal(theirs.length, 5);
   assert.deepEqual([ours[3]!.key, ours[3]!.malformedKey], ['<a id="x-alone"></a>', true]);
+  // spec-graph's trigger and numbers: a target with no space after "before", or a number with a leading zero, both refuse.
+  for (const [i, key] of [[4, "no-space"], [5, "leading-zero"]] as const) {
+    assert.deepEqual([ours[i]!.key, ours[i]!.malformedTarget], [key, true]);
+    assert.deepEqual([theirs[i - 1]!.key, theirs[i - 1]!.malformed], [key, true]);
+  }
 });
 
 /** .spec-graph.json as it must be, key for key; a change to it changes this literal in the same commit, with its reason. */
@@ -345,22 +360,32 @@ test("a status cell may name the release its row must close before, and spec-gra
   const { rows, warnings } = parseRegister(
     table(
       row("plain", "decided (before v0.7.0)"),
-      row("spaced", "Decided (  BEFORE   V1.2.3 )"),
-      row("tight", "open(before v0.7.0)"),
+      row("ten", "proposed (before v0.10.0)"),
       row("cited", 'done (before v0.6.0): `x` (commit "feat: y")'),
       row("bare", "decided"),
+      row("spaced", "Decided (  BEFORE   V1.2.3 )"),
+      row("tight", "open(before v0.7.0)"),
     ),
     "f.md",
   );
-  assert.deepEqual(warnings, []);
   assert.deepEqual(
     rows.map((r) => [r.key, r.status, r.target]),
     [
       ["plain", "decided", { major: 0, minor: 7, patch: 0 }],
-      ["spaced", "decided", { major: 1, minor: 2, patch: 3 }],
-      ["tight", "open", { major: 0, minor: 7, patch: 0 }],
+      ["ten", "proposed", { major: 0, minor: 10, patch: 0 }],
       ["cited", "done", { major: 0, minor: 6, patch: 0 }],
       ["bare", "decided", undefined],
+      ["spaced", "decided", { major: 1, minor: 2, patch: 3 }],
+      ["tight", "open", { major: 0, minor: 7, patch: 0 }],
+    ],
+  );
+  // The target is read as spec-graph reads it, but an open row's status cell is written exactly: its word in the
+  // case .spec-graph.json writes it, then one space and the target, and nothing else.
+  assert.deepEqual(
+    warnings.map((w) => [w.key, w.message]),
+    [
+      ["spaced", 'the status cell opens with "Decided", not with a status word of .spec-graph.json written plainly'],
+      ["tight", 'the status cell of an open row is its word alone or "open (before vX.Y.Z)", not "open(before v0.7.0)"'],
     ],
   );
   // spec-graph's statusWord cuts at whitespace and "(", so the target leaves the status as it was.
@@ -384,8 +409,12 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
     "docs/ledger.md",
   );
   assert.ok(rows.every((r) => r.target === undefined && r.status === "decided"));
+  // Each open row's status cell is outside the exact grammar as well, "(beforehand)" included: a warning of its own.
+  const grammar = (w: { message: string }): boolean => /the status cell of an open row/.test(w.message);
+  assert.deepEqual(warnings.filter(grammar).map((w) => w.key), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced", "second", "prose"]);
+  const targets = warnings.filter((w) => !grammar(w));
   assert.deepEqual(
-    warnings.map((w) => [w.key, w.line, w.file]),
+    targets.map((w) => [w.key, w.line, w.file]),
     [
       ["no-v", 3, "docs/ledger.md"],
       ["two-numbers", 4, "docs/ledger.md"],
@@ -396,9 +425,9 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
       ["second", 9, "docs/ledger.md"],
     ],
   );
-  assert.match(warnings[1]!.message, /malformed release target "\(before v0\.7\)"/);
-  assert.match(warnings[5]!.message, /must follow the status word directly/);
-  assert.match(warnings[6]!.message, /a second release target follows "\(before v0\.7\.0\)"/);
+  assert.match(targets[1]!.message, /malformed release target "\(before v0\.7\)"/);
+  assert.match(targets[5]!.message, /must follow the status word directly/);
+  assert.match(targets[6]!.message, /a second release target follows "\(before v0\.7\.0\)"/);
   // By the blocker rule a malformed target counts as untargeted: it blocks the next major release, and no minor one.
   assert.deepEqual(keysOf(blockersOf(rows, CLOSING, v("v0.7.0"))), []);
   assert.equal(blockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
@@ -418,6 +447,152 @@ test("a malformed or misplaced target is a warning naming its row, untargeted fo
   );
   assert.deepEqual(keysOf(strictBlockersOf(rows, CLOSING, v("v0.0.1"))), ["no-v", "two-numbers", "bare-v", "pre-release", "unclosed", "misplaced", "second"]);
   assert.equal(strictBlockersOf(rows, CLOSING, v("v1.0.0")).length, rows.length);
+});
+
+/** Today's register file, read as a checkout gives it. */
+const TODAY = fs.readFileSync(new URL("../docs/design-review.md", import.meta.url), "utf8");
+/** A key cell as the ledger writes it: the anchor, then the same key in backticks. */
+const A = (id: string): string => `<a id="${id}"></a>\`${id}\``;
+const H = "| Key | Problem | Resolution | Status |\n|---|---|---|---|";
+
+/** Today's ledger with \`block\` after a new \`## 11. Notes\` heading, which the history guard allows. */
+function appended(block: string): string {
+  return `${TODAY.replace(/\s*$/, "")}\n\n## 11. Notes\n\n${block}`;
+}
+
+/** Today's ledger with \`line\` directly after the last row of §7's table. */
+function afterSection7Table(line: string): string {
+  const lines = TODAY.split("\n");
+  const end = lines.findIndex((l) => l.startsWith("## 8. "));
+  let last = end - 1;
+  while (last > 0 && !lines[last]!.startsWith("| ")) last -= 1;
+  assert.ok(last > 0 && lines.slice(0, last).some((l) => l.startsWith("## 7. ")), "§7 ends with a table");
+  lines.splice(last + 1, 0, lines[last]!.endsWith("\r") ? `${line}\r` : line);
+  return lines.join("\n");
+}
+
+const MUST_FAIL: Readonly<Record<string, string>> = {
+  "M1 input 1, a pipe-less line after §7's table": afterSection7Table("TBD | a problem not yet named | - | open (before v0.7.0) |"),
+  "a pipe-less line with no target after §7's table": afterSection7Table("TBD | x | - | open |"),
+  "M1 input 2, a table headed ID": appended("| ID | Problem | Resolution | Status |\n|---|---|---|---|\n| TBD | a problem | - | open (before v0.7.0) |\n"),
+  "a key TBD": appended(`${H}\n| TBD | x | y | open (before v0.7.0) |\n`),
+  "an empty key cell": appended(`${H}\n|  | x | y | open |\n`),
+  ...Object.fromEntries(
+    [
+      "open (before0.7.0)",
+      "open (before v0.07.0)",
+      "open; see (before v0.8.0)",
+      "open (before v0.8.0) (before v0.9.0)",
+      "open (until v0.7.0)",
+      "open, blocks v0.7.0",
+      "\u043epen (before v0.7.0)",
+      "open\u00a0(before v0.7.0)",
+      "open (before [v0.7.0](https://github.com/o/r/releases/tag/v0.7.0))",
+    ].map((status) => [`the status cell ${JSON.stringify(status)}`, appended(`${H}\n| ${A("k")} | x | y | ${status} |\n`)]),
+  ),
+  "a target in a Problem cell": appended(`${H}\n| ${A("k")} | (before v0.7.0) | y | open |\n`),
+  "a target in a paragraph between two tables": appended(`${H}\n| ${A("k")} | x | y | open |\n\nNot yet (before v0.7.0).\n\n${H}\n| ${A("m")} | x | y | open |\n`),
+  "a target in a code span of a paragraph between two tables": appended(`${H}\n| ${A("k")} | x | y | open |\n\nNot yet \`(before v0.7.0)\`.\n\n${H}\n| ${A("m")} | x | y | open |\n`),
+  "a table headed Problem and Status": appended("| Problem | Status |\n|---|---|\n| x | open |\n"),
+  "a row of too few cells": appended(`${H}\n| \`k\` |\n`),
+  "a header with no delimiter row": appended(`| Key | Problem | Resolution | Status |\n| ${A("k")} | x | y | open |\n`),
+  "a table that a heading follows with no blank line": appended(`${H}\n| ${A("k")} | x | y | done: x |\n## 12. More\n`),
+  "a table that a fence follows with no blank line": appended(`${H}\n| ${A("k")} | x | y | done: x |\n\`\`\`\nx\n\`\`\`\n`),
+  "line 97 as it stood, its pipes unescaped in a code span": appended(`${H}\n| ${A("k")} | \`2·|𝔅| + 3\` | y | done: x |\n`),
+  "a doubled backslash before a pipe in a row": appended(`${H}\n| ${A("k")} | a \\\\| b | y | done: x |\n`),
+  "a doubled backslash before a pipe in prose": appended("a \\\\| b\n"),
+  // The reviewer's E1–E11, as written in the review of design r2.
+  "E1 <!--> opens no comment in GFM": appended(`<!-->\n${H}\n| ${A("hide-alpha")} | p | r | open (before v0.7.0) |\n<!-- -->\n`),
+  "E2 indented <!-- is code in GFM": appended(`    <!--\n${H}\n| ${A("hide-bravo")} | p | r | open (before v0.7.0) |\n-->\n`),
+  "E3 backtick in a fence's info: no fence in GFM": appended("```a`b\n\n" + `${H}\n| ${A("hide-charlie")} | p | r | open (before v0.7.0) |\n\n` + "````\n```\n````\n"),
+  "E4 fence in a list item closes with the item": appended("- item\n  ```\n\n" + `${H}\n| ${A("hide-delta")} | p | r | open (before v0.7.0) |\n\n` + "````\n```\n````\n"),
+  "E5 unescaped pipe in a code span": appended(`${H}\n| ${A("hide-echo")} | \`p | r | open (before v0.7.0)\` | q | decided |\n`),
+  "E6 '#|' header: no heading in GFM": appended(`#| Key | Problem | Resolution | Status |\n|---|---|---|---|---|\n| 1 | ${A("hide-foxtrot")} | p | r | open |\n`),
+  "E7 lone CR splits a row in GFM": appended(`${H}\n| ${A("seen-golf")} | p | r | decided |\r| ${A("hide-golf")} | p | r | open |\n`),
+  "E8 full-width parentheses": appended(`${H}\n| ${A("hide-hotel")} | p | r | open （before v0.7.0） |\n`),
+  "E9 character references render as (before": appended(`${H}\n| ${A("hide-india")} | p | r | open &#40;before v0.7.0&#41; |\n`),
+  "E10 <div> HTML block hides a fence opener": appended("<div>\n```\n\n" + `${H}\n| ${A("hide-juliett")} | p | r | open (before v0.7.0) |\n\n` + "```\n"),
+  "E11 HTML table": appended(`<table><tr><th>Key</th><th>Status</th></tr><tr><td>hide-kilo</td><td>open</td></tr></table>\n`),
+  "a lone CR in prose": appended("one\rtwo\n"),
+  "a zero-width space": appended("zero\u200bwidth\n"),
+  "a soft hyphen, a format character": appended("soft\u00adhyphen\n"),
+  "a Hangul filler, default-ignorable but no format character": appended("a \u115f filler\n"),
+  "a character reference in prose": appended("A &#40; in prose.\n"),
+  "front matter with a key GitHub shows that the three are not": TODAY.replace("\nstatus: ", "\nauthor: x\nstatus: "),
+  "front matter with a pipe": TODAY.replace("\nstatus: ", "\ntitle: a | b\nstatus: "),
+  "a fence never closed": appended("```\ncode\n"),
+  "a line inside a fence that GitHub may read as its closer": appended("```\n  ```\n```\n"),
+};
+
+test("each input outside the canonical form, or a target outside the grammar, fails strict mode by itself and warns in report mode", () => {
+  assert.deepEqual(parseRegister(TODAY, "docs/ledger.md").warnings, [], "today's ledger warns of nothing");
+  assert.equal(run(["--release", "v0.7.0"], rootWith(TODAY)).code, 0, "today's ledger passes v0.7.0");
+  for (const [name, text] of Object.entries(MUST_FAIL)) {
+    assert.notEqual(text, TODAY, name);
+    const strict = run(["--release", "v0.7.0"], rootWith(text));
+    assert.equal(strict.code, 1, name);
+    assert.ok(strict.err.some((line) => line.startsWith("warning: ")), name);
+    const report = run([], rootWith(text));
+    assert.equal(report.code, 0, name);
+    assert.ok(report.err.length > 0, name);
+  }
+});
+
+test("each rule of the canonical form is a warning of its own, naming its line", () => {
+  // One input per rule, each outside the form for that rule's reason, with the message only that rule gives.
+  const cases: [string, string, RegExp][] = [
+    ["a lone CR", appended("one\rtwo\n"), /holds a lone CR/],
+    ["a default-ignorable character", appended("a \u115f filler\n"), /format or default-ignorable character/],
+    ["a character reference", appended("A &#40; in prose.\n"), /holds a character reference/],
+    ["HTML", appended("<div>x</div>\n"), /holds HTML/],
+    ["a key that names nothing", appended(`${H}\n| TBD | x | y | done: x |\n`), /the key cell names nothing/],
+    ["a status word not written plainly", appended(`${H}\n| ${A("k")} | x | y | **done**: x |\n`), /not with a status word of \.spec-graph\.json written plainly/],
+    ["an open status outside the grammar", appended(`${H}\n| ${A("k")} | x | y | open, later |\n`), /the status cell of an open row is its word alone/],
+    ["a target-like text that only the NFKC form holds", appended("Wait \uff08before v0.7.0\uff09 here.\n"), /its compatibility form holds a "\(before"/],
+    ["a target-like text in prose", appended("Wait (before v0.7.0) here.\n"), /holds a "\(before" outside a row/],
+    ["a target-like text in a non-status cell", appended(`${H}\n| ${A("k")} | (before v0.7.0) | y | done: x |\n`), /outside its status cell and outside a code span/],
+    ["a doubled backslash before a pipe in a row", appended(`${H}\n| ${A("k")} | a \\\\| y | done: x |\n`), /GitHub splits this row at other pipes/],
+    ["a pipe in a code span of a row", appended(`${H}\n| ${A("k")} | \`a | b\` | y | done: x |\n`), /GitHub splits this row at other pipes/],
+    ["a pipe outside a register table", appended("a | b\n"), /holds a pipe outside a register table/],
+    ["a doubled backslash before a pipe in prose", appended("a \\\\| b\n"), /holds a pipe outside a register table/],
+    ["a fence-like run in prose", appended("a ``` b\n"), /run of three backticks or tildes/],
+    ["a fence never closed", appended("```\ncode\n"), /opens a fence that no line closes/],
+    ["a closer-like line inside a fence", appended("```\n  ```\n```\n"), /may close the fence of line/],
+    ["a non-blank line after a table", appended(`${H}\n| ${A("k")} | x | y | done: x |\n## 12. More\n`), /end a table with a blank line/],
+    ["too few cells", appended(`${H}\n| ${A("k")} | x | done: x |\n`), /holds 3 cells/],
+    ["a header with no delimiter row", appended(`| Key | Problem | Resolution | Status |\n| ${A("k")} | x | y | done: x |\n`), /no delimiter row of four cells/],
+    ["front matter with another key", TODAY.replace("\nstatus: ", "\nauthor: x\nstatus: "), /is no line of front matter/],
+    ["front matter with a pipe", TODAY.replace("\nstatus: ", "\ntitle: a | b\nstatus: "), /holds a pipe outside a register table/],
+    ["front matter never closed", "---\ntitle: x\n", /opens front matter that no --- line closes/],
+  ];
+  for (const [name, text, message] of cases) {
+    const { warnings } = parseRegister(text, "docs/ledger.md");
+    assert.ok(warnings.some((w) => message.test(w.message)), `${name}: ${JSON.stringify(warnings.map((w) => w.message))}`);
+  }
+});
+
+test("the canonical form passes today's ledger, a well-formed target, and a target quoted in a code span of a row or in a fence", () => {
+  const MUST_PASS: Readonly<Record<string, string>> = {
+    "today's ledger": TODAY,
+    "today's ledger, CRLF": TODAY.replace(/\r?\n/g, "\r\n"),
+    "today's ledger, LF": TODAY.replace(/\r\n/g, "\n"),
+    "a target quoted in a code span of a Problem cell": appended(`${H}\n| ${A("k")} | \`(before vX.Y.Z)\` | y | done: x |\n`),
+    "a malformed target inside a fence": appended("```\n(before v0.7)\n```\n"),
+    "code inside a fence with an info string": appended("```ts\nassert.equal(before.x, 1);\n```\n"),
+    "a tilde fence": appended("~~~\n| a | b |\n~~~\n"),
+    "an escaped pipe in a row and in prose": appended(`${H}\n| ${A("k")} | \`a \\| b\` | y | done: x |\n\nOne \\| two.\n`),
+  };
+  for (const [name, text] of Object.entries(MUST_PASS)) {
+    assert.deepEqual(parseRegister(text, "docs/ledger.md").warnings, [], name);
+    assert.equal(run(["--release", "v0.7.0"], rootWith(text)).code, 0, name);
+  }
+  // A well-formed target blocks its release and those after it, and no earlier one.
+  const targeted = rootWith(appended(`${H}\n| ${A("ctl")} | p | r | open (before v0.7.0) |\n`));
+  const blocked = run(["--release", "v0.7.0"], targeted);
+  assert.equal(blocked.code, 1);
+  assert.ok(!blocked.err.some((line) => line.startsWith("warning: ")));
+  assert.match(blocked.err.at(-1)!, /^ {2}docs\/ledger\.md:\d+ ctl \(open, before v0\.7\.0\)$/);
+  assert.equal(run(["--release", "v0.6.0"], targeted).code, 0);
 });
 
 test("versions compare by number at each place, so v0.10.0 is above v0.9.0", () => {
@@ -479,7 +654,9 @@ test("report mode lists the open rows by target and the untargeted ones, and nev
     "  before v2.1.0: 1 row blocks it: g-two-one",
     "  untargeted: 2 rows block the next major release: e-untargeted, h-bad",
   ]);
-  assert.equal(err.length, 1);
+  // h-bad's target is malformed, and its status cell outside the grammar of an open row: two warnings.
+  assert.equal(err.length, 2);
+  assert.match(err[1]!, /^warning: docs\/ledger\.md:\d+ h-bad: the status cell of an open row/);
   assert.match(err[0]!, /^warning: docs\/ledger\.md:\d+ h-bad: malformed release target "\(before v0\.8\)"/);
   const clean = run([], rootWith(table(row("a", "done: x (commit \"y\")"))));
   assert.equal(clean.code, 0);
@@ -518,16 +695,17 @@ test("strict mode fails closed on a malformed target, at a minor and at a major 
   const root = rootWith(LEDGER + "\r\n" + table(row("h-bad", "decided (before v0.7)"), row("i-done-bad", "done (before 0.6.0): x (commit \"y\")")));
   const warnings = [
     /^warning: docs\/ledger\.md:15 h-bad: malformed release target "\(before v0\.7\)"/,
+    /^warning: docs\/ledger\.md:15 h-bad: the status cell of an open row is its word alone or "decided \(before vX\.Y\.Z\)"/,
     /^warning: docs\/ledger\.md:16 i-done-bad: malformed release target "\(before 0\.6\.0\)"/,
   ];
   // A minor release that no well-formed target reaches still fails.
   const minor = run(["--release", "v0.6.0"], root);
   assert.equal(minor.code, 1);
   assert.deepEqual(minor.out, []);
-  assert.equal(minor.err.length, 5);
-  assert.match(minor.err[0]!, warnings[0]!);
-  assert.match(minor.err[1]!, warnings[1]!);
-  assert.deepEqual(minor.err.slice(2), [
+  assert.equal(minor.err.length, 7);
+  warnings.forEach((warning, i) => assert.match(minor.err[i]!, warning));
+  assert.deepEqual(minor.err.slice(3), [
+    "release-blockers: 3 warnings block v0.6.0: every warning of report mode fails strict mode",
     "release-blockers: 2 rows block v0.6.0 (open rows targeted at or below it; a malformed target blocks every release):",
     "  docs/ledger.md:15 h-bad (decided, malformed target)",
     "  docs/ledger.md:16 i-done-bad (done, malformed target)",
@@ -535,7 +713,7 @@ test("strict mode fails closed on a malformed target, at a minor and at a major 
   // At a major release the open malformed row is listed once, as a malformed target, beside the other open rows.
   const major = run(["--release", "v1.0.0"], root);
   assert.equal(major.code, 1);
-  assert.deepEqual(major.err.slice(2), [
+  assert.deepEqual(major.err.slice(4), [
     "release-blockers: 6 rows block v1.0.0 (a major release waits for every open row; a malformed target blocks every release):",
     "  docs/ledger.md:6 b-seven (decided, before v0.7.0)",
     "  docs/ledger.md:7 c-seven-open (open, before v0.7.0)",
@@ -547,7 +725,7 @@ test("strict mode fails closed on a malformed target, at a minor and at a major 
   // Report mode only warns.
   const reported = run([], root);
   assert.equal(reported.code, 0);
-  assert.equal(reported.err.length, 2);
+  assert.equal(reported.err.length, 3);
 });
 
 test("a bad argument, version, configuration or register exits 2", () => {
@@ -561,6 +739,15 @@ test("a bad argument, version, configuration or register exits 2", () => {
   const noRegister = run([], rootWith(LEDGER, { registers: { files: ["docs/missing.md"], statuses: CONFIG.registers.statuses } }));
   assert.equal(noRegister.code, 2);
   assert.match(noRegister.err[0]!, /ENOENT/);
+  // A register file that is not UTF-8, or holds no register row, cannot be read, so it passes no release.
+  const notUtf8 = run([], rootWith(Uint8Array.from([...Buffer.from(LEDGER), 0xff, 0xfe])));
+  assert.equal(notUtf8.code, 2);
+  assert.match(notUtf8.err[0]!, /docs\/ledger\.md is not valid UTF-8/);
+  for (const empty of ["", "# Ledger\n\nNo table yet.\n"]) {
+    const none = run(["--release", "v0.7.0"], rootWith(empty));
+    assert.equal(none.code, 2, JSON.stringify(empty));
+    assert.match(none.err[0]!, /docs\/ledger\.md holds no register row/);
+  }
   const badConfig = run(["--release", "v0.7.0"], rootWith(LEDGER, { patterns: [] }));
   assert.equal(badConfig.code, 2);
   assert.match(badConfig.err[0]!, /names no registers/);
