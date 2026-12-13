@@ -746,6 +746,23 @@ test("verify passes a report under the contract that agrees, whatever its ok, an
   assert.equal(main([], VERIFY_ROOT, capture().io, stub({ stdout: BASE })), 0);
 });
 
+test("the command line refuses an argument, run as written or through a link to the repository", () => {
+  // node runs the real path of its entry; a script that did not know itself there would exit 0 having checked nothing.
+  // A junction needs no privilege on Windows and is a symbolic link elsewhere.
+  const link = path.join(temporary("register-form-link-"), "repo");
+  fs.symlinkSync(path.resolve(REPO), link, "junction");
+  try {
+    for (const base of [REPO, link]) {
+      const cli = spawnSync(process.execPath, [path.join(base, "scripts", "register-form.ts"), "--x"], { cwd: REPO, env: childEnv(), shell: false, encoding: "utf8" });
+      assert.equal(cli.status, 2, `${base}: ${cli.stderr}`);
+      assert.equal(cli.stdout, "", base);
+      assert.deepEqual(cli.stderr.split(/\r?\n/).slice(0, 2), ['register-form: unexpected argument "--x"', "usage: node scripts/register-form.ts   (no arguments)"], base);
+    }
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
 test("verify, with the real spec-graph in a git root, reads today's ledger as spec-graph does", () => {
   const root = scratchRoot();
   commit(root, TODAY);
