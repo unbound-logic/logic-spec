@@ -181,3 +181,11 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 **Next:** 2027-01-10
 
 `AGENTS.md` names the documents every session reads first, says what the repository is and where rules, decisions and todos are written, maps the topic documents of `docs/rules/` and names the method, and states no rule. Nothing holds that, so a rule added there would sit outside every topic document and its Check line. A test should hold `AGENTS.md` to its parts by allowlist: its headings, the lines of its reading map, each a link to a topic document of `docs/rules/` that exists, and every topic document listed once.
+
+## scheduled-fresh-inputs
+
+**Give each input the scheduled decision reads a directory made new for its run.**
+
+**Next:** 2027-01-10
+
+The job `alarm` of `.github/workflows/scheduled.yml` reads the forge answers from a directory that `mktemp` makes new for each run and hands to `Decide` as a step output, so no answer of an earlier attempt is read. Two other inputs still come from fixed paths under `$RUNNER_TEMP`: the listing of runs (`--runs`, made by `mkdir -p`) and the mutation report (`--summary`, downloaded under `continue-on-error`). A fresh runner holds neither, but nothing makes them new by construction: a step that fails under `continue-on-error` would leave whatever an earlier attempt wrote there. Each should get its own `mktemp` directory through a step output, as the forge answers do, with a step test that runs the step twice in one `RUNNER_TEMP`.
