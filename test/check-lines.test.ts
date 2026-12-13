@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ABSENCE_UNSEEN, ABSENT, canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { ABSENCE_UNSEEN, absencesOf, callOf, lacksOf, matchesPattern, readForge, RULESET_IDS, type ForgeSetting, ABSENT, canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -276,12 +276,12 @@ test("forge: each setting holds on the pinned answer of its call, and every call
   for (const [name, setting] of FORGE) {
     assert.match(name, /^[a-z][a-z0-9]*(?:-[a-z][a-z0-9]*)+$/);
     assert.ok(setting.says.length > 0, name);
-    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
+    assert.equal(lacksOf(setting, PINNED[callOf(setting)]), undefined, name);
   }
   for (const [call, path] of Object.entries(FORGE_CALLS)) {
     assert.match(call, /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/);
     assert.ok(path.startsWith(`${FORGE_REPO}/`), path);
-    assert.ok([...FORGE.values()].some((setting) => setting.call === call || FORGE_RULESETS[setting.ruleset] === call), `no setting rests on ${call}`);
+    assert.ok([...FORGE.values()].some((setting) => callOf(setting) === call || FORGE_RULESETS[setting.ruleset] === call), `no setting rests on ${call}`);
   }
   // Each ruleset a setting rests on is answered, as pinned, by its own call.
   for (const [ruleset, call] of Object.entries(FORGE_RULESETS)) assert.equal((PINNED[call] as Json)["name"], ruleset, call);
@@ -554,21 +554,21 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-checks": [
-    [withChecks((checks) => checks.filter((check) => check["context"] !== "formal")), /^"formal" is not required on main by the ruleset main from GitHub Actions \(integration 15368\)$/],
-    [withChecks((checks) => checks.map((check) => (check["context"] === "formal" ? { context: "formal" } : check))), /^"formal" is not required/],
-    [withChecks((checks) => checks.map((check) => ({ ...check, integration_id: 1 }))), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required/],
-    [without("required_status_checks"), /are not required on main by the ruleset main from GitHub Actions/],
-    [elsewhere("required_status_checks"), /are not required on main by the ruleset main from GitHub Actions/],
-    [withChecks(() => "none"), /a rule of type required_status_checks lists no required checks/],
-    [withChecks((checks) => [...checks, 42]), /a required check of main has no context/],
+    [withChecks((checks) => checks.filter((check) => check["context"] !== "formal")), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "formal" and integration_id 15368$/],
+    [withChecks((checks) => checks.map((check) => (check["context"] === "formal" ? { context: "formal" } : check))), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "formal" and integration_id 15368$/],
+    [withChecks((checks) => checks.map((check) => ({ ...check, integration_id: 1 }))), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "verify \(22\)" and integration_id 15368; no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "verify \(24\)" and integration_id 15368; no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "mutation gate" and integration_id 15368; no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "formal" and integration_id 15368$/],
+    [withChecks((checks) => checks.map((check) => ({ ...check, integration_id: "15368" }))), /context "verify \(22\)" and integration_id 15368;/],
+    [without("required_status_checks"), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "verify \(22\)" and integration_id 15368; /],
+    [elsewhere("required_status_checks"), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "verify \(22\)" and integration_id 15368; /],
+    [withChecks(() => "none"), /^no active rule of type required_status_checks of the ruleset main has required_status_checks listing an element with context "verify \(22\)" and integration_id 15368; /],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-requires-up-to-date": [
-    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /are not required on main by a rule of the ruleset main with strict_required_status_checks_policy true/],
-    [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /are not required on main by a rule of the ruleset main with strict_required_status_checks_policy true/],
-    [formalApart(false), /^"formal" is not required on main by a rule of the ruleset main with strict/],
-    [without("required_status_checks"), /^"verify \(22\)", "verify \(24\)", "mutation gate", "formal" are not required on main by a rule of the ruleset main with strict/],
-    [elsewhere("required_status_checks"), /are not required on main by a rule of the ruleset main with strict/],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", false), /^no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "verify \(22\)"; /],
+    [withParameter("required_status_checks", "strict_required_status_checks_policy", "true"), /^no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "verify \(22\)"; /],
+    [formalApart(false), /^no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "formal"$/],
+    [without("required_status_checks"), /^no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "verify \(22\)"; no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "verify \(24\)"; no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "mutation gate"; no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "formal"$/],
+    [elsewhere("required_status_checks"), /^no active rule of type required_status_checks of the ruleset main has strict_required_status_checks_policy true and required_status_checks listing an element with context "verify \(22\)"; /],
     [ERROR_BODY, /not a list of rules/],
   ],
   "main-has-no-merge-queue": [
@@ -616,12 +616,16 @@ const BROKEN: Readonly<Record<string, readonly (readonly [unknown, RegExp])[]>> 
     [ruleset("release-tags-create", (answer) => (refs(answer)["include"] = ["refs/tags/release-*"])), /the ruleset release-tags-create does not include refs\/tags\/v\*/],
     [ruleset("release-tags-create", (answer) => ((answer["conditions"] as Json)["repository_name"] = { include: ["x"] })), /has a condition other than the names of refs/],
     [ruleset("release-tags-create", (answer) => (answer["rules"] = [])), /the ruleset release-tags-create has no rule of type creation/],
+    [ruleset("release-tags-create", (answer) => (answer["rules"] = [{ type: "creation" }, 42])), /^rule 1 of the ruleset release-tags-create has no type$/],
+    [ruleset("release-tags-create", (answer) => (answer["rules"] = [{ type: "creation", parameters: [] }])), /^the parameters of rule 0 of the ruleset release-tags-create are not an object$/],
+    [ruleset("release-tags-create", (answer) => (answer["rules"] = [{ type: "creation", parameters: null }])), /^the parameters of rule 0 of the ruleset release-tags-create are not an object$/],
     [PINNED["release-tags-immutable"], /the answer is not the ruleset release-tags-create/],
     [ERROR_BODY, /the answer is not the ruleset release-tags-create/],
     [[], /the answer is not a ruleset/],
   ],
   "release-tags-immutable": [
-    [ruleset("release-tags-immutable", (answer) => (answer["rules"] = [{ type: "deletion" }, { type: "non_fast_forward" }])), /the ruleset release-tags-immutable has no rule of type update$/],
+    [ruleset("release-tags-immutable", (answer) => (answer["rules"] = [{ type: "deletion" }, { type: "non_fast_forward" }])), /^the ruleset release-tags-immutable has no rule of type update$/],
+    [ruleset("release-tags-immutable", (answer) => (answer["rules"] = [{ type: "update" }])), /^the ruleset release-tags-immutable has no rule of type deletion; the ruleset release-tags-immutable has no rule of type non_fast_forward$/],
     [ruleset("release-tags-immutable", (answer) => (answer["rules"] = "none")), /the ruleset release-tags-immutable lists no rules/],
     [ruleset("release-tags-immutable", (answer) => (answer["enforcement"] = "disabled")), /is not active/],
     [ruleset("release-tags-immutable", (answer) => (refs(answer)["exclude"] = "none")), /excludes refs/],
@@ -637,7 +641,7 @@ test("forge: each setting tells what an answer that does not show it lacks, for 
   for (const [name, broken] of Object.entries(BROKEN)) {
     const setting = FORGE.get(name);
     assert.ok(setting !== undefined && broken.length > 0, name);
-    for (const [answer, why] of broken) assert.match(setting.lacks(answer) ?? "it holds", why, `${name}: ${JSON.stringify(answer).slice(0, 200)}`);
+    for (const [answer, why] of broken) assert.match(lacksOf(setting, answer) ?? "it holds", why, `${name}: ${JSON.stringify(answer).slice(0, 200)}`);
   }
 });
 
@@ -681,7 +685,7 @@ test("forge: each setting lacks when a field it reads, or a field that holds one
   assert.deepEqual(Object.keys(READS).sort(), [...FORGE.keys()].sort());
   const wrong: string[] = [];
   for (const [name, setting] of FORGE) {
-    const pinned = PINNED[setting.call];
+    const pinned = PINNED[callOf(setting)];
     // A path is read when it is, or holds, one that READS names.
     const reads = (at: readonly (string | number)[]): boolean =>
       (READS[name] ?? []).some(
@@ -701,14 +705,14 @@ test("forge: each setting lacks when a field it reads, or a field that holds one
           const parent = at.slice(0, -1).reduce<unknown>((node, segment) => (node as Record<string | number, unknown>)[segment], answer);
           (parent as Record<string | number, unknown>)[at.at(-1) ?? ""] = replacement;
         }
-        const lacks = setting.lacks(answer) !== undefined;
+        const lacks = lacksOf(setting, answer) !== undefined;
         if (lacks !== reads(at)) wrong.push(`${name} ${lacks ? "lacks" : "holds"} with ${JSON.stringify(replacement)} at ${at.join(".") || "the answer"}`);
       }
     }
   }
   assert.deepEqual(wrong, []);
   // One strict rule listing a check holds it, whatever another rule that lists it says.
-  assert.equal(FORGE.get("main-requires-up-to-date")?.lacks(formalApart(true)), undefined);
+  assert.equal(lacksOf(FORGE.get("main-requires-up-to-date") ?? assert.fail(), formalApart(true)), undefined);
 });
 
 test("forge: a setting reads only what it says, so another rule, check or condition value does not touch it", () => {
@@ -725,8 +729,8 @@ test("forge: a setting reads only what it says, so another rule, check or condit
     answer["rules"] = [{ type: "creation" }, { type: "deletion" }];
   });
   for (const [name, setting] of FORGE) {
-    const answer = setting.call === "rules-of-main" ? more : setting.call === "release-tags-create" ? create : PINNED[setting.call];
-    assert.equal(setting.lacks(answer), undefined, name);
+    const answer = callOf(setting) === "rules-of-main" ? more : callOf(setting) === "release-tags-create" ? create : PINNED[callOf(setting)];
+    assert.equal(lacksOf(setting, answer), undefined, name);
   }
 });
 
@@ -768,7 +772,7 @@ test("the pin: the pinned ruleset main stands behind the settings of main, as th
       (pin["ruleset-main"]!["answer"] as Json)["enforcement"] = "disabled";
     }),
   );
-  for (const name of [...FORGE].filter(([, setting]) => setting.call === "rules-of-main" && setting.ruleset === "main").map(([name]) => name).filter((name) => name !== "main-has-no-merge-queue")) {
+  for (const name of [...FORGE].filter(([, setting]) => setting.ruleset === "main").map(([name]) => name).filter((name) => name !== "main-has-no-merge-queue")) {
     assert.ok(moved.some((finding) => finding.includes(`does not show the forge setting \`${name}\``)), `${name}: ${moved.join("\n")}`);
   }
   assert.ok(moved.includes(`${PIN_FILE}: ${TIE}is not active`), moved.join("\n"));
@@ -829,39 +833,182 @@ const added = (call: ForgeCall, rule: Json): readonly (readonly [string, unknown
     ? SOURCES.map((from) => [`${String(rule["type"])} from ${String(from["ruleset_source_type"])} ${String(from["ruleset_id"])}`, [...mainRules(), { ...rule, ...from }]] as const)
     : [[String(rule["type"]), { ...(PINNED[call] as Json), rules: [...((PINNED[call] as Json)["rules"] as Json[]), rule] }] as const];
 
-test("forge: a setting that claims a presence still holds when its pinned answer gains a rule of any type, from any ruleset", () => {
+test("forge: a setting with no absence still holds when its pinned answer gains a rule of any type, from any ruleset", () => {
   for (const [name, setting] of FORGE) {
-    if (setting.claims !== "presence") continue;
-    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
+    if (absencesOf(setting).length > 0) continue;
+    assert.equal(lacksOf(setting, PINNED[callOf(setting)]), undefined, name);
     for (const rule of RULE_TYPES.flatMap(rulesOf)) {
-      for (const [what, answer] of added(setting.call, rule)) assert.equal(setting.lacks(answer), undefined, `${name} claims a presence, but a rule ${what} undoes it, so it claims an absence`);
+      for (const [what, answer] of added(callOf(setting), rule)) assert.equal(lacksOf(setting, answer), undefined, `${name} holds no absence, but a rule ${what} undoes it`);
     }
   }
   // Twenty-five types the API documents and one it does not yet, none twice.
   assert.equal(new Set(RULE_TYPES).size, 26);
 });
 
-test("forge: a setting that claims an absence fails when its pinned answer gains a rule of the absent type from any ruleset, and names what its call cannot show of it", () => {
+test("forge: a setting with an absence fails when its pinned answer gains a rule of the absent type from any ruleset, and names what its call cannot show of it", () => {
   for (const [name, setting] of FORGE) {
-    if (setting.claims === "presence") continue;
-    const absent = setting.claims.absence;
-    assert.equal(setting.lacks(PINNED[setting.call]), undefined, name);
-    for (const rule of rulesOf(absent)) {
-      for (const [what, answer] of added(setting.call, rule)) assert.notEqual(setting.lacks(answer), undefined, `${name} claims that no rule of type ${absent} applies, but a rule ${what} leaves it shown`);
+    for (const absent of absencesOf(setting)) {
+      assert.equal(lacksOf(setting, PINNED[callOf(setting)]), undefined, name);
+      for (const rule of rulesOf(absent)) {
+        for (const [what, answer] of added(callOf(setting), rule)) assert.notEqual(lacksOf(setting, answer), undefined, `${name} says no rule of type ${absent} applies, but a rule ${what} leaves it shown`);
+      }
+      assert.ok(unseenOf(setting, undefined).includes(ABSENCE_UNSEEN["rules-of-main"][absent]), `${name}: ${unseenOf(setting, undefined).join("; ")}`);
     }
-    const unseen = (ABSENCE_UNSEEN as Partial<Record<ForgeCall, (thing: string) => string>>)[setting.call];
-    assert.ok(unseen !== undefined, `${name}: no one has named what ${setting.call} cannot show of an absence`);
-    assert.ok(setting.unseen.includes(unseen(ABSENT[absent])), `${name}: ${setting.unseen.join("; ")}`);
   }
 });
 
-test("forge: a setting that an answer with no rules shows claims an absence", () => {
+test("forge: a setting that an answer with no rules shows holds an absence", () => {
   for (const [name, setting] of FORGE) {
-    if (setting.lacks(NO_RULES[setting.call]) === undefined) assert.notEqual(setting.claims, "presence", `${name}: an answer with no rules shows it, so it claims an absence`);
+    if (lacksOf(setting, NO_RULES[callOf(setting)]) === undefined) assert.ok(absencesOf(setting).length > 0, `${name}: an answer with no rules shows it, so it holds an absence`);
   }
   // Today: no merge queue, and a merge by rebase only, which a merge queue would bypass.
-  assert.deepEqual([...FORGE].filter(([, setting]) => setting.claims !== "presence").map(([name]) => name).sort(), ["main-has-no-merge-queue", "merge-method-rebase"]);
-  assert.ok(FORGE.get("main-has-no-merge-queue")?.unseen.includes("whether a branch protection rule of `main` requires a merge queue"));
+  assert.deepEqual([...FORGE].filter(([, setting]) => absencesOf(setting).length > 0).map(([name]) => name).sort(), ["main-has-no-merge-queue", "merge-method-rebase"]);
+  const queue = FORGE.get("main-has-no-merge-queue") ?? assert.fail();
+  assert.deepEqual(unseenOf(queue, undefined), ["whether a branch protection rule of `main` requires a merge queue"]);
+  const rebase = FORGE.get("merge-method-rebase") ?? assert.fail();
+  assert.deepEqual(unseenOf(rebase, undefined), ["whether a branch protection rule of `main` requires a merge queue", "the repository's merge methods"]);
+});
+
+/** The settings as written in FORGE today, rebuilt as plain objects, with one setting replaced. */
+const writtenWith = (name: string, setting: unknown): Record<string, unknown> => ({ ...(JSON.parse(JSON.stringify(Object.fromEntries(FORGE))) as Record<string, unknown>), [name]: setting });
+
+/** What readForge refuses a FORGE with one setting replaced for, or "read" when it reads it. */
+const refusal = (setting: unknown, name = "main-requires-checks"): string => {
+  const read = readForge(writtenWith(name, setting));
+  return read.ok ? "read" : read.why;
+};
+
+const STRICT_FORMAL = { strict_required_status_checks_policy: { equals: true }, required_status_checks: { someElement: { fields: { context: { equals: "formal" } } } } };
+
+test("forge: FORGE is read from a JSON copy of plain data, which readForge checked when check-lines loaded", () => {
+  const read = readForge(Object.fromEntries(FORGE));
+  assert.ok(read.ok, read.ok ? "" : read.why);
+  assert.deepEqual(Object.fromEntries(read.value), Object.fromEntries(FORGE));
+  // What readForge gives is a copy: no object of it is an object it was given.
+  const written = Object.fromEntries(FORGE);
+  for (const [name, setting] of read.value) assert.notEqual(setting, written[name], `${name} is read from the object as written, not from its copy`);
+  assert.equal(refusal({ says: "x", ruleset: "main", conditions: [{ present: "required_status_checks", where: STRICT_FORMAL }], alsoUnseen: [] }), "read");
+});
+
+test("forge: readForge refuses a setting whose data is not what the evaluator would read (C1)", () => {
+  const setting = (where: unknown): unknown => ({ says: "x", ruleset: "main", conditions: [{ present: "required_status_checks", where }], alsoUnseen: [] });
+  // A literal `__proto__` key sets the prototype, so the pattern would sit where only `in` sees it.
+  assert.match(refusal(setting({ __proto__: STRICT_FORMAL })), /^FORGE\.main-requires-checks\.conditions\.0\.where is not a plain object$/);
+  // The same key, parsed as an own field, is no name of a field.
+  assert.match(refusal(setting(JSON.parse('{"__proto__": {"equals": true}}'))), /where\.__proto__ is not the name of a field/);
+  // A getter answers what it likes, to a test and to the evaluator alike.
+  const getter = {};
+  Object.defineProperty(getter, "required_status_checks", { enumerable: true, get: () => ({ equals: [] }) });
+  assert.match(refusal(setting(getter)), /where\.required_status_checks is not a plain field$/);
+  // A hidden where would leave a presence of any parameters.
+  const hidden = { present: "required_status_checks" };
+  Object.defineProperty(hidden, "where", { enumerable: false, value: STRICT_FORMAL });
+  assert.match(refusal({ says: "x", ruleset: "main", conditions: [hidden], alsoUnseen: [] }), /conditions\.0\.where is not a plain field$/);
+  // A symbol key, a function, a class instance, a number JSON cannot hold, and a value JSON drops.
+  const symbol = { says: "x", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [], [Symbol("lacks")]: true };
+  assert.match(refusal(symbol), /is not a plain field$/);
+  assert.match(refusal({ says: "x", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [], lacks: () => undefined }), /lacks is function, not JSON$/);
+  assert.match(refusal({ says: "x", ruleset: "main", conditions: [new Map()], alsoUnseen: [] }), /conditions\.0 is not a plain object$/);
+  assert.match(refusal(setting({ strict_required_status_checks_policy: { equals: Number.NaN } })), /equals is not a finite number$/);
+  assert.match(refusal(setting({ strict_required_status_checks_policy: { equals: undefined } })), /equals is undefined, not JSON$/);
+});
+
+test("forge: readForge refuses every shape but the ones lacksOf reads", () => {
+  const main = (...conditions: unknown[]): unknown => ({ says: "x", ruleset: "main", conditions, alsoUnseen: [] });
+  const cases: readonly (readonly [unknown, RegExp])[] = [
+    // Each pattern is of exactly one kind, and a fields or a where names a field.
+    [main({ present: "pull_request", where: {} }), /where names no field$/],
+    [main({ present: "pull_request", where: { a: { fields: {} } } }), /where\.a\.fields names no field$/],
+    [main({ present: "pull_request", where: { a: {} } }), /where\.a holds nothing, not exactly one of equals, fields and someElement$/],
+    [main({ present: "pull_request", where: { a: { equals: 1, fields: { b: { equals: 2 } } } } }), /where\.a holds equals, fields, not exactly one/],
+    [main({ present: "pull_request", where: { a: { every: { equals: 1 } } } }), /where\.a holds every, not exactly one/],
+    [main({ present: "pull_request", where: { a: { someElement: 1 } } }), /where\.a\.someElement is not a pattern$/],
+    [main({ present: "pull_request", where: { "Not-A-Field": { equals: 1 } } }), /is not the name of a field$/],
+    // A condition is a presence or, of main alone, an absence of a type of ABSENT.
+    [main({ absent: "merge_queue", where: { a: { equals: 1 } } }), /holds absent, where, not exactly absent$/],
+    [main({ present: "pull_request", absent: "merge_queue" }), /holds absent, present, not exactly absent$/],
+    [main({ absent: "required_signatures" }), /is the absence of a type outside ABSENT$/],
+    [main({ present: "pull_request", lacks: "anything" }), /holds lacks, present, not present with or without where$/],
+    [main({ present: "" }), /present is not the type of a rule$/],
+    [main({ present: "__proto__" }), /present is not the type of a rule$/],
+    [main(), /has no conditions$/],
+    [{ says: "x", ruleset: "release-tags-create", conditions: [{ absent: "merge_queue" }] }, /is an absence, which only a setting of main holds$/],
+    // A setting holds exactly its keys.
+    [{ says: "x", ruleset: "release-tags-create", conditions: [{ present: "creation" }], alsoUnseen: [] }, /holds alsoUnseen, conditions, ruleset, says, not exactly conditions, ruleset, says$/],
+    [{ says: "x", ruleset: "main", conditions: [{ present: "deletion" }] }, /holds conditions, ruleset, says, not exactly alsoUnseen, conditions, ruleset, says$/],
+    [{ says: "x", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [], call: "ruleset-main" }, /not exactly alsoUnseen, conditions, ruleset, says$/],
+    [{ says: "x", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [""] }, /alsoUnseen is not a list of parts$/],
+    [{ says: " ", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [] }, /says nothing$/],
+    [{ says: "x", ruleset: "release-tags", conditions: [{ present: "creation" }] }, /rests on no ruleset of FORGE_RULESETS$/],
+    [{ says: "x", ruleset: "toString", conditions: [{ present: "creation" }] }, /rests on no ruleset of FORGE_RULESETS$/],
+  ];
+  for (const [setting, why] of cases) assert.match(refusal(setting), why, JSON.stringify(setting));
+  assert.match(readForge({ "Bad Name": FORGE.get("main-blocks-deletion") }).ok ? "" : "refused", /refused/);
+  assert.equal(readForge([]).ok, false);
+});
+
+test("forge: a pattern reads only own fields, a missing one matching nothing, compares canonical JSON, and needs every field and some element", () => {
+  // A missing field matches nothing, equals null included; an inherited one is missing.
+  assert.equal(matchesPattern({ fields: { a: { equals: null } } }, {}), false);
+  assert.equal(matchesPattern({ fields: { a: { equals: null } } }, { a: null }), true);
+  assert.equal(matchesPattern({ fields: { a: { equals: 1 } } }, Object.create({ a: 1 })), false);
+  assert.equal(matchesPattern({ fields: { constructor: { equals: null } } }, {}), false);
+  // Canonical JSON: the order of an object's keys does not count, the order of a list does.
+  assert.equal(matchesPattern({ equals: { a: 1, b: [1, 2] } }, { b: [1, 2], a: 1 }), true);
+  assert.equal(matchesPattern({ equals: [1, 2] }, [2, 1]), false);
+  assert.equal(matchesPattern({ equals: 15368 }, "15368"), false);
+  // Every field, not the first alone.
+  for (const value of [{ a: 1, b: 3 }, { a: 3, b: 2 }, { a: 1 }]) assert.equal(matchesPattern({ fields: { a: { equals: 1 }, b: { equals: 2 } } }, value), false, JSON.stringify(value));
+  assert.equal(matchesPattern({ fields: { a: { equals: 1 }, b: { equals: 2 } } }, { a: 1, b: 2, c: 3 }), true);
+  // Some element, not every one; and only of a list.
+  assert.equal(matchesPattern({ someElement: { equals: 2 } }, [1, 2, 3]), true);
+  assert.equal(matchesPattern({ someElement: { equals: 2 } }, [1, 3]), false);
+  assert.equal(matchesPattern({ someElement: { equals: 2 } }, { 0: 2 }), false);
+  assert.equal(matchesPattern({ fields: { 0: { equals: 2 } } }, [2]), false);
+});
+
+test("forge: lacksOf finds a presence in any rule of the ruleset main, never another's, and an absence in any rule of any ruleset", () => {
+  const review = FORGE.get("main-requires-code-owner-review") ?? assert.fail();
+  const queue = FORGE.get("main-has-no-merge-queue") ?? assert.fail();
+  const pullRequest = mainRules().find((rule) => rule["type"] === "pull_request") ?? assert.fail();
+  const weaker = { ...pullRequest, parameters: { ...(pullRequest["parameters"] as Json), require_code_owner_review: false } };
+  // The witness is any rule of the ruleset main, the last one too.
+  assert.equal(lacksOf(review, [{ ...weaker, ...ORG_FROM }, ...without("pull_request"), weaker, pullRequest]), undefined);
+  // Only a rule of the ruleset main is a witness: not another ruleset of the repository, nor one of the organization.
+  for (const from of [ORG_FROM, { ...MAIN_FROM, ruleset_id: 99999998 }, { ...MAIN_FROM, ruleset_source_type: "Organization" }]) {
+    assert.match(lacksOf(review, [...without("pull_request"), weaker, { ...pullRequest, ...from }]) ?? "it holds", /^no active rule of type pull_request of the ruleset main has require_code_owner_review true$/, JSON.stringify(from));
+  }
+  // Each condition that fails is named, in the order of the setting.
+  assert.equal(
+    lacksOf(review, without("pull_request")),
+    "no active rule of type pull_request of the ruleset main has require_code_owner_review true; no active rule of type pull_request of the ruleset main has dismiss_stale_reviews_on_push true",
+  );
+  // An absence fails on a rule of its type anywhere in the answer, from any ruleset.
+  for (const at of [0, mainRules().length]) {
+    const rules = mainRules();
+    rules.splice(at, 0, { type: "merge_queue", ...ORG_FROM });
+    assert.equal(lacksOf(queue, rules), "an active rule of type merge_queue applies to main", String(at));
+  }
+  // A rule the reader cannot read is never skipped, wherever it is.
+  assert.equal(lacksOf(queue, [...mainRules(), { type: "merge_queue", parameters: "SQUASH", ...MAIN_FROM }]), `the parameters of rule ${mainRules().length} are not an object`);
+  assert.equal(lacksOf(queue, [...mainRules(), null]), `rule ${mainRules().length} of the answer has no type`);
+  // What a setting says, and its name, are not read.
+  for (const [name, setting] of FORGE) {
+    const other = { ...setting, says: "anything else" } as ForgeSetting;
+    for (const answer of [PINNED[callOf(setting)], NO_RULES[callOf(setting)], ...(BROKEN[name] ?? []).map(([answer]) => answer)]) assert.equal(lacksOf(other, answer), lacksOf(setting, answer), name);
+  }
+});
+
+test("forge: a setting's call and its ruleset's id follow from the ruleset's name alone", () => {
+  for (const [name, setting] of FORGE) {
+    const call = callOf(setting);
+    assert.equal(call, setting.ruleset === "main" ? "rules-of-main" : FORGE_RULESETS[setting.ruleset], name);
+    if (setting.ruleset !== "main") assert.equal(FORGE_CALLS[call], `${FORGE_REPO}/rulesets/${RULESET_IDS[setting.ruleset]}`, name);
+  }
+  for (const [ruleset, call] of Object.entries(FORGE_RULESETS)) assert.equal((PINNED[call] as Json)["id"], RULESET_IDS[ruleset as keyof typeof RULESET_IDS], ruleset);
+  assert.equal(MAIN_RULESET_ID, RULESET_IDS.main);
+  // Each type a setting of main may hold absent has what its call cannot show of it.
+  for (const type of ABSENT) assert.ok(ABSENCE_UNSEEN["rules-of-main"][type].length > 0, type);
 });
 
 test("a Check line outside the grammar is a finding", () => {

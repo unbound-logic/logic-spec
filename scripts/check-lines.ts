@@ -161,27 +161,33 @@ const located = (file: string, e: unknown): string => (e instanceof ReadError &&
 //
 // Nor does the token read the branch protection rules of the classic kind, which only an admin reads:
 // rules/branches/main lists the active rules of every ruleset, the organization's included, but none
-// of them. Such a rule only adds restrictions, so it cannot undo a setting that holds whatever rules
-// are added; but it can require a merge queue, so an answer that lists no merge queue shows no absence
-// of one. So each setting says what it claims (`claims`), and tests hold the claim by what the setting
-// does. One that claims a presence must still hold when its answer gains a rule of any type, from any
-// ruleset. One that claims an absence names the type of rule that is absent (ABSENT), fails when its
-// answer lists a rule of that type from any ruleset, and names in `unseen` what its call cannot show
-// of it (ABSENCE_UNSEEN); its type allows an absence only on a call named there. Whether a setting that
-// holds whatever rules are added still rests on an absence, as a merge by rebase only rests on there
-// being no merge queue, no test decides: review does.
+// of them. Such a rule only adds restrictions, but it can require a merge queue, so an answer that
+// lists no merge queue shows no absence of one. So a setting is data, not a predicate: conditions, each
+// a presence, a rule of a type among the rules of the setting's ruleset whose parameters match a
+// pattern, or an absence, no rule of a type among the rules of any ruleset. One evaluator, lacksOf,
+// gives every verdict from that data, and it reads only the JSON copy of FORGE that readForge checked
+// when this module loaded. A presence that holds on an answer holds on the answer with readable rules
+// added, since its witness stays; so a setting with no absence holds however many readable rules of
+// any kind are added, within the page pinFindings checks, while a rule the reader cannot read makes
+// the whole answer a finding. An absence fails only on an added rule of its type, and brings into
+// `unseen`, word for word, what its call cannot show of it (ABSENCE_UNSEEN). Whether a presence still
+// means what its setting says beside a rule of another type, as a merge by rebase only does not beside
+// a merge queue, which is why that setting also holds an absence, no evaluator decides: review does.
 
 export const FORGE_REPO = "repos/unbound-logic/logic-spec";
 
+/** The id of each ruleset the forge settings rest on, by its name. A setting names only its ruleset: its call and the id follow. */
+export const RULESET_IDS = { main: 28298472, "release-tags-create": 28298545, "release-tags-immutable": 28298503 } as const;
+
 /** The id of the ruleset main: the settings of main rest on its rules, and their Check lines cite its bypass list. */
-export const MAIN_RULESET_ID = 28298472;
+export const MAIN_RULESET_ID = RULESET_IDS.main;
 
 /** The read-only calls whose answers are pinned, by the name of the file that holds each answer. */
 export const FORGE_CALLS = {
   "rules-of-main": `${FORGE_REPO}/rules/branches/main?per_page=100`,
-  "ruleset-main": `${FORGE_REPO}/rulesets/${MAIN_RULESET_ID}`,
-  "release-tags-create": `${FORGE_REPO}/rulesets/28298545`,
-  "release-tags-immutable": `${FORGE_REPO}/rulesets/28298503`,
+  "ruleset-main": `${FORGE_REPO}/rulesets/${RULESET_IDS.main}`,
+  "release-tags-create": `${FORGE_REPO}/rulesets/${RULESET_IDS["release-tags-create"]}`,
+  "release-tags-immutable": `${FORGE_REPO}/rulesets/${RULESET_IDS["release-tags-immutable"]}`,
 } as const;
 
 export type ForgeCall = keyof typeof FORGE_CALLS;
@@ -193,54 +199,91 @@ export const FORGE_RULESETS = {
   main: "ruleset-main",
   "release-tags-create": "release-tags-create",
   "release-tags-immutable": "release-tags-immutable",
-} as const satisfies Readonly<Record<string, ForgeCall>>;
+} as const satisfies Readonly<Record<keyof typeof RULESET_IDS, ForgeCall>>;
 
 export type ForgeRuleset = keyof typeof FORGE_RULESETS;
 
 /** The job that compares GitHub's answers with their pins. */
 export const FORGE_JOB = { kind: "job", job: "alarm", workflow: "scheduled.yml" } as const;
 
-interface Setting {
-  /** What the setting makes true, no more than `lacks` shows. */
-  readonly says: string;
-  /** The call whose pinned answer shows it. */
-  readonly call: ForgeCall;
-  /** The ruleset whose rules it rests on. */
-  readonly ruleset: ForgeRuleset;
-  /** What an answer of the call, parsed as JSON, lacks of the setting; undefined when it shows the setting. This check runs it on the pin; the alarm never does. */
-  readonly lacks: (answer: unknown) => string | undefined;
-  /** What of the setting the call cannot show beside its ruleset's bypass list, which every rule that names the setting names after `unchecked:`, word for word. */
-  readonly unseen: readonly string[];
-}
-
-/** Each type of rule whose absence a setting may claim, with the thing such a rule sets, named as a noun. */
-export const ABSENT = { merge_queue: "a merge queue" } as const;
-
-export type AbsentType = keyof typeof ABSENT;
-
-/** What a forge setting says: that something is present, or that no rule of a type of ABSENT applies. */
-export type Claims = "presence" | { readonly absence: AbsentType };
+/** A JSON value, as a pattern compares it. */
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 /**
- * What each call that can carry an absence cannot show of it: the sources of the absent thing beside
- * the rules it reads, which the job's token cannot read. A setting claims an absence only on a call
- * named here.
+ * What a value must be, of exactly one kind: exactly a JSON value, compared in canonical form; an
+ * object with some own fields, each as given, where a missing field matches nothing; or a list with an
+ * element as given.
+ */
+export type Pattern =
+  | { readonly equals: JsonValue; readonly fields?: never; readonly someElement?: never }
+  | { readonly fields: Fields; readonly equals?: never; readonly someElement?: never }
+  | { readonly someElement: Pattern; readonly equals?: never; readonly fields?: never };
+
+/** One field of an object or more, by name, each with what its value must be. */
+export type Fields = Readonly<Record<string, Pattern>>;
+
+/** That a rule of type `present` is among the rules of the setting's ruleset, its parameters with the fields `where` gives; any parameters when `where` is left out. */
+export interface Presence {
+  readonly present: string;
+  readonly where?: Fields;
+  readonly absent?: never;
+}
+
+/** That no rule of type `absent` is among the rules of any ruleset. */
+export interface Absence {
+  readonly absent: AbsentType;
+  readonly present?: never;
+  readonly where?: never;
+}
+
+export type Condition = Presence | Absence;
+
+/** A setting of main, which rules/branches/main shows: its presences among the rules of the ruleset main, its absences among the rules of every ruleset. */
+export interface MainSetting {
+  /** What the setting makes true, no more than its conditions show. */
+  readonly says: string;
+  readonly ruleset: "main";
+  readonly conditions: readonly [Condition, ...Condition[]];
+  /** What else of the setting its call cannot show, beside its ruleset's bypass list and what each absence brings. */
+  readonly alsoUnseen: readonly string[];
+}
+
+/** A setting of a ruleset of tags, which the ruleset's own call shows whole: presences only. */
+export interface TagSetting {
+  /** What the setting makes true, no more than its conditions show. */
+  readonly says: string;
+  readonly ruleset: TagRuleset;
+  readonly conditions: readonly [Presence, ...Presence[]];
+}
+
+/** A setting of the forge: data, which lacksOf alone reads. */
+export type ForgeSetting = MainSetting | TagSetting;
+
+type TagRuleset = Exclude<ForgeRuleset, "main">;
+
+/** Each type of rule whose absence a setting of main may hold. */
+export const ABSENT = ["merge_queue"] as const;
+
+export type AbsentType = (typeof ABSENT)[number];
+
+/**
+ * What a call cannot show of each absence a setting of it holds: the sources of a rule of that type
+ * beside the rules the call reads, which the job's token cannot read. A type of ABSENT without its text
+ * here does not compile.
  */
 export const ABSENCE_UNSEEN = {
-  "rules-of-main": (thing: string): string => `whether a branch protection rule of \`main\` requires ${thing}`,
-} as const satisfies Partial<Record<ForgeCall, (thing: string) => string>>;
+  "rules-of-main": { merge_queue: "whether a branch protection rule of `main` requires a merge queue" },
+} as const satisfies Readonly<Partial<Record<ForgeCall, Readonly<Record<AbsentType, string>>>>>;
 
-/** The calls that can carry an absence. */
-export type AbsenceCall = keyof typeof ABSENCE_UNSEEN;
+/** The call whose answer shows a setting: rules/branches/main for a setting of main, the ruleset itself for a ruleset of tags. */
+export const callOf = (setting: ForgeSetting): ForgeCall => (setting.ruleset === "main" ? "rules-of-main" : FORGE_RULESETS[setting.ruleset]);
 
-/** A setting of the forge, with what it claims: a presence on any call, an absence only on a call of ABSENCE_UNSEEN. */
-export type ForgeSetting =
-  | (Setting & { readonly claims: "presence" })
-  | (Setting & { readonly call: AbsenceCall; readonly claims: { readonly absence: AbsentType } });
+/** The types of the rules a setting says are absent. */
+export const absencesOf = (setting: ForgeSetting): AbsentType[] => setting.conditions.flatMap((condition) => (condition.absent === undefined ? [] : [condition.absent]));
 
 /** The forge settings that rest on the answer of a call: those it shows, and those whose ruleset it answers with. */
 export const restingOn = (call: ForgeCall): string[] =>
-  [...FORGE].filter(([, setting]) => setting.call === call || FORGE_RULESETS[setting.ruleset] === call).map(([name]) => name);
+  [...FORGE].filter(([, setting]) => callOf(setting) === call || FORGE_RULESETS[setting.ruleset] === call).map(([name]) => name);
 
 // ---------------------------------------------------------------------------------------------
 // The pin of GitHub's answers.
@@ -396,10 +439,15 @@ export function bypassText(ruleset: ForgeRuleset, pins: Readonly<Record<ForgeCal
   return `the bypass list of the ruleset \`${ruleset}\` at its version of ${String(pin.value.answer["updated_at"])}, which held ${pin.value.bypass.held} when Norman read it on ${pin.value.bypass.read}`;
 }
 
-/** What a Check line that names the setting names after `unchecked:`, word for word: its ruleset's bypass list as the pin gives it, and its `unseen`. */
+/**
+ * What a Check line that names the setting names after `unchecked:`, word for word: its ruleset's
+ * bypass list as the pin gives it, what its call cannot show of each of its absences (ABSENCE_UNSEEN),
+ * and what else of it its call cannot show.
+ */
 export function unseenOf(setting: ForgeSetting, pins: Readonly<Record<ForgeCall, Got<ForgePin>>> | undefined): string[] {
   const bypass = pins === undefined ? undefined : bypassText(setting.ruleset, pins);
-  return [...(bypass === undefined ? [] : [bypass]), ...setting.unseen];
+  const absences = [...new Set(absencesOf(setting))].map((type) => ABSENCE_UNSEEN["rules-of-main"][type]);
+  return [...(bypass === undefined ? [] : [bypass]), ...absences, ...(setting.ruleset === "main" ? setting.alsoUnseen : [])];
 }
 
 /**
@@ -448,9 +496,10 @@ export function pinFindings(text: string | undefined): string[] {
     }
   }
   for (const [name, setting] of FORGE) {
-    const pin = pins[setting.call];
-    const lacks = pin.ok ? setting.lacks(pin.value.answer) : undefined;
-    if (lacks !== undefined) found.add(`${PIN_FILE}: the pinned answer of ${setting.call} does not show the forge setting \`${name}\` (${setting.says}): ${lacks}`);
+    const call = callOf(setting);
+    const pin = pins[call];
+    const lacks = pin.ok ? lacksOf(setting, pin.value.answer) : undefined;
+    if (lacks !== undefined) found.add(`${PIN_FILE}: the pinned answer of ${call} does not show the forge setting \`${name}\` (${setting.says}): ${lacks}`);
   }
   const rulesOfMain = pins["rules-of-main"];
   const rulesetMain = pins["ruleset-main"];
@@ -506,185 +555,267 @@ const RELEASE_TAGS = "refs/tags/v*";
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
-interface BranchRule {
+/** A rule as the reader reads it: its type, its parameters, and whether it is of the setting's ruleset. */
+interface ReadRule {
   readonly type: string;
   readonly parameters: Readonly<Record<string, unknown>>;
-  /** Whether it is a rule of the ruleset main, rather than of another ruleset of the repository or of the organization. */
-  readonly fromMain: boolean;
+  readonly ofRuleset: boolean;
 }
 
-// The rules an answer of rules/branches/<branch> lists, which are the active ones, each with the ruleset
-// it comes from, or why it cannot be read.
-function branchRules(answer: unknown): readonly BranchRule[] | string {
+// The parameters of a rule: an object, or none when the rule has no such key; null is not read.
+const parametersOf = (rule: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> | undefined =>
+  rule["parameters"] === undefined ? {} : isRecord(rule["parameters"]) ? rule["parameters"] : undefined;
+
+// The rules an answer of rules/branches/main lists, which are the active ones, each with whether it is
+// of the ruleset main, or why the answer cannot be read. A rule the reader cannot read is never skipped.
+function branchRules(answer: unknown): readonly ReadRule[] | string {
   if (!Array.isArray(answer)) return "the answer is not a list of rules";
-  const rules: BranchRule[] = [];
+  const rules: ReadRule[] = [];
   for (const [i, each] of answer.entries()) {
     if (!isRecord(each) || typeof each["type"] !== "string") return `rule ${i} of the answer has no type`;
-    // A rule without parameters has no such key; one that is null is not read.
-    const parameters = each["parameters"] === undefined ? {} : each["parameters"];
-    if (!isRecord(parameters)) return `the parameters of rule ${i} are not an object`;
+    const parameters = parametersOf(each);
+    if (parameters === undefined) return `the parameters of rule ${i} are not an object`;
     if (typeof each["ruleset_source_type"] !== "string" || typeof each["ruleset_id"] !== "number") return `rule ${i} of the answer does not say which ruleset it comes from`;
-    rules.push({ type: each["type"], parameters, fromMain: ofMainRuleset(each) });
+    rules.push({ type: each["type"], parameters, ofRuleset: ofMainRuleset(each) });
   }
   return rules;
 }
 
-interface RequiredCheck {
-  readonly context: string;
-  readonly app: unknown;
-  readonly strict: unknown;
-}
-
-// The required checks of the rules of type required_status_checks, each with the app that must report
-// it and its rule's strict policy, or why they cannot be read.
-function requiredChecks(rules: readonly BranchRule[]): readonly RequiredCheck[] | string {
-  const checks: RequiredCheck[] = [];
-  for (const rule of rules) {
-    if (rule.type !== "required_status_checks") continue;
-    const listed = rule.parameters["required_status_checks"];
-    if (!Array.isArray(listed)) return "a rule of type required_status_checks lists no required checks";
-    for (const each of listed) {
-      if (!isRecord(each) || typeof each["context"] !== "string") return "a required check of main has no context";
-      checks.push({ context: each["context"], app: each["integration_id"], strict: rule.parameters["strict_required_status_checks_policy"] });
-    }
+// The rules of a ruleset of tags, read by its id, or why it is not the ruleset it must be: the named
+// ruleset, active, on the tags RELEASE_TAGS with no exclusion and no other condition. A rule the reader
+// cannot read is never skipped.
+function tagRules(name: TagRuleset, answer: unknown): readonly ReadRule[] | string {
+  const id = RULESET_IDS[name];
+  if (!isRecord(answer)) return "the answer is not a ruleset";
+  if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
+  if (answer["target"] !== "tag") return `the ruleset ${name} does not target tags`;
+  if (answer["enforcement"] !== "active") return `the ruleset ${name} is not active`;
+  const conditions = answer["conditions"];
+  const refs = isRecord(conditions) ? conditions["ref_name"] : undefined;
+  if (!isRecord(conditions) || keysOf(conditions) !== "ref_name" || !isRecord(refs)) return `the ruleset ${name} has a condition other than the names of refs`;
+  const include = refs["include"];
+  const exclude = refs["exclude"];
+  if (!Array.isArray(include) || !include.includes(RELEASE_TAGS)) return `the ruleset ${name} does not include ${RELEASE_TAGS}`;
+  if (!Array.isArray(exclude) || exclude.length > 0) return `the ruleset ${name} excludes refs`;
+  const listed = answer["rules"];
+  if (!Array.isArray(listed)) return `the ruleset ${name} lists no rules`;
+  const rules: ReadRule[] = [];
+  for (const [i, each] of listed.entries()) {
+    if (!isRecord(each) || typeof each["type"] !== "string") return `rule ${i} of the ruleset ${name} has no type`;
+    const parameters = parametersOf(each);
+    if (parameters === undefined) return `the parameters of rule ${i} of the ruleset ${name} are not an object`;
+    rules.push({ type: each["type"], parameters, ofRuleset: true });
   }
-  return checks;
+  return rules;
 }
 
-const named = (checks: readonly string[]): string => `${checks.map((check) => `"${check}"`).join(", ")} ${checks.length === 1 ? "is" : "are"}`;
+/** Whether a value is as a pattern says. Only own fields count, and a missing field matches nothing, `equals: null` included. */
+export function matchesPattern(pattern: Pattern, value: unknown): boolean {
+  if (pattern.fields !== undefined) return isRecord(value) && fieldsMatch(pattern.fields, value);
+  if (pattern.someElement !== undefined) {
+    const element = pattern.someElement;
+    return Array.isArray(value) && value.some((each) => matchesPattern(element, each));
+  }
+  return value !== undefined && canonical(value) === canonical(pattern.equals);
+}
 
-// A setting of the rules that apply to main, shown by the rules of the ruleset main alone: its Check
-// lines cite that ruleset's bypass list, which a rule of another ruleset does not share. Under
-// rulesets every active rule applies, so a setting holds when one rule of the ruleset main shows it.
-// It claims a presence.
-function ofMain(says: string, lacks: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
-  return {
-    says,
-    call: "rules-of-main",
+const fieldsMatch = (fields: Fields, value: Readonly<Record<string, unknown>>): boolean =>
+  Object.entries(fields).every(([key, pattern]) => Object.hasOwn(value, key) && matchesPattern(pattern, value[key]));
+
+// A presence holds when a rule of the setting's ruleset is its witness; an absence when no rule of any
+// ruleset has its type.
+const holds = (condition: Condition, rules: readonly ReadRule[]): boolean =>
+  condition.absent !== undefined
+    ? !rules.some((rule) => rule.type === condition.absent)
+    : rules.some((rule) => rule.ofRuleset && rule.type === condition.present && (condition.where === undefined || fieldsMatch(condition.where, rule.parameters)));
+
+const fieldsText = (fields: Fields): string => Object.entries(fields).map(([key, pattern]) => `${key} ${patternText(pattern)}`).join(" and ");
+
+function patternText(pattern: Pattern): string {
+  if (pattern.fields !== undefined) return `with ${fieldsText(pattern.fields)}`;
+  if (pattern.someElement !== undefined) {
+    const element = pattern.someElement;
+    return element.fields !== undefined ? `listing an element with ${fieldsText(element.fields)}` : `listing an element ${patternText(element)}`;
+  }
+  return JSON.stringify(pattern.equals);
+}
+
+// What an answer lacks of one condition, written from the condition alone.
+function lackText(ruleset: ForgeRuleset, condition: Condition): string {
+  if (condition.absent !== undefined) return `an active rule of type ${condition.absent} applies to main`;
+  const has = condition.where === undefined ? undefined : fieldsText(condition.where);
+  if (ruleset === "main") return `no active rule of type ${condition.present} of the ruleset main ${has === undefined ? "applies to main" : `has ${has}`}`;
+  return `the ruleset ${ruleset} has no rule of type ${condition.present}${has === undefined ? "" : ` with ${has}`}`;
+}
+
+/**
+ * What an answer of a setting's call, parsed as JSON, lacks of the setting, read from its conditions
+ * alone: why the answer cannot be read, or each condition it does not show, joined by "; ". Undefined
+ * when it shows the setting. The one verdict there is: this check runs it on the pin; the alarm never
+ * does.
+ */
+export function lacksOf(setting: ForgeSetting, answer: unknown): string | undefined {
+  const rules = setting.ruleset === "main" ? branchRules(answer) : tagRules(setting.ruleset, answer);
+  if (typeof rules === "string") return rules;
+  const lacking = setting.conditions.flatMap((condition) => (holds(condition, rules) ? [] : [lackText(setting.ruleset, condition)]));
+  return lacking.length === 0 ? undefined : lacking.join("; ");
+}
+
+// The first of a list and the rest, for a list that must hold one item at least.
+function atLeastOne<T>(items: readonly T[]): readonly [T, ...T[]] {
+  const [first, ...rest] = items;
+  if (first === undefined) throw new Error("a list that must hold one item at least is empty");
+  return [first, ...rest];
+}
+
+/** The forge settings as written: data, which readForge checks and copies before lacksOf reads any of it. */
+const FORGE_WRITTEN: Readonly<Record<string, ForgeSetting>> = {
+  "main-requires-pull-request": { says: "a change reaches main only through a pull request", ruleset: "main", conditions: [{ present: "pull_request" }], alsoUnseen: [] },
+  "main-requires-code-owner-review": {
+    says: "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves its latest changes",
     ruleset: "main",
-    claims: "presence",
-    unseen: alsoUnseen,
-    lacks: (answer) => {
-      const rules = branchRules(answer);
-      return typeof rules === "string" ? rules : lacks(rules.filter((rule) => rule.fromMain));
-    },
-  };
-}
-
-// A setting of main that claims an absence: no active rule of type `absent` applies to main, from the
-// ruleset main or any other, the organization's included, since a rule of any of them binds main.
-// Beside that, it holds what `lacks`, when given, shows of the rules of the ruleset main, as ofMain.
-function absentOnMain(says: string, absent: AbsentType, lacks?: (rules: readonly BranchRule[]) => string | undefined, alsoUnseen: readonly string[] = []): ForgeSetting {
-  return {
-    says,
-    call: "rules-of-main",
+    conditions: [
+      { present: "pull_request", where: { require_code_owner_review: { equals: true } } },
+      { present: "pull_request", where: { dismiss_stale_reviews_on_push: { equals: true } } },
+    ],
+    alsoUnseen: [],
+  },
+  "main-requires-checks": {
+    says: "a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions",
     ruleset: "main",
-    claims: { absence: absent },
-    unseen: [ABSENCE_UNSEEN["rules-of-main"](ABSENT[absent]), ...alsoUnseen],
-    lacks: (answer) => {
-      const rules = branchRules(answer);
-      if (typeof rules === "string") return rules;
-      if (rules.some((rule) => rule.type === absent)) return `an active rule of type ${absent} applies to main`;
-      return lacks?.(rules.filter((rule) => rule.fromMain));
-    },
-  };
-}
-
-const hasRule =
-  (type: string) =>
-  (rules: readonly BranchRule[]): string | undefined =>
-    rules.some((rule) => rule.type === type) ? undefined : `no active rule of type ${type} of the ruleset main applies to main`;
-
-const pullRequestRule =
-  (field: string, shows: (value: unknown) => boolean, wanted: string) =>
-  (rules: readonly BranchRule[]): string | undefined =>
-    rules.some((rule) => rule.type === "pull_request" && shows(rule.parameters[field])) ? undefined : `no active rule of type pull_request of the ruleset main has ${field} ${wanted}`;
-
-// A ruleset of tags, read by its id: it must be the named ruleset, active, on the tags RELEASE_TAGS
-// with no exclusion and no other condition, and hold a rule of each of `types`.
-function tagRuleset(says: string, name: "release-tags-create" | "release-tags-immutable", id: number, types: readonly string[]): ForgeSetting {
-  return {
-    says,
-    call: FORGE_RULESETS[name],
-    ruleset: name,
-    claims: "presence",
-    unseen: [],
-    lacks: (answer) => {
-      if (!isRecord(answer)) return "the answer is not a ruleset";
-      if (answer["id"] !== id || answer["name"] !== name) return `the answer is not the ruleset ${name} (${id})`;
-      if (answer["target"] !== "tag") return `the ruleset ${name} does not target tags`;
-      if (answer["enforcement"] !== "active") return `the ruleset ${name} is not active`;
-      const conditions = answer["conditions"];
-      const refs = isRecord(conditions) ? conditions["ref_name"] : undefined;
-      if (!isRecord(conditions) || Object.keys(conditions).join(",") !== "ref_name" || !isRecord(refs)) return `the ruleset ${name} has a condition other than the names of refs`;
-      const include = refs["include"];
-      const exclude = refs["exclude"];
-      if (!Array.isArray(include) || !include.includes(RELEASE_TAGS)) return `the ruleset ${name} does not include ${RELEASE_TAGS}`;
-      if (!Array.isArray(exclude) || exclude.length > 0) return `the ruleset ${name} excludes refs`;
-      const rules = answer["rules"];
-      if (!Array.isArray(rules)) return `the ruleset ${name} lists no rules`;
-      const missing = types.filter((type) => !rules.some((rule) => isRecord(rule) && rule["type"] === type));
-      return missing.length === 0 ? undefined : `the ruleset ${name} has no rule of type ${missing.join(", ")}`;
-    },
-  };
-}
-
-export const FORGE: ReadonlyMap<string, ForgeSetting> = new Map<string, ForgeSetting>([
-  ["main-requires-pull-request", ofMain("a change reaches main only through a pull request", hasRule("pull_request"))],
-  [
-    "main-requires-code-owner-review",
-    ofMain(
-      "a pull request that changes a file .github/CODEOWNERS assigns merges only once a code owner approves its latest changes",
-      (rules) =>
-        pullRequestRule("require_code_owner_review", (value) => value === true, "true")(rules) ??
-        pullRequestRule("dismiss_stale_reviews_on_push", (value) => value === true, "true")(rules),
+    conditions: atLeastOne(
+      REQUIRED_CHECKS.map((context) => ({
+        present: "required_status_checks",
+        where: { required_status_checks: { someElement: { fields: { context: { equals: context }, integration_id: { equals: ACTIONS_APP_ID } } } } },
+      })),
     ),
-  ],
-  [
-    "main-requires-checks",
-    ofMain("a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions", (rules) => {
-      const checks = requiredChecks(rules);
-      if (typeof checks === "string") return checks;
-      const missing = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.app === ACTIONS_APP_ID));
-      return missing.length === 0 ? undefined : `${named(missing)} not required on main by the ruleset main from GitHub Actions (integration ${ACTIONS_APP_ID})`;
-    }),
-  ],
-  [
-    "main-requires-up-to-date",
-    ofMain("the required checks pass on the pull request brought up to date with main", (rules) => {
-      const checks = requiredChecks(rules);
-      if (typeof checks === "string") return checks;
-      // GitHub applies the most restrictive of the rules that list a check, so one strict rule holds it.
-      const loose = REQUIRED_CHECKS.filter((context) => !checks.some((check) => check.context === context && check.strict === true));
-      return loose.length === 0 ? undefined : `${named(loose)} not required on main by a rule of the ruleset main with strict_required_status_checks_policy true`;
-    }),
-  ],
-  ["main-requires-linear-history", ofMain("main holds no merge commit", hasRule("required_linear_history"))],
-  [
-    "main-has-no-merge-queue",
-    absentOnMain("a pull request to main merges without a merge queue", "merge_queue"),
-  ],
-  ["main-blocks-force-push", ofMain("main is never force-pushed", hasRule("non_fast_forward"))],
-  ["main-blocks-deletion", ofMain("main is never deleted", hasRule("deletion"))],
-  [
-    "merge-method-rebase",
-    absentOnMain(
-      "a pull request to main merges by rebase only",
+    alsoUnseen: [],
+  },
+  "main-requires-up-to-date": {
+    says: "the required checks pass on the pull request brought up to date with main",
+    ruleset: "main",
+    // GitHub applies the most restrictive of the rules that list a check, so one strict rule holds it.
+    conditions: atLeastOne(
+      REQUIRED_CHECKS.map((context) => ({
+        present: "required_status_checks",
+        where: { strict_required_status_checks_policy: { equals: true }, required_status_checks: { someElement: { fields: { context: { equals: context } } } } },
+      })),
+    ),
+    alsoUnseen: [],
+  },
+  "main-requires-linear-history": { says: "main holds no merge commit", ruleset: "main", conditions: [{ present: "required_linear_history" }], alsoUnseen: [] },
+  "main-has-no-merge-queue": { says: "a pull request to main merges without a merge queue", ruleset: "main", conditions: [{ absent: "merge_queue" }], alsoUnseen: [] },
+  "main-blocks-force-push": { says: "main is never force-pushed", ruleset: "main", conditions: [{ present: "non_fast_forward" }], alsoUnseen: [] },
+  "main-blocks-deletion": { says: "main is never deleted", ruleset: "main", conditions: [{ present: "deletion" }], alsoUnseen: [] },
+  "merge-method-rebase": {
+    says: "a pull request to main merges by rebase only",
+    ruleset: "main",
+    conditions: [
+      { present: "pull_request", where: { allowed_merge_methods: { equals: ["rebase"] } } },
       // Only: a merge queue would merge by its own method.
-      "merge_queue",
-      pullRequestRule("allowed_merge_methods", (value) => Array.isArray(value) && value.length === 1 && value[0] === "rebase", '["rebase"]'),
-      [REPO_MERGE_METHODS],
-    ),
-  ],
-  [
-    "release-tags-restricted",
-    tagRuleset("creating a v* tag needs a bypass of the active ruleset release-tags-create", "release-tags-create", 28298545, ["creation"]),
-  ],
-  [
-    "release-tags-immutable",
-    tagRuleset("a v* tag is never moved or deleted", "release-tags-immutable", 28298503, ["deletion", "non_fast_forward", "update"]),
-  ],
-]);
+      { absent: "merge_queue" },
+    ],
+    alsoUnseen: [REPO_MERGE_METHODS],
+  },
+  "release-tags-restricted": { says: "creating a v* tag needs a bypass of the active ruleset release-tags-create", ruleset: "release-tags-create", conditions: [{ present: "creation" }] },
+  "release-tags-immutable": {
+    says: "a v* tag is never moved or deleted",
+    ruleset: "release-tags-immutable",
+    conditions: [{ present: "deletion" }, { present: "non_fast_forward" }, { present: "update" }],
+  },
+};
+
+// Why a value as written is not plain JSON data: anything but null, a boolean, a finite number, a
+// string, or a list or object of the plain prototype whose every property is an own, enumerable value.
+// So no getter, symbol, other prototype (a literal `__proto__` key sets one) or hidden property passes.
+function plainFindings(value: unknown, at: string): string[] {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return [];
+  if (typeof value === "number") return Number.isFinite(value) ? [] : [`${at} is not a finite number`];
+  if (typeof value !== "object") return [`${at} is ${typeof value}, not JSON`];
+  const list = Array.isArray(value);
+  if (Object.getPrototypeOf(value) !== (list ? Array.prototype : Object.prototype)) return [`${at} is not a plain ${list ? "list" : "object"}`];
+  const found: string[] = [];
+  for (const key of Reflect.ownKeys(value)) {
+    if (list && key === "length") continue;
+    const property = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key === "symbol" || property === undefined || !("value" in property) || !property.enumerable) found.push(`${at}.${String(key)} is not a plain field`);
+    else found.push(...plainFindings(property.value, `${at}.${key}`));
+  }
+  return found;
+}
+
+/** The name of a type of rule or of a field: snake case from a letter, so no `__proto__`. */
+const NAME = /^[a-z][a-z0-9_]*$/;
+
+// Why a value is not a pattern of exactly one kind; a `fields` must name a field.
+function patternShape(pattern: unknown, at: string): string[] {
+  if (!isRecord(pattern)) return [`${at} is not a pattern`];
+  const kind = keysOf(pattern);
+  if (kind === "equals") return [];
+  if (kind === "fields") return fieldsShape(pattern["fields"], `${at}.fields`);
+  if (kind === "someElement") return patternShape(pattern["someElement"], `${at}.someElement`);
+  return [`${at} holds ${kind || "nothing"}, not exactly one of equals, fields and someElement`];
+}
+
+function fieldsShape(fields: unknown, at: string): string[] {
+  if (!isRecord(fields) || Object.keys(fields).length === 0) return [`${at} names no field`];
+  return Object.entries(fields).flatMap(([key, pattern]) => [...(NAME.test(key) ? [] : [`${at}.${key} is not the name of a field`]), ...patternShape(pattern, `${at}.${key}`)]);
+}
+
+// Why a value is not a condition: a presence, with or without a `where` that names a field, or, in a
+// setting of main alone, the absence of a type of ABSENT.
+function conditionShape(condition: unknown, main: boolean, at: string): string[] {
+  if (!isRecord(condition)) return [`${at} is not a condition`];
+  const keys = keysOf(condition);
+  if (Object.hasOwn(condition, "absent")) {
+    if (!main) return [`${at} is an absence, which only a setting of main holds`];
+    if (keys !== "absent") return [`${at} holds ${keys}, not exactly absent`];
+    return (ABSENT as readonly unknown[]).includes(condition["absent"]) ? [] : [`${at} is the absence of a type outside ABSENT`];
+  }
+  if (keys !== "present" && keys !== "present, where") return [`${at} holds ${keys || "nothing"}, not present with or without where`];
+  const present = condition["present"];
+  const found = typeof present === "string" && NAME.test(present) ? [] : [`${at}.present is not the type of a rule`];
+  return keys === "present" ? found : [...found, ...fieldsShape(condition["where"], `${at}.where`)];
+}
+
+// Why a value is not a setting: exactly its keys, what it says, its ruleset, its conditions, one at
+// least, and for a setting of main what else its call cannot show.
+function settingShape(setting: unknown, at: string): string[] {
+  if (!isRecord(setting)) return [`${at} is not a setting`];
+  const ruleset = setting["ruleset"];
+  if (typeof ruleset !== "string" || !Object.hasOwn(FORGE_RULESETS, ruleset)) return [`${at} rests on no ruleset of FORGE_RULESETS`];
+  const main = ruleset === "main";
+  const keys = main ? "alsoUnseen, conditions, ruleset, says" : "conditions, ruleset, says";
+  const found: string[] = [];
+  if (keysOf(setting) !== keys) found.push(`${at} holds ${keysOf(setting)}, not exactly ${keys}`);
+  const says = setting["says"];
+  if (typeof says !== "string" || says.trim() === "") found.push(`${at} says nothing`);
+  const also = setting["alsoUnseen"];
+  if (main && also !== undefined && !(Array.isArray(also) && also.every((part) => typeof part === "string" && part.trim() !== ""))) found.push(`${at}.alsoUnseen is not a list of parts`);
+  const conditions = setting["conditions"];
+  if (!Array.isArray(conditions) || conditions.length === 0) return [...found, `${at} has no conditions`];
+  return [...found, ...conditions.flatMap((condition, i) => conditionShape(condition, main, `${at}.conditions.${i}`))];
+}
+
+/**
+ * The forge settings as lacksOf reads them, or why they cannot be: the settings as written must be
+ * plain data; they are then copied through JSON, and the copy, which alone is read afterwards, must
+ * hold only the forms lacksOf reads.
+ */
+export function readForge(written: unknown): Got<ReadonlyMap<string, ForgeSetting>> {
+  const plain = plainFindings(written, "FORGE");
+  if (plain.length > 0) return { ok: false, why: plain.join("; ") };
+  const copy: unknown = JSON.parse(JSON.stringify(written));
+  if (!isRecord(copy)) return { ok: false, why: "FORGE is not an object of settings by name" };
+  const shape = Object.entries(copy).flatMap(([name, setting]) => [...(/^[a-z][a-z0-9-]*$/.test(name) ? [] : [`FORGE.${name} is not the name of a setting`]), ...settingShape(setting, `FORGE.${name}`)]);
+  return shape.length > 0 ? { ok: false, why: shape.join("; ") } : { ok: true, value: new Map(Object.entries(copy as Readonly<Record<string, ForgeSetting>>)) };
+}
+
+const READ_FORGE = readForge(FORGE_WRITTEN);
+if (!READ_FORGE.ok) throw new Error(`FORGE is not data of the forms lacksOf reads: ${READ_FORGE.why}`);
+
+/** The forge settings, by name, as a JSON copy that readForge checked when this module loaded. */
+export const FORGE: ReadonlyMap<string, ForgeSetting> = READ_FORGE.value;
 
 // ---------------------------------------------------------------------------------------------
 // YAML: the subset the workflows use.
