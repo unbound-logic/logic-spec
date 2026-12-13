@@ -884,8 +884,10 @@ export class InquiryEngine {
   }
 
   /**
-   * Pure Cancellation / Retraction (Sanskrit prasajya-pratisedha):
-   * remove a specific base leaf without creating any opposite polarity.
+   * Pure Cancellation / Retraction (Sanskrit prasajya-pratisedha, core.md §2 item 7): remove a
+   * specific base leaf, adding nothing to Σ. When no stage-indexed reflection reads the current
+   * stage, it reveals records that a conflict suppressed, of either polarity, and creates none
+   * (MT-6 (1)); otherwise a reflection can take its first value.
    */
   retract(baseId: string): boolean {
     this.#syncBoundaries();
