@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
+import { checkForm, childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
 import { runGate } from "../scripts/release-gate.ts";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
@@ -231,9 +231,8 @@ test("each run of spec-graph that does not finish by itself with a report under 
   const pinned = gate(["v0.7.0"], STUB_ROOT, { specGraph: () => resolveSpecGraph(fake), runner: () => assert.fail("spec-graph ran") });
   assert.equal(pinned.code, 2);
   assert.match(pinned.err.join("\n"), /^release-gate: the installed spec-graph is "0\.0\.1", not .* as package-lock\.json pins it; run npm ci$/m);
-  // The control: the real spec-graph passes STUB_ROOT.
-  const control = gate(["v0.7.0"], STUB_ROOT);
-  assert.equal(control.code, 0, control.err.join("\n"));
+  // The control: the real spec-graph passes STUB_ROOT, as BASE's run shows, and the gate passes BASE, as A's test shows;
+  // the decision table passes the real spec-graph's report through the gate at v0.6.9.
 });
 
 test("the tree must be clean before and after the parts, at one HEAD", () => {
@@ -346,49 +345,66 @@ test("the decision table: one register of every status and target, with the real
 });
 
 test("B1: a configuration that turns a release rule down exits 2 through B, and A's arguments alone still make it an error", () => {
-  // An unmet target and a malformed one, at v0.7.0.
+  // An unmet target on line 5 and a malformed one on line 6, at v0.7.0.
   const ledger = `# R\n\n${H}\n| ${A("k-seven")} | p | r | open (before v0.7.0) |\n| ${A("k-zero")} | p | r | open (before v0.07.0) |\n`;
   const root = scratchRoot(ledger);
-  const { bin } = resolveSpecGraph(REPO);
   const literal = (): Record<string, unknown> => structuredClone(SPEC_GRAPH_CONFIG) as unknown as Record<string, unknown>;
-  for (const [rule, line] of [["unmet-release-target", 5], ["malformed-release-target", 6]] as const) {
-    for (const level of ["off", "warn", "info"]) {
-      write(root, ".spec-graph.json", `${JSON.stringify({ ...literal(), severities: { [rule]: level } }, null, 2)}\n`);
-      commitAll(root, `chore: ${rule} ${level}`);
-      const { code, err, ran } = gate(["v0.7.0"], root);
-      assert.equal(code, 2, `${rule} ${level}`);
-      assert.deepEqual(ran, STEPS, `${rule} ${level}`);
-      assert.match(err.join("\n"), /^register-form: \.spec-graph\.json is not the configuration this repository holds .*, at \$\.severities: a key the literal does not hold$/m);
-      const alone = runNode(bin, ARGV("v0.7.0"), root);
-      assert.equal(alone.status, 1, `${rule} ${level}: ${alone.stdout}\n${alone.stderr}`);
-      const report = JSON.parse(alone.stdout) as { findings: { rule: string; severity: string; line: number }[] };
-      assert.ok(
-        report.findings.some((f) => f.rule === rule && f.severity === "error" && f.line === line),
-        `${rule} ${level}: A's --rule makes it an error: ${alone.stdout}`,
-      );
-    }
+  // Each configuration turns both rules down, and each rule meets each of the three levels in one of them. The gate runs
+  // every part, so A's report is printed after B's refusal: both findings are errors, and A fails by itself.
+  const levels: [string, string][] = [["off", "warn"], ["warn", "info"], ["info", "off"]];
+  for (const [unmet, malformed] of levels) {
+    const name = `unmet-release-target ${unmet}, malformed-release-target ${malformed}`;
+    const severities = { "unmet-release-target": unmet, "malformed-release-target": malformed };
+    write(root, ".spec-graph.json", `${JSON.stringify({ ...literal(), severities }, null, 2)}\n`);
+    commitAll(root, `chore: ${name}`);
+    const { code, out, err, ran } = gate(["v0.7.0"], root);
+    const all = [...out, ...err];
+    assert.equal(code, 2, `${name}:\n${all.join("\n")}`);
+    assert.deepEqual(ran, STEPS, name);
+    assert.match(err.join("\n"), /^register-form: \.spec-graph\.json is not the configuration this repository holds .*, at \$\.severities: a key the literal does not hold$/m, name);
+    assert.deepEqual(findingsOf(all), ["unmet-release-target:5", "malformed-release-target:6"], `${name}: A's --rule makes each an error`);
+    assert.ok(err.includes("release-gate: spec-graph check --release v0.7.0 fails: each error above blocks v0.7.0"), `${name}: A fails by itself`);
   }
+  // B refuses a configuration under which open closes whatever A reports.
   const closes = literal();
   ((closes["registers"] as Record<string, unknown>)["statuses"] as Record<string, unknown>)["open"] = { closes: true };
   write(root, ".spec-graph.json", `${JSON.stringify(closes, null, 2)}\n`);
   commitAll(root, "chore: open closes");
-  const closing = gate(["v0.7.0"], root);
+  const closing = gate(["v0.7.0"], root, stub({ stdout: BASE }));
   assert.equal(closing.code, 2);
   assert.match(closing.err.join("\n"), /at \$\.registers\.statuses\.open\.closes: a key the literal does not hold$/m);
 });
 
 test("the edge cases spec-graph alone passes or reads apart: B refuses them, or A does with the gate's arguments", () => {
-  const root = scratchRoot(OPEN_LEDGER);
-  const cases: [string, string | null, number, RegExp][] = [
+  // B decides these alone, whatever A reports, and the gate exits with the larger code of its parts: B's form check is
+  // run on each, as the gate runs it, with no spec-graph run.
+  const refused: [string, string | null, number, RegExp][] = [
     ["a missing register", null, 2, /^register-form: ENOENT/m],
     ["an empty register", "", 2, /^register-form: docs\/design-review\.md holds no register row;/m],
     ["a header with no row", `# R\n\n${H}\n`, 2, /^register-form: docs\/design-review\.md holds no register row;/m],
-    // spec-graph lists no register for a table whose one row has no key, so its report breaks the contract too.
-    ["an anchor-only key cell", one(`| <a id="k-anchor"></a> | p | r | open (before v0.7.0) |`), 2, /^register-form: warning: docs\/design-review\.md:5 [^]*\$\.registers: 0 entries/m],
     ["'open, blocks v0.7.0'", one(`| ${A("k-blocks")} | p | r | open, blocks v0.7.0 |`), 1, /^register-form: warning: docs\/design-review\.md:5 /m],
     ["the dash form", one(`| ${A("k-dash")} | p | r | open — before v0.7.0 |`), 1, /^register-form: warning: docs\/design-review\.md:5 /m],
-    ["two targets in one cell", one(`| ${A("k-two")} | p | r | open (before v2.0.0) (before v0.7.0) |`), 1, /^ {2}error malformed-release-target docs\/design-review\.md:5: /m],
-    ["a leading zero", one(`| ${A("k-zero")} | p | r | open (before v0.07.0) |`), 1, /^ {2}error malformed-release-target docs\/design-review\.md:5: /m],
+  ];
+  for (const [name, ledger, expected, message] of refused) {
+    const root = temporary("release-gate-form-");
+    setRegister(root, ledger);
+    const err: string[] = [];
+    const form = checkForm(root, { out: () => {}, err: (line) => err.push(line) });
+    assert.equal(form.code, expected, `${name}:\n${err.join("\n")}`);
+    assert.match(err.join("\n"), message, name);
+  }
+  // These need the real spec-graph, with the gate's arguments, through the gate.
+  const root = scratchRoot(OPEN_LEDGER);
+  const cases: [string, string, number, RegExp][] = [
+    // spec-graph lists no register for a table whose one row has no key, so its report breaks the contract too.
+    ["an anchor-only key cell", one(`| <a id="k-anchor"></a> | p | r | open (before v0.7.0) |`), 2, /^register-form: warning: docs\/design-review\.md:5 [^]*\$\.registers: 0 entries/m],
+    // Two targets in one cell on line 5, and a leading zero on line 6: A makes each malformed target an error.
+    [
+      "two targets in one cell, and a leading zero",
+      `# R\n\n${H}\n| ${A("k-two")} | p | r | open (before v2.0.0) (before v0.7.0) |\n| ${A("k-zero")} | p | r | open (before v0.07.0) |\n`,
+      1,
+      /^ {2}error malformed-release-target docs\/design-review\.md:5: [^]*^ {2}error malformed-release-target docs\/design-review\.md:6: /m,
+    ],
   ];
   for (const [name, ledger, expected, message] of cases) {
     setRegister(root, ledger);
