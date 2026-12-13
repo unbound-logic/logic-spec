@@ -24,6 +24,7 @@ import {
   SPEC_GRAPH_CONFIG,
   splitRow,
   statusWord,
+  stoppedBy,
   validateReport,
   verify,
   type Deps,
@@ -764,6 +765,16 @@ test("the command line refuses an argument, run as written or through a link to 
   }
 });
 
+test("a process that runs past its timeout, as spawnSync stops it, did not finish by itself", () => {
+  // spawnSync gives a process stopped at its timeout an ETIMEDOUT error and the signal that stopped it; every git and
+  // spec-graph of register-form and the gate runs with TIMEOUT_MS, and a process that did not finish by itself exits 2.
+  const late = spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { encoding: "utf8", timeout: 200 });
+  assert.equal(stoppedBy(late), "did not finish within 300 s");
+  assert.equal(stoppedBy({ signal: "SIGKILL" }), "was stopped by SIGKILL");
+  assert.equal(stoppedBy({ error: new Error("spawn ENOENT"), signal: null }), "did not run: spawn ENOENT");
+  assert.equal(stoppedBy(spawnSync(process.execPath, ["-e", "process.exit(3)"], { encoding: "utf8", timeout: 30000 })), undefined);
+});
+
 test("verify, with the real spec-graph in a git root, reads today's ledger as spec-graph does", () => {
   const root = scratchRoot();
   commit(root, TODAY);
@@ -898,6 +909,7 @@ test("verify's run of spec-graph exits 2 unless spec-graph finishes by itself wi
   const runs: [string, Partial<Run>, RegExp][] = [
     ["a signal", { status: null, signal: "SIGTERM" }, /was stopped by SIGTERM/],
     ["a spawn error", { status: null, error: new Error("spawn EACCES") }, /did not run: spawn EACCES/],
+    ["a timeout", { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) }, /did not finish within 300 s/],
     ["no status", { status: null }, /exited null/],
   ];
   for (const [name, run, message] of runs) {

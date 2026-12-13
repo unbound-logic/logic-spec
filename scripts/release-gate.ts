@@ -16,7 +16,9 @@
 // 4. C (scripts/release-frontmatter.ts): the frontmatter of spec/ holds X.Y.Z ([[release-frontmatter-set]]).
 //
 // The tree must still be clean, at the same HEAD, after the parts. The gate exits 2 if any step gave
-// 2, otherwise 1 if any part gave 1, otherwise 0; an unexpected error exits 2.
+// 2, otherwise 1 if any part gave 1, otherwise 0; an unexpected error exits 2. Every git and spec-graph
+// process runs for at most TIMEOUT_MS, 300 s, and one that times out, is stopped by a signal or does not
+// start makes its step give 2.
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -30,6 +32,8 @@ import {
   resolveSpecGraph,
   runNode,
   runSpecGraph,
+  stoppedBy,
+  TIMEOUT_MS,
   type Deps,
   type Output,
   type Report,
@@ -40,13 +44,17 @@ import { checkFrontmatter, gitLastChange } from "./release-frontmatter.ts";
 const RELEASE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const USAGE = "usage: node scripts/release-gate.ts vX.Y.Z   (npm run release-gate -- vX.Y.Z)";
 
-/** Runs git under `root` with no shell and without the GIT_* variables, which could point it at another repository. */
+/**
+ * Runs git under `root` with no shell and without the GIT_* variables, which could point it at another repository, for at
+ * most TIMEOUT_MS. A git that did not finish by itself fails, and its stderr says why.
+ */
 function runGit(root: string, args: readonly string[]): { ok: boolean; stdout: string; stderr: string } {
-  const result = spawnSync("git", ["-C", root, ...args], { shell: false, encoding: "utf8", maxBuffer: MAX_BUFFER, env: childEnv() });
+  const result = spawnSync("git", ["-C", root, ...args], { shell: false, encoding: "utf8", maxBuffer: MAX_BUFFER, env: childEnv(), timeout: TIMEOUT_MS });
+  const stopped = stoppedBy(result);
   return {
-    ok: result.error === undefined && result.signal === null && result.status === 0,
+    ok: stopped === undefined && result.status === 0,
     stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
+    stderr: stopped === undefined ? (result.stderr ?? "") : `git ${stopped}`,
   };
 }
 

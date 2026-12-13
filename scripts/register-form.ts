@@ -722,9 +722,24 @@ export type Runner = (bin: string, args: readonly string[], cwd: string) => Run;
 /** The most output a run of spec-graph may write; a run past it fails. */
 export const MAX_BUFFER = 64 * 1024 * 1024;
 
+/** The longest a git or spec-graph process of register-form and the release gate may run; one that runs longer is stopped. */
+export const TIMEOUT_MS = 300_000;
+
+/**
+ * Why a process did not finish by itself: it ran past TIMEOUT_MS (spawnSync then gives ETIMEDOUT, and the signal that stopped
+ * it), it did not start, or a signal stopped it. Undefined when it finished by itself, whatever its exit status.
+ */
+export function stoppedBy(run: { readonly error?: Error | undefined; readonly signal: string | null }): string | undefined {
+  if (run.error !== undefined) {
+    return (run.error as NodeJS.ErrnoException).code === "ETIMEDOUT" ? `did not finish within ${TIMEOUT_MS / 1000} s` : `did not run: ${run.error.message}`;
+  }
+  if (run.signal !== null) return `was stopped by ${run.signal}`;
+  return undefined;
+}
+
 /** Runs `bin` in this Node, with no shell and without the GIT_* variables, as the gate and verify run spec-graph. */
 export const runNode: Runner = (bin, args, cwd) => {
-  const result = spawnSync(process.execPath, [bin, ...args], { cwd, shell: false, encoding: "utf8", maxBuffer: MAX_BUFFER, env: childEnv() });
+  const result = spawnSync(process.execPath, [bin, ...args], { cwd, shell: false, encoding: "utf8", maxBuffer: MAX_BUFFER, env: childEnv(), timeout: TIMEOUT_MS });
   return { status: result.status, signal: result.signal, stdout: result.stdout ?? "", stderr: result.stderr ?? "", error: result.error };
 };
 
@@ -1046,8 +1061,8 @@ export function runSpecGraph(root: string, args: readonly string[], release: str
     if (stderr !== "") io.err(stderr);
     return undefined;
   };
-  if (run.error !== undefined) return failed(`did not run: ${run.error.message}`);
-  if (run.signal !== null) return failed(`was stopped by ${run.signal}`);
+  const stopped = stoppedBy(run);
+  if (stopped !== undefined) return failed(stopped);
   if (run.status === 2) return failed("exited 2: a usage or configuration error, or git failed");
   if (run.status !== 0 && run.status !== 1) return failed(`exited ${String(run.status)}`);
   const checked = validateReport(run.stdout, { pin: specGraph.pin, release, status: run.status });
