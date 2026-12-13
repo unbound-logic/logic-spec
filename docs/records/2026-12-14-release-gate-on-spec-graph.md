@@ -88,6 +88,8 @@ One deviation from the design: a register whose only row has an anchor-only key 
 - report mode;
 - `npm run release-blockers`.
 
+This change answers the "Reopen if" of the ledger row [`governance-release-blockers`](../design-review.md#governance-release-blockers), which named the switch to `spec-graph check --release` with `malformed-release-target` as an error and the deletion of the script; the row stays as written, since a ledger row is not amended.
+
 **What is code-owned.** No file this change adds to the gate is ever outside `.github/CODEOWNERS`: the three scripts and their tests are owned from the commit that adds them.
 
 **What upgrades cost.** An upgrade of spec-graph that changes its report fails verify on its own pull request, where the contract changes with the pin.
