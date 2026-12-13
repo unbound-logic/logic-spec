@@ -218,9 +218,14 @@ export interface PinRead {
   readonly run: number | null;
 }
 
-/** Norman's reading of a ruleset's bypass list, which no call shows: its UTC date, and what the list held. */
+/**
+ * Norman's reading of a ruleset's bypass list, which no call shows: the date he read it, as his
+ * calendar gives it, the time zone of that calendar as an offset from UTC (+08:00 in Taipei), and
+ * what the list held.
+ */
 export interface BypassReading {
   readonly read: string;
+  readonly zone: string;
   readonly held: string;
 }
 
@@ -287,14 +292,25 @@ export function pinDifferences(pinned: unknown, now: unknown, at = ""): PinDiffe
 
 const keysOf = (value: Readonly<Record<string, unknown>>): string => Object.keys(value).sort().join(", ");
 
-const UTC_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = (text: string): boolean => UTC_DATE.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (text: string): boolean => DATE.test(text) && !Number.isNaN(Date.parse(`${text}T00:00:00Z`)) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);
+
+/** A time zone as an offset from UTC, as ISO 8601 writes it: +08:00, -05:00 or +00:00. */
+const ZONE = /^([+-])(0\d|1[0-4]):([0-5]\d)$/;
+
+/** The date of a UTC time in a zone of ZONE. */
+const dateIn = (time: string, zone: string): string => {
+  const [, sign = "+", hours = "0", minutes = "0"] = ZONE.exec(zone) ?? [];
+  const offset = (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+  return new Date(Date.parse(time) + offset).toISOString().slice(0, 10);
+};
 
 /** The ruleset a call answers with, when it answers with one. */
 const rulesetOf = (call: ForgeCall): ForgeRuleset | undefined => (Object.keys(FORGE_RULESETS) as ForgeRuleset[]).find((name) => FORGE_RULESETS[name] === call);
 
 // One call's entry of the pin, or why it is not one. The entry of a ruleset holds the reading of its
-// bypass list, dated no earlier than the UTC date of the ruleset's version, its `updated_at`.
+// bypass list, dated no earlier than the date of the ruleset's version, its `updated_at`, in the
+// reading's own zone: a date and a time compare only in one zone.
 function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
   const bad = (why: string): Got<ForgePin> => ({ ok: false, why: `the pin of ${call} ${why}` });
   if (!isRecord(entry)) return bad("is not an object");
@@ -318,11 +334,22 @@ function readPin(call: ForgeCall, entry: unknown): Got<ForgePin> {
   const bypass = entry["bypass"];
   const date = isRecord(bypass) ? bypass["read"] : undefined;
   const held = isRecord(bypass) ? bypass["held"] : undefined;
-  if (!isRecord(bypass) || keysOf(bypass) !== "held, read" || typeof date !== "string" || !isDate(date) || typeof held !== "string" || !/^[^\p{Cc}\p{Cf}]{1,120}$/u.test(held)) {
-    return bad("says what its bypass list held other than as bypass: {read, held}, the UTC date Norman read it and what it held, in one line of at most 120 characters");
+  const zone = isRecord(bypass) ? bypass["zone"] : undefined;
+  if (
+    !isRecord(bypass) ||
+    keysOf(bypass) !== "held, read, zone" ||
+    typeof date !== "string" ||
+    !isDate(date) ||
+    typeof zone !== "string" ||
+    !ZONE.test(zone) ||
+    typeof held !== "string" ||
+    !/^[^\p{Cc}\p{Cf}]{1,120}$/u.test(held)
+  ) {
+    return bad("says what its bypass list held other than as bypass: {read, zone, held}, the date Norman read it, the time zone of that date as an offset from UTC such as +08:00, and what the list held, in one line of at most 120 characters");
   }
-  if (date < version.slice(0, 10)) return bad(`gives a reading of its bypass list, of ${date}, made before the version it pins, of ${version}: that version's list has not been read`);
-  return { ok: true, value: { answer, read: read as unknown as PinRead, bypass: { read: date, held } } };
+  const versionDate = dateIn(version, zone);
+  if (date < versionDate) return bad(`gives a reading of its bypass list, of ${date} at UTC${zone}, made before the version it pins, of ${version}, which is ${versionDate} there: that version's list has not been read`);
+  return { ok: true, value: { answer, read: read as unknown as PinRead, bypass: { read: date, zone, held } } };
 }
 
 /**

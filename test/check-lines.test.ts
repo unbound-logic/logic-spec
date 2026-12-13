@@ -366,32 +366,55 @@ test("the pin: each ruleset's entry holds Norman's reading of its bypass list, d
   const entry = (call: string, edit: (pin: Json) => void) => withPin((pin) => void edit(pin[call]!));
   const sameDay = checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-11-29")));
   assert.ok(sameDay.length === 1 && sameDay[0]!.includes("when Norman read it on 2026-11-29, so the Check line names it"), `a reading on the version's own UTC day stands: ${sameDay.join("\n")}`);
-  const cases: readonly (readonly [string, (pin: Json) => void, RegExp])[] = [
+  const cases: readonly (readonly [string, (pin: Json) => void, RegExp, "none"?])[] = [
     ["ruleset-main", (pin) => void delete pin["bypass"], /the pin of ruleset-main holds answer, read, not exactly answer, bypass, read/],
-    ["rules-of-main", (pin) => void (pin["bypass"] = { read: "2026-12-13", held: "no actor" }), /the pin of rules-of-main holds answer, bypass, read, not exactly answer, read/],
-    ["ruleset-main", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-11-28"), /the pin of ruleset-main gives a reading of its bypass list, of 2026-11-28, made before the version it pins, of 2026-11-29T10:10:31\.940Z/],
-    ["release-tags-create", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-12-11"), /made before the version it pins, of 2026-12-12T18:41:18\.021Z/],
-    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-12-14T00:00:00.000Z"), /a reading of its bypass list, of 2026-12-13, made before the version it pins, of 2026-12-14T00:00:00\.000Z/],
+    ["rules-of-main", (pin) => void (pin["bypass"] = { read: "2026-12-13", zone: "+08:00", held: "no actor" }), /the pin of rules-of-main holds answer, bypass, read, not exactly answer, read/],
+    ["ruleset-main", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-11-28"), /the pin of ruleset-main gives a reading of its bypass list, of 2026-11-28 at UTC\+08:00, made before the version it pins, of 2026-11-29T10:10:31\.940Z, which is 2026-11-29 there/],
+    ["release-tags-create", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-12-11"), /made before the version it pins, of 2026-12-12T18:41:18\.021Z, which is 2026-12-13 there/],
+    // The edit of 2026-12-12T18:41:18Z UTC fell on 2026-12-13 in Taipei: a reading dated 2026-12-12 there came before it.
+    ["release-tags-create", (pin) => void ((pin["bypass"] as Json)["read"] = "2026-12-12"), /of 2026-12-12 at UTC\+08:00, made before the version it pins, of 2026-12-12T18:41:18\.021Z, which is 2026-12-13 there/],
+    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-12-14T00:00:00.000Z"), /a reading of its bypass list, of 2026-12-13 at UTC\+08:00, made before the version it pins, of 2026-12-14T00:00:00\.000Z, which is 2026-12-14 there/],
+    ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-12-12T16:00:00.000Z"), /of 2026-12-13 at UTC\+08:00, made before the version it pins, of 2026-12-12T16:00:00\.000Z, which is 2026-12-13 there/, "none"],
     ["ruleset-main", (pin) => void delete (pin["answer"] as Json)["updated_at"], /the pin of ruleset-main gives no version of its ruleset as updated_at/],
     ["ruleset-main", (pin) => void ((pin["answer"] as Json)["updated_at"] = "2026-11-29"), /gives no version of its ruleset as updated_at/],
     ["ruleset-main", (pin) => void ((pin["answer"] as Json)["name"] = "main-old"), /the pin of ruleset-main is not the answer of the ruleset main/],
     ["release-tags-immutable", (pin) => void (pin["answer"] = []), /the pin of release-tags-immutable is not the answer of the ruleset release-tags-immutable/],
   ];
-  for (const [call, edit, why] of cases) assertOneFinding(checkValue(HOLDS_FORGE, entry(call, edit)), PIN_FILE, why);
+  for (const [call, edit, why, none] of cases) {
+    if (none === undefined) assertOneFinding(checkValue(HOLDS_FORGE, entry(call, edit)), PIN_FILE, why);
+    else assert.ok(!checkValue(HOLDS_FORGE, entry(call, edit)).some((finding) => why.test(finding)), String(why));
+  }
+  // The date is compared in the reading's own zone, whatever it is.
+  const zoned = (version: string, read: string, zone: string) =>
+    entry("release-tags-create", (pin) => {
+      (pin["answer"] as Json)["updated_at"] = version;
+      pin["bypass"] = { read, zone, held: "only `unbound-logic-agent`" };
+    });
+  const stale = /the pin of release-tags-create gives a reading of its bypass list, of .* made before the version it pins/;
+  const findings = (version: string, read: string, zone: string) => checkValue(HOLDS_FORGE, zoned(version, read, zone)).filter((finding) => finding.startsWith(PIN_FILE));
+  assert.deepEqual(findings("2026-12-12T18:41:18.021Z", "2026-12-12", "+00:00"), []);
+  assert.deepEqual(findings("2026-11-29T20:00:00.000Z", "2026-11-29", "-05:00"), []);
+  assert.match(findings("2026-11-29T20:00:00.000Z", "2026-11-29", "+08:00").join("\n"), stale);
+  assert.match(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-02:00").join("\n"), stale);
+  assert.match(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-03:00").join("\n"), stale, "local midnight is the next day");
+  assert.deepEqual(findings("2026-11-30T03:00:00.000Z", "2026-11-29", "-03:01"), [], "the minutes of an offset count");
   for (const bypass of [
     "no actor",
-    { read: "2026-12-13" },
-    { read: "2026-12-13", held: "" },
-    { read: "2026-12-13", held: "no actor\nand more" },
-    { read: "2026-12-13", held: "x".repeat(121) },
-    { read: "2026-12-13", held: 0 },
-    { read: "2026-13-01", held: "no actor" },
-    { read: "2026-02-30", held: "no actor" },
-    { read: "2026-12-13T00:00:00Z", held: "no actor" },
-    { read: "13 December 2026", held: "no actor" },
-    { read: "2026-12-13", held: "no actor", by: "Norman" },
+    { read: "2026-12-13", zone: "+08:00" },
+    { read: "2026-12-13", zone: "+08:00", held: "" },
+    { read: "2026-12-13", zone: "+08:00", held: "no actor\nand more" },
+    { read: "2026-12-13", zone: "+08:00", held: "x".repeat(121) },
+    { read: "2026-12-13", zone: "+08:00", held: 0 },
+    { read: "2026-13-01", zone: "+08:00", held: "no actor" },
+    { read: "2026-02-30", zone: "+08:00", held: "no actor" },
+    { read: "2026-12-13T00:00:00Z", zone: "+08:00", held: "no actor" },
+    { read: "13 December 2026", zone: "+08:00", held: "no actor" },
+    { read: "2026-12-13", zone: "+08:00", held: "no actor", by: "Norman" },
+    // The zone is said, as an offset from UTC.
+    { read: "2026-12-13", held: "no actor" },
+    ...["", "Z", "UTC", "UTC+8", "+8:00", "+0800", "08:00", "+15:00", "+08:60", "Asia/Taipei", 8].map((zone) => ({ read: "2026-12-13", zone, held: "no actor" })),
   ]) {
-    assertOneFinding(checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void (pin["bypass"] = bypass))), PIN_FILE, /the pin of ruleset-main says what its bypass list held other than as bypass: \{read, held\}/);
+    assertOneFinding(checkValue(HOLDS_FORGE, entry("ruleset-main", (pin) => void (pin["bypass"] = bypass))), PIN_FILE, /the pin of ruleset-main says what its bypass list held other than as bypass: \{read, zone, held\}/);
   }
 });
 
@@ -404,13 +427,13 @@ test("the pin: a Check line names each bypass list at the version its pin holds,
   const moved = (read: string) =>
     withPin((pin) => {
       (pin["ruleset-main"]!["answer"] as Json)["updated_at"] = "2027-01-05T09:00:00.000Z";
-      pin["ruleset-main"]!["bypass"] = { read, held: "no actor" };
+      pin["ruleset-main"]!["bypass"] = { read, zone: "+08:00", held: "no actor" };
     });
   const MOVED = "the bypass list of the ruleset `main` at its version of 2027-01-05T09:00:00.000Z, which held no actor when Norman read it on 2027-01-06";
   assertOneFinding(checkValue(HOLDS_FORGE, moved("2027-01-06")), "docs/rules/topic-one.md:10", new RegExp(`forge \`main-requires-pull-request\` cannot show ${MOVED.replace(/[.*+?^${}()|[\]\\`]/g, "\\$&")}, so the Check line names it`));
   assert.deepEqual(checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MOVED}`, moved("2027-01-06")), []);
   // A pin moved without a new reading fails on its own, whatever the Check lines say.
-  assert.ok(checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MOVED}`, moved("2026-12-13")).some((finding) => finding.startsWith(`${PIN_FILE}: the pin of ruleset-main gives a reading of its bypass list, of 2026-12-13, made before`)));
+  assert.ok(checkValue(`forge \`main-requires-pull-request\`; unchecked: ${MOVED}`, moved("2026-12-13")).some((finding) => finding.startsWith(`${PIN_FILE}: the pin of ruleset-main gives a reading of its bypass list, of 2026-12-13 at UTC+08:00, made before`)));
 });
 
 test("pinDifferences: a key is present only as an own key, __proto__ included, and absent is not null", () => {
