@@ -1,6 +1,6 @@
 # Compare the forge settings with GitHub, read with the scheduled run's own token
 
-**Decided:** 2026-12-13 by Norman, in his answers to the design of the todo `compare-forge-settings`, to the wording of the fixes of its code review and of their verification, and to the wording that follows its redesign: 「全部照建議」 ("all as recommended") all three times; the manager session relayed them
+**Decided:** 2026-12-13 by Norman, in his answers to the design of the todo `compare-forge-settings`, and in his answer 「全部照建議」 ("all as recommended") to each of three wording batches, for the fixes of its code review, for their verification and for its redesign; the manager session relayed them
 
 ## Context
 
