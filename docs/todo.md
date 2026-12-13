@@ -197,3 +197,16 @@ The job `alarm` of `.github/workflows/scheduled.yml` reads the forge answers fro
 **Next:** 2027-01-10
 
 The job's token does not read the branch protection rules of the classic kind, so `main-has-no-merge-queue` and `merge-method-rebase` name after `unchecked:` whether a branch protection rule of `main` requires a merge queue (`ABSENCE_UNSEEN` in `scripts/check-lines.ts`). `GET repos/unbound-logic/logic-spec/branches/main` gives `protected` and part of `protection` to a token that reads the contents. What it shows of a classic rule, and of a merge queue, is not known. A run of `.github/workflows/scheduled.yml` on a branch should first log that answer for the job's token. If it shows enough, a fifth call of `FORGE_CALLS` pins it, a change raises the alarm, and `ABSENCE_UNSEEN` drops the part for that call. If not, the entry is deleted with what the run showed.
+
+## tighten-forge-data
+
+**Close what the code review of the forge settings as data left: the scope of a ruleset of tags, a whole-value `equals`, the unseen text of an absence's call, and two stale names.**
+
+**Next:** 2027-01-10
+
+The code review of the commit that made each forge setting data, `chore: make each forge setting data that one evaluator reads`, found four low points. None of them changes a verdict today:
+
+- `tagRules` in `scripts/check-lines.ts` reads `conditions.ref_name` of a ruleset of tags by its `include` and `exclude`, but does not require it to hold exactly those two keys, as `mainTie` does for the ruleset `main`, so a key added there is held only by the pin. It should require exactly `exclude, include` (L3).
+- A pattern's `equals` on a list or an object is sound only where the job's token reads the whole field: one that GitHub documents with no condition on who sees it and that holds no actors, today `allowed_merge_methods` alone. That definition is written only in the design, outside the repository. `readForge` should refuse an `equals` of a list or an object on any field outside a list of such fields in `scripts/check-lines.ts`, with the definition beside it (L4).
+- `unseenOf` reads `ABSENCE_UNSEEN["rules-of-main"]` for every setting. It should read `ABSENCE_UNSEEN[callOf(setting)]`, so that a second call whose settings hold an absence cannot borrow the texts of `main` (L6).
+- The header comment of `scripts/check-lines.ts` still names the fields `lacks` and `unseen`, which a setting no longer has, and so does "What the comparison does not see" in [the record of the comparison](records/2026-12-13-forge-settings-compared.md) (`unseen`). They should name `lacksOf` and `unseenOf`; the record's wording goes to Norman first (L5).
