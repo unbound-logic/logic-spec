@@ -201,7 +201,7 @@ function test_quarantine_upstream_obstruction_and_selective_survival(): void {
   engine.observePositive("B_1atm", gen1Atm, "w4_prime");
 
   const snap2 = engine.evaluate([cook, genAll, gen1Atm]);
-  // M2 check: (B_all, Gen_all) remains Excluded (-); narrowed Gen_1atm is Grounded (+)
+  // Refutation check at Σ₂: (B_all, Gen_all) stays Excluded (-); narrowed Gen_1atm is Grounded (+)
   assert.equal(snap2.localStatus("B_all", genAll), "Excluded");
   assert.equal(snap2.localStatus("B_1atm", gen1Atm), "Grounded");
   assert.equal(snap2.isLive("B_1atm", "+", cook), true);
@@ -637,11 +637,12 @@ function test_symmetric_conflict_zero_ghost_leakage_across_multihop_mp(): void {
 
 function test_revision_obligation_lasts_while_the_collision_does(): void {
   // core.md §3 item 10: Rev(B, A) is recorded exactly while (B, A) is in Collision, and whatever
-  // transition ends the collision discharges it; RefineBoundary leaves the universal it narrows as it was.
+  // transition ends the collision discharges it; the admitted Swan refinement leaves its universal in
+  // Collision, with its obligation.
   const rev = (snap: ReturnType<InquiryEngine["evaluate"]>, boundary: string, item: Item): boolean =>
     snap.revisionObligations().some((r) => r.boundary === boundary && r.itemKey === itemKey(item));
 
-  // An admitted refinement leaves the universal in Collision, and its obligation stays
+  // The admitted Swan refinement leaves its universal in Collision, and its obligation stays
   // (repro-refinement-stays-in-collision).
   const b = new BoundarySystem();
   b.defineBoundary("Swan", {
