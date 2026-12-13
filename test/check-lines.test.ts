@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
+import { ABSENCE_UNSEEN, canonical, checkLines, ciReach, commandReaches, FORGE, FORGE_CALLS, FORGE_JOB, FORGE_REPO, FORGE_RULESETS, fsTree, MAIN_RULESET_ID, PIN_FILE, bypassText, pinDifferences, pinFindings, readPins, unseenOf, readCheckValue, readYaml, ReadError, type Entry, type ForgeCall, type Reaches, type Tree } from "../scripts/check-lines.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -241,9 +241,13 @@ test("forge: a Check line names after unchecked:, word for word, each part its s
   }
   // A part is named once for all the settings that cannot show it, and each part on its own.
   const merge = checkValue("forge `main-requires-pull-request`; forge `merge-method-rebase`; forge `merge-method-rebase`; unchecked: review");
-  assert.equal(merge.length, 2, merge.join("\n"));
+  assert.equal(merge.length, 3, merge.join("\n"));
   assert.match(merge[0] ?? "", /forge `main-requires-pull-request`, `merge-method-rebase` cannot show the bypass list of the ruleset `main`/);
-  assert.match(merge[1] ?? "", /forge `merge-method-rebase` cannot show the repository's merge methods/);
+  assert.match(merge[1] ?? "", /forge `merge-method-rebase` cannot show whether a branch protection rule of `main` requires a merge queue/);
+  assert.match(merge[2] ?? "", /forge `merge-method-rebase` cannot show the repository's merge methods/);
+  // Two absences of one thing on one call share the part that names what the call cannot show of it.
+  const queue = checkValue(`forge \`merge-method-rebase\`; forge \`main-has-no-merge-queue\`; unchecked: ${MAIN}, the repository's merge methods`);
+  assertOneFinding(queue, "docs/rules/topic-one.md:10", /forge `merge-method-rebase`, `main-has-no-merge-queue` cannot show whether a branch protection rule of `main` requires a merge queue, so the Check line names it/);
   // A part counts only after `unchecked:`, not in a holder's note.
   assertOneFinding(checkValue(`forge \`release-tags-immutable\` (names the bypass list of the ruleset \`release-tags-immutable\`); unchecked: review`), "docs/rules/topic-one.md:10", /cannot show the bypass list of the ruleset `release-tags-immutable`/);
   // Every setting names the bypass list of the ruleset it rests on, which the run's token never sees.
@@ -757,6 +761,27 @@ test("the pin: the pinned ruleset main stands behind the settings of main, as th
   assert.ok(moved.includes(`${PIN_FILE}: ${TIE}is not active`), moved.join("\n"));
   // A rules-of-main that is no list is the settings' finding, not the tie's.
   assert.ok(!checkValue(HOLDS_FORGE, withPin((pin) => void (pin["rules-of-main"]!["answer"] = {}))).some((finding) => finding.includes(TIE)));
+});
+
+/** The answer of each call with no rules at all, which shows any absence and no presence of a rule. */
+const NO_RULES: Readonly<Record<ForgeCall, unknown>> = {
+  "rules-of-main": [],
+  "ruleset-main": { ...(PINNED["ruleset-main"] as Json), rules: [] },
+  "release-tags-create": { ...(PINNED["release-tags-create"] as Json), rules: [] },
+  "release-tags-immutable": { ...(PINNED["release-tags-immutable"] as Json), rules: [] },
+};
+
+test("forge: a setting that an answer with no rules shows claims an absence, and each absence names what its call cannot show of it", () => {
+  for (const [name, setting] of FORGE) {
+    if (setting.lacks(NO_RULES[setting.call]) === undefined) assert.notEqual(setting.claims, "presence", `${name}: an answer with no rules shows it, so it claims an absence`);
+    if (setting.claims === "presence") continue;
+    const unseen = (ABSENCE_UNSEEN as Partial<Record<ForgeCall, (thing: string) => string>>)[setting.call];
+    assert.ok(unseen !== undefined, `${name}: no one has named what ${setting.call} cannot show of an absence`);
+    assert.ok(setting.claims.absence.length > 0 && setting.unseen.includes(unseen(setting.claims.absence)), `${name}: ${setting.unseen.join("; ")}`);
+  }
+  // Today: no merge queue, and a merge by rebase only, which a merge queue would bypass.
+  assert.deepEqual([...FORGE].filter(([, setting]) => setting.claims !== "presence").map(([name]) => name).sort(), ["main-has-no-merge-queue", "merge-method-rebase"]);
+  assert.ok(FORGE.get("main-has-no-merge-queue")?.unseen.includes("whether a branch protection rule of `main` requires a merge queue"));
 });
 
 test("a Check line outside the grammar is a finding", () => {
