@@ -4,14 +4,6 @@ Every todo of `logic-spec` that no row of the [design review ledger](design-revi
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
-## tidy-release-blockers-nits
-
-**Make register-form's delimiter warning name the grammar it refuses, and test a single quote in a link destination.**
-
-**Next:** 2026-12-16
-
-The verification of the final review of the canonical form left two nits. The warning for a delimiter-row line in `scripts/register-form.ts` and the comment on `GFM_DELIMITER_ROW` still say the line is one "GFM reads as the delimiter row of a table". [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) no longer says so: the script refuses every line of the delimiter-row grammar after any block-quote markers, a superset of the lines GFM reads as one. `test/register-form.test.ts` holds a quote in a link's destination only with `"`, so a copy of the script that lets `'` in still passes. GitHub renders such a link as a link, so nothing is hidden from the parser, but the clause has no test. It is done when the warning and the comment name the grammar, and a case with `'` fails without its clause. The two nits moved with the form check from `scripts/release-blockers.ts`, which the switch to `spec-graph check --release` deleted.
-
 ## tags-outside-v-pattern
 
 **Make sure a tag outside the pattern of release tags cannot be pushed, or runs the release check.**
