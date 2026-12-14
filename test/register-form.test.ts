@@ -640,6 +640,7 @@ test("each rule of the canonical form is a warning of its own", () => {
     ["a front matter value that opens with a hyphen", TODAY.replace(/\ntitle: /, "\ntitle: -"), /is no line of front matter/],
     ["a backslash in a link's text", appended("See [a\\b](x).\n"), /link that is not \[text\]\(destination\)/],
     ["a quote in a link's destination", appended('See [a](x"y).\n'), /link that is not \[text\]\(destination\)/],
+    ["a single quote in a link's destination", appended("See [a](x'y).\n"), /link that is not \[text\]\(destination\)/],
     ["a hexadecimal character reference", appended("A &#x28; in prose.\n"), /holds a character reference/],
     ["a www. autolink", appended("Not yet www.x.org/`a (before v0.7.0) `z.\n"), /link that is not \[text\]\(destination\)/],
     ["a C1 control character", appended("next\u0085line\n"), /control character other than the tab/],
