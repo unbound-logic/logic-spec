@@ -28,6 +28,14 @@ The verification of the final review of the canonical form left two nits. The wa
 
 The release gate checks the commit a tag names, whatever branch holds it, and [`confirm-each-tag`](rules/release-process.md#confirm-each-tag) names the commit the gate printed, but nothing checks that the commit is on `main`. The tag step of `.github/workflows/verify.yml` should first run `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` and fail when it does not hold; the checkout's `fetch-depth: 0` already brings `main`. A tag cannot be moved once pushed, so the check catches a tag off `main` only after the fact, before its Release is published ([`publish-checked-tag-release`](rules/release-process.md#publish-checked-tag-release)). The change is to `.github/`, which the maintainer approves.
 
+## certify-spec-graph-bump
+
+**Make a bump of spec-graph fail until someone re-certifies the release gate's contract against it.**
+
+**Next:** 2026-12-21
+
+`validateReport` in `scripts/register-form.ts` compares the report's `toolVersion` with whatever pin `package-lock.json` holds, and `test/register-form.test.ts` and `test/release-gate.test.ts` read the same pin, so a bump of `@spec-family/spec-graph` that keeps the report's shape but changes what `ok` or a finding means passes verify unexamined. [The record of spec-graph 0.30.0](records/2026-12-14-spec-graph-0-30-0-and-spec-guard-0-37-0.md) makes re-certification a review step of each deliberate bump, and Dependabot's weekly pull request, which groups every npm package but TypeScript, could bump spec-graph without that step. Two ways close it, and the choice is open: (a) a constant in `scripts/register-form.ts` naming the certified version, which the gate compares with the lockfile's pin, so that whoever bumps spec-graph changes the constant only after reading the contract again in a record; or (b) an `ignore` of `@spec-family/spec-graph` in the npm entry of `.github/dependabot.yml`, a change to `.github/` that the maintainer approves, with a comment that each bump re-certifies the contract. It is done when a pull request that bumps spec-graph without re-certifying cannot reach `main` unnoticed.
+
 ## cite-sections-by-heading
 
 **Cite a section of a document by a link to its heading, never by its number alone.**
