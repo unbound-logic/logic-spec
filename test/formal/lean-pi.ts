@@ -12,8 +12,9 @@
  * - U(Σ, Q) of Lean and of the oracle must be the same set of α-classes, and for every row of the
  *   oracle the Lean values of rec(B, ±, A), live(B, ±, A), coll(B, A) and obs(B, A) must equal the
  *   oracle's;
- * - the local status, the authority of each polarity, obstruction and the revision obligations
- *   read from the Lean values must equal the kernel's (src/engine.ts) for every slot;
+ * - the local status, the authority of each polarity, obstruction, the conflict a slot in
+ *   Collision holds (settled or possible) and the revision obligations read from the Lean values
+ *   must equal the kernel's (src/engine.ts) for every slot, and that conflict also the oracle's;
  * - the boundaries and the covers must meet every law of items 4 and 5 that the Lean theorems
  *   take as hypotheses (reflexivity and transitivity of ⊑ on 𝔅(Σ), a known meet lies in 𝔅(Σ) and
  *   refines both boundaries, no boundary refines two disjoint ones, the covers' Refinement,
@@ -163,7 +164,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../../src/boundary.ts";
 import { admitVerifiedDerivation, verifyDerivation, type DeductionMode, type DerivationResult, type ProofNode } from "../../src/deduction.ts";
-import { InquiryEngine, type Authority, type LocalStatus, type M1RefinementRequest } from "../../src/engine.ts";
+import { InquiryEngine, type Authority, type Conflict, type LocalStatus, type M1RefinementRequest } from "../../src/engine.ts";
 import {
   and,
   atom,
@@ -496,6 +497,8 @@ type Tally = {
   rules: number;
   slots: number;
   values: Record<"t" | "f" | "u", number>;
+  /** Compared slots in Collision, by the conflict they hold. */
+  conflicts: Record<Conflict, number>;
   ambiguousCut: number;
   overlapUnknown: number;
   skipped: Map<string, number>;
@@ -542,6 +545,7 @@ function readLetters(s: string): {
   readonly localStatus: LocalStatus;
   readonly authority: { readonly "+": Authority | null; readonly "-": Authority | null };
   readonly obstructed: boolean;
+  readonly conflict: Conflict | null;
   readonly revision: boolean;
 } {
   const [recP, recN, liveP, liveN, coll, obs] = [...s];
@@ -551,6 +555,7 @@ function readLetters(s: string): {
     localStatus: coll !== "f" ? "Collision" : recP === "t" ? "Grounded" : recN === "t" ? "Excluded" : "Open",
     authority: { "+": authority(recP, liveP), "-": authority(recN, liveN) },
     obstructed: obs !== "f",
+    conflict: coll === "t" ? "settled" : coll === "u" ? "possible" : null,
     revision: coll !== "f",
   };
 }
@@ -594,6 +599,11 @@ function compareModel(
       assert.equal(snap.authorityOf(row.boundary, p, row.item), read.authority[p], `${label} authority ${p}: kernel and Lean`);
     }
     assert.equal(snap.isObstructed(row.boundary, row.item), read.obstructed, `${label} obstruction: kernel and Lean`);
+    assert.equal(snap.conflictOf(row.boundary, row.item), read.conflict, `${label} conflict: kernel and Lean`);
+    assert.equal(row.conflict, read.conflict, `${label} conflict: the oracle and Lean`);
+    if (read.conflict !== null) {
+      tally.conflicts[read.conflict] += 1;
+    }
     if (read.revision) {
       leanRevision.add(JSON.stringify([row.boundary, alphaKey(row.item)]));
     }
@@ -1918,6 +1928,7 @@ function main(): void {
     rules: 0,
     slots: 0,
     values: { t: 0, f: 0, u: 0 },
+    conflicts: { settled: 0, possible: 0 },
     ambiguousCut: 0,
     overlapUnknown: 0,
     skipped: new Map(),
@@ -2020,6 +2031,7 @@ function main(): void {
     return (
       `${t.compared} of ${n} states agree and meet the ${LAW_NAMES.length} laws (${t.rules} rules, ${t.slots} slots; atom values ` +
       `${t.values.t} true, ${t.values.f} false, ${t.values.u} undefined; ${t.threeValued} states with an undefined atom); ` +
+      `${t.conflicts.settled} slots hold a settled conflict and ${t.conflicts.possible} a possible one; ` +
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
       `${t.alphaVariants} compared states spell one item two ways; ` +

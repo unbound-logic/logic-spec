@@ -13,7 +13,8 @@
  * a Withdraw of some constraint (item 7), with queries built from atoms, `∧`, `∨`, `~`, `→` and
  * quantifiers over closed and unclosed domains. For every state the kernel and the oracle must
  * agree on U(Σ, Q); for every slot of 𝔅(Σ) × U(Σ, Q) (the queried slots included) on the local
- * status, the authority of each polarity, obstruction and the revision obligations; on the
+ * status, the authority of each polarity, obstruction, the conflict a slot in Collision holds
+ * (settled or possible) and the revision obligations; on the
  * OverlapUnknown and cover obligations; and on the ⊆-minimal witnessed covers of every boundary.
  * Where a meet the program needs is ambiguous, both must report an error (core.md §5 item 14,
  * Role); where no rule needs it, both must evaluate. Whatever handles the items name, the kernel must
@@ -66,6 +67,8 @@ type Coverage = {
   slotAtoms: number;
   undefinedSlotAtoms: number;
   undefinedCollisions: number;
+  /** Slots in Collision with coll true: a settled conflict, where coll undefined is a possible one. */
+  settledCollisions: number;
   quarantined: number;
   collisions: number;
   closedUniversalGrounded: number;
@@ -193,6 +196,8 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
     coverage.undefinedSlotAtoms += atoms.filter((t) => t === "undefined").length;
     if (row.coll === "undefined") {
       coverage.undefinedCollisions += 1;
+    } else if (row.coll === "true") {
+      coverage.settledCollisions += 1;
     }
     const label = `${ctx} (${row.boundary}, ${itemKey(row.item)})${queried.has(itemKey(row.item)) ? " [queried]" : ""}`;
     assert.equal(snap.localStatus(row.boundary, row.item), row.localStatus, `${label} local status`);
@@ -211,6 +216,7 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
       }
     }
     assert.equal(snap.isObstructed(row.boundary, row.item), row.obs !== "false", `${label} obstruction`);
+    assert.equal(snap.conflictOf(row.boundary, row.item), row.conflict, `${label} conflict`);
     if (row.localStatus === "Collision") {
       coverage.collisions += 1;
     }
@@ -311,6 +317,7 @@ function emptyCoverage(): Coverage {
     slotAtoms: 0,
     undefinedSlotAtoms: 0,
     undefinedCollisions: 0,
+    settledCollisions: 0,
     quarantined: 0,
     collisions: 0,
     closedUniversalGrounded: 0,
@@ -363,6 +370,8 @@ function test_differential_conflict_heavy_states(): void {
   if (coverage.states > 1) {
     assert.ok(coverage.undetermined > 0, "[suite=conflicts] some authority is Undetermined");
     assert.ok(coverage.collisions > 0, "[suite=conflicts] some state reaches Collision");
+    assert.ok(coverage.settledCollisions > 0, "[suite=conflicts] some slot is in Collision with coll true");
+    assert.ok(coverage.undefinedCollisions > 0, "[suite=conflicts] some slot is in Collision with coll undefined");
     assert.ok(coverage.retractions > 0, "[suite=conflicts] some state retracts an observation");
   }
 }
@@ -403,6 +412,7 @@ function test_differential_undetermined_states(): void {
     );
     assert.ok(coverage.undeterminedNegative > 0, "[suite=undetermined] some record of polarity - is Undetermined");
     assert.ok(coverage.undefinedCollisions > 0, "[suite=undetermined] some slot is in Collision with coll undefined");
+    assert.ok(coverage.settledCollisions > 0, "[suite=undetermined] some slot is in Collision with coll true");
     assert.ok(coverage.quarantined > 0, "[suite=undetermined] some record is Quarantined");
     assert.ok(coverage.queryCycles > 0, "[suite=undetermined] some state plants a query that would close a cycle through Σ");
   }
