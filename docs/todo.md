@@ -4,14 +4,6 @@ Every todo of `logic-spec` that no row of the [design review ledger](design-revi
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
-## tags-outside-v-pattern
-
-**Make sure a tag outside the pattern of release tags cannot be pushed, or runs the release check.**
-
-**Next:** 2026-12-19
-
-`.github/workflows/verify.yml` runs the release check on `v*` tags only, so a tag such as `0.7.0` or `V0.7.0` runs none. This entry confirms that the forge's tag rules, forge `release-tags-restricted` of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag), stop every tag outside `v*`, and if they do not, widens the workflow's tag filter, so that such a tag runs the release gate, which refuses a name that is not `vX.Y.Z`.
-
 ## certify-spec-graph-bump
 
 **Make a bump of spec-graph fail until someone re-certifies the release gate's contract against it.**
