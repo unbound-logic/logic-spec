@@ -655,6 +655,15 @@ test("each rule of the canonical form is a warning of its own", () => {
   }
 });
 
+test("the warning for a line of the delimiter-row grammar states the exceptions of release-blockers-defined", () => {
+  // The whole message, so that its block-quote markers, its fences and its exceptions stay as the rule words them.
+  const { warnings } = parseRegister(appended("Some text.\n---\n"), REGISTER);
+  const message =
+    "follows, after any block-quote markers, the grammar of a GFM table's delimiter row; outside fences, a register file holds " +
+    "no such line but the one under a register table's header and the --- lines of front matter";
+  assert.ok(warnings.some((w) => w.message === message), JSON.stringify(warnings.map((w) => w.message)));
+});
+
 test("the canonical form passes today's ledger, a well-formed target, and a target quoted in a code span of a row or in a fence", () => {
   const MUST_PASS: Readonly<Record<string, string>> = {
     "today's ledger": TODAY,
