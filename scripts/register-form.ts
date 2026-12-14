@@ -100,9 +100,11 @@ const FENCE_OPENER = /^(```|~~~)(ts)?$/;
 /** A blank line, as CommonMark reads one: spaces and tabs only. */
 const BLANK = /^[ \t]*$/;
 /**
- * A line that GFM reads as the delimiter row of a table, by cmark-gfm's `table_start`: cells of dashes, each with an optional colon
- * at either end, split by pipes, with or without a pipe at either end, in its table spaces (space, tab, vertical tab, form feed),
- * at any indentation. GFM opens a table only at such a line, so a register file holds none but a register table's own.
+ * The grammar of a GFM table's delimiter row, by cmark-gfm's `table_start`: cells of dashes, each with an optional colon at either
+ * end, split by pipes, with or without a pipe at either end, in its table spaces (space, tab, vertical tab, form feed), at any
+ * indentation. It holds every line GFM reads as a delimiter row and more, since GFM also needs a header row above the line with as
+ * many cells. GFM opens a table only at a line of it, so a register file holds none, after any block-quote markers, but a register
+ * table's own and the `---` lines of front matter.
  */
 const GFM_DELIMITER_ROW = /^[ \t\v\f]*\|?(?:[ \t\v\f]*:?-+:?[ \t\v\f]*\|)*[ \t\v\f]*:?-+:?[ \t\v\f]*\|?[ \t\v\f]*$/;
 /**
@@ -430,7 +432,7 @@ export function parseRegister(
     if (fenced.has(index)) return;
     // A delimiter row inside a block quote opens a table there too.
     if (GFM_DELIMITER_ROW.test(line.replace(QUOTE_MARKERS, "")) && !delimiters.has(index)) {
-      finding(index, "is a line GFM reads as the delimiter row of a table; a register file holds none but the one under a register table's header");
+      finding(index, "follows the grammar of a GFM table's delimiter row; a register file holds no such line but the one under a register table's header");
     }
     const raw = [...line.matchAll(TRIGGER)].length;
     const shown = line.replace(UNSHOWN, "").normalize("NFKD").replace(/\p{Mn}/gu, "").normalize("NFKC");
