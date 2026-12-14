@@ -66,7 +66,7 @@
  * requirement with several alternatives yields one rule instance per choice in Lean. Every skip is
  * counted with its reason and printed, and the script fails if the comparison is vacuous: no state
  * compared, no undefined atom, fewer than half of the undetermined suite's compared states with an
- * undefined atom, or no ambiguous Scoped Cut matched.
+ * undefined atom, no ambiguous Scoped Cut matched, or no settled or no possible conflict compared.
  *
  * The states of these suites hold no recorded theorem, as the oracle reads none (reading-no-theorem-reflection-values). The theorem
  * suite compares Lean with the kernel alone on states that hold them (test/random-derivations.ts):
@@ -89,7 +89,8 @@
  * - Lean's `live`, `ThmLive` of formal/ULFormal/Pi/MT8b.lean, is whether the kernel's model holds a
  *   `Live` entry of the theorem's own rule (rule `theorem`, leaf `@thm:<id>`), as `isEntryLive` reads it;
  * - U(Σ, ∅) is the kernel's as α-classes, and the local status, the authority of each polarity,
- *   obstruction and the revision obligations read from the Lean values are the kernel's on every slot;
+ *   obstruction, the kind of each conflict and the revision obligations read from the Lean values are
+ *   the kernel's on every slot;
  * - the observations sent in the reverse order give the same values and the same theorem verdicts
  *   (MT-8b, Order Independence).
  *
@@ -772,6 +773,8 @@ type TheoremTally = {
   reflections: number;
   reobserved: number;
   withdrawn: number;
+  /** Slots whose conflict Lean and the kernel agree on, by kind. */
+  conflicts: { settled: number; possible: number };
   skipped: Map<string, number>;
 };
 
@@ -913,6 +916,10 @@ function checkTheoremState(exe: string, state: TheoremState, ctx: string, tally:
         assert.equal(snap.authorityOf(b, p, item), read.authority[p], `${label} authority ${p}: kernel and Lean`);
       }
       assert.equal(snap.isObstructed(b, item), read.obstructed, `${label} obstruction: kernel and Lean`);
+      assert.equal(snap.conflictOf(b, item), read.conflict, `${label} conflict: kernel and Lean`);
+      if (read.conflict !== null) {
+        tally.conflicts[read.conflict] += 1;
+      }
       if (read.revision) {
         leanRevision.add(JSON.stringify([b, alphaKey(item)]));
       }
@@ -987,6 +994,7 @@ function theoremSuite(exe: string): { readonly tally: TheoremTally; readonly rep
     reflections: 0,
     reobserved: 0,
     withdrawn: 0,
+    conflicts: { settled: 0, possible: 0 },
     skipped: new Map(),
   };
   for (const { label, state, live } of crossingTheoremStates()) {
@@ -1999,8 +2007,8 @@ function main(): void {
   replay ||= derivations.replay;
   const dv = derivations.tally;
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
-  // the undetermined suite's are, an ambiguous Scoped Cut is matched, and a planted query cycle is
-  // compared.
+  // the undetermined suite's are, an ambiguous Scoped Cut is matched, a planted query cycle is
+  // compared, and so is a conflict of each kind.
   if (!replay) {
     assert.ok(tally.compared > 0, "some state of SUITES is compared");
     assert.ok(tally.values.u > 0, "some atom is undefined in some state of SUITES");
@@ -2011,6 +2019,9 @@ function main(): void {
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
     assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
     assert.ok(cycles.queryCycles > 0, "some compared state of the undetermined suite plants a query cycle through Σ");
+    for (const kind of ["settled", "possible"] as const) {
+      assert.ok(tally.conflicts[kind] + cycles.conflicts[kind] > 0, `some slot of SUITES or the undetermined suite holds a ${kind} conflict that Lean and the kernel agree on`);
+    }
     const missing = REASONS.filter((reason) => !rf.reasons.has(reason));
     assert.deepEqual(missing, [], "some request gives each reason of the M1 + M2 check");
     assert.ok(rf.admittedContingent > 0, "some admitted request excises a contingent handle");
@@ -2048,6 +2059,7 @@ function main(): void {
   console.log(
     `lean-pi: recorded theorems: ${th.compared} of ${th.states} states agree with the kernel on ${th.slots} slots, in the reverse order too; ` +
       `${th.theorems} theorems chained, ${th.live} Live, ${th.notLive} not (${th.outOfForce} out of force, ${th.inForceNotLive} in force), ${th.crossing} with a premise on a disjoint boundary; ${th.reflections} reflection values; ` +
+      `${th.conflicts.settled} slots hold a settled conflict and ${th.conflicts.possible} a possible one; ` +
       `${th.reobserved} states retract a named base and observe its fact again, ${th.withdrawn} withdraw a named cover; ` +
       `skipped: ${thSkipped.length === 0 ? "none" : thSkipped.join(", ")}`,
   );
