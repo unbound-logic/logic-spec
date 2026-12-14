@@ -30,19 +30,11 @@ A link that names a numbered item of a section moves with the numbers too, and n
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method 1.10.0, which logic-spec follows, reads the slugs a project declares as anchor sources in one namespace with its own, and its `[[slug]]` form can cite them: `dev-method.json` declares the oracle's readings, the audit reproductions, the rows of the ledger's tables and the rows of the table of open tensions. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no anchor; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the declared anchor sources, reading the anchors as the method reads them rather than a second list. Its design is reviewed before any of it is written, the choice between `[[slug]]` citations that the method checks and a check of logic-spec's own that reads the bare slugs among them. Code that cites a rule of `docs/rules/` already writes it as `[[slug]]` since the move of the rules, so `slugs-resolve` checks those; a comment that cites a decision by its ledger row stays bare.
 
-## report-possible-conflicts
-
-**Report whether each slot in `Collision` holds a settled or a possible conflict.**
-
-**Next:** 2026-12-19
-
-CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in the well-founded model, and calls the undefined case a possible conflict, but nothing reported tells the two apart. The authority of the records separates them only in part: a slot whose `coll` is true has every present record `Quarantined`, and an `Undetermined` record lies on a slot whose `coll` is not true, but a slot whose present records are all `Quarantined` may hold either. [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) keeps the well-founded reading (Norman, 2026-11-30), and this changes no local status, no authority and no rule of `Π(Σ)`. The work: CORE-14 says that a slot in `Collision` holds a settled conflict when `coll(B, A)` is true and a possible conflict when it is undefined; the kernel and the oracle each give that value for a slot; the differential suites and `test/formal/lean-pi.ts`, where the output of `pieval` already carries the value of `coll`, compare it; and a test bound in `spec/core.md` shows both, with [`repro-tracked-universal-changes-slot`](design-review.md#repro-tracked-universal-changes-slot) as a possible conflict. No Lean proof changes. Norman chose this on 2026-12-12; a diagnostic that names the items of the undefined cycle is not part of it.
-
 ## check-core-unsure-sentences
 
 **Check the sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` that the core wording sync left unsure, and restate each that fails; and stop the kernel's refinement result from claiming `M2` for every admitted refinement.**
 
-**Next:** after [report-possible-conflicts](#report-possible-conflicts)
+**Next:** 2026-12-22
 
 The sweep of 2026-12-09 and the reviews of the core wording sync ([record](records/2026-12-13-core-summary-wording.md)) left these sentences unchecked, or held by no test:
 
