@@ -1,6 +1,7 @@
-// Tests of scripts/release-gate.ts ([[release-blockers-strict]], [[release-blockers-defined]]): the one argument it takes,
-// the clean tree at one HEAD, A's run of the pinned spec-graph and the contract of its report, and the gate's decision on
-// one register of every status and target at eleven releases, with the real spec-graph in a git root of its own.
+// Tests of scripts/release-gate.ts ([[release-blockers-strict]], [[release-blockers-defined]], [[confirm-each-tag]]): the one
+// argument it takes, the clean tree at one HEAD, the part main and the local git state that could fool it, A's run of the
+// pinned spec-graph and the contract of its report, and the gate's decision on one register of every status and target at
+// eleven releases, with the real spec-graph in a git root of its own.
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,7 +11,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { checkForm, childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
-import { runGate } from "../scripts/release-gate.ts";
+import { checkOnMain, gitAt, runGate, type Git } from "../scripts/release-gate.ts";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const REGISTER = "docs/design-review.md";
@@ -30,7 +31,9 @@ const ARGV = (release: string): string[] => [
   "json",
 ];
 /** Every step of a run that gets past the argument, in order. */
-const STEPS = ["tree", "config", "form", "spec-graph", "agreement", "frontmatter", "tree"];
+const STEPS = ["tree", "main", "config", "form", "spec-graph", "agreement", "frontmatter", "tree"];
+/** The ref the part main reads. */
+const MAIN_REF = "refs/remotes/origin/main";
 
 const roots: string[] = [];
 after(() => {
@@ -54,10 +57,26 @@ function git(cwd: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
-/** Commits everything under `root`, so that the gate reads a clean tree. */
-function commitAll(root: string, message = "chore: the fixture"): void {
+/** The exit status of git, for a control that may fail. */
+function gitStatus(cwd: string, ...args: string[]): number | null {
+  return spawnSync("git", ["-C", cwd, ...args], { env: childEnv(), shell: false, encoding: "utf8" }).status;
+}
+
+/** The identity and options every commit of a fixture is made with. */
+const AS_FIXTURE = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"];
+
+/** Commits everything under `root` and leaves refs/remotes/origin/main behind, off main. */
+function commitOffMain(root: string, message = "chore: off main"): string {
   git(root, "add", "-A");
-  git(root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "--allow-empty", "-m", message);
+  git(root, ...AS_FIXTURE, "commit", "--quiet", "--no-verify", "--allow-empty", "-m", message);
+  return git(root, "rev-parse", "HEAD");
+}
+
+/** Commits everything under `root`, so that the gate reads a clean tree, and moves refs/remotes/origin/main to it. */
+function commitAll(root: string, message = "chore: the fixture"): string {
+  const head = commitOffMain(root, message);
+  git(root, "update-ref", MAIN_REF, head);
+  return head;
 }
 
 /** Writes the one document of spec/, with its frontmatter at `version`. */
@@ -91,12 +110,30 @@ function scratchRoot(ledger: string | null, version = "0.7.0"): string {
 }
 
 /** The gate on `argv` in `root`, with what it printed and the steps it ran. */
-function gate(argv: readonly string[], root: string, deps: Deps = REAL): { code: number; out: string[]; err: string[]; ran: string[] } {
+function rawGate(argv: readonly string[], root: string, deps: Deps = REAL): { code: number; out: string[]; err: string[]; ran: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   const ran: string[] = [];
   const code = runGate(argv, { ...deps, root, io: { out: (line) => out.push(line), err: (line) => err.push(line) }, ran: (step) => ran.push(step) });
   return { code, out, err, ran };
+}
+
+/** A line the part main prints when it refuses. */
+const MAIN_REFUSAL = /^release-gate: (?:\S+ is not on main: |refs\/remotes\/origin\/main cannot be read: |git merge-base )/;
+
+/**
+ * The gate as rawGate runs it, on a root whose HEAD is on main: when the part main ran, it passed, printing its line right
+ * after the commit the gate reads and no refusal, so that no other part's test takes its 2 from main.
+ */
+function gate(argv: readonly string[], root: string, deps: Deps = REAL): { code: number; out: string[]; err: string[]; ran: string[] } {
+  const run = rawGate(argv, root, deps);
+  if (run.ran.includes("main")) {
+    const head = /^release-gate: v\S+ at ([0-9a-f]{40})$/.exec(run.out[0] ?? "")?.[1];
+    assert.ok(head !== undefined, `the commit the gate reads: ${String(run.out[0])}`);
+    assert.match(run.out[1] ?? "", new RegExp(`^release-gate: ${head} is on main at [0-9a-f]{40}$`));
+    assert.deepEqual(run.err.filter((line) => MAIN_REFUSAL.test(line)), []);
+  }
+  return run;
 }
 
 /** A runner that runs nothing and gives `run`. */
@@ -188,7 +225,8 @@ test("A runs the pinned spec-graph under this Node, in the root, with the fixed 
   assert.deepEqual(ran, STEPS);
   const head = git(STUB_ROOT, "rev-parse", "HEAD");
   assert.equal(out[0], `release-gate: v0.7.0 at ${head}`);
-  assert.equal(out.at(-1), `release-gate: ${head} may be tagged v0.7.0`);
+  assert.equal(out[1], `release-gate: ${head} is on main at ${head}`);
+  assert.equal(out.at(-1), `release-gate: ${head} is on main at ${head}; it may be tagged v0.7.0`);
   // runNode, which the gate and verify run spec-graph by: a bin that writes what it was given.
   const bin = path.join(temporary("release-gate-bin-"), "echo.mjs");
   fs.writeFileSync(
@@ -321,7 +359,192 @@ test("the tree must be clean before and after the parts, at one HEAD", () => {
   const bare = temporary("release-gate-nogit-");
   const outside = gate(["v0.7.0"], bare, passing);
   assert.equal(outside.code, 2);
+  assert.deepEqual([outside.ran, outside.out], [["tree"], []]);
   assert.match(outside.err[0]!, /^release-gate: git status failed before the run: /);
+});
+
+/** The commit the unit tests of the part main tag, and main's commit, as a fake git names them. */
+const HEAD_SHA = "a".repeat(40);
+const MAIN_SHA = "b".repeat(40);
+/** The two calls of the part main, as it makes them. */
+const SHOW_REF = ["show-ref", "--verify", "--hash", MAIN_REF];
+const MERGE_BASE = ["--no-replace-objects", "-c", "core.commitGraph=false", "merge-base", "--is-ancestor", HEAD_SHA, MAIN_SHA];
+/** A run of git that did not finish within TIMEOUT_MS, as spawnSync reports one. */
+const TIMEOUT: Partial<Run> = { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) };
+
+/** checkOnMain on HEAD_SHA with a git that gives `answers` in order, with what it printed and each call it made. */
+function onMain(answers: readonly Partial<Run>[]): {
+  code: number;
+  main: string | undefined;
+  out: string[];
+  err: string[];
+  calls: [readonly string[], Readonly<Record<string, string>> | undefined][];
+} {
+  const out: string[] = [];
+  const err: string[] = [];
+  const calls: [readonly string[], Readonly<Record<string, string>> | undefined][] = [];
+  const fake: Git = (args, extraEnv) => {
+    calls.push([args, extraEnv]);
+    const answer = answers[calls.length - 1];
+    assert.ok(answer !== undefined, `a call past the answers: git ${args.join(" ")}`);
+    return { status: 0, signal: null, stdout: "", stderr: "", error: undefined, ...answer };
+  };
+  const { code, main } = checkOnMain(HEAD_SHA, { out: (line) => out.push(line), err: (line) => err.push(line) }, fake);
+  return { code, main, out, err, calls };
+}
+
+test("the part main reads its ref and the ancestry by exit status, and anything but a clear yes refuses with 2", () => {
+  // The pass: two calls, the first with no override, the second with GIT_GRAFT_FILE emptied and nothing else.
+  const pass = onMain([{ stdout: `${MAIN_SHA}\n` }, { status: 0 }]);
+  assert.deepEqual([pass.code, pass.main, pass.out, pass.err], [0, MAIN_SHA, [`release-gate: ${HEAD_SHA} is on main at ${MAIN_SHA}`], []]);
+  assert.deepEqual(pass.calls, [
+    [SHOW_REF, undefined],
+    [MERGE_BASE, { GIT_GRAFT_FILE: "" }],
+  ]);
+  // A ref that cannot be read refuses before merge-base is asked, though merge-base would answer 0.
+  const unreadable: [string, Partial<Run>, string][] = [
+    ["status 128", { status: 128, stderr: "fatal: 'refs/remotes/origin/main' - not a valid ref\n" }, "fatal: 'refs/remotes/origin/main' - not a valid ref"],
+    ["status 1 with no stderr", { status: 1, stdout: `${MAIN_SHA}\n` }, "git exited 1"],
+    ["a signal", { status: null, signal: "SIGKILL" }, "git was stopped by SIGKILL"],
+    ["a signal after a full answer", { status: 0, signal: "SIGTERM", stdout: `${MAIN_SHA}\n` }, "git was stopped by SIGTERM"],
+    ["a timeout", TIMEOUT, "git did not finish within 300 s"],
+    ["a spawn error", { status: null, error: new Error("spawnSync git ENOENT") }, "git did not run: spawnSync git ENOENT"],
+    ["a name that is no object name", { stdout: "main\n" }, 'not an object name: "main"'],
+    ["39 hex digits", { stdout: `${"b".repeat(39)}\n` }, `not an object name: "${"b".repeat(39)}"`],
+    ["uppercase hex digits", { stdout: `${"B".repeat(40)}\n` }, `not an object name: "${"B".repeat(40)}"`],
+    ["two object names", { stdout: `${MAIN_SHA}\n${MAIN_SHA}\n` }, `not an object name: "${MAIN_SHA}\\n${MAIN_SHA}"`],
+    ["no output", { stdout: "" }, 'not an object name: ""'],
+  ];
+  for (const [name, answer, why] of unreadable) {
+    const run = onMain([answer, { status: 0 }]);
+    assert.deepEqual([run.code, run.main, run.out], [2, undefined, []], name);
+    assert.deepEqual(run.err, [`release-gate: refs/remotes/origin/main cannot be read: ${why}; fetch main first`], name);
+    assert.deepEqual(
+      run.calls.map(([args]) => args),
+      [SHOW_REF],
+      `${name}: merge-base is never asked`,
+    );
+  }
+  // Only merge-base's 0, from a git that finished by itself, passes.
+  const refused: [string, Partial<Run>, string][] = [
+    ["status 1", { status: 1 }, `release-gate: ${HEAD_SHA} is not on main: not an ancestor of refs/remotes/origin/main at ${MAIN_SHA}`],
+    ["status 128", { status: 128, stderr: "fatal: Not a valid commit name x\n" }, "release-gate: git merge-base failed (status 128): fatal: Not a valid commit name x"],
+    ["a signal", { status: null, signal: "SIGKILL" }, "release-gate: git merge-base was stopped by SIGKILL"],
+    ["a timeout", TIMEOUT, "release-gate: git merge-base did not finish within 300 s"],
+    ["status 0 with a spawn error", { status: 0, error: new Error("spawnSync git ENOBUFS") }, "release-gate: git merge-base did not run: spawnSync git ENOBUFS"],
+  ];
+  for (const [name, answer, line] of refused) {
+    const run = onMain([{ stdout: `${MAIN_SHA}\n` }, answer]);
+    assert.deepEqual([run.code, run.main, run.out, run.err], [2, undefined, [], [line]], name);
+    assert.equal(run.calls.length, 2, name);
+  }
+});
+
+test("the gate passes a commit on main, behind its tip too, and refuses with 2 one off main or a missing ref, after every part", () => {
+  const root = scratchRoot(OPEN_LEDGER);
+  const passing = stub({ stdout: BASE });
+  // Strictly behind main: the commit to tag is the parent of main's tip, and both lines name the tip.
+  const behind = git(root, "rev-parse", "HEAD");
+  const tip = commitAll(root, "chore: main moves on");
+  git(root, "reset", "--quiet", "--hard", behind);
+  const run = gate(["v0.7.0"], root, passing);
+  assert.equal(run.code, 0, run.err.join("\n"));
+  assert.deepEqual(run.ran, STEPS);
+  assert.equal(run.out[1], `release-gate: ${behind} is on main at ${tip}`);
+  assert.equal(run.out.at(-1), `release-gate: ${behind} is on main at ${tip}; it may be tagged v0.7.0`);
+  // Off main: a commit on the parent of main's tip that main does not reach.
+  const off = commitOffMain(root);
+  const refused = rawGate(["v0.7.0"], root, passing);
+  assert.equal(refused.code, 2, refused.err.join("\n"));
+  assert.deepEqual(refused.ran, STEPS);
+  assert.deepEqual(refused.err.filter((line) => MAIN_REFUSAL.test(line)), [`release-gate: ${off} is not on main: not an ancestor of refs/remotes/origin/main at ${tip}`]);
+  assert.equal(refused.err.at(-1), "release-gate: v0.7.0 is refused (exit 2)");
+  assert.ok(!refused.out.some((line) => line.includes("may be tagged")), refused.out.join("\n"));
+  // No ref to read: a checkout that never fetched main.
+  git(root, "update-ref", "-d", MAIN_REF);
+  const missing = rawGate(["v0.7.0"], root, passing);
+  assert.equal(missing.code, 2);
+  assert.deepEqual(missing.ran, STEPS);
+  assert.deepEqual(
+    missing.err.filter((line) => MAIN_REFUSAL.test(line)).map((line) => /^release-gate: refs\/remotes\/origin\/main cannot be read: .+; fetch main first$/.test(line)),
+    [true],
+    missing.err.join("\n"),
+  );
+});
+
+test("no local git state passes a commit off main: a shorter ref, a replace ref or a graft, each beside a control it fools", () => {
+  // B is main's tip, A its parent, and C, the commit to tag, a child of A that main does not reach.
+  const root = scratchRoot(OPEN_LEDGER);
+  const passing = stub({ stdout: BASE });
+  const a = git(root, "rev-parse", "HEAD");
+  const b = commitAll(root, "chore: B, main's tip");
+  git(root, "reset", "--quiet", "--hard", a);
+  const c = commitOffMain(root, "chore: C, off main");
+  const refusedOffMain = (name: string, line: string): void => {
+    const run = rawGate(["v0.7.0"], root, passing);
+    assert.equal(run.code, 2, `${name}:\n${[...run.out, ...run.err].join("\n")}`);
+    assert.deepEqual(run.ran, STEPS, name);
+    assert.deepEqual(run.err.filter((each) => MAIN_REFUSAL.test(each)), [line], name);
+    assert.ok(!run.out.some((each) => each.includes("may be tagged")), name);
+  };
+  const notOnMain = `release-gate: ${c} is not on main: not an ancestor of refs/remotes/origin/main at ${b}`;
+  refusedOffMain("no attack", notOnMain);
+
+  // A tag named origin/main at C: the short name now means the tag, but the gate reads the ref by its full name.
+  git(root, "tag", "origin/main", c);
+  assert.equal(git(root, "rev-parse", "origin/main^{commit}"), c, "the control: origin/main names the tag");
+  assert.equal(gitStatus(root, "merge-base", "--is-ancestor", c, "origin/main"), 0, "the control: C is an ancestor of origin/main");
+  refusedOffMain("a tag named origin/main", notOnMain);
+  git(root, "tag", "-d", "origin/main");
+
+  // The ref deleted, and a tag named refs/remotes/origin/main at C: that name now means the tag, but no such ref exists.
+  git(root, "update-ref", "-d", MAIN_REF);
+  git(root, "update-ref", "refs/tags/refs/remotes/origin/main", c);
+  assert.equal(git(root, "rev-parse", "--verify", "--quiet", `${MAIN_REF}^{commit}`), c, "the control: refs/remotes/origin/main names the tag");
+  const run = rawGate(["v0.7.0"], root, passing);
+  assert.equal(run.code, 2);
+  assert.deepEqual(run.ran, STEPS);
+  assert.ok(run.err.some((line) => /^release-gate: refs\/remotes\/origin\/main cannot be read: .+; fetch main first$/.test(line)), run.err.join("\n"));
+  assert.ok(!run.out.some((line) => line.includes("is on main")), run.out.join("\n"));
+  git(root, "update-ref", "-d", "refs/tags/refs/remotes/origin/main");
+  git(root, "update-ref", MAIN_REF, b);
+
+  // A replace ref that gives B the parents A and C.
+  git(root, ...AS_FIXTURE, "replace", "--graft", b, a, c);
+  assert.equal(gitStatus(root, "merge-base", "--is-ancestor", c, b), 0, "the control: the replace ref makes C an ancestor of B");
+  refusedOffMain("a replace ref", notOnMain);
+  git(root, "replace", "--delete", b);
+
+  // A grafts file that gives B the parents A and C. The control fails the test, not skips it: a git that no longer reads
+  // grafts would leave this case checking nothing, so it is rewritten then.
+  write(root, ".git/info/grafts", `${b} ${a} ${c}\n`);
+  assert.equal(gitStatus(root, "merge-base", "--is-ancestor", c, b), 0, "the control: this git reads .git/info/grafts, and the graft makes C an ancestor of B");
+  refusedOffMain("a grafts file", notOnMain);
+  fs.rmSync(path.join(root, ".git", "info", "grafts"));
+});
+
+test("gitAt gives git childEnv(), with no GIT_* variable of this process, and then the override it is given", () => {
+  const root = temporary("release-gate-env-");
+  git(root, "init", "--quiet");
+  git(root, "config", "user.name", "config");
+  git(root, "config", "user.email", "config@example.invalid");
+  const saved = process.env["GIT_AUTHOR_NAME"];
+  process.env["GIT_AUTHOR_NAME"] = "outer";
+  try {
+    const ident = (extraEnv?: Readonly<Record<string, string>>): string => {
+      const run = gitAt(root)(["var", "GIT_AUTHOR_IDENT"], extraEnv);
+      assert.deepEqual([run.status, run.signal, run.error], [0, null, undefined], run.stderr);
+      return run.stdout;
+    };
+    // Without an override git does not see the outer name, so it takes the configuration's.
+    assert.match(ident(), /^config <config@example\.invalid> /);
+    // With one it sees the override, past the filter of childEnv().
+    assert.match(ident({ GIT_AUTHOR_NAME: "extra" }), /^extra <config@example\.invalid> /);
+    assert.equal(process.env["GIT_AUTHOR_NAME"], "outer", "gitAt leaves this process's environment as it was");
+  } finally {
+    if (saved === undefined) delete process.env["GIT_AUTHOR_NAME"];
+    else process.env["GIT_AUTHOR_NAME"] = saved;
+  }
 });
 
 const STATUSES = ["open", "proposed", "decided", "done", "superseded"];

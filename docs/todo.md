@@ -12,14 +12,6 @@ An entry that ends an exception of `dev-method.json` says so; the runner refuses
 
 `.github/workflows/verify.yml` runs the release check on `v*` tags only, so a tag such as `0.7.0` or `V0.7.0` runs none. This entry confirms that the forge's tag rules, forge `release-tags-restricted` of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag), stop every tag outside `v*`, and if they do not, widens the workflow's tag filter, so that such a tag runs the release gate, which refuses a name that is not `vX.Y.Z`.
 
-## tag-commit-on-main
-
-**Check, on the run of a release tag, that the tagged commit is on `main`.**
-
-**Next:** 2026-12-19
-
-The release gate checks the commit a tag names, whatever branch holds it, and [`confirm-each-tag`](rules/release-process.md#confirm-each-tag) names the commit the gate printed, but nothing checks that the commit is on `main`. The tag step of `.github/workflows/verify.yml` should first run `git merge-base --is-ancestor "$GITHUB_SHA" origin/main` and fail when it does not hold; the checkout's `fetch-depth: 0` already brings `main`. A tag cannot be moved once pushed, so the check catches a tag off `main` only after the fact, before its Release is published ([`publish-checked-tag-release`](rules/release-process.md#publish-checked-tag-release)). The change is to `.github/`, which the maintainer approves.
-
 ## certify-spec-graph-bump
 
 **Make a bump of spec-graph fail until someone re-certifies the release gate's contract against it.**

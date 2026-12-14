@@ -8,14 +8,17 @@
 // lowercase (assume-unchanged) or S (skip-worktree), whose changes git status does not show; the gate
 // prints the commit it reads, HEAD. Then every part runs, so that one run lists everything:
 //
-// 1. B (scripts/register-form.ts): .spec-graph.json is the literal, and the register is canonical;
-// 2. A: the pinned spec-graph, the only child process but git, runs
+// 1. main: HEAD is reachable from refs/remotes/origin/main, read as that exact ref, by a merge-base that no
+//    replace ref, graft or commit-graph file can fool ([[confirm-each-tag]]);
+// 2. B (scripts/register-form.ts): .spec-graph.json is the literal, and the register is canonical;
+// 3. A: the pinned spec-graph, the only child process but git, runs
 //    `check --release vX.Y.Z --rule unmet-release-target=error --rule malformed-release-target=error --format json`
 //    and decides the blockers ([[release-blockers-defined]]);
-// 3. B again: A's report holds the contract, and A reads the register as B does;
-// 4. C (scripts/release-frontmatter.ts): the frontmatter of spec/ holds X.Y.Z ([[release-frontmatter-set]]).
+// 4. B again: A's report holds the contract, and A reads the register as B does;
+// 5. C (scripts/release-frontmatter.ts): the frontmatter of spec/ holds X.Y.Z ([[release-frontmatter-set]]).
 //
-// The tree must still be clean, at the same HEAD, after the parts. The gate exits 2 if any step gave
+// The tree must still be clean, at the same HEAD, after the parts. On a pass the last line is
+// `release-gate: <HEAD> is on main at <main>; it may be tagged vX.Y.Z`. The gate exits 2 if any step gave
 // 2, otherwise 1 if any part gave 1, otherwise 0; an unexpected error exits 2. Every git and spec-graph
 // process runs for at most TIMEOUT_MS, 300 s, and one that times out, is stopped by a signal or does not
 // start makes its step give 2.
@@ -37,6 +40,7 @@ import {
   type Deps,
   type Output,
   type Report,
+  type Run,
 } from "./register-form.ts";
 import { checkFrontmatter, gitLastChange } from "./release-frontmatter.ts";
 
@@ -44,18 +48,74 @@ import { checkFrontmatter, gitLastChange } from "./release-frontmatter.ts";
 const RELEASE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const USAGE = "usage: node scripts/release-gate.ts vX.Y.Z   (npm run release-gate -- vX.Y.Z)";
 
+/** git run at a root, with `extraEnv` added to its environment; a test gives a stub. */
+export type Git = (args: readonly string[], extraEnv?: Readonly<Record<string, string>>) => Run;
+
 /**
- * Runs git under `root` with no shell and without the GIT_* variables, which could point it at another repository, for at
- * most TIMEOUT_MS. A git that did not finish by itself fails, and its stderr says why.
+ * Runs `git -C root ...args` with no shell, for at most TIMEOUT_MS. Its environment is childEnv(), without the GIT_* variables,
+ * which could point it at another repository, and then `extraEnv`, so that the override is the only GIT_* variable git sees.
  */
+export function gitAt(root: string): Git {
+  return (args, extraEnv = {}) => {
+    const result = spawnSync("git", ["-C", root, ...args], {
+      shell: false,
+      encoding: "utf8",
+      maxBuffer: MAX_BUFFER,
+      env: { ...childEnv(), ...extraEnv },
+      timeout: TIMEOUT_MS,
+    });
+    return { status: result.status, signal: result.signal, stdout: result.stdout ?? "", stderr: result.stderr ?? "", error: result.error };
+  };
+}
+
+/** Runs git under `root` as gitAt does. A git that did not finish by itself fails, and its stderr says why. */
 function runGit(root: string, args: readonly string[]): { ok: boolean; stdout: string; stderr: string } {
-  const result = spawnSync("git", ["-C", root, ...args], { shell: false, encoding: "utf8", maxBuffer: MAX_BUFFER, env: childEnv(), timeout: TIMEOUT_MS });
+  const result = gitAt(root)(args);
   const stopped = stoppedBy(result);
   return {
     ok: stopped === undefined && result.status === 0,
-    stdout: result.stdout ?? "",
-    stderr: stopped === undefined ? (result.stderr ?? "") : `git ${stopped}`,
+    stdout: result.stdout,
+    stderr: stopped === undefined ? result.stderr : `git ${stopped}`,
   };
+}
+
+/** A full object name, as git prints one: 40 hex digits, or 64 under SHA-256. */
+const OBJECT_NAME = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/** The ref the part `main` reads, by its full name, so that no tag or branch of a shorter name can stand in for it. */
+const MAIN_REF = "refs/remotes/origin/main";
+
+/**
+ * The part `main`: whether `head` is reachable from refs/remotes/origin/main. The ref is read by its full name with
+ * `show-ref --verify`; the ancestry is read with replace refs and the commit-graph cache turned off and an empty
+ * GIT_GRAFT_FILE, so that no local file redefines a commit's parents. Anything but a clear yes gives 2: the commit to tag is
+ * the gate's input, and a commit off main is not releasable. On a pass it returns main's commit, which the last line names.
+ */
+export function checkOnMain(head: string, io: Output, git: Git): { code: 0 | 2; main: string | undefined } {
+  const ref = git(["show-ref", "--verify", "--hash", MAIN_REF]);
+  const refStopped = stoppedBy(ref);
+  const main = ref.stdout.trim();
+  if (refStopped !== undefined || ref.status !== 0 || !OBJECT_NAME.test(main)) {
+    const why = refStopped !== undefined ? `git ${refStopped}` : ref.status !== 0 ? (ref.stderr.trim() || `git exited ${String(ref.status)}`) : `not an object name: ${JSON.stringify(main)}`;
+    io.err(`release-gate: ${MAIN_REF} cannot be read: ${why}; fetch main first`);
+    return { code: 2, main: undefined };
+  }
+  const base = git(["--no-replace-objects", "-c", "core.commitGraph=false", "merge-base", "--is-ancestor", head, main], { GIT_GRAFT_FILE: "" });
+  const stopped = stoppedBy(base);
+  if (stopped !== undefined) {
+    io.err(`release-gate: git merge-base ${stopped}`);
+    return { code: 2, main: undefined };
+  }
+  if (base.status === 0) {
+    io.out(`release-gate: ${head} is on main at ${main}`);
+    return { code: 0, main };
+  }
+  if (base.status === 1) {
+    io.err(`release-gate: ${head} is not on main: not an ancestor of ${MAIN_REF} at ${main}`);
+    return { code: 2, main: undefined };
+  }
+  io.err(`release-gate: git merge-base failed (status ${String(base.status)}): ${base.stderr.trim()}`);
+  return { code: 2, main: undefined };
 }
 
 /**
@@ -95,7 +155,7 @@ function cleanHead(root: string, io: Output, when: string): string | undefined {
   }
   const head = runGit(root, ["rev-parse", "HEAD"]);
   const commit = head.stdout.trim();
-  if (!head.ok || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(commit)) {
+  if (!head.ok || !OBJECT_NAME.test(commit)) {
     io.err(`release-gate: git rev-parse HEAD failed ${when}: ${head.stderr.trim()}`);
     return undefined;
   }
@@ -135,6 +195,9 @@ export function runGate(argv: readonly string[], deps: GateDeps): number {
   if (head === undefined) return 2;
   io.out(`release-gate: ${v} at ${head}`);
   const codes: number[] = [];
+  ran("main");
+  const onMain = checkOnMain(head, io, gitAt(root));
+  codes.push(onMain.code);
   ran("config");
   codes.push(checkConfig(root, io));
   ran("form");
@@ -160,7 +223,7 @@ export function runGate(argv: readonly string[], deps: GateDeps): number {
     codes.push(2);
   }
   const code = codes.includes(2) ? 2 : codes.includes(1) ? 1 : 0;
-  if (code === 0) io.out(`release-gate: ${head} may be tagged ${v}`);
+  if (code === 0) io.out(`release-gate: ${head} is on main at ${onMain.main!}; it may be tagged ${v}`);
   else io.err(`release-gate: ${v} is refused (exit ${code})`);
   return code;
 }
