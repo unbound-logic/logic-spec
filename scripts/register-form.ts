@@ -102,9 +102,10 @@ const BLANK = /^[ \t]*$/;
 /**
  * The grammar of a GFM table's delimiter row, by cmark-gfm's `table_start`: cells of dashes, each with an optional colon at either
  * end, split by pipes, with or without a pipe at either end, in its table spaces (space, tab, vertical tab, form feed), at any
- * indentation. It holds every line GFM reads as a delimiter row and more, since GFM also needs a header row above the line with as
- * many cells. GFM opens a table only at a line of it, so a register file holds none, after any block-quote markers, but a register
- * table's own and the `---` lines of front matter.
+ * indentation. It holds every line GFM reads as a delimiter row and more: GFM reads one only under a paragraph line of as many
+ * cells, and not where a setext underline or an indentation of four spaces or more takes the line first. GFM opens a table only at
+ * a line of it, so no line of a register file outside fences, after any block-quote markers, is of it, but a register table's own
+ * and the `---` lines of front matter.
  */
 const GFM_DELIMITER_ROW = /^[ \t\v\f]*\|?(?:[ \t\v\f]*:?-+:?[ \t\v\f]*\|)*[ \t\v\f]*:?-+:?[ \t\v\f]*\|?[ \t\v\f]*$/;
 /**
@@ -331,7 +332,8 @@ export function parseRegister(
   // Lines end at LF or CRLF; a CR left in a line is a lone CR, which GitHub reads as a line end.
   const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   const fenced = new Set<number>();
-  // The only lines GFM may read as a delimiter row: each register table's own, under its header, and the --- lines of front matter.
+  // The only lines of the delimiter-row grammar a register file may hold outside fences: each register table's own, under its
+  // header, and the --- lines of front matter.
   const delimiters = new Set<number>();
   // Bans on every line outside fences: HTML but the key anchor, character references, and target-like text outside a row.
   const banned = (index: number, line: string): void => {
@@ -432,7 +434,7 @@ export function parseRegister(
     if (fenced.has(index)) return;
     // A delimiter row inside a block quote opens a table there too.
     if (GFM_DELIMITER_ROW.test(line.replace(QUOTE_MARKERS, "")) && !delimiters.has(index)) {
-      finding(index, "follows the grammar of a GFM table's delimiter row; a register file holds no such line but the one under a register table's header");
+      finding(index, "follows, after any block-quote markers, the grammar of a GFM table's delimiter row; outside fences, a register file holds no such line but the one under a register table's header and the --- lines of front matter");
     }
     const raw = [...line.matchAll(TRIGGER)].length;
     const shown = line.replace(UNSHOWN, "").normalize("NFKD").replace(/\p{Mn}/gu, "").normalize("NFKC");
