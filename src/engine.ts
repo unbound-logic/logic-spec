@@ -37,6 +37,9 @@ export type LocalStatus = "Open" | "Grounded" | "Excluded" | "Collision";
 /** Authority of a present record (spec/core.md §5 item 14, Reporting). */
 export type Authority = "Live" | "Undetermined" | "Quarantined";
 
+/** The conflict a slot in Collision holds (spec/core.md §5 item 14, Reporting). */
+export type Conflict = "settled" | "possible";
+
 type StructuralRule = "bottom-excl" | "struct-imposs" | "refl-eval" | "equiv-refl";
 
 export type Provenance =
@@ -374,6 +377,17 @@ export class EvaluationSnapshot {
   isCollided(boundary: string, item: Item): boolean {
     const s = this.#slot(boundary, item);
     return s !== undefined && this.#coll[s] !== FALSE;
+  }
+
+  /**
+   * The conflict (boundary, item) holds (spec/core.md §5 item 14, Reporting): settled when
+   * coll(B, A) is true, possible when it is undefined, null when (B, A) is not in Collision.
+   */
+  conflictOf(boundary: string, item: Item): Conflict | null {
+    if (!this.isCollided(boundary, item)) {
+      return null;
+    }
+    return this.#coll[this.#slot(boundary, item)!] === TRUE ? "settled" : "possible";
   }
 
   /**
