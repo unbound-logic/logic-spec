@@ -412,6 +412,8 @@ test("the part main reads its ref and the ancestry by exit status, and anything 
     ["a name that is no object name", { stdout: "main\n" }, 'not an object name: "main"'],
     ["39 hex digits", { stdout: `${"b".repeat(39)}\n` }, `not an object name: "${"b".repeat(39)}"`],
     ["uppercase hex digits", { stdout: `${"B".repeat(40)}\n` }, `not an object name: "${"B".repeat(40)}"`],
+    ["41 hex digits", { stdout: `${"b".repeat(41)}\n` }, `not an object name: "${"b".repeat(41)}"`],
+    ["65 hex digits", { stdout: `${"b".repeat(65)}\n` }, `not an object name: "${"b".repeat(65)}"`],
     ["two object names", { stdout: `${MAIN_SHA}\n${MAIN_SHA}\n` }, `not an object name: "${MAIN_SHA}\\n${MAIN_SHA}"`],
     ["no output", { stdout: "" }, 'not an object name: ""'],
   ];
@@ -516,9 +518,14 @@ test("no local git state passes a commit off main: a shorter ref, a replace ref 
   git(root, "replace", "--delete", b);
 
   // A grafts file that gives B the parents A and C. The control fails the test, not skips it: a git that no longer reads
-  // grafts would leave this case checking nothing, so it is rewritten then.
+  // grafts would leave this case checking nothing. Its message names that git's version, and says that this test and the
+  // GIT_GRAFT_FILE override of the part main are removed in one change, so that neither outlives the other.
   write(root, ".git/info/grafts", `${b} ${a} ${c}\n`);
-  assert.equal(gitStatus(root, "merge-base", "--is-ancestor", c, b), 0, "the control: this git reads .git/info/grafts, and the graft makes C an ancestor of B");
+  assert.equal(
+    gitStatus(root, "merge-base", "--is-ancestor", c, b),
+    0,
+    `the control: this git (${git(root, "--version")}) reads .git/info/grafts, and the graft makes C an ancestor of B; if this git no longer reads grafts, remove this test and the GIT_GRAFT_FILE override in one change`,
+  );
   refusedOffMain("a grafts file", notOnMain);
   fs.rmSync(path.join(root, ".git", "info", "grafts"));
 });
