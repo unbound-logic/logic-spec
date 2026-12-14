@@ -238,3 +238,19 @@ The fix closes the class by construction, not one case at a time: either each co
 **Next:** 2027-01-10
 
 Stryker mutates only `src/`, but `scripts/mutation/run-tests.mjs` runs every `test/*.test.ts` for each mutant, until one fails. A test file that reaches no module of `src/` cannot kill a mutant, so every mutant that survives pays for it in full. In the plan of the head that switched the release gate to spec-graph, `test/register-form.test.ts` took 6.4 s and `test/release-gate.test.ts` 3.7 s, run one at a time. Today seven test files import from `scripts/` and not from `src/`: `check-lines`, `docs-only`, `register-form`, `release-frontmatter`, `release-gate`, `rule-homes` and `scheduled-alarm`, and none of those scripts imports from `src/`; `citation` and `register-headings` import only node's modules. `theorem-chained` imports from neither directly, but reaches `src/` through `test/differential-states.ts` and `test/random-derivations.ts`, so the set must come from each file's imports, followed through every module, not from a list kept by hand, or a test of `src/` could fall out of the runs. It is done when the plan prints the files it leaves out, a test of the runner fails if a file that reaches `src/` is among them, and [`mutation-runs`](rules/mutation-runs.md) says which files a mutant runs.
+
+## delimiter-row-reasons-open
+
+**Make the comment on `GFM_DELIMITER_ROW` give its reasons as examples, not as a closed list.**
+
+**Next:** 2027-01-10
+
+The comment on `GFM_DELIMITER_ROW` in `scripts/register-form.ts` says why the delimiter-row grammar holds more lines than GFM reads as a delimiter row: GFM reads one only under a paragraph line of as many cells, and not where a setext underline or an indentation of four spaces or more takes the line first. The verification of the review that asked for that clause found a reason it leaves out: under `a | b`, cmark-gfm reads `- | -` as a list item, since its list-item check runs before the table extension and a bullet item may interrupt a paragraph. That was read from cmark-gfm's source, not rendered on GitHub. Each claim of the clause stays true, but any closed list of reasons can miss another, so adding the list item is no fix. It is done when the clause gives its reasons as examples, such as "and not where another block, such as a setext underline, a list item or an indented line, takes the line first", or gives none.
+
+## link-text-backtick-rule
+
+**Make `release-blockers-defined` and `scripts/register-form.ts` agree on a stray backtick in a link's text.**
+
+**Next:** 2027-01-10
+
+[`release-blockers-defined`](rules/release-process.md#release-blockers-defined) says a link's text is free of brackets and backslashes outside code spans, so by its words it admits a backtick that closes no code span. `PLAIN_LINK` in `scripts/register-form.ts` refuses one on purpose: its text is plain or code spans, because a stray backtick may pair with a later one on the line and turn the link into a code span. The gate is stricter than the rule there. That predates the case "a backtick in a link's text" of `test/register-form.test.ts`, which now pins the refusal. Changing the rule is the maintainer's decision; one wording is "its text free of brackets, backslashes and backticks outside code spans". It is done when the rule's words and the script refuse the same link texts.
