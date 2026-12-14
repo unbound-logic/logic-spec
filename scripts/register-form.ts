@@ -888,7 +888,7 @@ export function validateReport(
   if (expect.release !== undefined && value["release"] !== expect.release) breach("$.release", `${JSON.stringify(value["release"])}, not ${expect.release}`);
   if (!isRecord(value["summary"])) breach("$.summary", `a ${kind(value["summary"])}, not an object`);
   if (!isStringArray(value["files"])) breach("$.files", "not an array of paths");
-  // spec-graph 0.29.0 reads no file over 20 MiB and lists it in skipped; a skipped file of the corpus could hide a blocker.
+  // spec-graph 0.30.0 reads no file over 20 MiB and lists it in skipped; a skipped file of the corpus could hide a blocker.
   const skipped = value["skipped"];
   if (!Array.isArray(skipped)) breach("$.skipped", `a ${kind(skipped)}, not an array`);
   else if (skipped.length > 0) breach("$.skipped", `not empty: spec-graph read no file of ${skipped.map((file: unknown) => JSON.stringify(file)).join(", ")}`);
@@ -914,7 +914,7 @@ export function validateReport(
         if (typeof finding["message"] !== "string") breach(`${where}.message`, "not a string");
       }
     });
-    // spec-graph 0.29.0 writes ok as true exactly when nothing at error severity was found (the gate gives no baseline).
+    // spec-graph 0.30.0 writes ok as true exactly when nothing at error severity was found (the gate gives no baseline).
     const errors = findings.filter((finding: unknown) => isRecord(finding) && finding["severity"] === "error").length;
     if (typeof value["ok"] === "boolean" && value["ok"] !== (errors === 0)) {
       breach("$.ok", `${JSON.stringify(value["ok"])}, with ${errors === 0 ? "no finding" : errors === 1 ? "1 finding" : `${errors} findings`} of severity error`);
