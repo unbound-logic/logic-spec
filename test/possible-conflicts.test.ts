@@ -5,7 +5,8 @@
  * literal whose positive part needs an atom and its failure stays undefined. repro-tracked-universal-changes-slot and repro-cycle-without-quantifier (Audit
  * Reproductions in docs/design-review.md) are two such states. The kernel reads them as `Collision`
  * with `Undetermined` authority; the oracle agrees, and its ground program has exactly one stable
- * model, in which the slot does not collide.
+ * model, in which the slot does not collide. A slot in `Collision` holds a settled conflict when
+ * `coll(B, A)` is true and a possible one when it is undefined, and both report which.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -47,6 +48,23 @@ function singleHandleSystem(): BoundarySystem {
   return bs;
 }
 
+/** The Σ of repro-tracked-universal-changes-slot in the kernel, before the universal is tracked. */
+function trackedUniversalSigma(): InquiryEngine {
+  const e = new InquiryEngine(singleHandleSystem());
+  e.observePositive("X", P("b"), "wp");
+  e.observeNegative("X", Q("b"), "wq");
+  e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
+  e.closeDomain("X");
+  return e;
+}
+
+/** The same Σ for the oracle, which stands `+(P(b) → Q(b))` for the theorem. */
+const TRACKED_UNIVERSAL_OBSERVATIONS: PiState["observations"] = [
+  { boundary: "X", polarity: "+", item: P("b") },
+  { boundary: "X", polarity: "-", item: Q("b") },
+  { boundary: "X", polarity: "+", item: implies(P("b"), Q("b")) },
+];
+
 /**
  * repro-tracked-universal-changes-slot: the Σ of repro-query-changes-sigma-slot (`X` admits only `b` and is closed; `+P(b)`, `-Q(b)`, and a theorem `+Q(b)`
  * grounded on `+P(b)`) reads `(X, P(b))` `Grounded` with `+P(b)` `Live`. Tracking the universal
@@ -57,14 +75,7 @@ function singleHandleSystem(): BoundarySystem {
  * theorem there.
  */
 function test_tracking_an_item_with_no_record_can_close_a_possible_conflict(): void {
-  const sigma = (): InquiryEngine => {
-    const e = new InquiryEngine(singleHandleSystem());
-    e.observePositive("X", P("b"), "wp");
-    e.observeNegative("X", Q("b"), "wq");
-    e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
-    e.closeDomain("X");
-    return e;
-  };
+  const sigma = trackedUniversalSigma;
   const plain = sigma().evaluate();
   assert.equal(plain.localStatus("X", P("b")), "Grounded");
   assert.equal(plain.authorityOf("X", "+", P("b")), "Live");
@@ -84,11 +95,7 @@ function test_tracking_an_item_with_no_record_can_close_a_possible_conflict(): v
   control.observePositive("X", or(R("b"), S("b")), "wor");
   assert.equal(control.evaluate().localStatus("X", P("b")), "Grounded");
 
-  const observations = [
-    { boundary: "X", polarity: "+" as const, item: P("b") },
-    { boundary: "X", polarity: "-" as const, item: Q("b") },
-    { boundary: "X", polarity: "+" as const, item: implies(P("b"), Q("b")) },
-  ];
+  const observations = TRACKED_UNIVERSAL_OBSERVATIONS;
   assertPossibleOnly(
     { boundaries: singleHandleSystem(), observations: [...observations, { boundary: "X", polarity: "+", item: or(R("b"), ALL) }], closedDomains: ["X"] },
     "X",
@@ -152,5 +159,79 @@ function test_a_possible_conflict_needs_no_quantifier(): void {
   assertPossibleOnly(state, "B", Ca, "-", "repro-cycle-without-quantifier (B, C)");
 }
 
+/**
+ * Each `(B, A)` in `Collision` holds a settled or a possible conflict (core.md §5 item 14,
+ * Reporting): settled when `coll(B, A)` is true in the well-founded model, possible when it is
+ * undefined. `+P(b)` and `-P(b)` observed on `X` hold a settled conflict, both records
+ * `Quarantined`; the two states of repro-tracked-universal-changes-slot hold a possible one on
+ * `(X, P(b))`. A slot outside `Collision` holds none, and so does a slot outside 𝔅(Σ) × U(Σ, Q).
+ * The kernel and the oracle give the same kind.
+ */
+function test_a_collision_holds_a_settled_or_a_possible_conflict(): void {
+  const row = (state: PiState, label: string) => {
+    const found = evaluatePi(state).rows.find((r) => r.boundary === "X" && itemKey(r.item) === itemKey(P("b")));
+    assert.ok(found !== undefined, `${label}: the oracle has the slot (X, P(b))`);
+    return found;
+  };
+
+  const settled = new InquiryEngine(singleHandleSystem());
+  settled.observePositive("X", P("b"), "w1");
+  settled.observeNegative("X", P("b"), "w2");
+  const snap = settled.evaluate();
+  assert.equal(snap.localStatus("X", P("b")), "Collision");
+  assert.equal(snap.conflictOf("X", P("b")), "settled");
+  assert.equal(snap.authorityOf("X", "+", P("b")), "Quarantined");
+  assert.equal(snap.authorityOf("X", "-", P("b")), "Quarantined");
+  const settledRow = row(
+    {
+      boundaries: singleHandleSystem(),
+      observations: [
+        { boundary: "X", polarity: "+", item: P("b") },
+        { boundary: "X", polarity: "-", item: P("b") },
+      ],
+    },
+    "settled",
+  );
+  assert.equal(settledRow.coll, "true");
+  assert.equal(settledRow.conflict, "settled");
+
+  const disjunct = trackedUniversalSigma();
+  disjunct.observePositive("X", or(R("b"), ALL), "wor");
+  const retracted = trackedUniversalSigma();
+  retracted.observeNegative("X", ALL, "wa");
+  retracted.retract("wa");
+  for (const [label, e] of [["disjunct", disjunct], ["retracted", retracted]] as const) {
+    const possible = e.evaluate();
+    assert.equal(possible.localStatus("X", P("b")), "Collision", label);
+    assert.equal(possible.conflictOf("X", P("b")), "possible", label);
+  }
+  const observedDisjunct: PiState = {
+    boundaries: singleHandleSystem(),
+    observations: [...TRACKED_UNIVERSAL_OBSERVATIONS, { boundary: "X", polarity: "+", item: or(R("b"), ALL) }],
+    closedDomains: ["X"],
+  };
+  const trackedRetraction: PiState = {
+    boundaries: singleHandleSystem(),
+    observations: TRACKED_UNIVERSAL_OBSERVATIONS,
+    closedDomains: ["X"],
+    historyItems: [ALL],
+  };
+  for (const [label, state] of [["disjunct", observedDisjunct], ["retracted", trackedRetraction]] as const) {
+    const possibleRow = row(state, label);
+    assert.equal(possibleRow.coll, "undefined", label);
+    assert.equal(possibleRow.conflict, "possible", label);
+  }
+
+  const plain = trackedUniversalSigma().evaluate();
+  assert.equal(plain.localStatus("X", P("b")), "Grounded");
+  assert.equal(plain.conflictOf("X", P("b")), null);
+  assert.equal(plain.conflictOf("Y", P("b")), null, "a boundary outside 𝔅(Σ)");
+  assert.equal(plain.conflictOf("X", R("b")), null, "an item outside U(Σ, Q)");
+  const plainRow = row({ boundaries: singleHandleSystem(), observations: TRACKED_UNIVERSAL_OBSERVATIONS, closedDomains: ["X"] }, "plain");
+  assert.equal(plainRow.coll, "false");
+  assert.equal(plainRow.conflict, null);
+}
+
 test("item 14: tracking an item with no record can close a possible conflict (repro-tracked-universal-changes-slot)", test_tracking_an_item_with_no_record_can_close_a_possible_conflict);
 test("item 14: a possible conflict needs no quantifier (repro-cycle-without-quantifier)", test_a_possible_conflict_needs_no_quantifier);
+test("item 14: a collision holds a settled or a possible conflict (repro-tracked-universal-changes-slot)", test_a_collision_holds_a_settled_or_a_possible_conflict);

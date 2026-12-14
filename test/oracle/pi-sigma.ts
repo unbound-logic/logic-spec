@@ -74,6 +74,9 @@ export type LocalStatus = "Open" | "Grounded" | "Excluded" | "Collision";
 /** Authority of a present record (item 14, Reporting). */
 export type Authority = "Live" | "Undetermined" | "Quarantined";
 
+/** The conflict a slot in Collision holds (item 14, Reporting). */
+export type Conflict = "settled" | "possible";
+
 /** Base ground Observe±(B, A, w) in G±. */
 export type PiObservation = {
   readonly boundary: string;
@@ -139,6 +142,8 @@ export type PiRow = {
   readonly authority: PolarityPair<Authority | null>;
   /** Rev(B, A): carried by every (B, A) in Collision. */
   readonly revisionObligation: boolean;
+  /** Settled when coll is true, possible when it is undefined; null when (B, A) is not in Collision. */
+  readonly conflict: Conflict | null;
 };
 
 /**
@@ -1432,6 +1437,7 @@ export function evaluatePi(state: PiState): PiModel {
           "-": authorityOf(present["-"], live["-"]),
         },
         revisionObligation,
+        conflict: coll === "true" ? "settled" : coll === "undefined" ? "possible" : null,
       };
       rows.push(row);
       rowIndex.set(rowKey(boundaryName(b), item), row);
