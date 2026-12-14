@@ -238,3 +238,43 @@ The comment on `GFM_DELIMITER_ROW` in `scripts/register-form.ts` says why the de
 **Next:** 2027-01-10
 
 [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) says a link's text is free of brackets and backslashes outside code spans, so by its words it admits a backtick that closes no code span. `PLAIN_LINK` in `scripts/register-form.ts` refuses one on purpose: its text is plain or code spans, because a stray backtick may pair with a later one on the line and turn the link into a code span. The gate is stricter than the rule there. That predates the case "a backtick in a link's text" of `test/register-form.test.ts`, which now pins the refusal. Changing the rule is the maintainer's decision; one wording is "its text free of brackets, backslashes and backticks outside code spans". It is done when the rule's words and the script refuse the same link texts.
+
+## tags-checked-from-main
+
+**Check every tag and Release from `main`'s own code.**
+
+**Next:** 2027-01-15
+
+A tag's `verify` run executes the tagged tree's own workflow and gate, so a tree cut before the part `main` of the release gate, or a hostile tree, decides its own run ([`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md)). The confirmation of [`confirm-each-tag`](rules/release-process.md#confirm-each-tag) and the exact last line of [`publish-checked-tag-release`](rules/release-process.md#publish-checked-tag-release) hold that line before a tag and a Release exist; nothing finds a bad tag after the fact. It is done when the scheduled run, from `main`'s own workflow, reads every tag and Release through the forge and raises an alarm on a tag whose name is not `vX.Y.Z` or whose commit is not on `main`.
+
+## mutation-base-release-tags
+
+**Make the default base of a `diff` mutation run the newest release tag, not any tag that starts with `v`.**
+
+**Next:** 2027-01-15
+
+`scripts/mutation/plan.mjs` takes the default base of a `diff` run from `git describe --tags --abbrev=0 --match "v*" HEAD`. That pattern matches any tag that starts with `v`, such as `v1/x` or `vnext`, which the release gate refuses but the forge lets the App create. A `diff` run would then start from a tag that is no release, and [`mutation-clean-before-tag`](rules/release-process.md#mutation-clean-before-tag) would read a run from the wrong base. It is done when the default base is the newest tag reachable from HEAD whose name the release gate's `RELEASE` grammar accepts, with a test that a `v*` tag outside that grammar is passed over.
+
+## release-gate-tests-refuse-before-main
+
+**Confirm that every whole run of the release gate's tests that refuses before the part `main` asserts that `main` did not run.**
+
+**Next:** 2027-01-15
+
+The design of [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md) said that every existing case of `test/release-gate.test.ts`, pass or refusal, also asserts the pass line of the part `main`. No case that refuses before the part runs can: the argument refusals exit before any part, and a tree dirty before the run stops after `tree`. Those cases should assert instead that `main` did not run. On 2026-12-14 they assert that the parts run were none or `tree` alone. It is done when a review confirms that no case refusing before `main` is left without that assertion.
+
+## release-gate-env-override-test
+
+**Confirm that the test of `gitAt` kills the mutant that runs its extra variables through `childEnv()`'s filter.**
+
+**Next:** 2027-01-15
+
+The design of [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md) named as a mutant to kill an `extraEnv` "spread before `childEnv()`". Spread order cannot drop the override, since `childEnv()` holds no `GIT_*` key; the mutant that drops it is one that runs `extraEnv` through `childEnv()`'s `GIT_*` filter. The test of `gitAt` in `test/release-gate.test.ts`, `git var GIT_AUTHOR_IDENT` with an outer and an extra `GIT_AUTHOR_NAME`, killed that mutant by hand on 2026-12-14, and the mutants that drop `extraEnv` or `childEnv()`, since mutation testing does not reach `scripts/`. It is done when a review confirms that the test still kills all three.
+
+## git-graft-file-warning-on-windows
+
+**Keep the release gate's tests free of any assertion that git's stderr is empty.**
+
+**Next:** 2027-01-15
+
+The part `main` of the release gate runs `git merge-base` with `GIT_GRAFT_FILE` set to the empty string. On Windows git then writes `warning: unable to access '': Invalid argument` to stderr; on Linux it writes nothing. It is harmless, since the part prints git's stderr only when `merge-base` exits with a status other than 0 or 1, but on Windows that message carries the warning, and a test that asserts an empty stderr from git would pass on Linux and fail on Windows. It is done when a review confirms that no test asserts an empty stderr from such a git, and the comment on the part `main` in `scripts/release-gate.ts` names the warning.
