@@ -5,11 +5,11 @@
 //   node scripts/docs-only.ts --event <GITHUB_EVENT_NAME> --ref <GITHUB_REF>
 //
 // It prints `mode=` and `docs_only=` alone on stdout, for the workflow's GITHUB_OUTPUT, and why,
-// with the files, on stderr. The mode comes from an allowlist of events (chooseMode below): a pull
-// request runs the documentation checks (`docs`) or every check (`full`); a push of a tag whose name
-// starts with `v` runs only the release check (`release`); a run started by hand runs every check,
-// on any ref. Any other event, or a push of another ref, exits 1 with nothing on stdout, so that the
-// job fails rather than pass having checked nothing. For a pull request the decision is
+// with the files, on stderr. The mode comes from an allowlist of events and kinds of ref (chooseMode
+// below): a pull request runs the documentation checks (`docs`) or every check (`full`); a tag,
+// whatever its name, pushed or started by hand, runs only the release check (`release`), whose gate
+// judges the name; a branch started by hand runs every check. Any other event or ref exits 1 with
+// nothing on stdout, so that the job fails rather than pass having checked nothing. For a pull request the decision is
 // default-deny: `docs` only when each of these is shown, and anything else, anything git cannot give
 // or this script cannot read included, gives `full`:
 // - HEAD has exactly two parents, as the merge commit GitHub makes of a pull request and its base
@@ -128,17 +128,20 @@ export interface Choice {
 }
 
 /**
- * The mode of a run, from an allowlist of events: for a pull request, `docs` or `full` as
- * decideCheckout decides; for a push of a tag whose name starts with `v`, `release`; for a run
- * started by hand, `full`, on any ref. Any other event, or a push of another ref, has none.
+ * The mode of a run, from an exhaustive table of events and kinds of ref ([[no-second-verify-run]]):
+ * for a pull request, `docs` or `full` as decideCheckout decides; for a tag, whatever its name,
+ * pushed or started by hand, `release`, since the release gate judges the name; for a branch started
+ * by hand, `full`. Any other pair has none.
  */
 export function chooseMode(event: string, ref: string, git: Git): Choice {
   if (event === "pull_request") {
     const decision = decideCheckout(event, git);
     return { mode: decision.docsOnly ? "docs" : "full", why: decision.why, files: decision.files };
   }
-  if (event === "push" && ref.startsWith("refs/tags/v")) return { mode: "release", why: `the push of the tag ${JSON.stringify(ref.slice("refs/tags/".length))}, whose name starts with v`, files: [] };
-  if (event === "workflow_dispatch") return { mode: "full", why: `the run was started by hand, on ${JSON.stringify(ref)}`, files: [] };
+  const tag = ref.startsWith("refs/tags/");
+  if (event === "push" && tag) return { mode: "release", why: `the push of the tag ${JSON.stringify(ref.slice("refs/tags/".length))}`, files: [] };
+  if (event === "workflow_dispatch" && tag) return { mode: "release", why: `the run was started by hand on the tag ${JSON.stringify(ref.slice("refs/tags/".length))}`, files: [] };
+  if (event === "workflow_dispatch" && ref.startsWith("refs/heads/")) return { mode: "full", why: `the run was started by hand, on ${JSON.stringify(ref)}`, files: [] };
   return { mode: null, why: `the event ${JSON.stringify(event)} on ${JSON.stringify(ref)} is none that verify runs on`, files: [] };
 }
 

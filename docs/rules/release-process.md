@@ -52,7 +52,7 @@ A row is open while `.spec-graph.json` does not mark its status `closes: true` (
 **Status:** active
 **Check:** `test/release-gate.test.ts`; `scripts/release-gate.ts` (the tag's run)
 
-The release check is the release gate, `scripts/release-gate.ts`: `npm run release-gate -- vX.Y.Z`, run after `npm ci` on a clean checkout of the commit to tag with `main` fetched, and the run of a `v*` tag, which runs the same file with the tag's name. It accepts exactly one argument, `vX.Y.Z` with X, Y and Z written without leading zeros, and exits 2 on anything else before any other step runs, so that no argument reaches spec-graph. `git status` must show no change and no untracked file, and `git ls-files -v` no tracked file marked assume-unchanged or skip-worktree, before and after the parts run, with HEAD unchanged, and the gate prints HEAD, the commit it read. Every part runs, so that one run lists every blocker and every refusal:
+The release check is the release gate, `scripts/release-gate.ts`: `npm run release-gate -- vX.Y.Z`, run after `npm ci` on a clean checkout of the commit to tag with `main` fetched, and the run of a tag, which runs the same file with the tag's name. It accepts exactly one argument, `vX.Y.Z` with X, Y and Z written without leading zeros, and exits 2 on anything else before any other step runs, so that no argument reaches spec-graph. `git status` must show no change and no untracked file, and `git ls-files -v` no tracked file marked assume-unchanged or skip-worktree, before and after the parts run, with HEAD unchanged, and the gate prints HEAD, the commit it read. Every part runs, so that one run lists every blocker and every refusal:
 
 - the part `main` checks that HEAD is reachable from `refs/remotes/origin/main` ([`confirm-each-tag`](release-process.md#confirm-each-tag)): it reads that ref by its full name with `git show-ref --verify --hash`, so that no tag or branch of a shorter name stands in for it, and runs `git --no-replace-objects -c core.commitGraph=false merge-base --is-ancestor HEAD <main>` with `GIT_GRAFT_FILE` set to the empty string, so that no replace ref, commit-graph file or grafts file redefines a commit's parents;
 - `scripts/register-form.ts` holds `.spec-graph.json` and the form of each register ([`release-blockers-defined`](release-process.md#release-blockers-defined));
@@ -67,9 +67,9 @@ The gate exits 2 when a step refuses its input: the argument, the tree, a `.spec
 **The release check runs in verify and on every tag.**
 
 **Status:** active
-**Check:** job `verify` of `.github/workflows/verify.yml`; `npm run spec-graph`; `npm run register-form`; `scripts/release-gate.ts` (the tag's run)
+**Check:** job `verify` of `.github/workflows/verify.yml`; `test/docs-only.test.ts`; `npm run spec-graph`; `npm run register-form`; `scripts/release-gate.ts` (the tag's run)
 
-`npm run verify` runs `npm run spec-graph`, which lists, per release target and for the next major release, the open rows the release waits on, and `npm run register-form`, which fails the pull request that brings a warning of the form, another configuration or a difference between the two readers; the release rule requires the release gate to pass before a `v*` tag ([`release-blockers-strict`](release-process.md#release-blockers-strict)); and `.github/workflows/verify.yml` runs `scripts/release-gate.ts` with the tag's name on each `v*` tag push, so a tag with blockers turns its verify run red.
+`npm run verify` runs `npm run spec-graph`, which lists, per release target and for the next major release, the open rows the release waits on, and `npm run register-form`, which fails the pull request that brings a warning of the form, another configuration or a difference between the two readers; the release rule requires the release gate to pass before a `v*` tag ([`release-blockers-strict`](release-process.md#release-blockers-strict)); and `.github/workflows/verify.yml` runs `scripts/release-gate.ts` with the tag's name on each tag push, whatever its name, and on a run started by hand on a tag, so a tag with blockers, a name that is not `vX.Y.Z` or a commit that is not on `main` turns its verify run red. GitHub makes no push event when more than three tags are pushed at once, so tags are pushed one at a time, and a tag whose push started no run gets a run started by hand on it.
 
 ## release-frontmatter-set
 
@@ -78,7 +78,7 @@ The gate exits 2 when a step refuses its input: the argument, the tree, a `.spec
 **Status:** active
 **Check:** `test/release-frontmatter.test.ts`
 
-The release commit sets each version and date together, and `scripts/release-frontmatter.ts`, which the release gate runs, on the run of a `v*` tag too, checks it: each Markdown file directly under `spec/` gives `version: X.Y.Z`, equal as text to the release, and a `date` no earlier than the committer date of the last commit that changed the file, which git reads from the whole history the run checks out. A document whose frontmatter lacks either field, or whose last change git cannot give, blocks the release, and a `spec/` that is missing or holds no Markdown file, or a git that times out, is stopped by a signal or does not start, refuses it. Between releases the fields keep the values of the last release.
+The release commit sets each version and date together, and `scripts/release-frontmatter.ts`, which the release gate runs, on the run of a tag too, checks it: each Markdown file directly under `spec/` gives `version: X.Y.Z`, equal as text to the release, and a `date` no earlier than the committer date of the last commit that changed the file, which git reads from the whole history the run checks out. A document whose frontmatter lacks either field, or whose last change git cannot give, blocks the release, and a `spec/` that is missing or holds no Markdown file, or a git that times out, is stopped by a signal or does not start, refuses it. Between releases the fields keep the values of the last release.
 
 ## citation-metadata-allowlist
 
@@ -96,7 +96,7 @@ The release commit sets each version and date together, and `scripts/release-fro
 **Status:** active
 **Check:** unchecked: the maintainer publishes the Release of the tag just checked
 
-Once the checks of a `v*` tag pass, a GitHub Release of that tag, not a draft, is published under the tag's confirmation, and no Release is published for another tag: Zenodo would archive one for an earlier tag, whose tree has no `CITATION.cff`, with the organization as its creator.
+Once the `verify` run of a tag named `vX.Y.Z` (its push, or a run started by hand on it) is green in both jobs, and each job's gate printed as its last line exactly `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z`, with `<commit>` the tag's commit, a GitHub Release of that tag, not a draft, is published under the tag's confirmation. A line of any other form, such as `release-gate: <commit> may be tagged vX.Y.Z`, which a gate without the part `main` prints, does not count, and no Release is published for another tag: Zenodo would archive one for an earlier tag, whose tree has no `CITATION.cff`, with the organization as its creator.
 
 ## apache-license
 

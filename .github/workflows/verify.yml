@@ -9,19 +9,22 @@ name: verify
 # to be up to date before it merges by rebase, so the tree a merge pushes to `main` is the tree that
 # merge's run passed: a push to `main` runs nothing here. A branch's pushes are checked by its pull
 # request: a push run of the same commit would report checks of the same names and could stand in
-# for that run's. A `v*` tag names a commit of `main`, so its run checks only what the tag adds, the
-# release check below.
+# for that run's. A tag, whatever its name, runs only what the tag adds to its commit's tree, the
+# release check below, which refuses a name that is not vX.Y.Z and a commit that is not on `main`.
 #
 # What a run checks comes from an allowlist of events (scripts/docs-only.ts): a pull request that
 # changes only Markdown documents, files under docs/ or at the top level that it adds or modifies,
 # runs the documentation checks, `npm run verify:docs`, every check of `npm run verify` but the
-# typecheck, which reads only TypeScript, and any other pull request runs `npm run verify`; a push
-# of a `v*` tag runs only the release check; a run started by hand runs `npm run verify`, on any
-# ref. Any other event fails the job, so that no run reports these checks green having run none.
+# typecheck, which reads only TypeScript, and any other pull request runs `npm run verify`; a tag,
+# pushed or started by hand, runs only the release check; a branch started by hand runs
+# `npm run verify`. Any other event or ref fails the job, so that no run reports these checks green
+# having run none.
 
 on:
   push:
-    tags: ["v*"]
+    # Every tag, whatever its name, and no branch. GitHub starts no run when more than three tags are
+    # pushed at once, so tags are pushed one at a time ([[release-blockers-at-tag]]).
+    tags: ["**"]
   pull_request:
   # Lets a full run be started by hand.
   workflow_dispatch:
@@ -40,8 +43,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # spec-graph looks up the commits that design-review.md cites, and the decision below
-          # compares a pull request's merge commit with its first parent; the whole history holds both.
+          # spec-graph looks up the commits that design-review.md cites, the decision below compares a
+          # pull request's merge commit with its first parent, and the release check reads
+          # refs/remotes/origin/main; a fetch of the whole history, every branch with it, holds them all.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -73,10 +77,11 @@ jobs:
             full) npm run verify ;;
             *) echo "::error::the mode is none this step knows"; exit 1 ;;
           esac
-      # A v* tag needs every open ledger row that targets it or an earlier release closed
+      # A tag needs every open ledger row that targets it or an earlier release closed
       # ([[release-blockers-at-tag]]): the release gate, scripts/release-gate.ts, runs with the tag's
-      # name on this clean checkout ([[release-blockers-strict]]), so a blocker, an input it refuses
-      # or a frontmatter of spec/ that does not give the release turns the tag's run red. The step
+      # name on this clean checkout ([[release-blockers-strict]]), so a name that is not vX.Y.Z, a
+      # commit that refs/remotes/origin/main does not reach, a blocker, an input it refuses or a
+      # frontmatter of spec/ that does not give the release turns the tag's run red. The step
       # runs the file with node, the command `npm run release-gate` runs, because check-lines counts
       # `node <file>` with the tag's name as its argument, and not `npm run <script> -- <argument>`.
       - name: The release check of the tag

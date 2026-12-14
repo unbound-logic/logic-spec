@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { after, test } from "node:test";
+import { readYaml, type Yaml } from "../scripts/check-lines.ts";
 import { chooseMode, decide, decideCheckout, isDocument, main, parseRaw, type Change, type Git, type Read } from "../scripts/docs-only.ts";
 
 const A = "a".repeat(40);
@@ -127,24 +128,32 @@ test("only a pull request's two-parent merge commit is read, and anything git ca
   assert.equal(decideCheckout("pull_request", fakeGit({ [PARENTS]: ok(`${A} ${B} ${Z}\n`), [DIFF]: ok("garbage") })).docsOnly, false);
 });
 
-test("a run's mode comes from an allowlist of events, and any other event or ref has none", () => {
+test("a run's mode comes from an exhaustive table of events and kinds of ref, and any other pair has none", () => {
   const ok = (value: string): Read<string> => ({ ok: true, value });
   const docs = () => fakeGit({ [PARENTS]: ok(`${A} ${B} ${Z}\n`), [DIFF]: ok(modified("docs/todo.md")) });
   const code = () => fakeGit({ [PARENTS]: ok(`${A} ${B} ${Z}\n`), [DIFF]: ok(modified("src/engine.ts")) });
   assert.equal(chooseMode("pull_request", "refs/pull/1/merge", docs()).mode, "docs");
   assert.equal(chooseMode("pull_request", "refs/pull/1/merge", code()).mode, "full");
   assert.equal(chooseMode("pull_request", "refs/pull/1/merge", fakeGit({})).mode, "full", "a checkout git cannot read runs every check");
-  for (const ref of ["refs/tags/v1.0.1", "refs/tags/v"]) {
+  // Every tag, whatever its name: the release gate judges the name ([[release-blockers-at-tag]]).
+  for (const ref of ["refs/tags/v1.0.1", "refs/tags/v", "refs/tags/x1", "refs/tags/V1", "refs/tags/0.7.0", "refs/tags/v1/x", "refs/tags/origin/main", "refs/tags/"]) {
     const git = docs();
     assert.equal(chooseMode("push", ref, git).mode, "release", ref);
     assert.deepEqual(git.asked, [], "a tag's run reads no diff");
   }
-  for (const ref of ["refs/heads/main", "refs/heads/todos-ci", "refs/tags/v1.0.1", "refs/tags/x1"]) {
+  for (const ref of ["refs/tags/v1.0.1", "refs/tags/x1"]) {
+    const git = docs();
+    assert.equal(chooseMode("workflow_dispatch", ref, git).mode, "release", ref);
+    assert.deepEqual(git.asked, [], "a run started by hand on a tag reads no diff");
+  }
+  for (const ref of ["refs/heads/main", "refs/heads/todos-ci", "refs/heads/v1"]) {
     const git = docs();
     assert.equal(chooseMode("workflow_dispatch", ref, git).mode, "full", ref);
     assert.deepEqual(git.asked, [], "a run started by hand reads no diff");
   }
-  for (const [event, ref] of [["push", "refs/heads/main"], ["push", "refs/tags/x1"], ["push", "refs/tags/V1"], ["push", "refs/heads/v1"], ["schedule", "refs/heads/main"], ["pull_request_target", "refs/heads/main"], ["merge_group", "refs/heads/gh-readonly-queue/main/x"], ["workflow_call", "refs/heads/main"], ["", "refs/heads/main"]] as const) {
+  const tagEvents = ["schedule", "pull_request_target", "merge_group", "workflow_call", ""].map((event) => [event, "refs/tags/v1.0.1"] as const);
+  const otherRefs = [["push", "refs/tagsx"], ["workflow_dispatch", "refs/headsx"], ["workflow_dispatch", "refs/pull/1/merge"], ["workflow_dispatch", "refs/remotes/origin/main"], ["workflow_dispatch", ""], ["push", ""]] as const;
+  for (const [event, ref] of [["push", "refs/heads/main"], ["push", "refs/heads/v1"], ["schedule", "refs/heads/main"], ["pull_request_target", "refs/heads/main"], ["merge_group", "refs/heads/gh-readonly-queue/main/x"], ["workflow_call", "refs/heads/main"], ["", "refs/heads/main"], ...tagEvents, ...otherRefs] as const) {
     const git = docs();
     const choice = chooseMode(event, ref, git);
     assert.equal(choice.mode, null, `${event} ${ref}`);
@@ -169,6 +178,9 @@ test("the command line prints the mode alone on stdout, exits 1 for an event wit
   const release = run(["--event", "push", "--ref", "refs/tags/v1.0.1"], fakeGit({}));
   assert.equal(release.code, 0);
   assert.deepEqual(release.out, ["mode=release", "docs_only=false"]);
+  const byHand = run(["--event", "workflow_dispatch", "--ref", "refs/tags/v1.0.1"], fakeGit({}));
+  assert.equal(byHand.code, 0);
+  assert.deepEqual(byHand.out, ["mode=release", "docs_only=false"], "a run started by hand on a tag runs only the release check");
   const none = run(["--event", "push", "--ref", "refs/heads/main"], fakeGit({}));
   assert.equal(none.code, 1);
   assert.deepEqual(none.out, [], "nothing on stdout");
@@ -178,6 +190,18 @@ test("the command line prints the mode alone on stdout, exits 1 for an event wit
     assert.equal(bad.code, 2, JSON.stringify(argv));
     assert.deepEqual(bad.out, [], "nothing on stdout");
   }
+});
+
+test("verify runs on every tag and on no branch push, beside pull requests and runs started by hand", () => {
+  const workflow = readYaml(fs.readFileSync(new URL("../.github/workflows/verify.yml", import.meta.url), "utf8"));
+  const map = (y: Yaml | undefined, what: string): ReadonlyMap<string, Yaml> => {
+    assert.ok(y instanceof Map, `${what} is a mapping`);
+    return y;
+  };
+  const on = map(map(workflow, "the workflow").get("on"), "on:");
+  assert.deepEqual([...on.keys()], ["push", "pull_request", "workflow_dispatch"]);
+  // "**" matches every tag name, a "/" included; only tags given, so no branch push starts a run.
+  assert.deepEqual(on.get("push"), new Map([["tags", ["**"]]]));
 });
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "docs-only-"));
