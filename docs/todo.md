@@ -253,23 +253,7 @@ A tag's `verify` run executes the tagged tree's own workflow and gate, so a tree
 
 **Next:** 2027-01-15
 
-`scripts/mutation/plan.mjs` takes the default base of a `diff` run from `git describe --tags --abbrev=0 --match "v*" HEAD`. That pattern matches any tag that starts with `v`, such as `v1/x` or `vnext`, which the release gate refuses but the forge lets the App create. A `diff` run would then start from a tag that is no release, and [`mutation-clean-before-tag`](rules/release-process.md#mutation-clean-before-tag) would read a run from the wrong base. It is done when the default base is the newest tag reachable from HEAD whose name the release gate's `RELEASE` grammar accepts, with a test that a `v*` tag outside that grammar is passed over.
-
-## release-gate-tests-refuse-before-main
-
-**Confirm that every whole run of the release gate's tests that refuses before the part `main` asserts that `main` did not run.**
-
-**Next:** 2027-01-15
-
-The design of [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md) said that every existing case of `test/release-gate.test.ts`, pass or refusal, also asserts the pass line of the part `main`. No case that refuses before the part runs can: the argument refusals exit before any part, and a tree dirty before the run stops after `tree`. Those cases should assert instead that `main` did not run. On 2026-12-14 they assert that the parts run were none or `tree` alone. It is done when a review confirms that no case refusing before `main` is left without that assertion.
-
-## release-gate-env-override-test
-
-**Confirm that the test of `gitAt` kills the mutant that runs its extra variables through `childEnv()`'s filter.**
-
-**Next:** 2027-01-15
-
-The design of [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md) named as a mutant to kill an `extraEnv` "spread before `childEnv()`". Spread order cannot drop the override, since `childEnv()` holds no `GIT_*` key; the mutant that drops it is one that runs `extraEnv` through `childEnv()`'s `GIT_*` filter. The test of `gitAt` in `test/release-gate.test.ts`, `git var GIT_AUTHOR_IDENT` with an outer and an extra `GIT_AUTHOR_NAME`, killed that mutant by hand on 2026-12-14, and the mutants that drop `extraEnv` or `childEnv()`, since mutation testing does not reach `scripts/`. It is done when a review confirms that the test still kills all three.
+`scripts/mutation/plan.mjs` takes the default base of a `diff` run from `git describe --tags --abbrev=0 --match "v*" HEAD`. That pattern matches any tag that starts with `v`, such as `v1/x` or `vnext`, which the release gate refuses and which the App (`vnext`) or any writer (`v1/x`) can create. A `diff` run would then start from a tag that is no release, and [`mutation-clean-before-tag`](rules/release-process.md#mutation-clean-before-tag) would read a run from the wrong base. It is done when the default base is the newest tag reachable from HEAD whose name the release gate's `RELEASE` grammar accepts, with a test that a `v*` tag outside that grammar is passed over.
 
 ## git-graft-file-warning-on-windows
 
@@ -278,3 +262,11 @@ The design of [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-releas
 **Next:** 2027-01-15
 
 The part `main` of the release gate runs `git merge-base` with `GIT_GRAFT_FILE` set to the empty string. On Windows git then writes `warning: unable to access '': Invalid argument` to stderr; on Linux it writes nothing. It is harmless, since the part prints git's stderr only when `merge-base` exits with a status other than 0 or 1, but on Windows that message carries the warning, and a test that asserts an empty stderr from git would pass on Linux and fail on Windows. It is done when a review confirms that no test asserts an empty stderr from such a git, and the comment on the part `main` in `scripts/release-gate.ts` names the warning.
+
+## verify-release-step-pinned
+
+**Pin by a test the condition and the command of the release step of `verify.yml`.**
+
+**Next:** 2027-01-15
+
+The release step of `.github/workflows/verify.yml` runs when `steps.scope.outputs.mode == 'release'`, and runs `node scripts/release-gate.ts "$TAG"`; the step that runs `npm run verify` runs when `steps.scope.outputs.mode != 'release'`. No test pins either: the YAML test of `test/docs-only.test.ts` reads only `on:`. A change such as `mode == 'releases'` would skip both steps, and a tag's run would be green with no gate. [`publish-checked-tag-release`](rules/release-process.md#publish-checked-tag-release) still refuses a Release then, since it needs the gate's exact last line. This was so before [`2026-12-14-release-gate-on-every-tag`](records/2026-12-14-release-gate-on-every-tag.md). It is done when the YAML test of `test/docs-only.test.ts` asserts the release step's `if:` and `run:` exactly, and that the condition of the step that runs `npm run verify` is the complement of the release step's.
