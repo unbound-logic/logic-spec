@@ -1,6 +1,6 @@
 # Run the release gate on every tag, and refuse in it a commit off main
 
-**Decided:** 2026-12-14 by Norman. He started the todos `tags-outside-v-pattern` and `tag-commit-on-main` as one pull request on 2026-12-14 with 「合成一個，接著開 (Recommended)」 ("combine them into one, and start it (recommended)"). The coordinator's review approved the design in its second round, with two corrections that this record carries. On D4 Norman answered 「先不要」 ("not now") on 2026-12-14, as the manager session relayed.
+**Decided:** 2026-12-14 by Norman. He started the todos `tags-outside-v-pattern` and `tag-commit-on-main` as one pull request on 2026-12-14 with 「合成一個，接著開 (Recommended)」 ("combine them into one, and start it (recommended)"). The coordinator's review approved the design in its second round, with two corrections that this record carries, and on 2026-12-14 approved the text of the confirmation's check against the forge that the first code review asked for. On D4 Norman answered 「先不要」 ("not now") on 2026-12-14, as the manager session relayed.
 
 ## Context
 
@@ -46,12 +46,13 @@
   - it runs `git --no-replace-objects -c core.commitGraph=false merge-base --is-ancestor HEAD <main>` with `GIT_GRAFT_FILE` set to the empty string, which closes replace refs, the commit-graph cache and grafts;
   - status 0 passes; anything else, a commit off `main` included, exits 2, since the commit to tag is the gate's input and is not releasable.
 - **The last line.** A gate that passes prints `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z`. No gate before this change prints that form.
-- **The confirmation of a tag** names `<commit>` and `<main>` from that line. Before it confirms, it checks `<commit>` against the forge:
-  - `<commit>` and `<main>` are each 40 lowercase hex characters;
-  - `node C:\Users\Dancr\tools\github-app\gh-app.mjs --app unbound-logic-agent api GET repos/unbound-logic/logic-spec/compare/<commit>...main` is run;
-  - it proceeds only if the tool exits 0, `status` is `identical` or `ahead`, and `base_commit.sha` equals `<commit>`;
-  - anything else refuses: an error, a 404, a timeout, any other status. The exit code is read first, because a 404 body also has a `status` field.
-- **A Release** is published only for a tag named `vX.Y.Z` whose `verify` run, pushed or started by hand on the tag, is green in both jobs, each job's gate having printed exactly that last line with `<commit>` the tag's commit.
+- **The confirmation of a tag** names `<commit>` and `<main>` from that line. Before it confirms, it checks `<commit>` against the forge, read-only and as the App `unbound-logic-agent`:
+  - `<commit>` and `<main>` each match `/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/` before any request;
+  - it reads the branch `main` by its full name, `GET repos/unbound-logic/logic-spec/git/ref/heads/main`; the answer's `ref` is exactly `refs/heads/main`, its `object.type` is `commit`, and its `object.sha` matches the same pattern;
+  - it requests `GET repos/unbound-logic/logic-spec/compare/<commit>...<that sha>`; the maintainer can read the same comparison on the web at `https://github.com/unbound-logic/logic-spec/compare/<commit>...<that sha>`;
+  - it proceeds only when all of these hold: both requests succeed (HTTP 2xx), both answers parse, `status` is `identical` or `ahead`, and `base_commit.sha` equals `<commit>` exactly;
+  - anything else refuses: any other status, a 404, a timeout, an error, or a missing or unexpected field. Each request's success is read first, because GitHub's error body also has a `status` field.
+- **A Release** is published only for a tag named `vX.Y.Z` whose `verify` run, pushed or started by hand on the tag, is green in both jobs, each job's gate having printed exactly that last line with `<commit>` the tag's commit, under the confirmation of that tag.
 
 ## Consequences
 
@@ -70,6 +71,7 @@
 - **More than three tags.** GitHub creates no push event when more than three tags are pushed at once, so tags are pushed one at a time, and a run is started by hand on a tag whose run did not appear.
 - **Deleting a refused tag** is the maintainer's choice. If the forge starts a run for the deletion, its checkout fails and the run is red, which fails closed.
 - **The first push** of a tag under the new filter is the next real tag. Until then the path is tested through `docs-only.ts` and the reading of `verify.yml`.
+- **A ref named by a sha:** a branch or tag whose name is the 40 hex of main's sha. Git resolves a full hex name as an object first; GitHub's resolution is not verified and not tested, because testing it needs a ref write on the public repository.
 - **The bypass lists** of both tag rulesets cannot be read by the App or by the scheduled run, and links 1 and 3 stay human and unchecked.
 - **The mutation diff base** takes `git describe --match "v*"`, which matches a name such as `v1/x` that any writer can create. This change leaves it as a dated todo.
 
@@ -93,7 +95,7 @@
 
 ## Rules changed
 
-- [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the confirmation names `<commit>` and `<main>` from the gate's last line in its new form, and first checks `<commit>` against the forge's `main` through the compare API.
+- [`confirm-each-tag`](../rules/release-process.md#confirm-each-tag): the confirmation names `<commit>` and `<main>` from the gate's last line in its new form, and first checks `<commit>`, read-only and as the App `unbound-logic-agent`, against the sha of the branch `main` read by its full name, through the compare API.
 - [`release-blockers-strict`](../rules/release-process.md#release-blockers-strict): the part `main`, its refusals with exit 2, and the new last line.
 - [`release-blockers-at-tag`](../rules/release-process.md#release-blockers-at-tag): the gate runs on every tag push, whatever its name, and on a run started by hand on a tag; tags are pushed one at a time.
 - [`release-frontmatter-set`](../rules/release-process.md#release-frontmatter-set): the check runs on the run of a tag, whatever its name.

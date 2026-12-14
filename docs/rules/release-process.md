@@ -9,12 +9,13 @@ How a release is made: the confirmation and the checks before a `v*` tag, the re
 **Status:** active
 **Check:** forge `release-tags-restricted`; forge `release-tags-immutable`; unchecked: the maintainer's confirmation of each, the bypass list of the ruleset `release-tags-create` at its version of 2026-12-12T18:41:18.021Z, which held only `unbound-logic-agent` when Norman read it on 2026-12-13, and the bypass list of the ruleset `release-tags-immutable` at its version of 2026-11-28T16:40:24.709Z, which held no actor when Norman read it on 2026-12-13, two lists the scheduled run cannot read
 
-A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time. The confirmation of a tag names `<commit>` and `<main>` from the last line of the release gate, run on a clean checkout of the commit to tag, in exactly the form `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z` ([`release-blockers-strict`](release-process.md#release-blockers-strict)); a line of any other form confirms nothing. Before it confirms, it checks `<commit>` against the forge's `main`:
+A `v*` tag, a change of the repository's settings, and any change that reaches `main` other than by a pull request still need the maintainer's explicit confirmation each time. The confirmation of a tag names `<commit>` and `<main>` from the last line of the release gate, run on a clean checkout of the commit to tag, in exactly the form `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z` ([`release-blockers-strict`](release-process.md#release-blockers-strict)); a line of any other form confirms nothing. Before it confirms, it checks `<commit>` against the forge, read-only and as the App `unbound-logic-agent`:
 
-- it checks that `<commit>` and `<main>` are each 40 lowercase hex characters;
-- then it runs `node C:\Users\Dancr\tools\github-app\gh-app.mjs --app unbound-logic-agent api GET repos/unbound-logic/logic-spec/compare/<commit>...main`;
-- it proceeds only if the tool exits 0, `status` is `identical` or `ahead`, and `base_commit.sha` equals `<commit>`;
-- it refuses on anything else: an error, a 404, a timeout, or any other status. A 404 body also has a `status` field, so the exit code is checked first.
+- `<commit>` and `<main>` each match `/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/` before any request;
+- it reads the branch `main` by its full name, `GET repos/unbound-logic/logic-spec/git/ref/heads/main`; the answer's `ref` is exactly `refs/heads/main`, its `object.type` is `commit`, and its `object.sha` matches the same pattern;
+- it requests `GET repos/unbound-logic/logic-spec/compare/<commit>...<that sha>`; the maintainer can read the same comparison on the web at `https://github.com/unbound-logic/logic-spec/compare/<commit>...<that sha>`;
+- it proceeds only when all of these hold: both requests succeed (HTTP 2xx), both answers parse, `status` is `identical` or `ahead`, and `base_commit.sha` equals `<commit>` exactly;
+- anything else refuses: any other status, a 404, a timeout, an error, or a missing or unexpected field. Each request's success is read first, because GitHub's error body also has a `status` field.
 
 ## mutation-clean-before-tag
 
@@ -96,7 +97,7 @@ The release commit sets each version and date together, and `scripts/release-fro
 **Status:** active
 **Check:** unchecked: the maintainer publishes the Release of the tag just checked
 
-Once the `verify` run of a tag named `vX.Y.Z` (its push, or a run started by hand on it) is green in both jobs, and each job's gate printed as its last line exactly `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z`, with `<commit>` the tag's commit, a GitHub Release of that tag, not a draft, is published under the tag's confirmation. A line of any other form, such as `release-gate: <commit> may be tagged vX.Y.Z`, which a gate without the part `main` prints, does not count, and no Release is published for another tag: Zenodo would archive one for an earlier tag, whose tree has no `CITATION.cff`, with the organization as its creator.
+Once the `verify` run of a tag named `vX.Y.Z` (its push, or a run started by hand on it) is green in both jobs, and each job's gate printed as its last line exactly `release-gate: <commit> is on main at <main>; it may be tagged vX.Y.Z`, with `<commit>` the tag's commit, a GitHub Release of that tag, not a draft, is published under the tag's confirmation, which checked `<commit>` against the forge, read-only and as the App `unbound-logic-agent`, as [`confirm-each-tag`](release-process.md#confirm-each-tag) gives it. A line of any other form, such as `release-gate: <commit> may be tagged vX.Y.Z`, which a gate without the part `main` prints, does not count, and no Release is published for another tag: Zenodo would archive one for an earlier tag, whose tree has no `CITATION.cff`, with the organization as its creator.
 
 ## apache-license
 
