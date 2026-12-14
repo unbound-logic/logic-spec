@@ -217,6 +217,14 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
     }
     assert.equal(snap.isObstructed(row.boundary, row.item), row.obs !== "false", `${label} obstruction`);
     assert.equal(snap.conflictOf(row.boundary, row.item), row.conflict, `${label} conflict`);
+    // coll has one rule, coll(B, A) ← rec(B, +, A), rec(B, -, A), so a conflict is settled
+    // exactly when both records are present, in the kernel and in the oracle alike.
+    assert.equal(
+      snap.conflictOf(row.boundary, row.item) === "settled",
+      snap.hasRecord(row.boundary, "+", row.item) && snap.hasRecord(row.boundary, "-", row.item),
+      `${label} settled exactly when both records are present: kernel`,
+    );
+    assert.equal(row.conflict === "settled", row.present["+"] && row.present["-"], `${label} settled exactly when both records are present: oracle`);
     if (row.localStatus === "Collision") {
       coverage.collisions += 1;
     }
