@@ -10,9 +10,9 @@
  *
  * - the Lean model must equal the oracle's atom by atom: every rec, live, coll, obs and auxiliary
  *   atom true, false or undefined alike;
- * - the local status, the authority of each polarity, obstruction and the revision obligations
- *   read from the Lean model must equal the kernel's (src/engine.ts) for every slot of
- *   𝔅(Σ) × U(Σ, Q).
+ * - the local status, the authority of each polarity, obstruction, the kind of each conflict and
+ *   the revision obligations read from the Lean model must equal the kernel's (src/engine.ts) for
+ *   every slot of 𝔅(Σ) × U(Σ, Q).
  *
  * This checks the oracle's evaluation engine, not its translation: the program is the oracle's.
  * A state whose program needs an ambiguous meet is an error in both the kernel and the oracle and
@@ -25,7 +25,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import type { Authority, LocalStatus } from "../../src/engine.ts";
+import type { Authority, Conflict, LocalStatus } from "../../src/engine.ts";
 import { itemKey } from "../../src/syntax.ts";
 import {
   ALPHA_SUITE,
@@ -90,6 +90,7 @@ function readSlot(
   readonly localStatus: LocalStatus;
   readonly authority: { readonly "+": Authority | null; readonly "-": Authority | null };
   readonly obstructed: boolean;
+  readonly conflict: Conflict | null;
   readonly revision: boolean;
 } {
   const coll = value(slot.coll);
@@ -106,6 +107,7 @@ function readSlot(
       coll !== "false" ? "Collision" : present["+"] ? "Grounded" : present["-"] ? "Excluded" : "Open",
     authority: { "+": authority("+"), "-": authority("-") },
     obstructed: value(slot.obs) !== "false",
+    conflict: coll === "true" ? "settled" : coll === "undefined" ? "possible" : null,
     revision: coll !== "false",
   };
 }
@@ -162,6 +164,7 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
       );
     }
     assert.equal(snap.isObstructed(slot.boundary, slot.item), read.obstructed, `${label} obstruction: kernel and Lean wfs`);
+    assert.equal(snap.conflictOf(slot.boundary, slot.item), read.conflict, `${label} conflict: kernel and Lean wfs`);
     if (read.revision) {
       leanRevision.push(`${slot.boundary} ${itemKey(slot.item)}`);
     }
