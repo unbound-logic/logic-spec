@@ -50,6 +50,14 @@ The claim sweep of the core wording sync found the refinement claim in the kerne
 
 Each sentence that fails is restated, and each restated clause gets a test or a Lean theorem that fails if it is false, bound by `@assert-count`. The kernel fix gets a test that fails while the field says `true` after a refinement that erases the refutation, and the mutation runs of `docs/rules/mutation-runs.md`.
 
+## records-link-no-todo-anchor
+
+**Keep a decision record from linking the anchor of a todo, which breaks `links-resolve` once the todo is deleted.**
+
+**Next:** 2026-12-22
+
+The pull request that does a todo's work deletes its entry, and `links-resolve` of dev-method reads every `docs/**/*.md`, decision records included, and fails on an anchor that no longer renders. A record is not edited once merged, so a record that links `../todo.md#<slug>` blocks the pull request that closes that todo. `docs/records/2026-12-13-core-summary-wording.md` links `../todo.md#check-core-unsure-sentences`, whose **Next** is 2026-12-22. It is done when a check fails on a decision record that links the anchor of a todo, or a rule of `docs/rules/project-records.md` says how such a link stays resolved, for example by a heading kept in place of the deleted entry, and the link of `2026-12-13-core-summary-wording` resolves after `check-core-unsure-sentences` is closed.
+
 ## evaluate-boundary-system-model
 
 **Decide whether the Lean proofs should build the boundary system instead of taking its laws as hypotheses.**
@@ -91,30 +99,6 @@ Done when the theorems state the same facts of `m1m2Verdict` and `livePattern`, 
 **Next:** after [reduce-lean-build-memory](#reduce-lean-build-memory)
 
 The `formal` check builds `formal/` and checks the axioms of each declaration (`formal/scripts/AxiomCheck.lean`), and nothing checks the built environment again. `lean4checker`, from the Lean FRO, replays every declaration through the kernel, which catches one that a metaprogram added without the kernel's check; an independent implementation, such as nanoda reading the export that `lean4export` writes, checks it a second time. Both run on GitHub runners, on pull requests that change `formal/` or on the scheduled run, as the measured cost decides. The replay checks again the examples that `decide +kernel` evaluates, so it waits for the build's memory. The change is to `.github/workflows/`, which the maintainer approves. Norman chose this on 2026-12-12.
-
-## formal-readme-conflict-kind
-
-**Say in `formal/README.md` that `lean-wfs` and `lean-pi` compare the kind of each conflict.**
-
-**Next:** 2027-01-15
-
-`formal/README.md` says what `test/formal/lean-wfs.ts` compares with the model `ULFormal.wfs` computes, and, in its section on the three-way comparison, what `test/formal/lean-pi.ts` compares with `pieval` and when it fails. Both scripts now also compare the kind of each conflict with the kernel's `conflictOf`: settled when Lean's `coll(B, A)` is true, possible when it is undefined. `lean-pi` also fails when no settled or no possible conflict of `SUITES` and the undetermined suite is compared ([`2026-12-12-settled-and-possible-conflicts`](records/2026-12-12-settled-and-possible-conflicts.md)). The pull request that added the comparisons did not edit `formal/`. It is done when both accounts in `formal/README.md` name the kind, and its account of when `lean-pi` fails names a kind that no slot compared.
-
-## glossary-conflict-kinds
-
-**Make the glossary's `Collision` entry fit a possible conflict, and decide whether settled and possible conflicts get entries.**
-
-**Next:** 2027-01-15
-
-The **Collision** entry of `docs/glossary.md` reads "both witnessed (`+`) and excluded (`-`) over overlapping boundary `B`", and the entries **Consistency** and **Contradiction** describe `Collision` the same way. CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in `M`. Since `coll` has one rule, that wording fits a settled conflict exactly, where both records are present, and not a possible one, where at least one of them is possible but not present. The glossary has no entry for a settled or a possible conflict ([`2026-12-12-settled-and-possible-conflicts`](records/2026-12-12-settled-and-possible-conflicts.md)), and a ratified boundary of a term is the maintainer's to record ([`terminology-boundaries`](rules/inquiry-guardrails.md#terminology-boundaries)). It is done when those entries cover both kinds and the maintainer has decided whether the two kinds get entries of their own.
-
-## records-link-no-todo-anchor
-
-**Keep a decision record from linking the anchor of a todo, which breaks `links-resolve` once the todo is deleted.**
-
-**Next:** 2026-12-22
-
-The pull request that does a todo's work deletes its entry, and `links-resolve` of dev-method reads every `docs/**/*.md`, decision records included, and fails on an anchor that no longer renders. A record is not edited once merged, so a record that links `../todo.md#<slug>` blocks the pull request that closes that todo. `docs/records/2026-12-13-core-summary-wording.md` links `../todo.md#check-core-unsure-sentences`, whose **Next** is 2026-12-22. It is done when a check fails on a decision record that links the anchor of a todo, or a rule of `docs/rules/project-records.md` says how such a link stays resolved, for example by a heading kept in place of the deleted entry, and the link of `2026-12-13-core-summary-wording` resolves after `check-core-unsure-sentences` is closed.
 
 ## prove-tested-core-claims
 
@@ -254,6 +238,22 @@ The comment on `GFM_DELIMITER_ROW` in `scripts/register-form.ts` says why the de
 **Next:** 2027-01-10
 
 [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) says a link's text is free of brackets and backslashes outside code spans, so by its words it admits a backtick that closes no code span. `PLAIN_LINK` in `scripts/register-form.ts` refuses one on purpose: its text is plain or code spans, because a stray backtick may pair with a later one on the line and turn the link into a code span. The gate is stricter than the rule there. That predates the case "a backtick in a link's text" of `test/register-form.test.ts`, which now pins the refusal. Changing the rule is the maintainer's decision; one wording is "its text free of brackets, backslashes and backticks outside code spans". It is done when the rule's words and the script refuse the same link texts.
+
+## formal-readme-conflict-kind
+
+**Say in `formal/README.md` that `lean-wfs` and `lean-pi` compare the kind of each conflict.**
+
+**Next:** 2027-01-15
+
+`formal/README.md` says what `test/formal/lean-wfs.ts` compares with the model `ULFormal.wfs` computes, and, in its section on the three-way comparison, what `test/formal/lean-pi.ts` compares with `pieval` and when it fails. Both scripts now also compare the kind of each conflict with the kernel's `conflictOf`: settled when Lean's `coll(B, A)` is true, possible when it is undefined. `lean-pi` also fails when no settled or no possible conflict of `SUITES` and the undetermined suite is compared ([`2026-12-12-settled-and-possible-conflicts`](records/2026-12-12-settled-and-possible-conflicts.md)). The pull request that added the comparisons did not edit `formal/`. It is done when both accounts in `formal/README.md` name the kind, and its account of when `lean-pi` fails names a kind that no slot compared.
+
+## glossary-conflict-kinds
+
+**Make the glossary's `Collision` entry fit a possible conflict, and decide whether settled and possible conflicts get entries.**
+
+**Next:** 2027-01-15
+
+The **Collision** entry of `docs/glossary.md` reads "both witnessed (`+`) and excluded (`-`) over overlapping boundary `B`", and the entries **Consistency** and **Contradiction** describe `Collision` the same way. CORE-14 puts `(B, A)` in `Collision` when `coll(B, A)` is true or undefined in `M`. Since `coll` has one rule, that wording fits a settled conflict exactly, where both records are present, and not a possible one, where at least one of them is possible but not present. The glossary has no entry for a settled or a possible conflict ([`2026-12-12-settled-and-possible-conflicts`](records/2026-12-12-settled-and-possible-conflicts.md)), and a ratified boundary of a term is the maintainer's to record ([`terminology-boundaries`](rules/inquiry-guardrails.md#terminology-boundaries)). It is done when those entries cover both kinds and the maintainer has decided whether the two kinds get entries of their own.
 
 ## tags-checked-from-main
 
