@@ -1,0 +1,61 @@
+# Keep a register of problem classes, tag new findings with their class, and check the premises of decisions
+
+**Decided:** 2026-12-15 by Norman, in his answer to the manager session's question on the class audit, which the manager session relayed
+
+## Context
+
+Between 2026-12-12 and 2026-12-15 the external red-team review of `3d449f6`, review r1 of the pull request that recorded it, and the reproductions of [`audit-m1-lawful-entailment-overblocking`](../design-review.md#audit-m1-lawful-entailment-overblocking) found defects of kinds that earlier rows had already met: a guard that reads the state once while a later transition changes it, a guard that refuses a lawful entailment, a claimant who chooses the guard's inputs. Each was fixed or recorded on its own, and nothing counted how often a kind came back.
+
+A class audit of `main` at `2300fc9` read every row of `docs/design-review.md`, the nine records, the thirty todos, the Check lines of `docs/rules/`, the generators of the differential and property tests, and the red-team notes. It sorted 112 instances into 17 classes by root cause, each class named by the check that would have caught all its instances, in four families: spec semantics (S1 to S7), the kernel against the specification (K1 to K5), evidence and text (E1 to E3), and process and governance (P1 and P2). It found that:
+
+- the seven classes of spec semantics are the ones no conformance check can see, since the kernel, the oracle and the Lean proofs agree with a wrong rule;
+- no generator draws a `CloseDomain` or a `Declare` after the first transition, which is the step every instance of the time-of-check class needs;
+- four decisions or judgments rested on a factual premise that was false and could have been checked first, two of them from the manager session's own work, and a fresh reviewer caught three of the four, each after the decision had been drafted.
+
+The audit's labels, such as S1, are serial numbers, which [`register-entries-take-slugs`](../rules/project-records.md#register-entries-take-slugs) keeps out of the register. Each class takes a slug instead; the labels map to them once, here:
+
+- S1 [`time-of-check-guard`](../problem-classes.md#time-of-check-guard), S2 [`statement-overclaims`](../problem-classes.md#statement-overclaims), S3 [`presentation-dependence`](../problem-classes.md#presentation-dependence), S4 [`absence-read-as-verdict`](../problem-classes.md#absence-read-as-verdict), S5 [`spec-underspecified`](../problem-classes.md#spec-underspecified), S6 [`over-blocking`](../problem-classes.md#over-blocking), S7 [`no-authority-model`](../problem-classes.md#no-authority-model);
+- K1 [`guard-bypass-by-route`](../problem-classes.md#guard-bypass-by-route), K2 [`out-of-sort-input`](../problem-classes.md#out-of-sort-input), K3 [`key-not-injective`](../problem-classes.md#key-not-injective), K4 [`checker-diverges-from-pi`](../problem-classes.md#checker-diverges-from-pi), K5 [`differential-blind-spot`](../problem-classes.md#differential-blind-spot);
+- E1 [`vacuous-evidence`](../problem-classes.md#vacuous-evidence), E2 [`example-not-executed`](../problem-classes.md#example-not-executed), E3 [`stale-text`](../problem-classes.md#stale-text);
+- P1 [`wrong-decision-premise`](../problem-classes.md#wrong-decision-premise), P2 [`gate-trusts-its-input`](../problem-classes.md#gate-trusts-its-input).
+
+The manager session asked Norman whether to write five parts: the register, the tag rule, the review questions, the premises rule and the todos of the classes that have no planned coverage yet.
+
+## Options
+
+- **Write all five.** It permits counting how often a class recurs, so that a class that keeps coming back leads to a check designed for the whole class, as the third finding on the forge's settings did in [the record that compares them whole](2026-12-13-forge-settings-compared.md). It costs a line on each new row, todo and finding, eight written answers in each review of a change to `spec/`, and a premise list in each record.
+- **The register alone, as a reference.** Cheaper, but nothing ties a new finding to it, so recurrence stays uncounted and the register goes stale.
+- **The register and the tags, with no review questions or premise list.** Counts recurrence, but leaves the two classes that only review can catch, the spec-semantics classes and wrong premises, to a free-form review, which is where they were missed.
+- **A mechanical check of the tags now.** A check that every new todo and row names a class guards an input space, so dev-method's Review asks for its design to be reviewed before code; it is left for later rather than rejected.
+- **Retag the rows and todos already written.** Rejected: decided and done rows are not edited, and the register already lists every instance the audit found.
+
+## Decision
+
+Norman chose 「五項都寫 (Recommended)」 ("write all five (recommended)"):
+
+1. The register [`docs/problem-classes.md`](../problem-classes.md), with the 17 classes, each instance the audit found that can be cited in the tree, and the checks that cover each class now.
+2. [`problem-class-tags`](../rules/project-records.md#problem-class-tags): every new ledger row, new todo and review finding names its class.
+3. [`review-class-questions`](../rules/merge-flow.md#review-class-questions): a fresh reviewer and an outside review answer in writing one question for each class of spec semantics and one for wrong premises.
+4. [`decisions-list-premises`](../rules/project-records.md#decisions-list-premises): a decision record lists its factual premises as checkable sentences, each checked by a command or a fresh reviewer before the maintainer is asked.
+5. A todo for each class that has no planned coverage and no other session working on it: `check-tested-statements` for `statement-overclaims`, `information-monotonicity` for `absence-read-as-verdict`, `clean-room-reading-first` for `spec-underspecified`, `must-admit-corpus` for `over-blocking`, and `default-deny-entries` for `out-of-sort-input`. `time-of-check-guard` is left to the design that follows `audit-m1-lawful-entailment-overblocking`, and `no-authority-model` to the todo `state-claimant-rights` and the threat and authority model.
+
+## Premises
+
+- The audit's ledger keys, records and todos exist on `main` at `37325dd`: checked by a search of `docs/design-review.md`, `docs/records/` and `docs/todo.md` for each, and by dev-method `links-resolve` for each link of the register.
+- No generator draws a `CloseDomain` or a `Declare` after the first transition: checked by reading the steps of `test/random-refinements.ts` (observations, retractions, incompatibilities and refinement requests) and the setup of `test/differential-states.ts`.
+- The three commits that corrected wrong premises, `320c5e8`, `e87824a` and `4c613c4`, are on `main`: checked by `git merge-base --is-ancestor`.
+- No class slug collides with a rule, todo, ledger key or topic: checked by `git grep -w` for each slug.
+
+## Consequences
+
+The register grows with the project: a new class is added when a finding fits none, and a class's coverage line changes when a check for it lands. The cost is small per change but permanent: a class link on each new row, todo and finding, written answers in each review of `spec/`, and a premise list in each record.
+
+The tags are checked only by dev-method `links-resolve`, which holds that a class link leads to a heading of the register; whether each new entry carries one is left to review until an allowlist check is designed. The register is not a normative document: it is not under `CODEOWNERS`, and a change to it needs no record.
+
+**Reopen if:** after three months the tags show no class recurring, or a class recurs at the same rate whether or not its review question was answered, so that the questions and tags cost more than they find; or a wrong premise reaches the maintainer although its record's premise list marked it checked.
+
+## Rules changed
+
+- [`problem-class-tags`](../rules/project-records.md#problem-class-tags): new.
+- [`decisions-list-premises`](../rules/project-records.md#decisions-list-premises): new.
+- [`review-class-questions`](../rules/merge-flow.md#review-class-questions): new.

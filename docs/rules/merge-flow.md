@@ -58,3 +58,12 @@ The App and its installation; the ruleset of `main`, which requires a pull reque
 **Check:** unchecked: review, until each repository holds its own rules
 
 The flow of this repository extends to the organization's other repositories as each allows. `unbound-logic/.github`, which holds the ratified charter, takes the ruleset of [`forge-settings`](#forge-settings) without required checks, since it has no workflow: pull requests merged by rebase alone with linear history, and a root `CODEOWNERS` that assigns every file to the maintainer, so that every change, the charter included, needs the maintainer's approval. `reviewer-notes` is private, and GitHub's free plan offers no rulesets for private repositories, so its agents only act as the App and push to its `main` directly; it holds reviewers' notes, not normative files. `boundary-spec` is empty: the App is installed on it, and it takes that ruleset and the checks of [`required-checks`](#required-checks) with its first commit and its continuous integration, since a pull request cannot create the branch it targets. The App is installed on these three repositories and on this one, the maintainer's fine-grained token is deleted, and the organization requires every action to be pinned to a full commit SHA.
+
+## review-class-questions
+
+**A fresh or outside review of a change answers in writing the review questions of the register of problem classes.**
+
+**Status:** active
+**Check:** unchecked: that each fresh reviewer and each outside review of a change answers every question of the register's review questions in writing, or says why one does not apply, which the maintainer reads before approving
+
+The [review questions](../problem-classes.md#review-questions) of the register of problem classes ask one question for each class of spec semantics, the classes that the kernel, the oracle and the Lean proofs cannot see since they agree with the rule, and one for [`wrong-decision-premise`](../problem-classes.md#wrong-decision-premise). A fresh reviewer of a change, as dev-method's Review asks for, and an outside review of one, answer each question in writing, in the review's report: what the change does about it, or "not applicable" with the reason. A free-form review is still welcome beside the answers, but does not replace them. Each finding the review reports names its class, as [`problem-class-tags`](project-records.md#problem-class-tags) asks.

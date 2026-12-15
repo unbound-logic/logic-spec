@@ -47,6 +47,24 @@ A decision record of `docs/records/` states, in its `## Options` and `## Consequ
 
 A decision record's `## Consequences` ends with `**Reopen if:**`, naming a concrete logical, structural or epistemic failure condition (for example a counterexample, a Curry-style triviality derivation, a collapse into an inherited default, or the loss of a declared boundary case), never a vague preference.
 
+## decisions-list-premises
+
+**A decision record lists its factual premises, each checked before the maintainer is asked.**
+
+**Status:** active
+**Check:** unchecked: that each new record has a `## Premises` section, that it lists every factual premise its decision rests on, that each was checked as it says before the question reached the maintainer, and that the check shows what the sentence claims, which a fresh reviewer of the record reads
+
+A decision record of `docs/records/` has a `## Premises` section that lists, one sentence each, the facts about the tree, the code, the forge or an earlier decision that its options and its decision rest on, such as that a rule says something, that a case is refused, or that a citation exists. Each sentence is one a command or a reader can check, and it says how it was checked: by a command, named so that it can be run again, or by a fresh reviewer who did not write it. The check is made before the question goes to the maintainer, not after the decision, since a premise found wrong afterwards reopens a decision already taken ([`wrong-decision-premise`](../problem-classes.md#wrong-decision-premise)). A preference, a cost estimate or a forecast is no premise. A record with no factual premise says so in that section. Records written before 2026-12-15 are not edited to add one.
+
+## problem-class-tags
+
+**Every new ledger row, todo and review finding names the class of its defect.**
+
+**Status:** active
+**Check:** dev-method `links-resolve` (that a class link leads to a heading of `docs/problem-classes.md`); unchecked: that each new row, todo and finding of a defect names a class, and that the class it names is the one whose membership test it meets, which the review of its pull request reads
+
+[The register of problem classes](../problem-classes.md) names each class of defect the project has met, by a slug heading with its definition and its membership test. A row of the [design review ledger](../design-review.md) that records a defect names its class in its problem cell; a todo of [`docs/todo.md`](../todo.md) written from a defect names it on a `**Class:**` line after its `**Next:**` line; a finding of a review, fresh or outside, names it beside the finding. Each names it by a link to the class's heading, such as `[time-of-check-guard](../problem-classes.md#time-of-check-guard)`, so that a renamed or misspelled class fails a check. A defect that meets no class's membership test adds a class to the register in the same change, with its definition, its membership test and the checks that cover it. A row or todo that records a design question, a capability or a process choice rather than a defect names none. Rows already `decided` or `done`, and entries written before 2026-12-15, are not edited to add a class.
+
 ## grow-on-decisions
 
 **The repository grows only as decisions require.**
