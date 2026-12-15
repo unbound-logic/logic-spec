@@ -15,12 +15,12 @@ The rules in force are the topic documents of `docs/rules/`, one topic each; eve
 - [`inquiry-guardrails`](docs/rules/inquiry-guardrails.md): always, before any claim or design choice.
 - [`agent-conduct`](docs/rules/agent-conduct.md): always, before any change.
 - [`claim-status`](docs/rules/claim-status.md): when a claim of `spec/` is labelled, cited, tested or proved.
-- [`merge-flow`](docs/rules/merge-flow.md): when a change goes to `main`.
+- [`merge-flow`](docs/rules/merge-flow.md): when a change goes to `main`, and when one is reviewed.
 - [`ci-checks`](docs/rules/ci-checks.md): when a workflow, or what it checks, changes.
 - [`release-process`](docs/rules/release-process.md): before a tag or a release.
 - [`mutation-runs`](docs/rules/mutation-runs.md): when `src/`, its tests or the mutation pipeline change.
 - [`lean-proofs`](docs/rules/lean-proofs.md): when `formal/` changes.
-- [`project-records`](docs/rules/project-records.md): when a rule, a decision or a todo is written.
+- [`project-records`](docs/rules/project-records.md): when a rule, a decision, a todo or a review finding is written.
 
 ## Method
 
