@@ -324,3 +324,48 @@ The kernel, the oracle and the Lean evaluator implement the same rule text and a
 - every example of `spec/core.md` and `spec/worked-examples.md` runs and gives the verdict it states (the class of [`case-2a-grounding-steps`](#case-2a-grounding-steps)). The examples are already bound to tests by `@assert-count` ([`claim-status`](rules/claim-status.md)), which checks that a test exists, not what it asserts; this adds that each bound test asserts every verdict its example states.
 
 Before any of them becomes a check, it is first confirmed as a property the specification intends. Out of scope, as the design that follows `audit-m1-lawful-entailment-overblocking` audits them: the class "a guard reads the state once, at its transition, and a later transition changes that state", the replay invariant (on the final state, every admitted transition's guard passes or has an outstanding obligation), and the order independence of verdicts and obligations. The maintainer approved this entry on 2026-12-15, 「照修改版 (建議)」 ("go with the revised version (recommended)"), answering the Manager's revised plan for a class audit, which put these checks in a todo of their own. It is done when each property is either stated in the specification with a check that holds it, or set aside with the reason.
+
+## check-tested-statements
+
+**Make the test of each `Tested` claim count the states that meet the claim's premise, and fail when it meets none.**
+
+**Next:** 2027-01-12
+**Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
+
+`@assert-count` binds a `Tested` claim of `spec/` to a test, and `npm run spec-guard:claims` holds that the binding exists, but nothing checks that the test's generator ever builds a state that meets the claim's premise. [`audit-mt4-selective-survival`](design-review.md#audit-mt4-selective-survival) and [`audit-reflection-first-values`](design-review.md#audit-reflection-first-values) were missed that way, and the check that found [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles) existed before it and failed only with `UL_FUZZ_MULTIPLIER` at 100. This entry writes each `Tested` statement as a predicate on a state, evaluates it over the states its bound test generates, and makes the test report how many meet the premise and fail when none does. A claim that [prove-tested-core-claims](#prove-tested-core-claims) proves in Lean leaves it. It also lists the summary sentences of `spec/core.md` and `spec/worked-examples.md` that restate a claim without its id, so that each can carry the id of the claim it restates and `npm run spec-guard:claims` holds it, or be marked as no claim. It is done when every `Tested` claim's test reports its count and fails at zero, and that list is empty.
+
+## information-monotonicity
+
+**State and check what adding missing information may do to a verdict, so that an absence is never read as a definite verdict by default.**
+
+**Next:** 2027-01-19
+**Class:** [absence-read-as-verdict](problem-classes.md#absence-read-as-verdict)
+
+Four rows read missing information as a definite verdict through an inherited classical default: [`audit-unregistered-meet-closed-world`](design-review.md#audit-unregistered-meet-closed-world), [`audit-universal-existential-import`](design-review.md#audit-universal-existential-import), [`audit-top-domain-quantifiers`](design-review.md#audit-top-domain-quantifiers) and [`audit-reflection-authority-flattening`](design-review.md#audit-reflection-authority-flattening). Only [`anti-inertia-audit`](rules/inquiry-guardrails.md#anti-inertia-audit), a review, guards against another. This entry first asks the maintainer to state in `spec/core.md` which changes of verdict adding a registration, a handle or a record may cause, since some closed-world readings are intended, such as a verdict after `CloseDomain`; then it checks over the generated states of `test/differential-states.ts` that adding each kind of missing information never turns a definite verdict into its opposite outside what that statement permits. It is done when the statement is in `spec/` with a check that holds it, or the maintainer sets the property aside with the reason.
+
+## clean-room-reading-first
+
+**Read each new rule of `spec/` clean-room, as a line of the oracle or a Lean statement, before the kernel implements it, and log every gap the reading meets.**
+
+**Next:** 2027-01-26
+**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
+
+Six rows record a case that `spec/` did not decide, which the kernel, the oracle or the Lean proofs then decided: [`audit-spec-kernel-coupling`](design-review.md#audit-spec-kernel-coupling), [`audit-oracle-readings-promotion`](design-review.md#audit-oracle-readings-promotion), [`audit-unexecuted-syntax`](design-review.md#audit-unexecuted-syntax), [`audit-status-obstruction-mismatch`](design-review.md#audit-status-obstruction-mismatch), [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy) and [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report). The clean-room oracle surfaces such a gap only when its author meets one, after the kernel has decided it. This entry proposes a step for a change that adds or changes a rule of `spec/`: before the kernel implements the rule, an author who has not read the kernel writes it as a line of the oracle or a Lean statement, logs each case the rule does not decide as a reading of `test/oracle/AMBIGUITIES.md`, and the maintainer settles each reading in `spec/` before the kernel's change merges. Which changes need the step, and who may read clean-room, is the maintainer's choice. It is done when the step is a rule of `docs/rules/` with its Check line, or the maintainer declines it with the reason.
+
+## must-admit-corpus
+
+**Keep a corpus of lawful refinements and entailments that the guards must admit, run on every change to `M1` or `M2`.**
+
+**Next:** 2027-02-02
+**Class:** [over-blocking](problem-classes.md#over-blocking)
+
+`M1` has refused input that the specification means to admit three times: [`audit-m1-indirect-overblocking`](design-review.md#audit-m1-indirect-overblocking), and the field law of Case 2A and the Latin-1 fix beside a lemma that [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) records. Only the named cases of `namedRefineCases` in `test/random-refinements.ts` keep the ratified refinements of worked-examples §1 and §2 admitted. This entry collects, as named cases with the maintainer's ratification of each, the refinements and entailments that must stay admitted: those of worked-examples §1 and §2, textbook laws such as the field law, and each over-blocking case a red team reports, and fails a change that refuses one. A case that the kernel refuses today, such as the field law with the law observed first, is listed with the row that holds it open and enters the check only when the maintainer decides that row. It is done when the corpus runs in `npm test` and each case in it is ratified.
+
+## default-deny-entries
+
+**Refuse by construction, at every public entry of the kernel, a name or a value outside the sort the specification intends.**
+
+**Next:** 2027-02-09
+**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
+
+Seven rows record a public entry that accepted an input outside its sort, or threw where a refusal was due, each fixed at its own entry: [`audit-constraint-foreign-handles`](design-review.md#audit-constraint-foreign-handles), [`audit-refinement-foreign-handles`](design-review.md#audit-refinement-foreign-handles), [`audit-undeclared-boundary-references`](design-review.md#audit-undeclared-boundary-references), [`audit-reflection-level-domain`](design-review.md#audit-reflection-level-domain), [`audit-identifier-reuse`](design-review.md#audit-identifier-reuse), [`audit-cover-id-reuse`](design-review.md#audit-cover-id-reuse) and [`audit-admission-throws`](design-review.md#audit-admission-throws). A new entry starts open, since nothing refuses by default. This entry adds one test that lists every public method of `InquiryEngine` (`src/engine.ts`) and `BoundarySystem` (`src/boundary.ts`) by reflection, so that a method added later is included with no edit, and calls each with an undeclared boundary, a foreign handle, a reused identifier and a level that is not a natural number, where its parameters take one, expecting a refusal and never a throw or an acceptance. A method that takes none of them is listed in the test by name, with the reason. It is done when that test runs in `npm test` and passes.
