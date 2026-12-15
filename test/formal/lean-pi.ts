@@ -97,7 +97,8 @@
  * The script fails unless some theorem is `Live`, some is out of force, some is in force and not
  * `Live`, some has a premise on a boundary disjoint from its own, some reflection item has a value,
  * some random state retracts a named
- * base and observes its fact again, and some withdraws a named cover.
+ * base and observes its fact again, some withdraws a named cover, and some slot holds a settled
+ * and some a possible conflict.
  *
  * The refinement suite compares the `M1 + M2` check of formal/ULFormal/Pi/Refine.lean
  * (`m1m2Refusal`) with the kernel's `refineBoundary`, against the kernel alone, on the cases of
@@ -2036,6 +2037,7 @@ function main(): void {
     const unreached = RULE_KINDS.filter((k) => (dv.byKind.get(k)?.accepted ?? 0) === 0 || (dv.byKind.get(k)?.refused ?? 0) === 0);
     assert.deepEqual(unreached, [], "every rule kind of the proof checker occurs in some derivation the kernel accepts and concludes some it refuses");
     assert.ok(th.reobserved > 1 && th.withdrawn > 1, `some random state retracts a named base and observes its fact again (${th.reobserved - 1}), and some withdraws a named cover (${th.withdrawn - 1})`);
+    assert.ok(th.conflicts.settled > 0 && th.conflicts.possible > 0, `some slot of the theorem suite holds a settled conflict (${th.conflicts.settled}) and some a possible one (${th.conflicts.possible}) that Lean and the kernel agree on`);
   }
   const line = (t: Tally, n: number): string => {
     const skipped = [...t.skipped].map(([reason, k]) => `${k} ${reason}`);
