@@ -1,0 +1,195 @@
+# Problem classes
+
+The classes of defect that logic-spec has met, each named by the check that would have caught every instance in it, had that check existed. A class is defined by its root cause, not by its symptom: "a test missed it" fits almost every defect, so the class names the property or the check that was missing. Each class below has a slug heading, its definition in a line, a membership test, the instances the class audit of 2026-12-15 assigned to it, the checks that cover it now, and the work planned for it.
+
+An instance is one ledger row that records a defect, one finding in a record or a review, or one finding in a todo; a todo that names several findings is split, and each instance has exactly one class. The instances listed are those of the audit, read at `2300fc9` and re-checked against `main` at `37325dd`. A later instance names its class where it is written, so it is found by its class link rather than added here.
+
+Coverage is one of: none; review only; catches some; closes by construction.
+
+## Spec semantics
+
+The rule or statement of `spec/` is itself wrong or missing. The kernel, the oracle and the Lean proofs agree with it, so no check that compares them can see the problem: only a check that does not depend on the rule's text can.
+
+### time-of-check-guard
+
+**A guard reads the state at one transition, and a later transition changes what it read with no re-check and no obligation.**
+
+- **Member if:** the reproduction needs a transition after the guarded one (`Observe`, `CloseDomain`, `Declare`, `defineMeet`), and the same final set of transitions in another order is refused or obligated.
+- **Instances:** [`audit-cover-non-vacuity-drift`](design-review.md#audit-cover-non-vacuity-drift); [`audit-theorem-dependency-gaps`](design-review.md#audit-theorem-dependency-gaps); [`audit-boundary-sync-reads`](design-review.md#audit-boundary-sync-reads); [`kernel-meet-replacement`](design-review.md#kernel-meet-replacement) (open); the order route of [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking), where an alias observed after an admitted `RefineBoundary` and a `CloseDomain` leave the narrowed universal `Grounded` with no obligation.
+- **Covered now:** catches some. Each instance has its own follow-up: M1(iv)'s revision obligation, the unverified-cover obligation, `Rev(B, A)` and `refinementObligations()`. `test/mt7-non-erasure.test.ts` re-checks non-erasure in later states, but not admission. No generator draws the later step: `test/random-refinements.ts` draws observations, retractions, incompatibilities and refinement requests only, and `test/differential-states.ts` builds every boundary before the first transition.
+- **Planned:** the design that follows `audit-m1-lawful-entailment-overblocking` audits this class first, with the replay invariant and the order independence of verdicts and obligations, which the todo `spec-adequacy-checks` leaves to it.
+
+### statement-overclaims
+
+**A metatheorem, a summary sentence of `spec/` or a claim label states more than `Π(Σ)` or its proof gives.**
+
+- **Member if:** the corrected text is strictly weaker, or the old text has a counterexample state.
+- **Instances:** [`audit-metatheorem-overclaim`](design-review.md#audit-metatheorem-overclaim); [`audit-mt8b-statement`](design-review.md#audit-mt8b-statement); [`audit-mt4-selective-survival`](design-review.md#audit-mt4-selective-survival); [`audit-mt9b-statement`](design-review.md#audit-mt9b-statement); [`audit-reflection-first-values`](design-review.md#audit-reflection-first-values); [`audit-mt6-retraction-overclaim`](design-review.md#audit-mt6-retraction-overclaim); [`audit-mt7-statement`](design-review.md#audit-mt7-statement); [`audit-mt2-statement`](design-review.md#audit-mt2-statement); [`audit-mt8a-statement`](design-review.md#audit-mt8a-statement); [`audit-reflection-reduction-strata`](design-review.md#audit-reflection-reduction-strata); [`audit-formal-layer-observed-values`](design-review.md#audit-formal-layer-observed-values); [`formal-query-stratification-provisos`](design-review.md#formal-query-stratification-provisos); the summary sentences of CORE-5, CORE-6, CORE-7, CORE-8, CORE-10 and WE-4, the `M2` sentence and MT-7's `Proof:` text, restated by [the record of the core wording](records/2026-12-13-core-summary-wording.md); the sentences of CORE-10, CORE-11, CORE-12 and CORE-14 that the todo `check-core-unsure-sentences` lists.
+- **Covered now:** closes by construction for `Proved` claims, through the Lean proofs and their axiom check, with [`lean-nonvacuous-premises`](rules/lean-proofs.md#lean-nonvacuous-premises), which leaves unchecked whether each example meets its premise non-trivially. Weak for `Tested` claims: `@assert-count` binds a test, but the test's generator may never reach the claim's premise, which is how `audit-query-conservativity-cycles`, `audit-mt4-selective-survival` and `audit-reflection-first-values` were missed. None for summary sentences: the claim-by-claim sweep of the core wording was a review, run once.
+- **Planned:** the todos `prove-tested-core-claims`, `check-core-unsure-sentences` and `prove-mt9-in-lean`, and `check-tested-statements`.
+
+### presentation-dependence
+
+**A verdict changes under a change the specification means to be irrelevant: a renaming, the order of declarations, a refinement declared rather than inferred, or an unrelated query, item or boundary added.**
+
+- **Member if:** two states that are the same up to such a change get different verdicts.
+- **Instances:** [`audit-alpha-equivalent-items`](design-review.md#audit-alpha-equivalent-items); [`audit-native-relation-inheritance`](design-review.md#audit-native-relation-inheritance); [`audit-unverified-cover-authority`](design-review.md#audit-unverified-cover-authority); [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles); [`audit-top-boundary-kind`](design-review.md#audit-top-boundary-kind).
+- **Covered now:** catches some. The α-variants of `test/differential-states.ts` and `test/alpha-equivalent-items.test.ts`, the query-conservativity seeds of the same differential, and the locally nameless encoding of the Lean proofs. The query-conservativity check existed before `audit-query-conservativity-cycles` and failed only with `UL_FUZZ_MULTIPLIER` at 100.
+- **Planned:** the todo `spec-adequacy-checks`: renaming of relations and handles, and conservative extension.
+
+### absence-read-as-verdict
+
+**A rule turns missing information, such as an unregistered meet, an empty domain or an `Undetermined` authority, into a definite verdict by an inherited classical default, instead of leaving it open.**
+
+- **Member if:** adding the missing information can flip the verdict to its opposite.
+- **Instances:** [`audit-unregistered-meet-closed-world`](design-review.md#audit-unregistered-meet-closed-world); [`audit-universal-existential-import`](design-review.md#audit-universal-existential-import); [`audit-top-domain-quantifiers`](design-review.md#audit-top-domain-quantifiers); [`audit-reflection-authority-flattening`](design-review.md#audit-reflection-authority-flattening).
+- **Covered now:** review only, by [`anti-inertia-audit`](rules/inquiry-guardrails.md#anti-inertia-audit).
+- **Planned:** the todo `information-monotonicity`.
+
+### spec-underspecified
+
+**The specification does not decide a case, so the kernel, the oracle or the Lean proofs decide it and become the specification in fact.**
+
+- **Member if:** the fix adds a rule to `spec/` rather than changing code.
+- **Instances:** [`audit-spec-kernel-coupling`](design-review.md#audit-spec-kernel-coupling); [`audit-oracle-readings-promotion`](design-review.md#audit-oracle-readings-promotion); [`audit-unexecuted-syntax`](design-review.md#audit-unexecuted-syntax); [`audit-status-obstruction-mismatch`](design-review.md#audit-status-obstruction-mismatch); [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy); [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report), whose reading the maintainer kept, so it may be no defect.
+- **Covered now:** catches some. The clean-room oracle and its readings in `test/oracle/AMBIGUITIES.md` surface a gap when the oracle's author meets one.
+- **Planned:** the todo `clean-room-reading-first`.
+
+### over-blocking
+
+**A guard refuses an input that the specification means to admit, such as a ratified example or a lawful entailment.**
+
+- **Member if:** the input is a lawful refinement or entailment that the maintainer ratifies, and the kernel refuses it.
+- **Instances:** [`audit-m1-indirect-overblocking`](design-review.md#audit-m1-indirect-overblocking); the field law of Case 2A that [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) reproduces (the red-team review's O2); the Latin-1 fix refused beside a lemma, which the same row records unreproduced (O1).
+- **Covered now:** catches some. The named cases of `test/random-refinements.ts` keep the refinements of worked-examples §1 and §2 admitted.
+- **Planned:** the todo `must-admit-corpus`.
+
+### no-authority-model
+
+**The party a guard constrains chooses the guard's inputs, such as items, criteria, boundaries, retractions or the route around the guard, and nothing says which moves that party may make.**
+
+- **Member if:** the erasure uses only legal transitions, each chosen by the claimant.
+- **Instances:** [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure) (open); the red-team review's X1 (an unregistered synonym of the target), X2 (a property chosen to exclude the failure) and X3 (a parallel boundary that declares the counterexample's handle structural), which [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) records; its X4 (a boundary declared and its domain closed with no `RefineBoundary`) and X5 (the counterexample retracted), which the todo `state-claimant-rights` records.
+- **Covered now:** none. Red teams by hand.
+- **Planned:** the todo `state-claimant-rights`, which states the claimant's rights for X4 and X5. A written threat and authority model is planned work of its own.
+
+## Kernel against spec
+
+The implementation departs from a specification that is right.
+
+### guard-bypass-by-route
+
+**A guard exists but does not inspect some item constructor, special boundary or second transition that reaches the guarded effect.**
+
+- **Member if:** the bypass works in a single fixed order, through a form or a route that the guard's code never reads.
+- **Instances:** [`audit-m1-criterion-decoupling`](design-review.md#audit-m1-criterion-decoupling); [`audit-m1-guard-bypasses`](design-review.md#audit-m1-guard-bypasses); [`audit-top-boundary-meet`](design-review.md#audit-top-boundary-meet); [`audit-boundary-mutation-staging`](design-review.md#audit-boundary-mutation-staging); [`audit-declare-monotone-revocation`](design-review.md#audit-declare-monotone-revocation).
+- **Covered now:** catches some. The Lean comparison of `M1` and `M2` (`formal/ULFormal/Pi/Refine.lean` against `refineBoundary`) shares the specification's reading. Mutation testing finds branches no test exercises, not branches that are missing.
+- **Planned:** the audit of [`time-of-check-guard`](#time-of-check-guard) covers the `Declare` route in part.
+
+### out-of-sort-input
+
+**A public entry accepts a name or a value outside the sort the specification intends, or throws where a refusal is due.**
+
+- **Member if:** the fix is a refusal at the entry.
+- **Instances:** [`audit-constraint-foreign-handles`](design-review.md#audit-constraint-foreign-handles); [`audit-refinement-foreign-handles`](design-review.md#audit-refinement-foreign-handles); [`audit-undeclared-boundary-references`](design-review.md#audit-undeclared-boundary-references); [`audit-reflection-level-domain`](design-review.md#audit-reflection-level-domain); [`audit-identifier-reuse`](design-review.md#audit-identifier-reuse); [`audit-cover-id-reuse`](design-review.md#audit-cover-id-reuse); [`audit-admission-throws`](design-review.md#audit-admission-throws).
+- **Covered now:** catches some. Each entry that was fixed has its own refusal tests (`test/undeclared-boundaries.test.ts`, `test/constraint-foreign-handles.test.ts`, `test/refinement-foreign-handles.test.ts`, `test/admission-refusal.test.ts`). Nothing refuses by default, so a new entry starts open.
+- **Planned:** the todo `default-deny-entries`.
+
+### key-not-injective
+
+**An internal identity encoding maps distinct items or pairs to one key.**
+
+- **Member if:** two distinct inputs share a key.
+- **Instances:** [`audit-composite-key-collision`](design-review.md#audit-composite-key-collision); [`audit-item-key-injectivity`](design-review.md#audit-item-key-injectivity); [`audit-item-key-role-order`](design-review.md#audit-item-key-role-order).
+- **Covered now:** closes by construction: JSON pair keys and the reworked item key, with `test/composite-keys.test.ts` and `test/item-key.test.ts`.
+- **Planned:** none needed.
+
+### checker-diverges-from-pi
+
+**The derivation checker admits what `Π(Σ)` does not ground, or refuses what it does, through eigenvariables, congruence or skipped items.**
+
+- **Member if:** a derivation's verdict disagrees with `Π(Σ)` on the same state.
+- **Instances:** [`audit-eigenvariable-reflection`](design-review.md#audit-eigenvariable-reflection); [`audit-equiv-subst-eigenvariable`](design-review.md#audit-equiv-subst-eigenvariable); [`audit-deduction-freshness-and-congruence`](design-review.md#audit-deduction-freshness-and-congruence); [`audit-classical-check-completeness`](design-review.md#audit-classical-check-completeness).
+- **Covered now:** catches some. `test/random-derivations.ts` and the deduction tests; no generated derivation combined `∀I` or `∃E` with reflection before `audit-eigenvariable-reflection`. The Lean proof of chained derivations ([`formal-derivations-chained`](design-review.md#formal-derivations-chained)).
+- **Planned:** the todo `replay-lean-in-checkers`.
+
+### differential-blind-spot
+
+**The kernel, the oracle and the Lean proofs are compared only on generated inputs, and the generators never produce some feature of the specification.**
+
+- **Member if:** the existing differential catches the defect once its generator is given the feature.
+- **Instances:** [`audit-eager-ambiguous-meet`](design-review.md#audit-eager-ambiguous-meet); [`audit-lean-seams`](design-review.md#audit-lean-seams); [`audit-undeclared-boundary-queries`](design-review.md#audit-undeclared-boundary-queries); and, found by the class audit itself, that no generator draws a `CloseDomain` or a `Declare` after the first transition, or replaces a meet, the steps every instance of [`time-of-check-guard`](#time-of-check-guard) needs.
+- **Covered now:** none systematic. Each gap was closed by adding its feature to one generator.
+- **Planned:** none.
+
+## Evidence and text
+
+A check, a label or a description says more than it exercises.
+
+### vacuous-evidence
+
+**A check, a label or a returned value passes without exercising what it names.**
+
+- **Member if:** mutating the claimed behaviour leaves the check green.
+- **Instances:** [`audit-evidence-label-integrity`](design-review.md#audit-evidence-label-integrity); [`audit-closure-pass-bound`](design-review.md#audit-closure-pass-bound); [`audit-definition-min-level`](design-review.md#audit-definition-min-level); [`audit-lean-anonymous-examples`](design-review.md#audit-lean-anonymous-examples); [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values); [`formal-derivations-chained`](design-review.md#formal-derivations-chained); the refinement result's `originalExcludedPreserved`, the constant `true`, which the todo `check-core-unsure-sentences` records; the todos `verify-release-step-pinned`, `main-guard-through-link`, `test-gate-spawn-timeouts` and `evaluate-boundary-system-model`.
+- **Covered now:** catches some. Stryker on `src/` and the mutation gate of [`mutation-diff-gate`](rules/mutation-runs.md#mutation-diff-gate); `@assert-count`. Anonymous Lean examples close by construction. The scripts and the assumptions of the Lean proofs are not mutated.
+- **Planned:** the todos listed, and `scripts-tests-out-of-mutation`.
+
+### example-not-executed
+
+**A worked example states a verdict that no test asserts.**
+
+- **Member if:** the example's bound test asserts less than the verdicts the example states.
+- **Instances:** Case 2A of worked-examples §2, whose `ℝ*` universal is stated `Grounded` while its bound test asserts only the refinement's admission and the status on `ℝ` (the todo `case-2a-grounding-steps`); the heading of WE-1's stage `Σ₂`, which the todo `check-core-unsure-sentences` lists.
+- **Covered now:** weak. The tests of the worked examples are bound by id, and most assert admission only.
+- **Planned:** the todo `spec-adequacy-checks`: each bound test asserts every verdict its example states.
+
+### stale-text
+
+**A description, a glossary entry, frontmatter or a citation lags the specification it describes.**
+
+- **Member if:** the fix changes only prose or a link.
+- **Instances:** [`audit-terminology-drift`](design-review.md#audit-terminology-drift); [`audit-stale-descriptions`](design-review.md#audit-stale-descriptions); [`audit-stale-texts-at-v1`](design-review.md#audit-stale-texts-at-v1); [`governance-release-frontmatter`](design-review.md#governance-release-frontmatter); the todos `glossary-conflict-kinds`, `formal-readme-conflict-kind`, `cite-sections-by-heading`, `check-bare-slug-citations`, `records-link-no-todo-anchor` and `link-text-backtick-rule`.
+- **Covered now:** catches some. dev-method `links-resolve` and `slugs-resolve`, `npm run spec-graph`, and the frontmatter check of `test/release-frontmatter.test.ts`.
+- **Planned:** the todos listed.
+
+## Process and governance
+
+A decision or a gate rests on something nobody checked.
+
+### wrong-decision-premise
+
+**A decision or a judgment rests on a factual premise that was false and could have been checked before deciding.**
+
+- **Member if:** a later check overturns the premise, not the preference.
+- **Instances:**
+  - the premise of [the record on settled and possible conflicts](records/2026-12-12-settled-and-possible-conflicts.md), that nothing reported tells the two kinds of conflict apart, which the code review of its change refuted, corrected in `320c5e8`;
+  - the first reading of the red-team review of `3d449f6`, that none of its findings met a reopen condition of [`audit-m1-indirect-overblocking`](design-review.md#audit-m1-indirect-overblocking), overturned the same day by the alias route that [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) records as meeting its first clause;
+  - the first draft of that row, which read the decision of 2026-11-28 as not counting a law of the boundary, while that decision counts every conditional `Live` on `B` or above and M1(i)'s own `Marked` example in `spec/core.md` has the law's form, corrected in `e87824a`;
+  - the todo `state-claimant-rights`, which cited a decision of lang-spec that nobody could find, a citation dropped in `4c613c4`.
+
+  Two of the four came from the manager session's own work, and two were caught only after the maintainer had decided.
+- **Covered now:** catches some. A fresh reviewer, as dev-method's Review asks, caught three of the four, each after the decision had been drafted.
+- **Planned:** the rule [`decisions-list-premises`](rules/project-records.md#decisions-list-premises).
+
+### gate-trusts-its-input
+
+**A governance gate compares hand-picked fields, passes its own arguments through, runs code from the tree it judges, or changes meaning when a tool is upgraded.**
+
+- **Member if:** an adversarial or upgraded input passes the gate unchanged.
+- **Instances:** [`governance-pr-flow`](design-review.md#governance-pr-flow); [the comparison of forge settings](records/2026-12-13-forge-settings-compared.md), the third finding of its kind; [the release gate on spec-graph](records/2026-12-14-release-gate-on-spec-graph.md), where spec-graph let 31 of 45 adversarial cases pass; [the release gate on every tag](records/2026-12-14-release-gate-on-every-tag.md) and the holes it lists; [dev-method 1.9.0 and the ledger's anchors](records/2026-12-13-dev-method-1-9-0-and-ledger-anchors.md), where 226 relations moved with every check still passing; [spec-graph 0.30.0](records/2026-12-14-spec-graph-0-30-0-and-spec-guard-0-37-0.md), whose re-certification of the gate's contract nothing enforces; the todos `certify-spec-graph-bump`, `tags-checked-from-main`, `shallow-checkout-guard`, `pin-main-branch-protection`, `tighten-forge-data`, `mutation-base-release-tags`, `check-workflow-hardening` and `git-graft-file-warning-on-windows`.
+- **Covered now:** closes by construction for the forge's settings, compared whole with a pinned answer ([`forge-settings`](rules/merge-flow.md#forge-settings)). Catches some for the release gate, through an adversarial corpus.
+- **Planned:** the todos listed.
+
+## Review questions
+
+The questions [`review-class-questions`](rules/merge-flow.md#review-class-questions) asks a reviewer to answer in writing, one for each class of spec semantics and one for [`wrong-decision-premise`](#wrong-decision-premise). A question that does not apply to the change is answered "not applicable", with the reason.
+
+1. [`time-of-check-guard`](#time-of-check-guard): Does a guard that this change adds, changes or relies on read state at one transition that a later transition (`Observe`, `CloseDomain`, `Declare`, `defineMeet`, `Retract`) can change? If so, what re-checks it or records an obligation, or where does the specification say that the guard is time-of-check by intent?
+2. [`statement-overclaims`](#statement-overclaims): Does a statement, a summary sentence or a claim label that this change writes or relies on say more than its proof or test shows, and does each test's generator reach the statement's premise?
+3. [`presentation-dependence`](#presentation-dependence): Can a verdict here change under a renaming, the order of declarations, a refinement declared rather than inferred, or an unrelated query, item or boundary added?
+4. [`absence-read-as-verdict`](#absence-read-as-verdict): What does each rule here answer when the information it reads is absent or a set it reads is empty, and can adding that information flip the verdict to its opposite?
+5. [`spec-underspecified`](#spec-underspecified): Which case does this change decide in the kernel, the oracle or the Lean proofs that `spec/` does not decide, and where is the rule of `spec/` that decides it?
+6. [`over-blocking`](#over-blocking): Which input that the specification means to admit, such as a ratified example or a lawful entailment, does a guard here refuse?
+7. [`no-authority-model`](#no-authority-model): Which inputs of a guard here does the party it constrains choose, and which legal transitions could that party take to reach the guarded effect another way?
+8. [`wrong-decision-premise`](#wrong-decision-premise): Which factual premises does a decision or a judgment here rest on, and how was each checked, by which command or which fresh reviewer, before the maintainer was asked?
