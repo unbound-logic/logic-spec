@@ -310,3 +310,17 @@ An external red-team review of `3d449f6`, received on 2026-12-15, found two ways
 **Next:** 2027-01-12
 
 [`worked-examples.md`](../spec/worked-examples.md) §2, Case 2A, states `(ℝ*, ∀(x : ℝ*) Invertible(x))` `Grounded (+)` and lists no step that grounds it. At `2300fc9` the state the example names, `RefineBoundary(ℝ → ℝ*)` after `-Invertible(0)` and `+AddId(0)`, leaves it `Open`, and so does `+Invertible(2)` alone or `CloseDomain(ℝ*)` alone. `+Invertible(2)` with `CloseDomain(ℝ*)` grounds it, and so does the field law `∀(u : ℝ) (~AddId(u) → Invertible(u))` with `-AddId(2)` and `CloseDomain(ℝ*)`, the law observed after the refinement; observed before it, the refinement is refused ([`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking)). The bound test, `test_m1_m2_admit_structural_singularities_and_refuse_contingent_excision` in `test/boundary-and-inquiry.test.ts`, asserts only that the refinement is admitted and the status on `ℝ`. Found by review r1 of the pull request that opened that row, on 2026-12-15. It is done when §2 lists the steps that ground the `ℝ*` universal, and the bound test takes them and asserts its status.
+
+## spec-adequacy-checks
+
+**Add checks that do not depend on the text of the specification's rules, as metamorphic properties the specification states.**
+
+**Next:** 2027-01-19
+
+The conformance suite cannot see an error in the specification's rules: the TypeScript kernel, the oracle, the Lean proofs and mutation testing all follow the same rule text, so a rule that is wrong is wrong in each of them alike. Checks that do not depend on that text can, stated as metamorphic properties in the specification:
+
+- renaming symbols leaves every verdict unchanged (MT-7's Formal Horizon Corollary (b); the class of X1 and X2 in [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking));
+- conservative extension: adding a boundary or an observation unrelated to a verdict leaves the existing verdicts unchanged;
+- every example of `spec/core.md` and `spec/worked-examples.md` runs and gives the verdict it states (the class of [`case-2a-grounding-steps`](#case-2a-grounding-steps)).
+
+Before any of them becomes a check, it is first confirmed as a property the specification intends. Out of scope: the class "a guard reads the state once, at its transition, and a later transition changes that state", which the design that follows `audit-m1-lawful-entailment-overblocking` audits. Agreed by the maintainer on 2026-12-15 ("照修改版 (建議)", as revised, recommended). It is done when each property is either stated in the specification with a check that holds it, or set aside with the reason.
