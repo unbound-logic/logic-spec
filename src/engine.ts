@@ -12,6 +12,7 @@
  */
 
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus } from "./boundary.ts";
+import type { TransitionKind, TransitionLogEntry } from "./transitions.ts";
 import {
   and,
   atom,
@@ -649,6 +650,14 @@ type StageRecord = {
  * Stateful vertical inquiry engine managing Σ = (G+, G-, C_B, O_rev) and
  * evaluating Π(Σ) for the current or an archived stage.
  */
+/** The kind of a Withdraw, by the kind of the constraint it removes. */
+const WITHDRAW_KIND: Readonly<Record<ConstraintKind, TransitionKind>> = {
+  incompatibility: "withdraw-incompatibility",
+  collapse: "withdraw-collapse",
+  cover: "withdraw-cover",
+  closure: "withdraw-closure",
+};
+
 export class InquiryEngine {
   readonly boundaries: BoundarySystem;
   readonly monotoneOnly: boolean;
@@ -675,7 +684,7 @@ export class InquiryEngine {
   readonly #refinements: RecordedRefinement[] = [];
   readonly #trackedItems = new Map<string, Item>();
   readonly #stageArchive = new Map<number, StageRecord>();
-  readonly #history: string[] = [];
+  readonly #history: TransitionLogEntry[] = [];
   #stage = 0;
 
   constructor(boundaries: BoundarySystem, options: EngineOptions = {}) {
@@ -692,7 +701,18 @@ export class InquiryEngine {
 
   get transitionLog(): readonly string[] {
     this.#syncBoundaries();
-    return this.#history;
+    return this.#history.map((entry) => entry.text);
+  }
+
+  /** The transition log with each entry's kinds and modes (src/transitions.ts). */
+  get transitionEntries(): readonly TransitionLogEntry[] {
+    this.#syncBoundaries();
+    return [...this.#history];
+  }
+
+  /** Log the transition that made the current stage. */
+  #log(text: string, kinds: readonly [TransitionKind, ...TransitionKind[]]): void {
+    this.#history.push({ text: `Σ${this.#stage}:${text}`, kinds, modes: this.monotoneOnly ? ["monotone-only"] : [] });
   }
 
   /**
@@ -738,8 +758,13 @@ export class InquiryEngine {
         this.#constraintKinds.delete(id);
       }
     }
+    const [first, ...rest] = [...new Set(this.boundaries.editsSince(this.#boundaryVersion))];
+    if (first === undefined) {
+      throw new Error(`Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
+    }
+    const declared: readonly [TransitionKind, ...TransitionKind[]] = [first, ...rest];
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Declare(boundaries)`);
+    this.#log("Declare(boundaries)", declared);
     this.#captureStage();
   }
 
@@ -860,7 +885,7 @@ export class InquiryEngine {
       requiredCovers: requiredCovers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
     });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`);
+    this.#log(`Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`, ["record-theorem"]);
     this.#captureStage();
   }
 
@@ -1071,7 +1096,7 @@ export class InquiryEngine {
     const deleted = this.#baseObservations.delete(baseId);
     if (deleted) {
       this.#stage += 1;
-      this.#history.push(`Σ${this.#stage}:Retract(${baseId})`);
+      this.#log(`Retract(${baseId})`, ["retract"]);
       this.#captureStage();
     }
     return deleted;
@@ -1100,7 +1125,7 @@ export class InquiryEngine {
     this.#track(right);
     this.#incompatibilities.push({ id, boundary, left, right });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Constrain(${itemKey(left)} ⊥_${boundary} ${itemKey(right)})`);
+    this.#log(`Constrain(${itemKey(left)} ⊥_${boundary} ${itemKey(right)})`, ["constrain-incompatibility"]);
     this.#captureStage();
     return id;
   }
@@ -1128,7 +1153,7 @@ export class InquiryEngine {
     this.#track(implies(item, bottom()));
     this.#structuralCollapses.push({ id, boundary, item });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Collapse(${boundary} ⊓ [${itemKey(item)}] = ⊥_B)`);
+    this.#log(`Collapse(${boundary} ⊓ [${itemKey(item)}] = ⊥_B)`, ["constrain-collapse"]);
     this.#captureStage();
     return id;
   }
@@ -1144,7 +1169,7 @@ export class InquiryEngine {
     this.boundaries.registerCover(target, cells, id);
     this.#recordConstraintId(id, "cover");
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:WitnessCover({${cells.join(", ")}} ▷ ${target})`);
+    this.#log(`WitnessCover({${cells.join(", ")}} ▷ ${target})`, ["witness-cover"]);
     this.#captureStage();
     return id;
   }
@@ -1164,7 +1189,7 @@ export class InquiryEngine {
     const id = this.#claimConstraintId(constraintId, "closure");
     this.#closures.set(id, { domain, handles });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:CloseDomain(${domain})`);
+    this.#log(`CloseDomain(${domain})`, ["close-domain"]);
     this.#captureStage();
     return id;
   }
@@ -1239,7 +1264,7 @@ export class InquiryEngine {
     }
     this.#constraintKinds.delete(constraintId);
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Withdraw(${constraintId})`);
+    this.#log(`Withdraw(${constraintId})`, [WITHDRAW_KIND[kind]]);
     this.#captureStage();
     return true;
   }
@@ -1347,7 +1372,7 @@ export class InquiryEngine {
       criterionVariable: verdict.bindVar,
     });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:RefineBoundary(${req.fromBoundary} → ${req.toBoundary})`);
+    this.#log(`RefineBoundary(${req.fromBoundary} → ${req.toBoundary})`, ["refine-boundary"]);
     this.#captureStage();
     return {
       ok: true,
@@ -1956,7 +1981,7 @@ export class InquiryEngine {
     this.#usedBaseIds.add(baseId);
     this.#baseObservations.set(baseId, { baseId, boundary, polarity, item, key });
     this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:Observe${polarity}(${boundary}, ${key}, ${baseId})`);
+    this.#log(`Observe${polarity}(${boundary}, ${key}, ${baseId})`, [polarity === "+" ? "observe-positive" : "observe-negative"]);
     this.#captureStage();
   }
 

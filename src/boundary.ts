@@ -5,6 +5,8 @@
  * Implements spec/core.md §2 items 4-6.
  */
 
+import type { TransitionKind } from "./transitions.ts";
+
 export const TOP_BOUNDARY = "⊤_B";
 export const BOT_BOUNDARY = "⊥_B";
 
@@ -82,6 +84,12 @@ export class BoundarySystem {
   #coverCounter = 0;
   /** Incremented by every change of the registry, so an inquiry can stage it (core.md §2 item 7). */
   #version = 0;
+  /**
+   * The kind of each edit since `#editsBase`, one per version step, so an inquiry can tag the Declare
+   * stage it records (core.md §2 item 7). A clone starts its own list at the version it copies.
+   */
+  readonly #edits: TransitionKind[] = [];
+  #editsBase = 0;
   /** Up-sets under ⊑, declared and inferred (core.md §2 item 4); cleared when ⊑ can change. */
   readonly #upCache = new Map<string, ReadonlySet<string>>();
 
@@ -121,6 +129,7 @@ export class BoundarySystem {
     }
     copy.#coverCounter = this.#coverCounter;
     copy.#version = this.#version;
+    copy.#editsBase = this.#version;
     return copy;
   }
 
@@ -230,7 +239,21 @@ export class BoundarySystem {
     this.#handles.set(id, handleMap);
     // mutation-equivalent next-line CallExpression `this.#upCache.clear();` -> `;`: a new boundary is no defined boundary's parent and in no registered meet's pair, so no cached up-set changes, and none was cached for it before it was defined.
     this.#upCache.clear();
+    this.#bump("declare-boundary");
+  }
+
+  /** Record one edit of the registry: its kind, and the next version. */
+  #bump(kind: TransitionKind): void {
+    this.#edits.push(kind);
     this.#version += 1;
+  }
+
+  /**
+   * The kinds of the edits made since `version`, in order, one per version step; an edit made before
+   * this registry was cloned is not listed.
+   */
+  editsSince(version: number): readonly TransitionKind[] {
+    return this.#edits.slice(Math.max(0, version - this.#editsBase));
   }
 
   /** The registry's version: it changes whenever a boundary, disjointness, meet or cover changes. */
@@ -244,7 +267,7 @@ export class BoundarySystem {
     this.#assertDefined(b);
     this.#assertCanBeDisjoint(a, b);
     this.#disjointPairs.add(pairKey(a, b));
-    this.#version += 1;
+    this.#bump("declare-disjointness");
   }
 
   /** Explicitly register the meet boundary (a ⊓ b = meetId). */
@@ -275,12 +298,14 @@ export class BoundarySystem {
     }
     const key = pairKey(a, b);
     const previous = this.#explicitMeets.get(key);
+    // A meet registered for a pair that already has another one replaces it (kernel-meet-replacement).
+    const kind: TransitionKind = previous === undefined || previous === meetId ? "declare-meet" : "declare-meet-replacement";
     this.#explicitMeets.set(key, meetId);
     this.#upCache.clear();
     // mutation-equivalent next-line ConditionalExpression `meetId === BOT_BOUNDARY` -> `false`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
-    // mutation-equivalent next-line BlockStatement `{ this.#version += 1; return; }` -> `{}`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
+    // mutation-equivalent next-line BlockStatement `{ this.#bump(kind); return; }` -> `{}`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
     if (meetId === BOT_BOUNDARY) {
-      this.#version += 1;
+      this.#bump(kind);
       return;
     }
     // A registered meet is the greatest lower bound of its pair (core.md §2 item 4): every boundary
@@ -296,7 +321,7 @@ export class BoundarySystem {
       this.#upCache.clear();
       throw new Error(`Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
     }
-    this.#version += 1;
+    this.#bump(kind);
   }
 
   /**
@@ -529,7 +554,7 @@ export class BoundarySystem {
       throw new Error(`Cover identifier "${coverId}" is already registered.`);
     }
     this.#registeredCovers.set(coverId, { id: coverId, target, cells: nonEmptyCells });
-    this.#version += 1;
+    this.#bump("declare-cover");
     return coverId;
   }
 
@@ -537,7 +562,7 @@ export class BoundarySystem {
   withdrawCover(id: string): boolean {
     const removed = this.#registeredCovers.delete(id);
     if (removed) {
-      this.#version += 1;
+      this.#bump("withdraw-cover");
     }
     return removed;
   }
