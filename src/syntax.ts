@@ -5,7 +5,7 @@
  * Implements spec/core.md §1 items 1-3.
  */
 
-import { refused } from "./guards.ts";
+import { refused, type Refused } from "./guards.ts";
 
 export type RoleArg = {
   readonly role: string;
@@ -63,7 +63,7 @@ export type PositivityViolation =
 
 export type WellFormedResult =
   | { readonly ok: true; readonly minLevel: number }
-  | { readonly ok: false; readonly violation: PositivityViolation; readonly reason: string };
+  | Refused<{ readonly ok: false; readonly violation: PositivityViolation; readonly reason: string }>;
 
 /** Role-indexed relational claim R(r1: t1, ..., rn: tn). */
 export function atom(relation: string, roles: readonly RoleArg[] = []): Item {

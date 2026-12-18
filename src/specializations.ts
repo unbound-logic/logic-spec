@@ -8,11 +8,11 @@
 import { BOT_BOUNDARY } from "./boundary.ts";
 import { EvaluationSnapshot, InquiryEngine } from "./engine.ts";
 import { alphaKey, bottom, flip, itemKey, substituteHandle, type Item, type Polarity } from "./syntax.ts";
-import { guardError, refused } from "./guards.ts";
+import { guardError, refused, type Refused } from "./guards.ts";
 
 export type MinimalCheckResult =
   | { readonly ok: true; readonly snapshot: EvaluationSnapshot }
-  | { readonly ok: false; readonly reason: string };
+  | Refused<{ readonly ok: false; readonly reason: string }>;
 
 export type IntuitionisticCheckResult =
   | {
@@ -20,7 +20,7 @@ export type IntuitionisticCheckResult =
       readonly snapshot: EvaluationSnapshot;
       readonly exFalsoBottomVerified: boolean;
     }
-  | { readonly ok: false; readonly reason: string };
+  | Refused<{ readonly ok: false; readonly reason: string }>;
 
 export type GlobalCoverStatus = "+" | "-" | "split";
 
@@ -38,7 +38,7 @@ export type ClassicalEvaluationResult =
       readonly results: ReadonlyMap<string, ClassicalValuation>;
       readonly vacuousExplosionHolds: true;
     }
-  | { readonly ok: false; readonly reason: string };
+  | Refused<{ readonly ok: false; readonly reason: string }>;
 
 /** Verify UL-Minimal closure conditions: monotoneOnly + No-Gluts. */
 export function verifyMinimalSpecialization(

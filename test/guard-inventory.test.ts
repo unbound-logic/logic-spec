@@ -59,9 +59,13 @@ const RELAY_THROWS: Record<string, string> = {
   "engine.ts|InquiryEngine.refineBoundary|throw verdict.cause.error;":
     "rethrows the error an evaluation raised, which carries its own guard",
   "engine.ts|evaluatePi|throw error;": "rethrows what bounds.meetStatus threw, a G43 site of boundary.ts",
+  "engine.ts|InquiryEngine.theoremRefusal|throw error;":
+    "rethrows a kernel fault #checkTheorem raised; its refusals are GuardErrors and are returned",
 };
 
-const GUARD_CALLEES = new Set(["guardError", "refused", "GuardError"]);
+// GuardError is constructed only in guards.ts (its constructor asks for a token no other module can
+// name), so a `new GuardError` anywhere else is a cast around tsc and is refused below.
+const GUARD_CALLEES = new Set(["guardError", "refused"]);
 const RELAY_CALLEES = new Set(["relayed", "relayedError"]);
 
 type FnNode = ts.SignatureDeclaration | ts.SourceFile;
@@ -233,6 +237,7 @@ function analyze(program: ts.Program, files: readonly string[], isRootEntry: (fn
       } else sites.push({ file, line: line(node), fn: fn.node, guard: arg.text });
     }
     if (callee !== undefined && RELAY_CALLEES.has(callee)) sites.push({ file, line: line(node), fn: fn.node, guard: "relay" });
+    if (callee === "GuardError" && ts.isNewExpression(node)) global.push(`${file}:${line(node)}: new GuardError outside guards.ts`);
     if (ts.isThrowStatement(node)) {
       const thrown = calleeName(strip(node.expression));
       if (thrown === undefined || (!GUARD_CALLEES.has(thrown) && !RELAY_CALLEES.has(thrown))) {
