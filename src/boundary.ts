@@ -6,6 +6,7 @@
  */
 
 import type { TransitionKind } from "./transitions.ts";
+import { guardError } from "./guards.ts";
 
 export const TOP_BOUNDARY = "⊤_B";
 export const BOT_BOUNDARY = "⊥_B";
@@ -136,10 +137,10 @@ export class BoundarySystem {
   /** Register a new Domain Boundary into the semilattice. */
   defineBoundary(id: string, config: BoundaryConfig = {}): void {
     if (id === TOP_BOUNDARY || id === BOT_BOUNDARY) {
-      throw new Error(`Cannot redefine reserved boundary "${id}".`);
+      throw guardError("G03", `Cannot redefine reserved boundary "${id}".`);
     }
     if (this.#defined.has(id)) {
-      throw new Error(`Boundary "${id}" is already defined.`);
+      throw guardError("G03", `Boundary "${id}" is already defined.`);
     }
     // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B declares no native relation, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
     const parentList = config.parents ?? [TOP_BOUNDARY];
@@ -155,7 +156,7 @@ export class BoundarySystem {
         continue;
       }
       if (pi === BOT_BOUNDARY) {
-        throw new Error(`Non-empty boundary "${id}" cannot have "${BOT_BOUNDARY}" as a parent.`);
+        throw guardError("G50", `Non-empty boundary "${id}" cannot have "${BOT_BOUNDARY}" as a parent.`);
       }
       // mutation-equivalent next-line ArithmeticOperator `i + 1` -> `i - 1`: starting at i - 1 only adds parentList[-1] (undefined, skipped below), the pair (pi, pi), which a defined boundary never refuses, and the pair with the parent before, already checked from that side; the first refused pair stays the same.
       // mutation-equivalent next-line EqualityOperator `j < parentList.length` -> `j <= parentList.length`: the extra pass reads parentList[parentList.length], undefined, which the check below skips.
@@ -163,8 +164,7 @@ export class BoundarySystem {
         const pj = parentList[j];
         // mutation-equivalent next-line ConditionalExpression `pj !== undefined` -> `true`: j stays below parentList.length, so pj is one of the declared strings; the conjunct only narrows its type.
         if (pj !== undefined && this.#hasDisjointAncestors(pi, pj)) {
-          throw new Error(
-            `Cannot define non-empty boundary "${id}" under disjoint parents "${pi}" and "${pj}".`,
+          throw guardError("G27", `Cannot define non-empty boundary "${id}" under disjoint parents "${pi}" and "${pj}".`,
           );
         }
       }
@@ -178,8 +178,7 @@ export class BoundarySystem {
       for (const y of up) {
         // mutation-equivalent next-line EqualityOperator `x < y` -> `x <= y`: no pair (x, x) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B, refused as a parent above, is in no up-set.
         if (x < y && this.#disjointPairs.has(pairKey(x, y))) {
-          throw new Error(
-            `Cannot define non-empty boundary "${id}" below disjoint boundaries "${x}" and "${y}" (one of them through a registered meet).`,
+          throw guardError("G27", `Cannot define non-empty boundary "${id}" below disjoint boundaries "${x}" and "${y}" (one of them through a registered meet).`,
           );
         }
       }
@@ -221,13 +220,11 @@ export class BoundarySystem {
       const parentHandles = this.#handles.get(p)!;
       for (const hid of handleMap.keys()) {
         if (!parentHandles.has(hid)) {
-          throw new Error(
-            `Domain monotonicity violation: handle "${hid}" of "${id}" is not in Dom("${p}"); a sub-boundary's handles must be a subset of every parent's handles.`,
+          throw guardError("G25", `Domain monotonicity violation: handle "${hid}" of "${id}" is not in Dom("${p}"); a sub-boundary's handles must be a subset of every parent's handles.`,
           );
         }
         if (parentHandles.get(hid)!.kind === "contingent" && handleMap.get(hid)!.kind === "structural") {
-          throw new Error(
-            `Kind monotonicity violation: handle "${hid}" is contingent in "${p}", so it cannot be structural in "${id}"; a sub-boundary inherits contingent status.`,
+          throw guardError("G26", `Kind monotonicity violation: handle "${hid}" is contingent in "${p}", so it cannot be structural in "${id}"; a sub-boundary inherits contingent status.`,
           );
         }
       }
@@ -277,7 +274,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line CallExpression `this.#assertDefined(meetId);` -> `;`: refines(meetId, a) below checks meetId first and throws the same error for an undefined one.
     this.#assertDefined(meetId);
     if (!this.refines(meetId, a) || !this.refines(meetId, b)) {
-      throw new Error(`Meet "${meetId}" must refine both "${a}" and "${b}".`);
+      throw guardError("G29", `Meet "${meetId}" must refine both "${a}" and "${b}".`);
     }
     if (meetId === BOT_BOUNDARY) {
       this.#assertCanBeDisjoint(a, b);
@@ -291,9 +288,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     } else if (this.#hasDisjointAncestors(a, b)) {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: this branch is never taken, as the comments above it give, so its message is never built.
-        `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
+      throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
     const key = pairKey(a, b);
@@ -319,7 +314,7 @@ export class BoundarySystem {
         this.#explicitMeets.set(key, previous);
       }
       this.#upCache.clear();
-      throw new Error(`Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
+      throw guardError("G29", `Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
     }
     this.#bump(kind);
   }
@@ -368,27 +363,24 @@ export class BoundarySystem {
 
   #assertCanBeDisjoint(a: string, b: string): void {
     if (a === b && a !== BOT_BOUNDARY) {
-      throw new Error(`Non-empty boundary "${a}" cannot be disjoint from itself.`);
+      throw guardError("G27", `Non-empty boundary "${a}" cannot be disjoint from itself.`);
     }
     if (a === BOT_BOUNDARY || b === BOT_BOUNDARY) {
       return;
     }
     if (this.refines(a, b) || this.refines(b, a)) {
-      throw new Error(`Cannot declare "${a}" and "${b}" disjoint because one refines the other.`);
+      throw guardError("G27", `Cannot declare "${a}" and "${b}" disjoint because one refines the other.`);
     }
     const explicitMeet = this.#explicitMeets.get(pairKey(a, b));
     if (explicitMeet !== undefined && explicitMeet !== BOT_BOUNDARY) {
-      throw new Error(
-        `Cannot declare "${a}" and "${b}" disjoint: explicit non-empty meet "${explicitMeet}" is registered.`,
+      throw guardError("G28", `Cannot declare "${a}" and "${b}" disjoint: explicit non-empty meet "${explicitMeet}" is registered.`,
       );
     }
     const common = [...this.#defined].filter(
       (c) => c !== BOT_BOUNDARY && this.refines(c, a) && this.refines(c, b),
     );
     if (common.length > 0) {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed sub-boundaries in the error message changes, and no contract reads that text.
-        `Cannot declare "${a}" and "${b}" disjoint: common non-empty sub-boundaries [${common.join(", ")}] exist.`,
+      throw guardError("G27", `Cannot declare "${a}" and "${b}" disjoint: common non-empty sub-boundaries [${common.join(", ")}] exist.`,
       );
     }
   }
@@ -422,9 +414,7 @@ export class BoundarySystem {
   meetStatus(a: string, b: string): MeetStatus {
     const status = this.#meetOrAmbiguous(a, b);
     if (status.kind === "ambiguous") {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed candidates in the error message changes, and no contract reads that text.
-        `Ambiguous meet for "${a}" and "${b}": candidates [${status.candidates.join(", ")}]; call defineMeet() or declareDisjoint().`,
+      throw guardError("G43", `Ambiguous meet for "${a}" and "${b}": candidates [${status.candidates.join(", ")}]; call defineMeet() or declareDisjoint().`,
       );
     }
     return status;
@@ -486,8 +476,7 @@ export class BoundarySystem {
   meet(a: string, b: string): string {
     const status = this.meetStatus(a, b);
     if (status.kind === "unknown") {
-      throw new Error(
-        `Unknown meet for "${a}" and "${b}": nothing registered settles their overlap; call defineMeet() or declareDisjoint().`,
+      throw guardError("G43", `Unknown meet for "${a}" and "${b}": nothing registered settles their overlap; call defineMeet() or declareDisjoint().`,
       );
     }
     return status.kind === "overlap" ? status.meet : BOT_BOUNDARY;
@@ -534,13 +523,12 @@ export class BoundarySystem {
       // mutation-equivalent next-line CallExpression `this.#assertDefined(c);` -> `;`: refines(c, target) below checks c first and throws the same error for an undefined cell.
       this.#assertDefined(c);
       if (!this.refines(c, target)) {
-        throw new Error(`Cover Refinement violation: cell "${c}" does not refine "${target}".`);
+        throw guardError("G20", `Cover Refinement violation: cell "${c}" does not refine "${target}".`);
       }
     }
     const nonEmptyCells = [...new Set(cells.filter((c) => c !== BOT_BOUNDARY))];
     if (target !== BOT_BOUNDARY && nonEmptyCells.length === 0) {
-      throw new Error(
-        `Cover Non-Vacuity violation: empty cover cannot cover non-empty boundary "${target}".`,
+      throw guardError("G51", `Cover Non-Vacuity violation: empty cover cannot cover non-empty boundary "${target}".`,
       );
     }
     let coverId = id;
@@ -551,7 +539,7 @@ export class BoundarySystem {
         coverId = `cover${this.#coverCounter}`;
       } while (this.#registeredCovers.has(coverId));
     } else if (this.#registeredCovers.has(coverId)) {
-      throw new Error(`Cover identifier "${coverId}" is already registered.`);
+      throw guardError("G03", `Cover identifier "${coverId}" is already registered.`);
     }
     this.#registeredCovers.set(coverId, { id: coverId, target, cells: nonEmptyCells });
     this.#bump("declare-cover");
@@ -576,7 +564,7 @@ export class BoundarySystem {
   coverValidity(id: string): CoverValidity {
     const cover = this.#registeredCovers.get(id);
     if (cover === undefined) {
-      throw new Error(`No registered cover "${id}".`);
+      throw guardError("G52", `No registered cover "${id}".`);
     }
     return this.#assessCover(cover.target, cover.cells, "full");
   }
@@ -637,9 +625,7 @@ export class BoundarySystem {
     }
     // mutation-equivalent next-line ConditionalExpression `mode === "full"` -> `true`: only a derived cover is judged in "invalidity" mode, and a derived cover leaves no sub-boundary undecided: base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5, covers derived from valid registered covers are valid).
     if (undecided !== undefined && mode === "full") {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `", "` -> `""`: only the separator of the listed candidates in the error message changes, and no contract reads that text.
-        `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
+      throw guardError("G21", `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
       );
     }
     return unverified.length > 0 ? { kind: "unverified", witnesses: unverified } : { kind: "valid" };
@@ -675,8 +661,7 @@ export class BoundarySystem {
         return false;
       }
       if (cells.length > MAX_COVER_CELLS) {
-        throw new Error(
-          `Cover closure for "${b}" needs a cover of ${cells.length} cells, above the limit of ${MAX_COVER_CELLS}; refusing to truncate the witnessed covers.`,
+        throw guardError("G53", `Cover closure for "${b}" needs a cover of ${cells.length} cells, above the limit of ${MAX_COVER_CELLS}; refusing to truncate the witnessed covers.`,
         );
       }
       // A registered cover witnesses only when valid; a derived one is asked only whether it is
@@ -758,9 +743,7 @@ export class BoundarySystem {
             // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
-              throw new Error(
-                // mutation-equivalent next-line StringLiteral `` `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.` `` -> ``` `` ```: admit keeps no invalid cover, so pulled is never empty and this message is never built.
-                `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
+              throw guardError("G54", `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
               );
             }
             if (admit(sub, pulled)) {
@@ -853,7 +836,7 @@ export class BoundarySystem {
 
   #assertDefined(boundary: string): void {
     if (!this.#defined.has(boundary)) {
-      throw new Error(`Unknown boundary "${boundary}".`);
+      throw guardError("G01", `Unknown boundary "${boundary}".`);
     }
   }
 
