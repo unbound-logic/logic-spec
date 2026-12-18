@@ -1,0 +1,391 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
+import {
+  InquiryEngine,
+  type EvaluationSnapshot,
+  type M1RefinementRequest,
+  type M1Result,
+} from "../src/engine.ts";
+import { and, atom, flip, forall, implies, or, type Item } from "../src/syntax.ts";
+
+// Standing admissibility: a refinement and a later transition run in both orders, the
+// meet-replacement instance, the slot report of narrowing provenance, and the sort check.
+
+const rel =
+  (relation: string) =>
+  (handle: string): Item =>
+    atom(relation, [{ role: "subject", handle }]);
+const W = rel("W");
+const H = rel("H");
+const K = rel("K");
+const A = rel("A");
+const Q = rel("Q");
+const Marked = rel("Marked");
+
+const outcome = (r: M1Result): string => (r.ok ? "ok" : r.violation);
+const standingCodes = (s: EvaluationSnapshot): string[] =>
+  s.standingObligations().map((o) => `${o.fromBoundary}→${o.toBoundary}:${o.code}`);
+
+/**
+ * S = {a, b, c}; S_sub excises a. ∀(x : S) W(x) is refuted on S by -W(a); the criterion H excises a
+ * by -H(a), and +H(b) is the witness M1(iii) asks for when the handles are contingent.
+ */
+function swans(kind: HandleSpec["kind"] = "contingent", witness = true): { b: BoundarySystem; e: InquiryEngine } {
+  const b = new BoundarySystem();
+  b.defineBoundary("S", { handles: ["a", "b", "c"].map((id) => ({ id, criterion: `I(${id})`, kind })) });
+  b.defineBoundary("S_sub", { parents: ["S"], handleFilter: (h) => h.id !== "a" });
+  const e = new InquiryEngine(b);
+  e.observeNegative("S", W("a"), "w-a");
+  e.observeNegative("S", H("a"), "h-a");
+  if (witness) {
+    e.observePositive("S", H("b"), "h-b");
+  }
+  return { b, e };
+}
+
+const swanRequest: M1RefinementRequest = {
+  fromBoundary: "S",
+  toBoundary: "S_sub",
+  originalUniversal: forall("x", "S", W("x")),
+  targetRelation: "W",
+  criterionItem: H("x"),
+};
+
+type Cell = {
+  readonly x: string;
+  readonly y: string;
+  readonly xStanding: readonly string[];
+  readonly yStanding: readonly string[];
+  readonly xRecords: number;
+  readonly yRecords: number;
+};
+
+/** Order X is the refinement r then the transition t; order Y is t then r. */
+function bothOrders(
+  build: () => InquiryEngine,
+  r: M1RefinementRequest,
+  t: (e: InquiryEngine) => void,
+): Cell {
+  const x = build();
+  const xr = x.refineBoundary(r);
+  t(x);
+  const y = build();
+  t(y);
+  const yr = y.refineBoundary(r);
+  const xs = x.evaluate();
+  const ys = y.evaluate();
+  return {
+    x: outcome(xr),
+    y: outcome(yr),
+    xStanding: standingCodes(xs),
+    yStanding: standingCodes(ys),
+    xRecords: xs.narrowingProvenanceOf(r.toBoundary, forall("x", r.toBoundary, W("x"))).length,
+    yRecords: ys.narrowingProvenanceOf(r.toBoundary, forall("x", r.toBoundary, W("x"))).length,
+  };
+}
+
+/** Admitted in X with the standing obligation (r, code); refused in Y with code. */
+function assertStandingObligation(cell: Cell, code: string): void {
+  assert.deepEqual(cell, {
+    x: "ok",
+    y: code,
+    xStanding: [`S→S_sub:${code}`],
+    yStanding: [],
+    xRecords: 1,
+    yRecords: 0,
+  });
+}
+
+test("an alias observed after the refinement leaves the standing obligation M1-circular", () => {
+  const cell = bothOrders(() => swans().e, swanRequest, (e) =>
+    e.observePositive("S", implies(H("b"), W("b")), "alias"),
+  );
+  assertStandingObligation(cell, "M1-circular");
+});
+
+test("an incompatibility constrained after the refinement leaves the standing obligation M1-circular", () => {
+  const cell = bothOrders(() => swans().e, swanRequest, (e) => {
+    e.addIncompatibility("S", H("b"), flip(W("b")), "inc");
+  });
+  assertStandingObligation(cell, "M1-circular");
+});
+
+test("retracting the witness of +δ leaves the standing obligation M1-unwitnessed-proxy", () => {
+  const cell = bothOrders(() => swans().e, swanRequest, (e) => {
+    e.retract("h-b");
+  });
+  assertStandingObligation(cell, "M1-unwitnessed-proxy");
+});
+
+test("retracting the exclusion of an excised handle leaves the standing obligation M1-unbound-criterion", () => {
+  const cell = bothOrders(() => swans("structural").e, swanRequest, (e) => {
+    e.retract("h-a");
+  });
+  assertStandingObligation(cell, "M1-unbound-criterion");
+});
+
+test("retracting the counterexample leaves the standing obligation M2-not-refuted", () => {
+  const cell = bothOrders(() => swans().e, swanRequest, (e) => {
+    e.retract("w-a");
+  });
+  assertStandingObligation(cell, "M2-not-refuted");
+});
+
+test("an unrelated transition leaves a refused request refused and an admitted one admitted, with no obligation", () => {
+  const unrelated = (e: InquiryEngine): void => e.observePositive("S", K("c"), "k-c");
+  const circular = { ...swanRequest, criterionItem: and(H("x"), W("x")) };
+  assert.deepEqual(bothOrders(() => swans().e, circular, unrelated), {
+    x: "M1-circular",
+    y: "M1-circular",
+    xStanding: [],
+    yStanding: [],
+    xRecords: 0,
+    yRecords: 0,
+  });
+  assert.deepEqual(bothOrders(() => swans().e, swanRequest, unrelated), {
+    x: "ok",
+    y: "ok",
+    xStanding: [],
+    yStanding: [],
+    xRecords: 1,
+    yRecords: 1,
+  });
+});
+
+test("a request refused before the witness is observed leaves no record and no obligation", () => {
+  const cell = bothOrders(() => swans("contingent", false).e, swanRequest, (e) =>
+    e.observePositive("S", H("b"), "h-b"),
+  );
+  assert.deepEqual(cell, {
+    x: "M1-unwitnessed-proxy",
+    y: "ok",
+    xStanding: [],
+    yStanding: [],
+    xRecords: 0,
+    yRecords: 1,
+  });
+});
+
+test("a handle declared on ⊤_B after a refinement of ⊤_B is tracked, and its excision is a standing obligation", () => {
+  const b = new BoundarySystem();
+  b.defineBoundary("S", { handles: ["a", "b", "c"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })) });
+  b.defineBoundary("S_sub", { parents: ["S"], handleFilter: (h) => h.id !== "a" });
+  const e = new InquiryEngine(b);
+  e.observeNegative(TOP_BOUNDARY, W("a"), "w-a");
+  e.observeNegative(TOP_BOUNDARY, H("a"), "h-a");
+  const r = { ...swanRequest, fromBoundary: TOP_BOUNDARY, originalUniversal: forall("x", TOP_BOUNDARY, W("x")) };
+  assert.equal(outcome(e.refineBoundary(r)), "ok");
+  assert.deepEqual(standingCodes(e.evaluate()), []);
+  b.defineBoundary("N", { handles: [{ id: "n", criterion: "I(n)", kind: "structural" }] });
+  const s = e.evaluate();
+  assert.deepEqual(standingCodes(s), [`${TOP_BOUNDARY}→S_sub:M1-unbound-criterion`]);
+  // Derived tracking: δ(n) is tracked as if n had been declared before the refinement.
+  assert.equal(s.localStatus(TOP_BOUNDARY, H("n")), "Open");
+  assert.ok(e.mentionedHandles().has("n"));
+});
+
+test("two cross-wired refinements, each order keeping a different one", () => {
+  const P = rel("P");
+  const Pq = rel("Q");
+  const R = rel("R");
+  const P2 = rel("P2");
+  const Q2 = rel("Q2");
+  const R2 = rel("R2");
+  const A2 = rel("A2");
+  const Z = forall("y", "X", flip(P("y")), flip(Pq("y")));
+  const Z2 = forall("y", "X", flip(P2("y")), flip(Q2("y")));
+  const U1 = forall("x", "X", A("x"));
+  const U2 = forall("x", "X", A2("x"));
+  const build = (): InquiryEngine => {
+    const b = new BoundarySystem();
+    b.defineBoundary("X", {
+      nativeRelations: ["P", "Q", "R", "A", "P2", "Q2", "R2", "A2"],
+      handles: [
+        { id: "b", criterion: "I(b)", kind: "structural" },
+        { id: "w", criterion: "I(c)", kind: "contingent" },
+        { id: "u", criterion: "I(c)", kind: "contingent" },
+      ],
+    });
+    b.defineBoundary("X1", { parents: ["X"], handleFilter: (h) => h.id !== "w" });
+    b.defineBoundary("X2", { parents: ["X"], handleFilter: (h) => h.id !== "w" });
+    const e = new InquiryEngine(b);
+    for (const [p, q, s] of [[P, Pq, ""], [P2, Q2, "2"]] as const) {
+      e.observePositive("X", p("b"), "wp" + s);
+      e.observeNegative("X", q("b"), "wq" + s);
+      e.recordTheorem("X", "+", q("b"), "t" + s, [], [{ boundary: "X", polarity: "+", item: p("b") }]);
+      e.observePositive("X", q("w"), "qw" + s);
+      e.observePositive("X", q("u"), "qu" + s);
+    }
+    e.closeDomain("X");
+    e.addIncompatibility("X", P("b"), A("w"), "inc");
+    e.addIncompatibility("X", P2("b"), A2("w"), "inc2");
+    e.observeNegative("X", R("w"), "rw");
+    e.observePositive("X", R("u"), "ru");
+    e.observeNegative("X", R2("w"), "rw2");
+    e.observePositive("X", R2("u"), "ru2");
+    return e;
+  };
+  const r1 = { fromBoundary: "X", toBoundary: "X1", originalUniversal: U1, targetRelation: "A", criterionItem: and(R("x"), or(Z2, R("x"))) };
+  const r2 = { fromBoundary: "X", toBoundary: "X2", originalUniversal: U2, targetRelation: "A2", criterionItem: and(R2("x"), or(Z, R2("x"))) };
+  const run = (first: M1RefinementRequest, second: M1RefinementRequest): string[] => {
+    const e = build();
+    const a = outcome(e.refineBoundary(first));
+    const b = outcome(e.refineBoundary(second));
+    return [a, b, ...standingCodes(e.evaluate())];
+  };
+  // Each order admits its first refinement and refuses the second, and neither holds an obligation:
+  // the orders differ by a record that carries no obligation.
+  assert.deepEqual(run(r1, r2), ["ok", "M2-not-refuted"]);
+  assert.deepEqual(run(r2, r1), ["ok", "M2-not-refuted"]);
+});
+
+test("meet replacement: a refinement whose sub-boundary relation a replaced meet removes is a standing obligation of its pre-check", () => {
+  const handles = ["h1", "h2"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const }));
+  const b = new BoundarySystem();
+  b.defineBoundary("a", { handles });
+  b.defineBoundary("b", { handles });
+  b.defineBoundary("m1", { parents: ["a", "b"] });
+  b.defineBoundary("m2", { parents: ["a", "b"] });
+  b.defineBoundary("x", { parents: ["a", "b"], handleFilter: (h) => h.id !== "h1" });
+  b.defineMeet("a", "b", "m1");
+  const e = new InquiryEngine(b);
+  e.observeNegative("m1", W("h1"), "w-h1");
+  e.observeNegative("m1", H("h1"), "h-h1");
+  const r = { fromBoundary: "m1", toBoundary: "x", originalUniversal: forall("y", "m1", W("y")), targetRelation: "W", criterionItem: H("y") };
+  assert.equal(b.refines("x", "m1"), true);
+  assert.equal(outcome(e.refineBoundary(r)), "ok");
+  assert.deepEqual(standingCodes(e.evaluate()), []);
+  b.defineMeet("a", "b", "m2");
+  assert.equal(b.refines("x", "m1"), false);
+  const standing = e.evaluate().standingObligations();
+  assert.deepEqual(standing.map((o) => o.code), ["pre-not-sub-boundary"]);
+  assert.deepEqual(standing[0]?.request, { ...r, criterionVariable: "y" });
+  assert.throws(() => e.refineBoundary(r), /Invalid refinement/);
+});
+
+/**
+ * The alias case of the slot report: C = {c, h, d}; B drops d; B_star drops c. ∀(x : B) A(x) is
+ * refuted on B by -A(c), and Marked excises c.
+ */
+function aliasCase(): { b: BoundarySystem; e: InquiryEngine } {
+  const b = new BoundarySystem();
+  b.defineBoundary("C", { handles: ["c", "h", "k", "d"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })) });
+  b.defineBoundary("B", { parents: ["C"], handleFilter: (h) => h.id !== "d" });
+  b.defineBoundary("B_star", { parents: ["B"], handleFilter: (h) => h.id !== "c" });
+  const e = new InquiryEngine(b);
+  e.observeNegative("B", A("c"), "a-c");
+  e.observeNegative("B", Marked("c"), "m-c");
+  e.observePositive("B", Marked("h"), "m-h");
+  e.observePositive("B", Marked("k"), "m-k");
+  return { b, e };
+}
+
+const aliasRequest: M1RefinementRequest = {
+  fromBoundary: "B",
+  toBoundary: "B_star",
+  originalUniversal: forall("x", "B", A("x")),
+  targetRelation: "A",
+  criterionItem: Marked("x"),
+};
+const readerSlot = forall("x", "B_star", A("x"));
+
+test("slot report: the alias case reports the refinement on the reader's slot, with its standing obligation", () => {
+  const { e } = aliasCase();
+  assert.equal(outcome(e.refineBoundary(aliasRequest)), "ok");
+  e.closeDomain("B_star");
+  const before = e.evaluate([readerSlot]).narrowingProvenanceOf("B_star", readerSlot);
+  assert.equal(before.length, 1);
+  assert.deepEqual(before[0]?.standing, []);
+  e.observePositive("B", forall("u", "B", implies(Marked("u"), A("u"))), "alias");
+  const s = e.evaluate([readerSlot]);
+  assert.equal(s.localStatus("B_star", readerSlot), "Grounded");
+  const entries = s.narrowingProvenanceOf("B_star", readerSlot);
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0]?.request, { ...aliasRequest, criterionVariable: "x" });
+  assert.deepEqual(entries[0]?.standing.map((o) => o.code), ["M1-circular"]);
+  assert.deepEqual(entries[0]?.kept, []);
+  // Negative cases: an instance on B_star, the universal on B, and an unknown boundary.
+  assert.deepEqual(s.narrowingProvenanceOf("B_star", A("h")), []);
+  assert.deepEqual(s.narrowingProvenanceOf("B", forall("x", "B", A("x"))), []);
+  assert.deepEqual(s.narrowingProvenanceOf("Nowhere", readerSlot), []);
+  // α: the slot is read up to the names of bound variables, and the report is on evaluateAtStage too.
+  assert.deepEqual(s.narrowingProvenanceOf("B_star", forall("y", "B_star", A("y"))), entries);
+  const atStage = e.evaluateAtStage(e.stage).narrowingProvenanceOf("B_star", readerSlot);
+  assert.deepEqual(atStage.map((x) => x.standing.map((o) => o.code)), [["M1-circular"]]);
+  // A universal that is no ∀ is out of sort in the alias case.
+  assert.equal(outcome(aliasCase().e.refineBoundary({ ...aliasRequest, originalUniversal: A("c") })), "M2-out-of-sort");
+});
+
+test("slot report: an α-variant request is listed at the same slot", () => {
+  const { e } = aliasCase();
+  const variant = { ...aliasRequest, originalUniversal: forall("y", "B", A("y")), criterionItem: Marked("y") };
+  assert.equal(outcome(e.refineBoundary(variant)), "ok");
+  const entries = e.evaluate().narrowingProvenanceOf("B_star", readerSlot);
+  assert.deepEqual(entries.map((x) => x.request.criterionVariable), ["y"]);
+});
+
+test("slot report: Q(x) → A(x) is reported on its own slot, not on the reader's", () => {
+  const { e } = aliasCase();
+  e.observePositive("B", Q("c"), "q-c");
+  const universal = forall("x", "B", implies(Q("x"), A("x")));
+  assert.equal(outcome(e.refineBoundary({ ...aliasRequest, originalUniversal: universal })), "ok");
+  const s = e.evaluate();
+  assert.equal(s.narrowingProvenanceOf("B_star", forall("x", "B_star", implies(Q("x"), A("x")))).length, 1);
+  assert.deepEqual(s.narrowingProvenanceOf("B_star", readerSlot), []);
+});
+
+test("slot report: duplicate and α-variant records are listed once each, with their own kept obligations", () => {
+  const { e } = aliasCase();
+  const variant = { ...aliasRequest, originalUniversal: forall("y", "B", A("y")), criterionItem: Marked("y") };
+  assert.equal(outcome(e.refineBoundary(aliasRequest)), "ok");
+  assert.equal(outcome(e.refineBoundary(aliasRequest)), "ok");
+  assert.equal(outcome(e.refineBoundary(variant)), "ok");
+  assert.deepEqual(standingCodes(e.evaluate()), []);
+  e.retract("m-k");
+  e.observeNegative("B", Marked("k"), "m-k-neg");
+  const s = e.evaluate();
+  const entries = s.narrowingProvenanceOf("B_star", readerSlot);
+  assert.equal(entries.length, 3);
+  assert.deepEqual(entries.map((x) => x.kept.map((o) => o.handle)), [["k"], ["k"], ["k"]]);
+  assert.equal(s.refinementObligations().length, 3);
+  // The standing verdict erases every record of a request: the duplicate pair gives one verdict
+  // each, the α-variant its own.
+  assert.deepEqual(
+    entries.map((x) => x.standing.map((o) => o.code)),
+    [["M1-unbound-criterion"], ["M1-unbound-criterion"], ["M1-unbound-criterion"]],
+  );
+});
+
+test("sort check: a universal over ⊤_B or another boundary, or no ∀, is refused before M2", () => {
+  // M2 outside Dom(B): -A(d) refutes A only outside Dom(B).
+  const outside = (): InquiryEngine => {
+    const { e } = aliasCase();
+    e.retract("a-c");
+    e.observeNegative("C", A("d"), "a-d");
+    return e;
+  };
+  for (const u of [forall("x", TOP_BOUNDARY, A("x")), forall("x", "C", A("x")), A("d")]) {
+    assert.equal(outcome(outside().refineBoundary({ ...aliasRequest, originalUniversal: u })), "M2-out-of-sort");
+  }
+  assert.equal(outcome(outside().refineBoundary(aliasRequest)), "M2-not-refuted");
+  // A domain constraint keeps a ∀ over B in sort.
+  const constrained = forall("x", "B", A("x"), Q("x"));
+  assert.notEqual(outcome(aliasCase().e.refineBoundary({ ...aliasRequest, originalUniversal: constrained })), "M2-out-of-sort");
+  // M1(iii) with a universal that is no ∀: contingent handles, the survivor h refuted.
+  const contingent = (): InquiryEngine => {
+    const b = new BoundarySystem();
+    b.defineBoundary("B", { handles: ["c", "h"].map((id) => ({ id, criterion: `I(${id})`, kind: "contingent" as const })) });
+    b.defineBoundary("B_star", { parents: ["B"], handleFilter: (h) => h.id !== "c" });
+    const e = new InquiryEngine(b);
+    e.observeNegative("B", A("c"), "a-c");
+    e.observeNegative("B", A("h"), "a-h");
+    e.observeNegative("B", Marked("c"), "m-c");
+    e.observePositive("B", Marked("h"), "m-h");
+    return e;
+  };
+  for (const u of [A("c"), A("h")]) {
+    assert.equal(outcome(contingent().refineBoundary({ ...aliasRequest, originalUniversal: u })), "M2-out-of-sort");
+  }
+  assert.equal(outcome(contingent().refineBoundary(aliasRequest)), "M1-unwitnessed-proxy");
+});
