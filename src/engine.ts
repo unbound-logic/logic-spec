@@ -32,6 +32,7 @@ import {
   type Item,
   type Polarity,
 } from "./syntax.ts";
+import { guardError, refused, relayed, relayedError } from "./guards.ts";
 
 export type LocalStatus = "Open" | "Grounded" | "Excluded" | "Collision";
 
@@ -735,8 +736,7 @@ export class InquiryEngine {
     if (this.monotoneOnly) {
       const revoked = this.#revocation();
       if (revoked !== undefined) {
-        throw new Error(
-          `Declare is forbidden when monotoneOnly is enabled: the boundary edits since stage ${this.#stage} ${revoked} (core.md §2 item 7). Restore it on the boundary system before the next transition or evaluation.`,
+        throw guardError("G30", `Declare is forbidden when monotoneOnly is enabled: the boundary edits since stage ${this.#stage} ${revoked} (core.md §2 item 7). Restore it on the boundary system before the next transition or evaluation.`,
         );
       }
     }
@@ -748,7 +748,7 @@ export class InquiryEngine {
     const fresh = [...registered].filter((id) => this.#constraintKinds.get(id) !== "cover");
     const reused = fresh.find((id) => this.#usedConstraintIds.has(id));
     if (reused !== undefined) {
-      throw new Error(`The cover "${reused}" registered on the boundary system reuses a constraint identifier of this inquiry.`);
+      throw guardError("G03", `The cover "${reused}" registered on the boundary system reuses a constraint identifier of this inquiry.`);
     }
     for (const id of fresh) {
       this.#recordConstraintId(id, "cover");
@@ -760,7 +760,7 @@ export class InquiryEngine {
     }
     const [first, ...rest] = [...new Set(this.boundaries.editsSince(this.#boundaryVersion))];
     if (first === undefined) {
-      throw new Error(`Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
+      throw guardError("G54", `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
     }
     const declared: readonly [TransitionKind, ...TransitionKind[]] = [first, ...rest];
     this.#stage += 1;
@@ -829,13 +829,11 @@ export class InquiryEngine {
   ): void {
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
-      throw new Error(
-        `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive witness.`,
+      throw guardError("G04", `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive witness.`,
       );
     }
     if (item.kind === "bottom") {
-      throw new Error(
-        `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
+      throw guardError("G07", `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
       );
     }
     this.#addBaseObservation(boundary, "+", item, baseId, handleAuth);
@@ -850,7 +848,7 @@ export class InquiryEngine {
   ): void {
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
-      throw new Error(`Cannot record base observation on "${BOT_BOUNDARY}".`);
+      throw guardError("G04", `Cannot record base observation on "${BOT_BOUNDARY}".`);
     }
     this.#addBaseObservation(boundary, "-", item, baseId, handleAuth);
   }
@@ -921,22 +919,19 @@ export class InquiryEngine {
     requiredCovers: readonly CoverDependency[],
   ): void {
     if (boundary === BOT_BOUNDARY) {
-      throw new Error(
-        polarity === "+"
+      throw guardError("G35", polarity === "+"
           ? `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive theorem.`
           : `Cannot record theorem on "${BOT_BOUNDARY}".`,
       );
     }
     if (polarity === "+" && item.kind === "bottom") {
-      throw new Error(
-        `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
+      throw guardError("G33", `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
       );
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
     const foreign = this.handleOutsideEveryDomain(item, requiredGrounds);
     if (foreign !== undefined) {
-      throw new Error(
-        `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
+      throw guardError("G32", `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
       );
     }
     this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [item, ...requiredGrounds.map((dep) => dep.item)]);
@@ -945,13 +940,12 @@ export class InquiryEngine {
     for (const cover of requiredCovers) {
       const undeclared = [cover.boundary, ...cover.cells].find((b) => !declared.has(b));
       if (undeclared !== undefined) {
-        throw new Error(
-          `Theorem "${theoremId}" names the boundary "${undeclared}" in a cover of "${cover.boundary}" it requires, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
+        throw guardError("G02", `Theorem "${theoremId}" names the boundary "${undeclared}" in a cover of "${cover.boundary}" it requires, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
         );
       }
     }
     if (this.#usedTheoremIds.has(theoremId)) {
-      throw new Error(`Theorem identifier "${theoremId}" is already used in this inquiry.`);
+      throw guardError("G03", `Theorem identifier "${theoremId}" is already used in this inquiry.`);
     }
   }
 
@@ -1003,8 +997,7 @@ export class InquiryEngine {
   #refuseUndeclaredBoundary(what: string, items: readonly Item[]): void {
     const undeclared = this.#undeclaredBoundary(items);
     if (undeclared !== undefined) {
-      throw new Error(
-        `${what} names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
+      throw guardError("G01", `${what} names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
       );
     }
   }
@@ -1091,7 +1084,7 @@ export class InquiryEngine {
   retract(baseId: string): boolean {
     this.#syncBoundaries();
     if (this.monotoneOnly) {
-      throw new Error("Retract is forbidden when monotoneOnly is enabled.");
+      throw guardError("G58", "Retract is forbidden when monotoneOnly is enabled.");
     }
     const deleted = this.#baseObservations.delete(baseId);
     if (deleted) {
@@ -1110,13 +1103,12 @@ export class InquiryEngine {
   addIncompatibility(boundary: string, left: Item, right: Item, constraintId?: string): string {
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
-      throw new Error(`Cannot add material incompatibility on "${BOT_BOUNDARY}".`);
+      throw guardError("G59", `Cannot add material incompatibility on "${BOT_BOUNDARY}".`);
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
     const foreign = this.#foreignHandle([left, right]);
     if (foreign !== undefined) {
-      throw new Error(
-        `Incompatibility names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+      throw guardError("G19", `Incompatibility names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
       );
     }
     this.#refuseUndeclaredBoundary("Incompatibility", [left, right]);
@@ -1138,13 +1130,12 @@ export class InquiryEngine {
   addStructuralCollapse(boundary: string, item: Item, constraintId?: string): string {
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
-      throw new Error(`Cannot add structural collapse on "${BOT_BOUNDARY}".`);
+      throw guardError("G59", `Cannot add structural collapse on "${BOT_BOUNDARY}".`);
     }
     this.boundaries.nonEmptySubBoundaries(boundary);
     const foreign = this.#foreignHandle([item]);
     if (foreign !== undefined) {
-      throw new Error(
-        `Structural collapse names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+      throw guardError("G19", `Structural collapse names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
       );
     }
     this.#refuseUndeclaredBoundary("Structural collapse", [item]);
@@ -1183,7 +1174,7 @@ export class InquiryEngine {
   closeDomain(domain: string, constraintId?: string): string {
     this.#syncBoundaries();
     if (domain === BOT_BOUNDARY) {
-      throw new Error(`CloseDomain requires a boundary D ≠ "${BOT_BOUNDARY}".`);
+      throw guardError("G22", `CloseDomain requires a boundary D ≠ "${BOT_BOUNDARY}".`);
     }
     const handles = handleSignature(this.boundaries, domain);
     const id = this.#claimConstraintId(constraintId, "closure");
@@ -1238,7 +1229,7 @@ export class InquiryEngine {
   withdraw(constraintId: string): boolean {
     this.#syncBoundaries();
     if (this.monotoneOnly) {
-      throw new Error("Withdraw is forbidden when monotoneOnly is enabled.");
+      throw guardError("G58", "Withdraw is forbidden when monotoneOnly is enabled.");
     }
     const kind = this.#constraintKinds.get(constraintId);
     if (kind === undefined) {
@@ -1273,7 +1264,7 @@ export class InquiryEngine {
   #nextConstraintId(requested: string | undefined): string {
     if (requested !== undefined) {
       if (this.#usedConstraintIds.has(requested)) {
-        throw new Error(`Constraint identifier "${requested}" is already used in this inquiry.`);
+        throw guardError("G03", `Constraint identifier "${requested}" is already used in this inquiry.`);
       }
       return requested;
     }
@@ -1357,9 +1348,9 @@ export class InquiryEngine {
         verdict.code === "pre-outside-domains" ||
         verdict.code === "pre-undeclared-boundary"
       ) {
-        throw new Error(verdict.message);
+        throw relayedError(verdict, verdict.message);
       }
-      return { ok: false, violation: verdict.code, reason: verdict.message };
+      return relayed(verdict, { ok: false, violation: verdict.code, reason: verdict.message });
     }
     // The record keeps the whole request, with the criterion variable resolved; the items it tracks
     // are derived from it (core.md §5 item 14), so the commit tracks nothing itself.
@@ -1393,7 +1384,7 @@ export class InquiryEngine {
     // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
     if (currentRecord === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
-      throw new Error(`Missing archived inquiry stage ${this.#stage}.`);
+      throw guardError("G54", `Missing archived inquiry stage ${this.#stage}.`);
     }
     return { ...currentRecord, boundarySnapshot: this.boundaries };
   }
@@ -1408,12 +1399,12 @@ export class InquiryEngine {
     try {
       return this.#guardChain(view, req);
     } catch (error) {
-      return {
+      return relayed(error, {
         ok: false,
         code: "evaluation-error",
         message: error instanceof Error ? error.message : String(error),
         cause: { error },
-      };
+      });
     }
   }
 
@@ -1423,11 +1414,11 @@ export class InquiryEngine {
       req.toBoundary === BOT_BOUNDARY ||
       !bounds.refines(req.toBoundary, req.fromBoundary)
     ) {
-      return {
+      return refused("G46", {
         ok: false,
         code: "pre-not-sub-boundary",
         message: `Invalid refinement: "${req.toBoundary}" must be a non-empty sub-boundary of "${req.fromBoundary}".`,
-      };
+      });
     }
 
     // The universal and the criterion name, besides the variables their own quantifiers bind and the
@@ -1448,11 +1439,11 @@ export class InquiryEngine {
     for (const [part, handles] of named) {
       const foreign = [...handles].find((h) => !domains.has(h));
       if (foreign !== undefined) {
-        return {
+        return refused("G08", {
           ok: false,
           code: "pre-outside-domains",
           message: `The ${part} of RefineBoundary names "${foreign}", a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
-        };
+        });
       }
     }
     // Both name only boundaries of 𝔅(Σ), so M2 never evaluates a domain that Σ does not declare
@@ -1462,60 +1453,60 @@ export class InquiryEngine {
       new Set(bounds.nonEmptyBoundaries()),
     );
     if (undeclared !== undefined) {
-      return {
+      return refused("G63", {
         ok: false,
         code: "pre-undeclared-boundary",
         message: `RefineBoundary names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
-      };
+      });
     }
 
     // The request must name a relation of the universal, and the refinement must excise a handle:
     // RefineBoundary narrows the regime past a counterexample (core.md §2 item 7).
     // collectRelations writes each relation as nameKey does (audit-item-key-injectivity).
     if (!collectRelations(req.originalUniversal).has(nameKey(req.targetRelation))) {
-      return {
+      return refused("G09", {
         ok: false,
         code: "M1-target-absent",
         message: `The target relation "${req.targetRelation}" does not occur in the universal ${itemKey(req.originalUniversal)}.`,
-      };
+      });
     }
     const keptHandles = new Set(bounds.handlesOf(req.toBoundary).map((h) => h.id));
     if (bounds.handlesOf(req.fromBoundary).every((h) => keptHandles.has(h.id))) {
-      return {
+      return refused("G10", {
         ok: false,
         code: "M1-empty-excision",
         message: `RefineBoundary(${req.fromBoundary} → ${req.toBoundary}) excises no handle of Dom(${req.fromBoundary}).`,
-      };
+      });
     }
     // The sort of the universal: item 7 narrows B past a counterexample to a ∀ over B, so the
     // universal is a ∀ whose domain is B, with or without a domain constraint (core.md §2 item 7).
     const universal = req.originalUniversal;
     if (universal.kind !== "forall" || universal.domain !== req.fromBoundary) {
-      return {
+      return refused("G61", {
         ok: false,
         code: "M2-out-of-sort",
         message: `The universal ${itemKey(universal)} of RefineBoundary is no ∀ over "${req.fromBoundary}" (core.md §2 item 7).`,
-      };
+      });
     }
 
     const beforeSnap = this.#evaluateRecord(view, [universal]);
     const statusBefore = beforeSnap.localStatus(req.fromBoundary, universal);
     if (statusBefore !== "Excluded" && statusBefore !== "Collision") {
-      return {
+      return refused("G45", {
         ok: false,
         code: "M2-not-refuted",
         message: `Original claim on "${req.fromBoundary}" is "${statusBefore}", not refuted.`,
-      };
+      });
     }
 
     // M1(i) Non-Circularity: δ cannot reference targetRelation.
     const criterionRels = collectRelations(req.criterionItem);
     if (criterionRels.has(nameKey(req.targetRelation))) {
-      return {
+      return refused("G13", {
         ok: false,
         code: "M1-circular",
         message: `M1(i) Non-Circularity violation: splitting criterion references target relation "${req.targetRelation}".`,
-      };
+      });
     }
 
     // M1(i), indirect reference: δ's relations must not reach the target relation through the
@@ -1523,11 +1514,11 @@ export class InquiryEngine {
     // conditionals of Σ.
     const link = this.#indirectLink(view, req.criterionItem, req.targetRelation, req.fromBoundary, beforeSnap);
     if (link !== undefined) {
-      return {
+      return refused("G14", {
         ok: false,
         code: "M1-circular",
         message: `M1(i) Non-Circularity violation: splitting criterion relation "${link}" is linked to target relation "${req.targetRelation}" through registered incompatibilities or Live conditionals.`,
-      };
+      });
     }
 
     // M1(ii) Non-Contingent Structural Definability: every handle δ names, besides its template
@@ -1536,18 +1527,18 @@ export class InquiryEngine {
     for (const h of criterionHandles) {
       const spec = bounds.getHandle(req.fromBoundary, h);
       if (spec === undefined) {
-        return {
+        return refused("G16", {
           ok: false,
           code: "M1-foreign-handle",
           message: `M1(ii) violation: splitting criterion names handle "${h}", which is not in Dom("${req.fromBoundary}").`,
-        };
+        });
       }
       if (spec.kind === "contingent") {
-        return {
+        return refused("G16k", {
           ok: false,
           code: "M1-contingent-excision",
           message: `M1(ii) violation: splitting criterion excises contingent handle "${h}".`,
-        };
+        });
       }
     }
 
@@ -1563,11 +1554,11 @@ export class InquiryEngine {
     );
     if (removedContingent.length > 0) {
       if (toHandleIds.size === 0) {
-        return {
+        return refused("G17b", {
           ok: false,
           code: "M1-unwitnessed-proxy",
           message: `M1(iii) violation: target boundary "${req.toBoundary}" has no surviving handles (vacuous excision).`,
-        };
+        });
       }
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
       // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded non-item only joins the query set of the evaluation, where no rule takes it as a premise or concludes it, so no status read below changes.
@@ -1582,11 +1573,11 @@ export class InquiryEngine {
         return critSnap.isLive(req.fromBoundary, "-", critInstance);
       });
       if (hasInconsistentSurvivor) {
-        return {
+        return refused("G17c", {
           ok: false,
           code: "M1-unwitnessed-proxy",
           message: `M1(iii) violation: surviving handle in "${req.toBoundary}" witnesses negation of splitting criterion δ.`,
-        };
+        });
       }
       const hasIndependentLiveWitness = survivingHandles.some((h) => {
         const targetInstance = substituteHandle(universal.body, universal.variable, h.id);
@@ -1598,11 +1589,11 @@ export class InquiryEngine {
         return critSnap.isLive(req.fromBoundary, "+", critInstance);
       });
       if (!hasIndependentLiveWitness) {
-        return {
+        return refused("G17b", {
           ok: false,
           code: "M1-unwitnessed-proxy",
           message: `M1(iii) violation: splitting criterion lacks an independent Live positive witness (+δ) on a non-refuted surviving handle of "${req.toBoundary}".`,
-        };
+        });
       }
     }
 
@@ -1617,18 +1608,18 @@ export class InquiryEngine {
       // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
       const excludedByCriterion = bindSnap.isLive(req.fromBoundary, "-", instanceOf(h.id));
       if (!toHandleIds.has(h.id) && !excludedByCriterion) {
-        return {
+        return refused("G18", {
           ok: false,
           code: "M1-unbound-criterion",
           message: `M1 domain binding violation: handle "${h.id}" is excised from "${req.fromBoundary}" without a Live exclusion of the splitting criterion δ(${h.id}).`,
-        };
+        });
       }
       if (toHandleIds.has(h.id) && excludedByCriterion) {
-        return {
+        return refused("G18", {
           ok: false,
           code: "M1-unbound-criterion",
           message: `M1 domain binding violation: handle "${h.id}" is kept in "${req.toBoundary}" although δ(${h.id}) is Live excluded on "${req.fromBoundary}".`,
-        };
+        });
       }
     }
     return { ok: true, bindVar, statusBefore };
@@ -1668,7 +1659,7 @@ export class InquiryEngine {
     // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
     if (currentRecord === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
-      throw new Error(`Missing archived inquiry stage ${this.#stage}.`);
+      throw guardError("G54", `Missing archived inquiry stage ${this.#stage}.`);
     }
     // The lazy readers of the snapshot read the archived record: its registry is the live one,
     // frozen, since #syncBoundaries has just archived any pending Declare.
@@ -1679,14 +1670,14 @@ export class InquiryEngine {
   evaluateAtStage(stage: number, extraItems: readonly Item[] = []): EvaluationSnapshot {
     this.#syncBoundaries();
     if (!Number.isInteger(stage) || stage < 0 || stage > this.#stage) {
-      throw new Error(`Invalid stage ${stage}; expected integer in [0, ${this.#stage}].`);
+      throw guardError("G60", `Invalid stage ${stage}; expected integer in [0, ${this.#stage}].`);
     }
     const record = this.#stageArchive.get(stage);
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
     // mutation-equivalent next-line ConditionalExpression `record === undefined` -> `false`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
     if (record === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${stage}.` `` -> ``` `` ```: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
-      throw new Error(`Missing archived inquiry stage ${stage}.`);
+      throw guardError("G54", `Missing archived inquiry stage ${stage}.`);
     }
     return this.#evaluateRecord(record, extraItems);
   }
@@ -1705,8 +1696,7 @@ export class InquiryEngine {
     // transitions admitted them, and boundaries are never undefined, so only Q needs it.
     const undeclared = this.#undeclaredBoundary(extraItems, new Set([...boundaries, BOT_BOUNDARY]));
     if (undeclared !== undefined) {
-      throw new Error(
-        `The query names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare at stage ${record.stage} (core.md §5 item 14).`,
+      throw guardError("G01", `The query names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare at stage ${record.stage} (core.md §5 item 14).`,
       );
     }
     const universe = buildUniverse(bounds, boundaries, [
@@ -1955,14 +1945,12 @@ export class InquiryEngine {
   ): void {
     this.boundaries.nonEmptySubBoundaries(boundary);
     if (this.#usedBaseIds.has(baseId)) {
-      throw new Error(
-        `Base identifier "${baseId}" is already used in this inquiry; identifiers name one observation for the life of the inquiry, also after Retract.`,
+      throw guardError("G03", `Base identifier "${baseId}" is already used in this inquiry; identifiers name one observation for the life of the inquiry, also after Retract.`,
       );
     }
     if (handleAuth !== undefined) {
       if (!this.boundaries.isAdmissibleHandle(boundary, handleAuth.handle, handleAuth.criterion)) {
-        throw new Error(
-          `Anti-Equivocation violation: handle "${handleAuth.handle}" with criterion "${handleAuth.criterion}" is not admissible in "${boundary}".`,
+        throw guardError("G06", `Anti-Equivocation violation: handle "${handleAuth.handle}" with criterion "${handleAuth.criterion}" is not admissible in "${boundary}".`,
         );
       }
     }
@@ -1971,8 +1959,7 @@ export class InquiryEngine {
     const domain = new Set(this.boundaries.handlesOf(boundary).map((h) => h.id));
     const foreign = [...collectHandles(item)].find((h) => !domain.has(h));
     if (foreign !== undefined) {
-      throw new Error(
-        `Many-sorted observation: handle "${foreign}" of ${itemKey(item)} is not in Dom("${boundary}") (core.md §2 item 6).`,
+      throw guardError("G05", `Many-sorted observation: handle "${foreign}" of ${itemKey(item)} is not in Dom("${boundary}") (core.md §2 item 6).`,
       );
     }
     this.#refuseUndeclaredBoundary("Observation", [item]);
@@ -2240,7 +2227,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `it === undefined` -> `false`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
     if (it === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, slot ${s} out of range.` `` -> ``` `` ```: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
-      throw new Error(`Π(Σ): internal error, slot ${s} out of range.`);
+      throw guardError("G54", `Π(Σ): internal error, slot ${s} out of range.`);
     }
     return it;
   };
@@ -2321,7 +2308,7 @@ function evaluatePi(input: PiInput): PiReport {
           // mutation-equivalent next-line ConditionalExpression `i === undefined` -> `false`: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
           if (i === undefined) {
             // mutation-equivalent next-line StringLiteral `` `Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.` `` -> ``` `` ```: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
-            throw new Error(`Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.`);
+            throw guardError("G54", `Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.`);
           }
           return i;
         }),
@@ -3011,9 +2998,7 @@ function evaluatePi(input: PiInput): PiReport {
       over.truth[liveAtom("+", cut.antecedent)] === 1 &&
       over.truth[liveAtom("+", cut.conditional)] === 1
     ) {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `"ambiguous meet"` -> `""`: every ambiguous cut's key was stored in meetErrors when its meet threw, so the fallback is never used.
-        `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
+      throw guardError("G43", `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
       );
     }
   }
@@ -3036,7 +3021,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line EqualityOperator `round > maxRounds` -> `round >= maxRounds`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
     if (round > maxRounds) {
       // mutation-equivalent next-line StringLiteral `` `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.` `` -> ``` `` ```: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
-      throw new Error(`Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.`);
+      throw guardError("G53", `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.`);
     }
     const next = gamma(over.obs);
     if (sameTruth(next.truth, under.truth)) {
@@ -3054,7 +3039,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `under.truth[x] === 1 && over.truth[x] !== 1` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
     if (under.truth[x] === 1 && over.truth[x] !== 1) {
       // mutation-equivalent next-line StringLiteral `"Π(Σ): internal error, a true atom is missing from Γ(true)."` -> `""`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
-      throw new Error("Π(Σ): internal error, a true atom is missing from Γ(true).");
+      throw guardError("G54", "Π(Σ): internal error, a true atom is missing from Γ(true).");
     }
   }
 
@@ -3165,14 +3150,11 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `liveCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     // mutation-equivalent next-line ConditionalExpression `recCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     if (live ? liveCodes[pi][s] !== TRUE : recCodes[pi][s] !== TRUE) {
-      throw new Error(
-        // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.` `` -> ``` `` ```: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
-        `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.`,
+      throw guardError("G54", `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.`,
       );
     }
     if (entries.length >= MAX_PROVENANCE_ENTRIES) {
-      throw new Error(
-        `Π(Σ): more than ${MAX_PROVENANCE_ENTRIES} witnessing entries; the kernel reports this instead of truncating them.`,
+      throw guardError("G53", `Π(Σ): more than ${MAX_PROVENANCE_ENTRIES} witnessing entries; the kernel reports this instead of truncating them.`,
       );
     }
     dedup.add(dedupKey);
@@ -3334,27 +3316,13 @@ function evaluatePi(input: PiInput): PiReport {
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       // mutation-equivalent next-line ConditionalExpression `(recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {
-        throw new Error(
-          // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `true`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line EqualityOperator `pi === 0` -> `pi !== 0`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.`,
+        throw guardError("G54", `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.`,
         );
       }
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       // mutation-equivalent next-line ConditionalExpression `(liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {
-        throw new Error(
-          // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `true`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line EqualityOperator `pi === 0` -> `pi !== 0`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
-          `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.`,
+        throw guardError("G54", `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.`,
         );
       }
     }
@@ -3382,7 +3350,7 @@ function evaluatePi(input: PiInput): PiReport {
 export function andAll(items: readonly Item[]): Item {
   const [first, ...rest] = items;
   if (first === undefined) {
-    throw new Error("andAll requires at least one item.");
+    throw guardError("G62", "andAll requires at least one item.");
   }
   return rest.reduce((acc, cur) => and(acc, cur), first);
 }
@@ -3390,7 +3358,7 @@ export function andAll(items: readonly Item[]): Item {
 export function orAll(items: readonly Item[]): Item {
   const [first, ...rest] = items;
   if (first === undefined) {
-    throw new Error("orAll requires at least one item.");
+    throw guardError("G62", "orAll requires at least one item.");
   }
   return rest.reduce((acc, cur) => or(acc, cur), first);
 }

@@ -8,6 +8,7 @@
 import { BOT_BOUNDARY } from "./boundary.ts";
 import { EvaluationSnapshot, InquiryEngine } from "./engine.ts";
 import { alphaKey, bottom, flip, itemKey, substituteHandle, type Item, type Polarity } from "./syntax.ts";
+import { guardError, refused } from "./guards.ts";
 
 export type MinimalCheckResult =
   | { readonly ok: true; readonly snapshot: EvaluationSnapshot }
@@ -45,14 +46,14 @@ export function verifyMinimalSpecialization(
   queryItems: readonly Item[] = [],
 ): MinimalCheckResult {
   if (!engine.monotoneOnly) {
-    return { ok: false, reason: "UL-Minimal requires monotoneOnly (Retract forbidden)." };
+    return refused("G48", { ok: false, reason: "UL-Minimal requires monotoneOnly (Retract forbidden)." });
   }
   const snapshot = engine.evaluate(queryItems);
   if (!snapshot.isCollisionFree()) {
-    return {
+    return refused("G48", {
       ok: false,
       reason: `UL-Minimal requires No-Gluts; found ${snapshot.revisionObligations().length} collision(s).`,
-    };
+    });
   }
   return { ok: true, snapshot };
 }
@@ -76,12 +77,12 @@ export function verifyIntuitionisticSpecialization(
     // mutation-equivalent next-line ConditionalExpression `min.snapshot.allGrounds(b, "+", bot).length > 0` -> `false`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused.
     if (min.snapshot.allGrounds(b, "+", bot).length > 0) {
       // mutation-equivalent next-line ObjectLiteral `{…}` -> `{}`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
-      return {
+      return refused("G49", {
         // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
         ok: false,
         // mutation-equivalent next-line StringLiteral `` `Soundness violation: non-empty boundary "${b}" has a witness for ⊥.` `` -> ``` `` ```: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
         reason: `Soundness violation: non-empty boundary "${b}" has a witness for ⊥.`,
-      };
+      });
     }
   }
   return {
@@ -108,10 +109,10 @@ export function evaluateClassicalSpecialization(
   queryItems: readonly Item[],
 ): ClassicalEvaluationResult {
   if (boundary === BOT_BOUNDARY) {
-    return { ok: false, reason: `Cannot evaluate UL-Classical on "${BOT_BOUNDARY}".` };
+    return refused("G44e", { ok: false, reason: `Cannot evaluate UL-Classical on "${BOT_BOUNDARY}".` });
   }
   if (!engine.monotoneOnly) {
-    return { ok: false, reason: "UL-Classical requires a frozen/monotone Σ (monotoneOnly: true)." };
+    return refused("G44e", { ok: false, reason: "UL-Classical requires a frozen/monotone Σ (monotoneOnly: true)." });
   }
 
   const groundAtomMap = new Map<string, Item>();
@@ -165,14 +166,14 @@ export function evaluateClassicalSpecialization(
   for (const it of [...atoms, ...queryItems]) {
     const err = collectGroundAtoms(it);
     if (err !== undefined) {
-      return { ok: false, reason: err };
+      return refused("G44e", { ok: false, reason: err });
     }
   }
   const allGroundAtoms = [...groundAtomMap.values()];
 
   const snap = engine.evaluate([...atoms, ...queryItems, ...allGroundAtoms]);
   if (!snap.isCollisionFree()) {
-    return { ok: false, reason: "UL-Classical requires No-Gluts (zero collisions)." };
+    return refused("G44e", { ok: false, reason: "UL-Classical requires No-Gluts (zero collisions)." });
   }
 
   // (C3): a witnessed atomic cover, hence valid (item 5), whose cells have known overlaps with one
@@ -190,50 +191,50 @@ export function evaluateClassicalSpecialization(
 
   if (atomicCover === undefined) {
     if (witnessed.length > 0) {
-      return {
+      return refused("G44e", {
         ok: false,
         reason: `UL-Classical (C3) requires an atomic cover of "${boundary}" whose cells have known overlaps; register their disjointness.`,
-      };
+      });
     }
     const unverified = bounds
       .registeredCovers()
       .find((c) => c.target === boundary && bounds.coverValidity(c.id).kind === "unverified");
     if (unverified !== undefined) {
-      return {
+      return refused("G44e", {
         ok: false,
         reason: `UL-Classical (C3) requires a valid cover; the cover "${unverified.id}" of "${boundary}" is unverified and witnesses nothing.`,
-      };
+      });
     }
-    return {
+    return refused("G44e", {
       ok: false,
       reason: `Boundary "${boundary}" is neither atomic nor covered by a witnessed finite atomic partition.`,
-    };
+    });
   }
 
   // (C3): every quantifier domain D the items use has a witnessed CloseDomain(D), is non-empty,
   // and satisfies Dom(D) ⊆ Dom(B*) for every atomic cell B*.
   for (const d of quantifierDomains) {
     if (!engine.isDomainClosed(d)) {
-      return {
+      return refused("G44e", {
         ok: false,
         reason: `UL-Classical (C3) requires a witnessed CloseDomain("${d}") for every quantifier domain.`,
-      };
+      });
     }
     const dom = engine.boundaries.handlesOf(d);
     if (dom.length === 0) {
-      return {
+      return refused("G44e", {
         ok: false,
         reason: `UL-Classical (C3) requires non-empty quantifier domains; Dom("${d}") is empty.`,
-      };
+      });
     }
     for (const cell of atomicCover) {
       const cellDom = new Set(engine.boundaries.handlesOf(cell).map((h) => h.id));
       const outside = dom.find((h) => !cellDom.has(h.id));
       if (outside !== undefined) {
-        return {
+        return refused("G44e", {
           ok: false,
           reason: `UL-Classical (C3) requires Dom("${d}") ⊆ Dom("${cell}"); handle "${outside.id}" lies outside.`,
-        };
+        });
       }
     }
   }
@@ -289,10 +290,10 @@ export function evaluateClassicalSpecialization(
   for (const cell of atomicCover) {
     const outside = [...named].find((h) => engine.boundaries.getHandle(cell, h) === undefined);
     if (outside !== undefined) {
-      return {
+      return refused("G44e", {
         ok: false,
         reason: `UL-Classical (C3) requires the items to name only handles of Dom("${cell}"); "${outside}" is not one.`,
-      };
+      });
     }
   }
 
@@ -301,10 +302,10 @@ export function evaluateClassicalSpecialization(
     for (const a of allGroundAtoms) {
       const st = snap.localStatus(cell, a);
       if (st === "Open") {
-        return {
+        return refused("G44e", {
           ok: false,
           reason: `No-Gaps violated in atomic cell "${cell}" for atom "${itemKey(a)}".`,
-        };
+        });
       }
     }
   }
@@ -369,11 +370,11 @@ export function evaluateClassicalSpecialization(
       }
       // mutation-equivalent next-line StringLiteral `"refl"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       case "refl":
-      // mutation-equivalent next-line ConditionalExpression `case "ref": throw new Error(…);` -> `case "ref":`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
+      // mutation-equivalent next-line ConditionalExpression `case "ref": throw guardError(…);` -> `case "ref":`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       case "ref":
         // mutation-equivalent next-line StringLiteral `` `UL-Classical requires level n = 0 closed formulas; found "${item.kind}".` `` -> ``` `` ```: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
-        throw new Error(`UL-Classical requires level n = 0 closed formulas; found "${item.kind}".`);
+        throw guardError("G44e", `UL-Classical requires level n = 0 closed formulas; found "${item.kind}".`);
     }
   };
 
@@ -441,7 +442,7 @@ export function evaluateClassicalSpecialization(
     }
   }
   if (conflictReason !== undefined) {
-    return { ok: false, reason: conflictReason };
+    return refused("G44e", { ok: false, reason: conflictReason });
   }
 
   // On a k-cell cover {B*_i} ▷ B, UL-Classical recovers the product Boolean algebra 2^k:
@@ -466,12 +467,12 @@ export function evaluateClassicalSpecialization(
       // mutation-equivalent next-line ConditionalExpression `pFlip === pImposs` -> `true`: the valuation gives ~q "-" exactly where it gives q "+", and so does q → ⊥, since it values ⊥ "-", so the two always agree.
       return pFlip === pImposs;
     });
-    // mutation-equivalent next-line BlockStatement `{ return { ok: false, reason: conflictReason }; }` -> `{}`: unreachable, since every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is.
+    // mutation-equivalent next-line BlockStatement `{ return refused("G44e", { ok: false, reason: conflictReason }); }` -> `{}`: unreachable, since every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is.
     // mutation-equivalent next-line ConditionalExpression `conflictReason !== undefined` -> `false`: every query is in U(Σ, Q) and considered, so the loop over tracked items has valued it and its sub-items on every cell and returned on any conflict, and ~q and q → ⊥ have a status only when they are in U(Σ, Q), where they are considered as q is; no conflict arises here.
     if (conflictReason !== undefined) {
       // mutation-equivalent next-line ObjectLiteral `{ ok: false, reason: conflictReason }` -> `{}`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
       // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
-      return { ok: false, reason: conflictReason };
+      return refused("G44e", { ok: false, reason: conflictReason });
     }
     results.set(itemKey(q), {
       bivalent: true,

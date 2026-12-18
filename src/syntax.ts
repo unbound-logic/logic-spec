@@ -5,6 +5,8 @@
  * Implements spec/core.md §1 items 1-3.
  */
 
+import { refused } from "./guards.ts";
+
 export type RoleArg = {
   readonly role: string;
   readonly handle: string;
@@ -628,27 +630,27 @@ export function checkRecursiveDefinitionSystem(
 
   for (const [name, level] of externalLevels) {
     if (!isNaturalLevel(level)) {
-      return {
+      return refused("G44b", {
         ok: false,
         violation: "stratification-violation",
         reason: `External name "${name}" has invalid level ${level}; level must be a non-negative integer.`,
-      };
+      });
     }
   }
   for (const def of defs) {
     if (!isNaturalLevel(def.level)) {
-      return {
+      return refused("G44b", {
         ok: false,
         violation: "stratification-violation",
         reason: `Definition "${def.name}" has invalid level ${def.level}; level must be a non-negative integer.`,
-      };
+      });
     }
     if (definedNames.has(def.name)) {
-      return {
+      return refused("G44b", {
         ok: false,
         violation: "stratification-violation",
         reason: `Duplicate recursive definition name "${def.name}" in system.`,
-      };
+      });
     }
     definedNames.add(def.name);
     allLevels.set(def.name, def.level);
@@ -719,19 +721,19 @@ export function checkRecursiveDefinitionSystem(
         }
         case "refl": {
           if (!isNaturalLevel(node.reflectedLevel)) {
-            return {
+            return refused("G44b", {
               ok: false,
               violation: "stratification-violation",
               reason: `Definition "${def.name}" reflects at invalid level ${node.reflectedLevel}; level must be a non-negative integer.`,
-            };
+            });
           }
           const targetLevel = computeItemLevel(node.targetItem, allLevels);
           if (targetLevel > node.reflectedLevel || node.reflectedLevel >= def.level) {
-            return {
+            return refused("G44b", {
               ok: false,
               violation: "stratification-violation",
               reason: `Definition "${def.name}" at level ${def.level} failed stratification-violation via Refl_${node.reflectedLevel} (target level ${targetLevel}).`,
-            };
+            });
           }
           return walkNode(node.targetItem, inAntecedent, inFlip, inDomainConstraint);
         }
@@ -745,11 +747,11 @@ export function checkRecursiveDefinitionSystem(
 
     const requiredLevel = computeItemLevel(def.body, allLevels);
     if (def.level < requiredLevel) {
-      return {
+      return refused("G44b", {
         ok: false,
         violation: "stratification-violation",
         reason: `Definition "${def.name}" declared level ${def.level} is below required body level ${requiredLevel}.`,
-      };
+      });
     }
   }
 
@@ -780,11 +782,11 @@ export function checkRecursiveDefinitionSystem(
 
   for (const edge of edges) {
     if (edge.violation !== undefined && canReach(edge.to, edge.from)) {
-      return {
+      return refused("G44c", {
         ok: false,
         violation: edge.violation,
         reason: `Definition "${edge.from}" participates in a non-strictly-positive cycle via "${edge.to}" (${edge.violation}).`,
-      };
+      });
     }
   }
 

@@ -1,0 +1,133 @@
+/**
+ * Guard identifiers of the kernel's refusal sites (design K8).
+ *
+ * Every refusal site of `src/` (a `throw`, a returned `{ ok: false … }`, a returned violation, or a
+ * call to a refusal helper) names exactly one guard of this list by a string literal. Several sites
+ * may share an ID when they are code paths of one guard; one site never names two IDs.
+ *
+ * G01–G47 are the guards of the phase-0 audit of the specification. An audited guard with no refusal
+ * site of its own is left out and its number stays reserved: G11 and G12 are properties the kernel
+ * does not refuse on; G15 shares its one site with G14, G31 the sites of G20 and G21, and G17a, the
+ * condition under which M1(iii) applies, the sites of G17b and G17c; G23, G24, G39 and G40 have no
+ * refusal site in the kernel. G48 onwards name kernel-only guards and internal throws; each carries a
+ * one-line comment naming its sentence of the specification, or `kernel-only`.
+ */
+export const GUARD_IDS = [
+  "G01", // an item, query or derivation names only boundaries of 𝔅(Σ) (core:134).
+  "G02", // a cover a theorem requires names only boundaries of 𝔅(Σ) (core:134).
+  "G03", // an identifier already used is not spent again: boundaries, covers, constraints, observations, theorems (core:134, core:254).
+  "G04", // a base observation is not recorded on ⊥_B (core:135).
+  "G05", // the handles of an observed item lie in Dom(B), many-sorted (core:135, core:113, core:117).
+  "G06", // handle authentication I_B: a handle keeps its criterion, Anti-Equivocation (core:117, core:113).
+  "G07", // ⊥ has no positive witness: ⊥ ∉ G⁺ (core:229).
+  "G08", // universal and δ of RefineBoundary name only handles of Dom(⊤_B) (core:137).
+  "G09", // the target relation of RefineBoundary occurs in the universal (core:137).
+  "G10", // RefineBoundary excises at least one handle of Dom(B) (core:137).
+  "G13", // M1(i): δ does not reference the target relation directly (core:139).
+  "G14", // M1(i): δ reaches the target relation neither along Live conditionals nor through registered incompatibilities on B or above (core:139); G15 shares this site.
+  "G16", // M1(ii): the handles δ names lie in Dom(B) (core:139).
+  "G16k", // M1(ii): the handles δ excises are not contingent in B (core:139, core:113).
+  "G17b", // M1(iii): δ has a Live positive witness +δ(u) on a surviving, non-refuted u (core:139).
+  "G17c", // M1(iii): no surviving v carries a Live −δ(v) (core:139).
+  "G18", // M1(iv): Dom(B′) is exactly the handles without a Live −δ(h) (core:139).
+  "G19", // incompatibility and collapse items name only Dom(⊤_B) handles (core:140).
+  "G20", // a cover is refused while a cell does not refine its target, Axiom 1 (core:101).
+  "G21", // cover validity, judged against the current boundary system (core:101).
+  "G22", // CloseDomain names a declared D ≠ ⊥_B (core:141, core:134).
+  "G25", // domain monotonicity of a sub-boundary under each parent (core:113, core:80).
+  "G26", // contingent status is inherited; a sub-boundary cannot redeclare it structural (core:113).
+  "G27", // no non-empty boundary lies below two disjoint ones (core:80).
+  "G28", // a meet and a disjointness of one pair refuse each other (core:80, core:101).
+  "G29", // a meet refines both members, and its inferred refinements keep the boundary system well formed (core:80).
+  "G30", // monotoneOnly: a Declare that withdraws a cover, unwitnesses one or invalidates a closure is refused (core:143).
+  "G32", // no eigenvariable, witness variable or handle outside Dom(⊤_B) enters Σ through a theorem (core:254).
+  "G33", // no B ⊩⁺ ⊥ is recorded on a non-empty boundary (core:254).
+  "G34", // only derivations within UL-Core's rules are admitted; ex falso is verified but not admitted (core:343, core:287).
+  "G35", // derivation items name only boundaries of 𝔅(Σ), ⊥_B excluded (core:255).
+  "G36", // a named base observation is in G± (core:343).
+  "G37", // a cited ground is Live (core:343).
+  "G38", // cover steps (cover ∨I, ∨E, Cover-Gluing) need witnessed covers (core:343, core:101).
+  "G41", // Weaken-Boundary and assumption chaining need B ⊑ D (mt:135, MT-4).
+  "G42", // ∀I eigenvariables and ∃E witness variables are fresh w.r.t. Σ and do not escape (core:250, core:252).
+  "G43", // an overlap is used only when the registered meets settle it (core item 14, Scoped Cut).
+  "G44a", // refl-intro and reflection evaluation read a frozen Σ_t, t < current stage (core:52).
+  "G44b", // reflection stratification: a definition reflects only below its own level (core, Refl_n).
+  "G44c", // strict positivity of a recursive definition system (core, formation).
+  "G44d", // UL-Minimal and UL-Intuitionistic derivations need a monotoneOnly, glut-free Σ at admission (core:287).
+  "G44e", // UL-Classical closure conditions (C1)–(C7), on a frozen Σ (core, UL-Classical).
+  "G45", // M2: RefineBoundary needs the original claim refuted on B (core:137).
+  "G46", // RefineBoundary's target B′ is a declared non-empty sub-boundary of B (core:137).
+  "G47", // equiv-subst rewrites only relations native to the congruence boundary (core item 14).
+  "G48", // UL-Minimal closure conditions: monotoneOnly and No-Gluts (core, UL-Minimal).
+  "G49", // UL-Intuitionistic: no non-empty boundary witnesses ⊥, so ⊥ → C stays sound (core, UL-Intuitionistic).
+  "G50", // a non-empty boundary is never declared below ⊥_B (core:80, ⊥_B refines only itself).
+  "G51", // cover Non-Vacuity: an empty cover covers no non-empty boundary (core:101).
+  "G52", // kernel-only: a cover query names a registered cover.
+  "G53", // kernel-only resource limits: cover-closure cells, Π(Σ) rounds and provenance entries are refused, never truncated.
+  "G54", // kernel-only: an internal invariant failed; a kernel fault, never a refusal of a request.
+  "G55", // kernel-only: a proof node has the form its rule requires (rule shapes, assumption scoping), read from the request alone.
+  "G56", // a term of a proof node is a scoped variable or a handle admissible in its boundary (core:113, core:250).
+  "G57", // admission refuses a verified derivation that recording would refuse (core:254, through recordTheorem).
+  "G58", // monotoneOnly (T10a) forbids Retract and Withdraw (core:287).
+  "G59", // a constraint (incompatibility or collapse) is not registered on ⊥_B (core:140).
+  "G60", // kernel-only: evaluateAtStage names an archived stage 0 ≤ t ≤ current stage.
+  "G61", // M2 sort check: the universal of RefineBoundary ranges over B (kernel K10, core:137).
+  "G62", // kernel-only: andAll and orAll need at least one item.
+  "G63", // RefineBoundary names only boundaries of 𝔅(Σ): G01 on the refine chain, replayed with it (core:134, core:137).
+] as const;
+
+export type GuardId = (typeof GUARD_IDS)[number];
+
+/** An error thrown by a refusal site, carrying the guard that refused. */
+export class GuardError extends Error {
+  readonly guard: GuardId;
+
+  constructor(guard: GuardId, message: string) {
+    super(message);
+    this.guard = guard;
+  }
+}
+
+/** Build the error a throwing refusal site throws. */
+export function guardError(guard: GuardId, message: string): GuardError {
+  return new GuardError(guard, message);
+}
+
+// The guard of a returned refusal is kept beside the refusal, not in it, so that the result
+// types and the values the callers compare stay as they were.
+const REFUSAL_GUARDS = new WeakMap<object, GuardId>();
+
+/** Tag a returned refusal with the guard that refused. */
+export function refused<const T extends object>(guard: GuardId, refusal: T): T {
+  REFUSAL_GUARDS.set(refusal, guard);
+  return refusal;
+}
+
+/**
+ * Carry the guard of an earlier refusal (a thrown error or a returned refusal) over to a refusal
+ * built from it. A relay site names no guard of its own: the guard travels with the refusal.
+ */
+export function relayed<const T extends object>(source: unknown, refusal: T): T {
+  const guard = guardOf(source);
+  if (guard !== undefined) {
+    REFUSAL_GUARDS.set(refusal, guard);
+  }
+  return refusal;
+}
+
+/** Build the error that rethrows an earlier refusal as an error, keeping its guard. */
+export function relayedError(source: unknown, message: string): Error {
+  const guard = guardOf(source);
+  return guard === undefined ? new Error(message) : new GuardError(guard, message);
+}
+
+/** The guard a refusal carries, if any. */
+export function guardOf(value: unknown): GuardId | undefined {
+  if (value instanceof GuardError) {
+    return value.guard;
+  }
+  if (typeof value === "object" && value !== null) {
+    return REFUSAL_GUARDS.get(value);
+  }
+  return undefined;
+}
