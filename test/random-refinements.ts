@@ -39,6 +39,7 @@ export type Verdict =
   | "undeclaredBoundary"
   | "targetAbsent"
   | "emptyExcision"
+  | "outOfSort"
   | "notRefuted"
   | "circular"
   | "foreignHandle"
@@ -51,6 +52,7 @@ export type Verdict =
 const VIOLATION: Record<Extract<M1Result, { ok: false }>["violation"], Verdict> = {
   "M1-target-absent": "targetAbsent",
   "M1-empty-excision": "emptyExcision",
+  "M2-out-of-sort": "outOfSort",
   "M2-not-refuted": "notRefuted",
   "M1-circular": "circular",
   "M1-foreign-handle": "foreignHandle",

@@ -84,6 +84,18 @@ export type M1RefinementRequest = {
   readonly criterionVariable?: string;
 };
 
+/** The refusal codes `refineBoundary` returns (core.md §2 item 7, M1, M2 and the sort of the universal). */
+export type M1Violation =
+  | "M1-circular"
+  | "M1-contingent-excision"
+  | "M1-foreign-handle"
+  | "M1-unwitnessed-proxy"
+  | "M1-unbound-criterion"
+  | "M1-target-absent"
+  | "M1-empty-excision"
+  | "M2-out-of-sort"
+  | "M2-not-refuted";
+
 export type M1Result =
   | {
       readonly ok: true;
@@ -94,17 +106,47 @@ export type M1Result =
     }
   | {
       readonly ok: false;
-      readonly violation:
-        | "M1-circular"
-        | "M1-contingent-excision"
-        | "M1-foreign-handle"
-        | "M1-unwitnessed-proxy"
-        | "M1-unbound-criterion"
-        | "M1-target-absent"
-        | "M1-empty-excision"
-        | "M2-not-refuted";
+      readonly violation: M1Violation;
       readonly reason: string;
     };
+
+/**
+ * The refusals before M2 that `refineBoundary` throws rather than returns: the target is not a
+ * non-empty sub-boundary of the original boundary, a handle lies in no domain of 𝔅(Σ), a boundary
+ * lies outside 𝔅(Σ) (core.md §2 item 7). A standing verdict reports them as values.
+ */
+export type RefinementPreCheckCode = "pre-not-sub-boundary" | "pre-outside-domains" | "pre-undeclared-boundary";
+
+/**
+ * The code of a standing refinement obligation: every refusal the admission of a refinement can
+ * give, and `evaluation-error` when an evaluation the checks need throws (Lean's
+ * `Refusal.evalError`).
+ */
+export type StandingRefusalCode = M1Violation | RefinementPreCheckCode | "evaluation-error";
+
+/**
+ * A standing refinement obligation `(r, c)` (core.md §2 item 7, standing admissibility): the
+ * recorded request `r` would now be refused with `c` by the checks that admit a refinement, read on
+ * `Σ ∖ r`. It is keyed by the request, not by its position in the record.
+ */
+export type StandingRefinementObligation = {
+  readonly fromBoundary: string;
+  readonly toBoundary: string;
+  readonly request: M1RefinementRequest;
+  readonly code: StandingRefusalCode;
+  readonly message: string;
+};
+
+/**
+ * One record of a refinement whose provenance slot `(B', u[B'])` is the slot asked about
+ * (core.md §5 item 14): its request, its standing refinement obligations and the M1(iv) revision
+ * obligations against this record.
+ */
+export type NarrowingProvenanceEntry = {
+  readonly request: M1RefinementRequest;
+  readonly standing: readonly StandingRefinementObligation[];
+  readonly kept: readonly RefinementObligation[];
+};
 
 /**
  * OverlapUnknown(B₁, B₂, A) (core.md §5 item 14): `A` has a present `+` record on one of two boundaries
@@ -132,17 +174,30 @@ export type CoverObligation = {
   readonly witnesses: readonly string[];
 };
 
-/** The obligations an evaluation reports besides Rev(B, A). */
+/**
+ * The obligations an evaluation reports besides Rev(B, A). The standing refinement obligations and
+ * the narrowing provenance are computed only when read, so an evaluation pays nothing for them.
+ */
 type SnapshotObligations = {
   readonly refinement?: readonly RefinementObligation[];
+  /** The M1(iv) obligations of each record of refinements, by position in the record. */
+  readonly refinementByRecord?: readonly (readonly RefinementObligation[])[];
   readonly overlap?: readonly OverlapObligation[];
   readonly cover?: readonly CoverObligation[];
+  readonly refinements?: readonly RecordedRefinement[];
+  readonly standing?: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
 };
 
-/** An admitted RefineBoundary transition, kept in Σ so later evidence can be checked against it. */
+/**
+ * An admitted RefineBoundary transition, kept in Σ so later evidence can be checked against it and
+ * its checks can be read again (core.md §2 item 7): the whole request, with the criterion variable
+ * as `refineBoundary` resolved it.
+ */
 export type RecordedRefinement = {
   readonly fromBoundary: string;
   readonly toBoundary: string;
+  readonly originalUniversal: Item;
+  readonly targetRelation: string;
   readonly criterionItem: Item;
   readonly criterionVariable: string;
 };
@@ -261,11 +316,18 @@ export class EvaluationSnapshot {
   readonly #refinementObligations: readonly RefinementObligation[];
   readonly #overlapObligations: readonly OverlapObligation[];
   readonly #coverObligations: readonly CoverObligation[];
+  readonly #refinementByRecord: readonly (readonly RefinementObligation[])[];
+  readonly #refinements: readonly RecordedRefinement[];
+  readonly #standingOf: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
+  readonly #standingCache = new Map<string, readonly StandingRefinementObligation[]>();
 
   constructor(report: PiReport, obligations: SnapshotObligations = {}) {
     this.#refinementObligations = obligations.refinement ?? [];
+    this.#refinementByRecord = obligations.refinementByRecord ?? [];
     this.#overlapObligations = obligations.overlap ?? [];
     this.#coverObligations = obligations.cover ?? [];
+    this.#refinements = obligations.refinements ?? [];
+    this.#standingOf = obligations.standing ?? (() => []);
     this.#boundaries = report.boundaries;
     this.#boundaryIndex = new Map(report.boundaries.map((b, i) => [b, i] as const));
     this.#universe = report.universe;
@@ -422,6 +484,49 @@ export class EvaluationSnapshot {
   }
 
   /**
+   * Standing refinement obligations (core.md §2 item 7, standing admissibility): for each record of
+   * an admitted refinement, in record order, the refusal its request would now get from the checks
+   * that admit a refinement, read on the state with every record of that request erased. Computed
+   * when first read; evaluation and the checks themselves never read it.
+   */
+  standingObligations(): readonly StandingRefinementObligation[] {
+    return this.#refinements.flatMap((r) => this.#standing(r));
+  }
+
+  #standing(r: RecordedRefinement): readonly StandingRefinementObligation[] {
+    const key = recordedRequestKey(r);
+    const cached = this.#standingCache.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const found = this.#standingOf(r);
+    this.#standingCache.set(key, found);
+    return found;
+  }
+
+  /**
+   * The narrowing provenance of a slot (core.md §5 item 14): one entry for every record of a
+   * refinement `B → B'` with universal `u` whose provenance slot `(B', u[B'])` is (boundary, item),
+   * items compared up to the names of bound variables; in record order, duplicates kept. Each entry
+   * carries the record's standing refinement obligations and its M1(iv) revision obligations. It
+   * changes no status, and the slot need not be in the evaluated universe.
+   */
+  narrowingProvenanceOf(boundary: string, item: Item): readonly NarrowingProvenanceEntry[] {
+    const asked = alphaKey(item);
+    const out: NarrowingProvenanceEntry[] = [];
+    this.#refinements.forEach((r, i) => {
+      if (r.toBoundary === boundary && alphaKey(withDomain(r.originalUniversal, r.toBoundary)) === asked) {
+        out.push({
+          request: requestOf(r),
+          standing: this.#standing(r),
+          kept: this.#refinementByRecord[i] ?? [],
+        });
+      }
+    });
+    return out;
+  }
+
+  /**
    * OverlapUnknown obligations (core.md §5 item 14): opposite present records of an item on two
    * boundaries whose overlap is unknown.
    */
@@ -471,6 +576,61 @@ type RecordedTheorem = {
 };
 
 type StructuralCollapse = { readonly id: string; readonly boundary: string; readonly item: Item };
+
+/** What #refusalOf finds: admission with the resolved criterion variable, or a refusal. */
+type GuardVerdict =
+  | { readonly ok: true; readonly bindVar: string; readonly statusBefore: LocalStatus }
+  | { readonly ok: false; readonly code: M1Violation | RefinementPreCheckCode; readonly message: string }
+  | {
+      readonly ok: false;
+      readonly code: "evaluation-error";
+      readonly message: string;
+      readonly cause: { readonly error: unknown };
+    };
+
+/** The request a record of a refinement keeps, its criterion variable resolved. */
+function requestOf(r: RecordedRefinement): M1RefinementRequest {
+  return {
+    fromBoundary: r.fromBoundary,
+    toBoundary: r.toBoundary,
+    originalUniversal: r.originalUniversal,
+    targetRelation: r.targetRelation,
+    criterionItem: r.criterionItem,
+    criterionVariable: r.criterionVariable,
+  };
+}
+
+/**
+ * The key of a recorded request: two records are of the same request exactly when their keys are
+ * equal. Items are compared by itemKey, so α-variants are different requests.
+ */
+function recordedRequestKey(r: RecordedRefinement): string {
+  return JSON.stringify([
+    r.fromBoundary,
+    r.toBoundary,
+    itemKey(r.originalUniversal),
+    r.targetRelation,
+    itemKey(r.criterionItem),
+    r.criterionVariable,
+  ]);
+}
+
+/** `u[B']`: a ∀ with its domain replaced by `domain`, body and domain constraint kept; any other item as it is. */
+function withDomain(item: Item, domain: string): Item {
+  return item.kind === "forall" ? { ...item, domain } : item;
+}
+
+/** The items a record of a refinement tracks (item 14): its universal, and δ(h) for every h in the current Dom(B). */
+function refinementItems(refinements: readonly RecordedRefinement[], bounds: BoundarySystem): Item[] {
+  const out: Item[] = [];
+  for (const r of refinements) {
+    out.push(r.originalUniversal);
+    for (const h of bounds.handlesOf(r.fromBoundary)) {
+      out.push(substituteHandle(r.criterionItem, r.criterionVariable, h.id));
+    }
+  }
+  return out;
+}
 
 type StageRecord = {
   readonly stage: number;
@@ -845,7 +1005,7 @@ export class InquiryEngine {
     this.#syncBoundaries();
     const out = new Set<string>();
     // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(item)) { out.add(h); } }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
-    for (const item of this.#trackedItems.values()) {
+    for (const item of [...this.#trackedItems.values(), ...refinementItems(this.#refinements, this.boundaries)]) {
       // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
       for (const h of collectHandles(item)) {
         // mutation-equivalent next-line CallExpression `out.add(h);` -> `;`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
@@ -1118,6 +1278,11 @@ export class InquiryEngine {
     targetItem: Item,
   ): boolean {
     this.#syncBoundaries();
+    return this.#reflectionWellScoped(stage, targetBoundary, targetItem);
+  }
+
+  /** isReflectionWellScopedAtStage without #syncBoundaries, for the readers of a frozen stage. */
+  #reflectionWellScoped(stage: number, targetBoundary: string, targetItem: Item): boolean {
     // mutation-equivalent next-line LogicalOperator `!Number.isInteger(stage) || stage < 0` -> `!Number.isInteger(stage) && stage < 0`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
     // mutation-equivalent next-line LogicalOperator `!Number.isInteger(stage) || stage < 0 || stage > this.#stage` -> `(!Number.isInteger(stage) || stage < 0) && stage > this.#stage`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
     // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: the archive holds exactly the stages from 0 to the current one, so for any other stage the lookup below finds no record and the method returns false as well.
@@ -1151,16 +1316,93 @@ export class InquiryEngine {
    * Attempt RefineBoundary(fromBoundary -> toBoundary) obeying M1 + M2.
    * Rejects circular predicates (M1(i)) and bare contingent handle excisions (M1(ii)),
    * and verifies that M2 preserves Excluded (-) on (fromBoundary, originalUniversal).
+   * The checks are those of #refusalOf, read on the current Σ. A refusal by a pre-check that finds
+   * the request ill-formed is thrown, and so is an error an evaluation of the chain throws, as before
+   * the guard was split out; any other refusal is returned.
    */
   refineBoundary(req: M1RefinementRequest): M1Result {
     this.#syncBoundaries();
+    const verdict = this.#refusalOf(this.#currentView(), req);
+    if (!verdict.ok) {
+      if (verdict.code === "evaluation-error") {
+        throw verdict.cause.error;
+      }
+      if (
+        verdict.code === "pre-not-sub-boundary" ||
+        verdict.code === "pre-outside-domains" ||
+        verdict.code === "pre-undeclared-boundary"
+      ) {
+        throw new Error(verdict.message);
+      }
+      return { ok: false, violation: verdict.code, reason: verdict.message };
+    }
+    // The record keeps the whole request, with the criterion variable resolved; the items it tracks
+    // are derived from it (core.md §5 item 14), so the commit tracks nothing itself.
+    this.#refinements.push({
+      fromBoundary: req.fromBoundary,
+      toBoundary: req.toBoundary,
+      originalUniversal: req.originalUniversal,
+      targetRelation: req.targetRelation,
+      criterionItem: req.criterionItem,
+      criterionVariable: verdict.bindVar,
+    });
+    this.#stage += 1;
+    this.#history.push(`Σ${this.#stage}:RefineBoundary(${req.fromBoundary} → ${req.toBoundary})`);
+    this.#captureStage();
+    return {
+      ok: true,
+      fromBoundary: req.fromBoundary,
+      toBoundary: req.toBoundary,
+      originalStatusBefore: verdict.statusBefore,
+      originalExcludedPreserved: true,
+    };
+  }
+
+  /**
+   * The current stage as a guard view: its archived record with the live registry, which equals the
+   * archived one once #syncBoundaries has run.
+   */
+  #currentView(): StageRecord {
+    const currentRecord = this.#stageArchive.get(this.#stage);
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+    // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+    if (currentRecord === undefined) {
+      // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+      throw new Error(`Missing archived inquiry stage ${this.#stage}.`);
+    }
+    return { ...currentRecord, boundarySnapshot: this.boundaries };
+  }
+
+  /**
+   * The refusal a refinement request gets from the checks that admit it, read on `view`: a stage
+   * record with a frozen registry (core.md §2 item 7). It changes nothing and never calls
+   * #syncBoundaries, so the standing verdict can replay it on any stage. Every refusal is a value,
+   * the pre-checks' included; an error an evaluation throws is the refusal `evaluation-error`.
+   */
+  #refusalOf(view: StageRecord, req: M1RefinementRequest): GuardVerdict {
+    try {
+      return this.#guardChain(view, req);
+    } catch (error) {
+      return {
+        ok: false,
+        code: "evaluation-error",
+        message: error instanceof Error ? error.message : String(error),
+        cause: { error },
+      };
+    }
+  }
+
+  #guardChain(view: StageRecord, req: M1RefinementRequest): GuardVerdict {
+    const bounds = view.boundarySnapshot;
     if (
       req.toBoundary === BOT_BOUNDARY ||
-      !this.boundaries.refines(req.toBoundary, req.fromBoundary)
+      !bounds.refines(req.toBoundary, req.fromBoundary)
     ) {
-      throw new Error(
-        `Invalid refinement: "${req.toBoundary}" must be a non-empty sub-boundary of "${req.fromBoundary}".`,
-      );
+      return {
+        ok: false,
+        code: "pre-not-sub-boundary",
+        message: `Invalid refinement: "${req.toBoundary}" must be a non-empty sub-boundary of "${req.fromBoundary}".`,
+      };
     }
 
     // The universal and the criterion name, besides the variables their own quantifiers bind and the
@@ -1173,7 +1415,7 @@ export class InquiryEngine {
       (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
     const criterionHandles = collectHandles(req.criterionItem);
     criterionHandles.delete(bindVar);
-    const domains = new Set(this.boundaries.handlesOf(TOP_BOUNDARY).map((h) => h.id));
+    const domains = new Set(bounds.handlesOf(TOP_BOUNDARY).map((h) => h.id));
     const named = [
       ["universal", collectHandles(req.originalUniversal)],
       ["criterion", criterionHandles],
@@ -1181,14 +1423,26 @@ export class InquiryEngine {
     for (const [part, handles] of named) {
       const foreign = [...handles].find((h) => !domains.has(h));
       if (foreign !== undefined) {
-        throw new Error(
-          `The ${part} of RefineBoundary names "${foreign}", a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
-        );
+        return {
+          ok: false,
+          code: "pre-outside-domains",
+          message: `The ${part} of RefineBoundary names "${foreign}", a handle in no domain of 𝔅(Σ) (core.md §2 item 7).`,
+        };
       }
     }
     // Both name only boundaries of 𝔅(Σ), so M2 never evaluates a domain that Σ does not declare
     // (audit-undeclared-boundary-references).
-    this.#refuseUndeclaredBoundary("RefineBoundary", [req.originalUniversal, req.criterionItem]);
+    const undeclared = this.#undeclaredBoundary(
+      [req.originalUniversal, req.criterionItem],
+      new Set(bounds.nonEmptyBoundaries()),
+    );
+    if (undeclared !== undefined) {
+      return {
+        ok: false,
+        code: "pre-undeclared-boundary",
+        message: `RefineBoundary names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`,
+      };
+    }
 
     // The request must name a relation of the universal, and the refinement must excise a handle:
     // RefineBoundary narrows the regime past a counterexample (core.md §2 item 7).
@@ -1196,26 +1450,36 @@ export class InquiryEngine {
     if (!collectRelations(req.originalUniversal).has(nameKey(req.targetRelation))) {
       return {
         ok: false,
-        violation: "M1-target-absent",
-        reason: `The target relation "${req.targetRelation}" does not occur in the universal ${itemKey(req.originalUniversal)}.`,
+        code: "M1-target-absent",
+        message: `The target relation "${req.targetRelation}" does not occur in the universal ${itemKey(req.originalUniversal)}.`,
       };
     }
-    const keptHandles = new Set(this.boundaries.handlesOf(req.toBoundary).map((h) => h.id));
-    if (this.boundaries.handlesOf(req.fromBoundary).every((h) => keptHandles.has(h.id))) {
+    const keptHandles = new Set(bounds.handlesOf(req.toBoundary).map((h) => h.id));
+    if (bounds.handlesOf(req.fromBoundary).every((h) => keptHandles.has(h.id))) {
       return {
         ok: false,
-        violation: "M1-empty-excision",
-        reason: `RefineBoundary(${req.fromBoundary} → ${req.toBoundary}) excises no handle of Dom(${req.fromBoundary}).`,
+        code: "M1-empty-excision",
+        message: `RefineBoundary(${req.fromBoundary} → ${req.toBoundary}) excises no handle of Dom(${req.fromBoundary}).`,
+      };
+    }
+    // The sort of the universal: item 7 narrows B past a counterexample to a ∀ over B, so the
+    // universal is a ∀ whose domain is B, with or without a domain constraint (core.md §2 item 7).
+    const universal = req.originalUniversal;
+    if (universal.kind !== "forall" || universal.domain !== req.fromBoundary) {
+      return {
+        ok: false,
+        code: "M2-out-of-sort",
+        message: `The universal ${itemKey(universal)} of RefineBoundary is no ∀ over "${req.fromBoundary}" (core.md §2 item 7).`,
       };
     }
 
-    const beforeSnap = this.evaluate([req.originalUniversal]);
-    const statusBefore = beforeSnap.localStatus(req.fromBoundary, req.originalUniversal);
+    const beforeSnap = this.#evaluateRecord(view, [universal]);
+    const statusBefore = beforeSnap.localStatus(req.fromBoundary, universal);
     if (statusBefore !== "Excluded" && statusBefore !== "Collision") {
       return {
         ok: false,
-        violation: "M2-not-refuted",
-        reason: `Original claim on "${req.fromBoundary}" is "${statusBefore}", not refuted.`,
+        code: "M2-not-refuted",
+        message: `Original claim on "${req.fromBoundary}" is "${statusBefore}", not refuted.`,
       };
     }
 
@@ -1224,20 +1488,20 @@ export class InquiryEngine {
     if (criterionRels.has(nameKey(req.targetRelation))) {
       return {
         ok: false,
-        violation: "M1-circular",
-        reason: `M1(i) Non-Circularity violation: splitting criterion references target relation "${req.targetRelation}".`,
+        code: "M1-circular",
+        message: `M1(i) Non-Circularity violation: splitting criterion references target relation "${req.targetRelation}".`,
       };
     }
 
     // M1(i), indirect reference: δ's relations must not reach the target relation through the
     // relation-dependency graph of C_B (incompatibilities, structural collapses) and the Live
     // conditionals of Σ.
-    const link = this.#indirectLink(req.criterionItem, req.targetRelation, req.fromBoundary, beforeSnap);
+    const link = this.#indirectLink(view, req.criterionItem, req.targetRelation, req.fromBoundary, beforeSnap);
     if (link !== undefined) {
       return {
         ok: false,
-        violation: "M1-circular",
-        reason: `M1(i) Non-Circularity violation: splitting criterion relation "${link}" is linked to target relation "${req.targetRelation}" through registered constraints or Live conditionals.`,
+        code: "M1-circular",
+        message: `M1(i) Non-Circularity violation: splitting criterion relation "${link}" is linked to target relation "${req.targetRelation}" through registered incompatibilities or Live conditionals.`,
       };
     }
 
@@ -1245,19 +1509,19 @@ export class InquiryEngine {
     // variable and the variables its own quantifiers bind, lies in Dom(B) and is not contingent
     // there (core.md §2 item 7). No occurrence of the template variable denotes a handle.
     for (const h of criterionHandles) {
-      const spec = this.boundaries.getHandle(req.fromBoundary, h);
+      const spec = bounds.getHandle(req.fromBoundary, h);
       if (spec === undefined) {
         return {
           ok: false,
-          violation: "M1-foreign-handle",
-          reason: `M1(ii) violation: splitting criterion names handle "${h}", which is not in Dom("${req.fromBoundary}").`,
+          code: "M1-foreign-handle",
+          message: `M1(ii) violation: splitting criterion names handle "${h}", which is not in Dom("${req.fromBoundary}").`,
         };
       }
       if (spec.kind === "contingent") {
         return {
           ok: false,
-          violation: "M1-contingent-excision",
-          reason: `M1(ii) violation: splitting criterion excises contingent handle "${h}".`,
+          code: "M1-contingent-excision",
+          message: `M1(ii) violation: splitting criterion excises contingent handle "${h}".`,
         };
       }
     }
@@ -1265,9 +1529,10 @@ export class InquiryEngine {
     // M1(iii) Independent Excess-Content Witness (Anti-Proxy Guard):
     // When contingent handles are excised, reject vacuous sub-boundaries and require at least one
     // non-refuted surviving handle u in toBoundary where δ(u) carries a Live (+) witness
-    // (and no surviving handle witnesses Live (-)).
-    const fromHandles = this.boundaries.handlesOf(req.fromBoundary);
-    const toHandleIds = new Set(this.boundaries.handlesOf(req.toBoundary).map((h) => h.id));
+    // (and no surviving handle witnesses Live (-)). The universal is a ∀ over B, so the evaluation
+    // already holds its instance on every surviving handle of Dom(B).
+    const fromHandles = bounds.handlesOf(req.fromBoundary);
+    const toHandleIds = new Set(bounds.handlesOf(req.toBoundary).map((h) => h.id));
     const removedContingent = fromHandles.filter(
       (h) => h.kind === "contingent" && !toHandleIds.has(h.id),
     );
@@ -1275,8 +1540,8 @@ export class InquiryEngine {
       if (toHandleIds.size === 0) {
         return {
           ok: false,
-          violation: "M1-unwitnessed-proxy",
-          reason: `M1(iii) violation: target boundary "${req.toBoundary}" has no surviving handles (vacuous excision).`,
+          code: "M1-unwitnessed-proxy",
+          message: `M1(iii) violation: target boundary "${req.toBoundary}" has no surviving handles (vacuous excision).`,
         };
       }
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
@@ -1284,13 +1549,8 @@ export class InquiryEngine {
       const probeItems: Item[] = [];
       for (const h of survivingHandles) {
         probeItems.push(substituteHandle(req.criterionItem, bindVar, h.id));
-        if (req.originalUniversal.kind === "forall") {
-          probeItems.push(
-            substituteHandle(req.originalUniversal.body, req.originalUniversal.variable, h.id),
-          );
-        }
       }
-      const critSnap = this.evaluate([req.originalUniversal, ...probeItems]);
+      const critSnap = this.#evaluateRecord(view, [universal, ...probeItems]);
       const hasInconsistentSurvivor = survivingHandles.some((h) => {
         const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
         // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
@@ -1299,21 +1559,15 @@ export class InquiryEngine {
       if (hasInconsistentSurvivor) {
         return {
           ok: false,
-          violation: "M1-unwitnessed-proxy",
-          reason: `M1(iii) violation: surviving handle in "${req.toBoundary}" witnesses negation of splitting criterion δ.`,
+          code: "M1-unwitnessed-proxy",
+          message: `M1(iii) violation: surviving handle in "${req.toBoundary}" witnesses negation of splitting criterion δ.`,
         };
       }
       const hasIndependentLiveWitness = survivingHandles.some((h) => {
-        if (req.originalUniversal.kind === "forall") {
-          const targetInstance = substituteHandle(
-            req.originalUniversal.body,
-            req.originalUniversal.variable,
-            h.id,
-          );
-          const targetStatus = critSnap.localStatus(req.fromBoundary, targetInstance);
-          if (targetStatus === "Excluded" || targetStatus === "Collision") {
-            return false;
-          }
+        const targetInstance = substituteHandle(universal.body, universal.variable, h.id);
+        const targetStatus = critSnap.localStatus(req.fromBoundary, targetInstance);
+        if (targetStatus === "Excluded" || targetStatus === "Collision") {
+          return false;
         }
         const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
         return critSnap.isLive(req.fromBoundary, "+", critInstance);
@@ -1321,8 +1575,8 @@ export class InquiryEngine {
       if (!hasIndependentLiveWitness) {
         return {
           ok: false,
-          violation: "M1-unwitnessed-proxy",
-          reason: `M1(iii) violation: splitting criterion lacks an independent Live positive witness (+δ) on a non-refuted surviving handle of "${req.toBoundary}".`,
+          code: "M1-unwitnessed-proxy",
+          message: `M1(iii) violation: splitting criterion lacks an independent Live positive witness (+δ) on a non-refuted surviving handle of "${req.toBoundary}".`,
         };
       }
     }
@@ -1330,8 +1584,8 @@ export class InquiryEngine {
     // M1, domain binding: Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}, and every excised handle carries
     // Live -δ(h) on B. A handle whose δ is Open stays in B'.
     const instanceOf = (h: string): Item => substituteHandle(req.criterionItem, bindVar, h);
-    const bindSnap = this.evaluate([
-      req.originalUniversal,
+    const bindSnap = this.#evaluateRecord(view, [
+      universal,
       ...fromHandles.map((h) => instanceOf(h.id)),
     ]);
     for (const h of fromHandles) {
@@ -1340,39 +1594,45 @@ export class InquiryEngine {
       if (!toHandleIds.has(h.id) && !excludedByCriterion) {
         return {
           ok: false,
-          violation: "M1-unbound-criterion",
-          reason: `M1 domain binding violation: handle "${h.id}" is excised from "${req.fromBoundary}" without a Live exclusion of the splitting criterion δ(${h.id}).`,
+          code: "M1-unbound-criterion",
+          message: `M1 domain binding violation: handle "${h.id}" is excised from "${req.fromBoundary}" without a Live exclusion of the splitting criterion δ(${h.id}).`,
         };
       }
       if (toHandleIds.has(h.id) && excludedByCriterion) {
         return {
           ok: false,
-          violation: "M1-unbound-criterion",
-          reason: `M1 domain binding violation: handle "${h.id}" is kept in "${req.toBoundary}" although δ(${h.id}) is Live excluded on "${req.fromBoundary}".`,
+          code: "M1-unbound-criterion",
+          message: `M1 domain binding violation: handle "${h.id}" is kept in "${req.toBoundary}" although δ(${h.id}) is Live excluded on "${req.fromBoundary}".`,
         };
       }
     }
+    return { ok: true, bindVar, statusBefore };
+  }
 
-    this.#track(req.originalUniversal);
-    for (const h of fromHandles) {
-      this.#track(instanceOf(h.id));
+  /**
+   * The standing refinement obligation of the record `r` on the stage `record`: the refusal its
+   * request gets from #refusalOf on the stage with every record of that request erased (σ ∖ r),
+   * or none when it is admitted there (core.md §2 item 7, standing admissibility).
+   */
+  #standingOf(record: StageRecord, r: RecordedRefinement): readonly StandingRefinementObligation[] {
+    const key = recordedRequestKey(r);
+    const request = requestOf(r);
+    const verdict = this.#refusalOf(
+      { ...record, refinements: record.refinements.filter((x) => recordedRequestKey(x) !== key) },
+      request,
+    );
+    if (verdict.ok) {
+      return [];
     }
-    this.#refinements.push({
-      fromBoundary: req.fromBoundary,
-      toBoundary: req.toBoundary,
-      criterionItem: req.criterionItem,
-      criterionVariable: bindVar,
-    });
-    this.#stage += 1;
-    this.#history.push(`Σ${this.#stage}:RefineBoundary(${req.fromBoundary} → ${req.toBoundary})`);
-    this.#captureStage();
-    return {
-      ok: true,
-      fromBoundary: req.fromBoundary,
-      toBoundary: req.toBoundary,
-      originalStatusBefore: statusBefore,
-      originalExcludedPreserved: true,
-    };
+    return [
+      {
+        fromBoundary: r.fromBoundary,
+        toBoundary: r.toBoundary,
+        request,
+        code: verdict.code,
+        message: verdict.message,
+      },
+    ];
   }
 
   /** Evaluate Π(Σ) for the current Σ with the query set Q = extraItems. */
@@ -1385,7 +1645,9 @@ export class InquiryEngine {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
       throw new Error(`Missing archived inquiry stage ${this.#stage}.`);
     }
-    return this.#evaluateRecord({ ...currentRecord, boundarySnapshot: this.boundaries }, extraItems);
+    // The lazy readers of the snapshot read the archived record: its registry is the live one,
+    // frozen, since #syncBoundaries has just archived any pending Declare.
+    return this.#evaluateRecord({ ...currentRecord, boundarySnapshot: this.boundaries }, extraItems, currentRecord);
   }
 
   /** Evaluate the frozen historical inquiry state at `stage` (0 <= stage <= current stage). */
@@ -1405,7 +1667,11 @@ export class InquiryEngine {
   }
 
   // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: every call of #evaluateRecord passes extraItems, so the default is never used.
-  #evaluateRecord(record: StageRecord, extraItems: readonly Item[] = []): EvaluationSnapshot {
+  #evaluateRecord(
+    record: StageRecord,
+    extraItems: readonly Item[] = [],
+    frozen: StageRecord = record,
+  ): EvaluationSnapshot {
     const bounds = record.boundarySnapshot;
     const boundaries = bounds.nonEmptyBoundaries();
     // An evaluation is an entry point like the transitions: it refuses a query member that names a
@@ -1445,7 +1711,7 @@ export class InquiryEngine {
       if (!reflectionLevelsAreNatural(it) || it.reflectedLevel < computeItemLevel(it.targetItem)) {
         continue;
       }
-      if (!this.isReflectionWellScopedAtStage(it.targetStage, it.targetBoundary, it.targetItem)) {
+      if (!this.#reflectionWellScoped(it.targetStage, it.targetBoundary, it.targetItem)) {
         continue;
       }
       const priorRecord = this.#stageArchive.get(it.targetStage);
@@ -1486,17 +1752,22 @@ export class InquiryEngine {
     });
     const probe = new EvaluationSnapshot(report);
     const refinementObligations: RefinementObligation[] = [];
+    const refinementByRecord: RefinementObligation[][] = [];
     for (const r of record.refinements) {
+      const kept: RefinementObligation[] = [];
+      refinementByRecord.push(kept);
       for (const h of bounds.handlesOf(r.toBoundary)) {
         const instance = substituteHandle(r.criterionItem, r.criterionVariable, h.id);
         // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
         if (probe.isLive(r.fromBoundary, "-", instance)) {
-          refinementObligations.push({
+          const obligation: RefinementObligation = {
             fromBoundary: r.fromBoundary,
             toBoundary: r.toBoundary,
             handle: h.id,
             criterionKey: itemKey(instance),
-          });
+          };
+          refinementObligations.push(obligation);
+          kept.push(obligation);
         }
       }
     }
@@ -1538,8 +1809,12 @@ export class InquiryEngine {
     }
     return new EvaluationSnapshot(report, {
       refinement: refinementObligations,
+      refinementByRecord,
       overlap: overlapObligations,
       cover: coverObligations,
+      refinements: frozen.refinements,
+      // Standing obligations are computed only when read, on the frozen stage (core.md §2 item 7).
+      standing: (r) => this.#standingOf(frozen, r),
     });
   }
 
@@ -1556,6 +1831,7 @@ export class InquiryEngine {
    * refuse more than it must. Undefined when no relation of the criterion reaches it.
    */
   #indirectLink(
+    view: StageRecord,
     criterion: Item,
     targetRelation: string,
     boundary: string,
@@ -1607,16 +1883,16 @@ export class InquiryEngine {
         graph.set(a, set);
       }
     };
-    const inScope = (b: string): boolean => this.boundaries.refines(boundary, b);
-    for (const inc of this.#incompatibilities) {
+    const inScope = (b: string): boolean => view.boundarySnapshot.refines(boundary, b);
+    for (const inc of view.incompatibilities) {
       if (inScope(inc.boundary)) {
         connect(lits(inc.left), negated(lits(inc.right)));
         connect(lits(inc.right), negated(lits(inc.left)));
       }
     }
-    const bounds = this.boundaries.nonEmptyBoundaries().filter(inScope);
-    const conditionals = buildUniverse(this.boundaries, this.boundaries.nonEmptyBoundaries(), [
-      ...this.#trackedItems.values(),
+    const bounds = view.boundarySnapshot.nonEmptyBoundaries().filter(inScope);
+    const conditionals = buildUniverse(view.boundarySnapshot, view.boundarySnapshot.nonEmptyBoundaries(), [
+      ...trackedItemsOf(view),
     ]).filter((it): it is Extract<Item, { kind: "implies" }> => it.kind === "implies");
     for (const imp of conditionals) {
       if (bounds.some((b) => snap.isLive(b, "+", imp))) {
@@ -1737,10 +2013,19 @@ function handleSignature(bounds: BoundarySystem, domain: string): string {
  * The items tracked by Σ (item 14): ⊥ and every item named by a transition in the history of
  * Σ, retracted ones included: the items of base observations and recorded theorems (the
  * conclusion and the grounds it cites), both sides of each incompatibility, and both A and
- * A → ⊥ for each structural collapse B ⊓ [A] = ⊥_B.
+ * A → ⊥ for each structural collapse B ⊓ [A] = ⊥_B. A recorded refinement adds its universal
+ * and δ(h) for every h in the current Dom(B), derived from its record and the stage registry
+ * rather than stored, so erasing a record erases exactly what it tracks.
  */
 function trackedItemsOf(record: StageRecord): Item[] {
-  return [...record.trackedItems.values()];
+  const out = new Map(record.trackedItems);
+  for (const item of refinementItems(record.refinements, record.boundarySnapshot)) {
+    const key = itemKey(item);
+    if (!out.has(key)) {
+      out.set(key, item);
+    }
+  }
+  return [...out.values()];
 }
 
 /**

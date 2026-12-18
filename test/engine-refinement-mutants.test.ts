@@ -152,9 +152,11 @@ function test_m1_iii_survivor_with_a_collided_instance_is_no_witness(): void {
   assert.equal(outcome(e.refineBoundary(request(H("x")))), "ok");
 }
 
-function test_m1_iii_probes_instances_outside_the_universal_domain(): void {
-  // ∀(x : D) (W(x) ∧ K(x)) with Dom(D) = {a}: the instance at b exists only as a probe, and the
-  // exclusion of W(b) excludes it, so b is no independent witness.
+function test_universal_over_another_boundary_is_out_of_sort(): void {
+  // ∀(x : D) (W(x) ∧ K(x)) with Dom(D) = {a} is a ∀ over D, not over S, so the sort check refuses it
+  // before M2, whether or not W(b) is excluded. Before the check, M1(iii) probed its instance at b,
+  // which only the probe put in the universe; in sort the universal's own instances cover every
+  // survivor, so the probe is gone.
   const build = (): InquiryEngine => {
     const { b, e } = swans();
     b.defineBoundary("D", { handles: [{ id: "a", criterion: "I(a)", kind: "contingent" }] });
@@ -164,10 +166,16 @@ function test_m1_iii_probes_instances_outside_the_universal_domain(): void {
   };
   const universal = forall("x", "D", and(W("x"), K("x")));
   const plain = build();
-  assert.equal(outcome(plain.refineBoundary(request(H("x"), { originalUniversal: universal }))), "ok");
+  assert.equal(outcome(plain.refineBoundary(request(H("x"), { originalUniversal: universal }))), "M2-out-of-sort");
   const refuted = build();
   refuted.observeNegative("S", W("b"), "w-b");
-  assert.equal(outcome(refuted.refineBoundary(request(H("x"), { originalUniversal: universal }))), "M1-unwitnessed-proxy");
+  assert.equal(outcome(refuted.refineBoundary(request(H("x"), { originalUniversal: universal }))), "M2-out-of-sort");
+  // The same body over S is in sort, and the exclusion of W(b) still leaves b no independent witness.
+  const inSort = forall("x", "S", and(W("x"), K("x")));
+  assert.equal(outcome(build().refineBoundary(request(H("x"), { originalUniversal: inSort }))), "ok");
+  const inSortRefuted = build();
+  inSortRefuted.observeNegative("S", W("b"), "w-b");
+  assert.equal(outcome(inSortRefuted.refineBoundary(request(H("x"), { originalUniversal: inSort }))), "M1-unwitnessed-proxy");
 }
 
 function test_criterion_variable_defaults(): void {
@@ -176,13 +184,14 @@ function test_criterion_variable_defaults(): void {
   bindH(fy.e);
   const Uy = forall("y", "S", W("y"));
   assert.equal(outcome(fy.e.refineBoundary(request(H("y"), { originalUniversal: Uy }))), "ok");
-  // Any other claim leaves the variable x.
+  // Any other claim leaves the variable x; such a claim is out of sort, and the default is read
+  // before the sort check, at the foreign-handle pre-check, so another default throws there.
   const fx = swans();
   bindH(fx.e);
-  assert.equal(outcome(fx.e.refineBoundary(request(H("x"), { originalUniversal: W("a") }))), "ok");
+  assert.equal(outcome(fx.e.refineBoundary(request(H("x"), { originalUniversal: W("a") }))), "M2-out-of-sort");
   const sx = swans("structural");
   bindH(sx.e);
-  assert.equal(outcome(sx.e.refineBoundary(request(H("x"), { originalUniversal: W("a") }))), "ok");
+  assert.equal(outcome(sx.e.refineBoundary(request(H("x"), { originalUniversal: W("a") }))), "M2-out-of-sort");
 }
 
 function test_domain_binding_violations(): void {
@@ -266,7 +275,7 @@ test("M2 accepts a refuted or collided universal", test_m2_accepts_a_refuted_or_
 test("M1(iii) vacuous excision is named", test_m1_iii_vacuous_excision_is_named);
 test("M1(iii) inconsistent survivor and missing witness", test_m1_iii_inconsistent_survivor_and_missing_witness);
 test("M1(iii) survivor with a collided instance is no witness", test_m1_iii_survivor_with_a_collided_instance_is_no_witness);
-test("M1(iii) probes instances outside the universal's domain", test_m1_iii_probes_instances_outside_the_universal_domain);
+test("a universal over another boundary is out of sort", test_universal_over_another_boundary_is_out_of_sort);
 test("criterion variable defaults", test_criterion_variable_defaults);
 test("domain binding violations", test_domain_binding_violations);
 test("indirect links follow every connective", test_indirect_links_follow_every_connective);
