@@ -32,7 +32,7 @@ import {
   type Item,
   type Polarity,
 } from "./syntax.ts";
-import { guardError, refused, relayed, relayedError } from "./guards.ts";
+import { GuardError, guardError, refused, relayed, relayedError, type Refused } from "./guards.ts";
 
 export type LocalStatus = "Open" | "Grounded" | "Excluded" | "Collision";
 
@@ -106,11 +106,11 @@ export type M1Result =
       readonly originalStatusBefore: LocalStatus;
       readonly originalExcludedPreserved: boolean;
     }
-  | {
+  | Refused<{
       readonly ok: false;
       readonly violation: M1Violation;
       readonly reason: string;
-    };
+    }>;
 
 /**
  * The refusals before M2 that `refineBoundary` throws rather than returns: the target is not a
@@ -582,13 +582,13 @@ type StructuralCollapse = { readonly id: string; readonly boundary: string; read
 /** What #refusalOf finds: admission with the resolved criterion variable, or a refusal. */
 type GuardVerdict =
   | { readonly ok: true; readonly bindVar: string; readonly statusBefore: LocalStatus }
-  | { readonly ok: false; readonly code: M1Violation | RefinementPreCheckCode; readonly message: string }
-  | {
+  | Refused<{ readonly ok: false; readonly code: M1Violation | RefinementPreCheckCode; readonly message: string }>
+  | Refused<{
       readonly ok: false;
       readonly code: "evaluation-error";
       readonly message: string;
       readonly cause: { readonly error: unknown };
-    };
+    }>;
 
 /** The request a record of a refinement keeps, its criterion variable resolved. */
 function requestOf(r: RecordedRefinement): M1RefinementRequest {
@@ -904,7 +904,12 @@ export class InquiryEngine {
     try {
       this.#checkTheorem(boundary, polarity, item, theoremId, requiredGrounds, requiredCovers);
     } catch (error) {
-      return (error as Error).message;
+      // Every refusal #checkTheorem throws is a GuardError, so the reason returned is a guard's
+      // message; anything else is a kernel fault and propagates.
+      if (error instanceof GuardError) {
+        return error.message;
+      }
+      throw error;
     }
     return undefined;
   }
@@ -1399,12 +1404,11 @@ export class InquiryEngine {
     try {
       return this.#guardChain(view, req);
     } catch (error) {
-      return relayed(error, {
-        ok: false,
-        code: "evaluation-error",
-        message: error instanceof Error ? error.message : String(error),
-        cause: { error },
-      });
+      const message = error instanceof Error ? error.message : String(error);
+      // A guard's error keeps its guard; an error no guard threw is a kernel fault (G54).
+      return error instanceof GuardError
+        ? relayed(error, { ok: false, code: "evaluation-error", message, cause: { error } })
+        : refused("G54", { ok: false, code: "evaluation-error", message, cause: { error } });
     }
   }
 

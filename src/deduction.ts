@@ -27,7 +27,7 @@ import {
   type Item,
   type Polarity,
 } from "./syntax.ts";
-import { refused } from "./guards.ts";
+import { refused, type Refused } from "./guards.ts";
 
 export type DeductionMode = "UL-Core" | "UL-Minimal" | "UL-Intuitionistic";
 
@@ -159,7 +159,7 @@ export type DerivationResult =
       /** The covers the derivation uses (or-cover-intro, cover-glue); set by verifyDerivation. */
       readonly requiredCovers?: readonly CoverDependency[];
     }
-  | { readonly ok: false; readonly violation: ProofViolation; readonly reason: string };
+  | Refused<{ readonly ok: false; readonly violation: ProofViolation; readonly reason: string }>;
 
 type ActiveAssumption = {
   readonly boundary: string;

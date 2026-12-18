@@ -78,11 +78,16 @@ export const GUARD_IDS = [
 
 export type GuardId = (typeof GUARD_IDS)[number];
 
-/** An error thrown by a refusal site, carrying the guard that refused. */
+// Only this module constructs a GuardError or a refusal value, so that tsc rejects a refusal that
+// no guard built: the constructor of GuardError asks for a token no other module can name, and a
+// refusal value carries a brand that only refused and relayed add.
+const CONSTRUCT: unique symbol = Symbol("GuardError");
+
+/** An error thrown by a refusal site, carrying the guard that refused. Built only by guardError and relayedError. */
 export class GuardError extends Error {
   readonly guard: GuardId;
 
-  constructor(guard: GuardId, message: string) {
+  constructor(_token: typeof CONSTRUCT, guard: GuardId, message: string) {
     super(message);
     this.guard = guard;
   }
@@ -90,35 +95,48 @@ export class GuardError extends Error {
 
 /** Build the error a throwing refusal site throws. */
 export function guardError(guard: GuardId, message: string): GuardError {
-  return new GuardError(guard, message);
+  return new GuardError(CONSTRUCT, guard, message);
 }
+
+// The brand is a class with an ECMAScript private field: no other declaration has that field, and a
+// spread or a rebuilt object drops it, so the only way to the brand outside a cast is refused or
+// relayed. It exists in types only; at run time a refusal is the plain object its site built.
+declare class RefusalBrand {
+  #refused: true;
+}
+
+/** A refusal value: the refused branch of a result type, built only by refused or relayed. */
+export type Refused<T> = T & RefusalBrand;
+
+/** What a relay site relays: a refusal value or a GuardError, so that it always carries a guard. */
+export type GuardCarrier = Refused<object> | GuardError;
 
 // The guard of a returned refusal is kept beside the refusal, not in it, so that the result
 // types and the values the callers compare stay as they were.
 const REFUSAL_GUARDS = new WeakMap<object, GuardId>();
 
 /** Tag a returned refusal with the guard that refused. */
-export function refused<const T extends object>(guard: GuardId, refusal: T): T {
+export function refused<const T extends object>(guard: GuardId, refusal: T): Refused<T> {
   REFUSAL_GUARDS.set(refusal, guard);
-  return refusal;
+  return refusal as Refused<T>;
 }
 
 /**
  * Carry the guard of an earlier refusal (a thrown error or a returned refusal) over to a refusal
  * built from it. A relay site names no guard of its own: the guard travels with the refusal.
  */
-export function relayed<const T extends object>(source: unknown, refusal: T): T {
+export function relayed<const T extends object>(source: GuardCarrier, refusal: T): Refused<T> {
   const guard = guardOf(source);
   if (guard !== undefined) {
     REFUSAL_GUARDS.set(refusal, guard);
   }
-  return refusal;
+  return refusal as Refused<T>;
 }
 
 /** Build the error that rethrows an earlier refusal as an error, keeping its guard. */
-export function relayedError(source: unknown, message: string): Error {
+export function relayedError(source: GuardCarrier, message: string): Error {
   const guard = guardOf(source);
-  return guard === undefined ? new Error(message) : new GuardError(guard, message);
+  return guard === undefined ? new Error(message) : new GuardError(CONSTRUCT, guard, message);
 }
 
 /** The guard a refusal carries, if any. */
