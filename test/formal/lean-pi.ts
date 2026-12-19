@@ -139,11 +139,12 @@
  *   each record that has it, and the kernel is asked once for each record too, with the slot's item
  *   and again with an α-variant of it.
  *
- * The kernel and Lean find "the same request" differently when `Σ ∖ r` erases it: the kernel by an
- * exact key that spells the bound variables and takes an atom's roles in any order, Lean by the
- * locally nameless record. A state with two records that one counts as one request and the other as
- * two is kept out of the standing and provenance comparisons, and counted (`requestIdentityGap`);
- * which reading CORE-16 means is an open point.
+ * The kernel and Lean both find "the same request", which `Σ ∖ r` erases, up to the names of bound
+ * variables: the kernel by a key of α-normal items, Lean by the locally nameless record. They still
+ * differ on an atom's roles, which the kernel takes in any order and Lean in the order given. A state
+ * with two records that the kernel counts as one request and Lean as two is kept out of the standing
+ * and provenance comparisons, and counted (`requestIdentityGap`); which reading CORE-16 means for
+ * role order is an open point (todo `request-identity-role-order`).
  *
  * A replaced meet takes with it the refinements it inferred, and can leave a recorded theorem with a
  * premise that its boundary no longer reaches (`kernel-meet-replacement`, an open row of the design
@@ -1174,16 +1175,16 @@ type LaterTally = { admitted: number; refused: number; noop: number; compared: n
 
 /**
  * Where the kernel and Lean read "the same request" differently. `Σ ∖ r` erases every record of `r`'s
- * request; the kernel finds them by an exact key (`recordedRequestKey`: the bound variables by name,
- * an atom's roles in any order), Lean by equality of the locally nameless record
- * (`Refinement.sameRequest`: the bound variables by position, the roles in the order given). Two
- * records that differ only in the name of a bound variable are two requests to the kernel and one to
- * Lean (`alpha`); two whose atoms list the same roles in another order are one request to the kernel
- * and two to Lean (`roles`). Which reading CORE-16 means is an open point that this script does not
- * settle.
+ * request; the kernel finds them by a key of α-normal items (`recordedRequestKey`: the bound
+ * variables by position, the criterion's variable among them, an atom's roles in any order), Lean by
+ * equality of the locally nameless record (`Refinement.sameRequest`: the bound variables by position,
+ * the roles in the order given). Two records that differ only in the name of a bound variable are one
+ * request to both, and are compared; two whose atoms list the same roles in another order are one
+ * request to the kernel and two to Lean (`roles`). Which reading CORE-16 means for role order is an
+ * open point that this script does not settle.
  */
-type IdentityGap = "alpha" | "roles";
-const IDENTITY_GAPS: readonly IdentityGap[] = ["alpha", "roles"];
+type IdentityGap = "roles";
+const IDENTITY_GAPS: readonly IdentityGap[] = ["roles"];
 
 type RefineTally = {
   cases: number;
@@ -1333,13 +1334,12 @@ function compareObligations(world: RefineWorld, snap: RefineSnapshot, lean: read
 function requestIdentityGap(world: RefineWorld): IdentityGap | undefined {
   const keys = world.refinements.map(({ request: r, variable }) => ({
     lean: JSON.stringify([r.fromBoundary, r.toBoundary, toLn(r.originalUniversal), r.targetRelation, toLn(r.criterionItem, [variable])]),
-    kernel: JSON.stringify([r.fromBoundary, r.toBoundary, itemKey(r.originalUniversal), r.targetRelation, itemKey(r.criterionItem), variable]),
+    kernel: JSON.stringify([r.fromBoundary, r.toBoundary, alphaKey(r.originalUniversal), r.targetRelation, alphaKey(forall(variable, r.fromBoundary, r.criterionItem))]),
   }));
   for (const [i, a] of keys.entries()) {
     for (const b of keys.slice(i + 1)) {
-      if (a.lean === b.lean && a.kernel !== b.kernel) {
-        return "alpha";
-      }
+      // The kernel's key reads an atom's roles in any order, so one request to Lean is one to the kernel.
+      assert.ok(a.lean !== b.lean || a.kernel === b.kernel, "lean-pi: two records Lean counts as one request are two to the kernel");
       if (a.kernel === b.kernel && a.lean !== b.lean) {
         return "roles";
       }
@@ -1625,8 +1625,8 @@ const unary = (rel: string, h: string): Item => atom(rel, [{ role: "subject", ha
  *   refused for the same reason. An observation restores the binding, and the first request, made a
  *   third time, adds a second record of one request, so two records share one provenance slot.
  * - One request admitted twice, its bound variable spelled `x` and then `y`, and the exclusion it rests
- *   on retracted: two records that `requestIdentityGap` finds, so these states are kept out of the
- *   standing and provenance comparisons and counted.
+ *   on retracted: two records of one request to the kernel and to Lean, so `Σ ∖ r` erases both, and
+ *   the standing obligations and provenance of these states are compared.
  */
 function ownRefineCases(): RefineCase[] {
   const twoHandles = (): BoundarySystem => {
