@@ -143,7 +143,7 @@ A document `docs/overview.md`, linked first from the reading map of `README.md`,
 
 **Next:** 2027-01-10
 
-[`conventional-commits`](rules/agent-conduct.md#conventional-commits) is `unchecked:` and review reads each title. A step of the `verify` job on a pull request could read the title of each commit between the base and the head and fail on one that does not open with a type the rule lists, `meta:`, `docs:`, `spec:`, `feat:`, `test:` or `chore:`, with an optional scope, or that is not English. The check names the commit and its title, and the rule's Check line then names it.
+[`conventional-commits`](rules/agent-conduct.md#conventional-commits) is `unchecked:` and review reads each title. A step of the `verify` job on a pull request could read the title of each commit between the base and the head and fail on one that does not open with a type the rule lists, `meta:`, `docs:`, `spec:`, `feat:`, `test:` or `chore:`, with an optional scope, or that is not English. The check names the commit and its title, and the rule's Check line then names it. The rule's list has no `fix:`, of which `main` has five commits and pull request #111 two; before the check, the rule either lists `fix:` or says which listed type such a commit takes.
 
 ## check-license-field
 
@@ -515,3 +515,29 @@ It is done when the sentence names its subject and the maintainer has approved t
 In the derived fixture of `test/mt7-non-erasure.test.ts`, a refinement with the criterion `R(x) ∧ (Z ∨ R(x))` tracks items that erase the derived refutation the refinement with the plain criterion `R(x)` reads. With the plain one first, the plain record stands with `M2-not-refuted`; with the other first, the plain request is refused with `M2-not-refuted`. The unit test `test_the_standing_verdict_keeps_the_records_of_other_requests` of `test/standing-admissibility.test.ts` checks both orders, but no order seed of `test/order-seeds.test.ts` holds the pair, so the tally of the order-agreement harness never counts the class `admittedFirst:replayed:G45` from it, and no generator reaches a record whose tracking erases another's derived refutation.
 
 It is done when the pair is an order seed whose expected class is `admittedFirst:replayed:G45`, and the seed's test fails if the class changes.
+
+## inferred-check-disjoint-name-order
+
+**Make the check of a meet's inferred refinements read a disjoint pair that holds the boundary it checks, whatever the names.**
+
+**Next:** 2027-01-19
+**Class:** [presentation-dependence](problem-classes.md#presentation-dependence)
+
+`#inferredRefinementProblem` in `src/boundary.ts` reads a declared disjoint pair of a boundary's up-set only as `(y, z)` with `y < z`, and `y` is never the boundary itself, so two boundaries declared disjoint can come to nest through a meet when the lower one's name sorts first: [`audit-disjoint-pair-name-order`](design-review.md#audit-disjoint-pair-name-order), with its reproduction. The fix reads such a pair whatever the names, and a test runs the reproduction under both names and expects both refused.
+
+Fixing it should make the G28 branch of `defineMeet`, `} else if (this.#hasDisjointAncestors(a, b))`, unreachable again: G28 is reached now only through this defect, by `test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28` of `test/boundary-mutants.test.ts`, which retires with the fix. Pull request #111 deleted the equivalence comments that said no state reaches that branch, since this test kills their mutants. If the fix makes the branch unreachable again, the fix removes it under [`redundant-code-removed`](rules/mutation-runs.md#redundant-code-removed), in a `feat:` commit that names the earlier line that guarantees it, and adds no equivalence comment.
+
+Before the fix, check whether any test or claim relies on the kernel refusing a state in which two disjoint boundaries nest, in particular the kernel side of [MT-4](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability.1) and the generators of `test/differential-states.ts`. Pull request #111 does not answer this.
+
+It is done when the check reads such a pair whatever the names, a test holds it under both names, the G28 test is gone, the G28 branch is removed or still reached by a test, and the check above is answered.
+
+## refine-docstring-alpha-key
+
+**Correct the docstring of `Refinement.sameRequest`, which says the kernel's key tells α-variants apart.**
+
+**Next:** 2027-01-19
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The docstring of `Refinement.sameRequest` in `formal/ULFormal/Pi/Refine.lean` says that Lean cannot tell α-variants apart, which the kernel's key does, and that this is the one definition a key up to α-renaming would change. The kernel's key is now up to α-renaming (`alphaKey`), so the kernel and Lean find the same request up to the names of bound variables, and they differ only in the order of an atom's roles ([`request-identity-role-order`](#request-identity-role-order)). The docstring is fixed in a later pull request, since the record [`2026-12-18-standing-admissibility`](records/2026-12-18-standing-admissibility.md) checked that no commit of pull request #111 after its Lean proof changes `formal/`.
+
+It is done when the docstring states what the kernel's key and Lean's equality each find to be one request.
