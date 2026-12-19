@@ -67,7 +67,25 @@ function test_a_guard_outside_guard_ids_is_a_kernel_fault(): void {
   }
 }
 
+function test_a_relay_never_erases_a_guard(): void {
+  // relayed names no guard of its own: from a source that carries none, the refusal keeps the guard
+  // it had, and one that had none still has none.
+  const tagged = refused("G16", { ok: false });
+  // @ts-expect-error an unbranded object is no relay source
+  assert.equal(relayed({ ok: false }, tagged), tagged);
+  assert.equal(guardOf(tagged), "G16");
+  const fresh = { ok: false };
+  // @ts-expect-error an unbranded object is no relay source
+  relayed({ ok: false }, fresh);
+  assert.equal(guardOf(fresh), undefined);
+  // guardOf reads no guard off a value that is not an object.
+  for (const value of [undefined, null, "G16", 16, true]) {
+    assert.equal(guardOf(value), undefined);
+  }
+}
+
 test("tsc rejects a refusal that no guard built", test_tsc_rejects_a_refusal_that_no_guard_built);
 test("GUARD_IDS lists the guards of the outcome table, each once", test_guard_ids_are_the_guards_of_the_outcome_table_once_each);
 test("every guard builds a refusal that carries it, and relays keep it", test_every_guard_builds_a_refusal_that_carries_it);
 test("a guard outside GUARD_IDS is a kernel fault, never a refusal", test_a_guard_outside_guard_ids_is_a_kernel_fault);
+test("a relay never erases a guard, and a primitive carries none", test_a_relay_never_erases_a_guard);
