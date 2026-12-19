@@ -164,6 +164,8 @@ inductive Refusal (N : Type) where
   | targetAbsent
   /-- `M1-empty-excision`. -/
   | emptyExcision
+  /-- `M2-out-of-sort`: the universal is no `∀` over `B`. -/
+  | outOfSort
   /-- `M2-not-refuted`, with the status the universal has on `B`. -/
   | notRefuted (s : LocalStatus)
   /-- `M1-circular`: `δ` names the target relation. -/
@@ -195,6 +197,7 @@ inductive Verdict where
   | undeclaredBoundary
   | targetAbsent
   | emptyExcision
+  | outOfSort
   | notRefuted
   | circular
   | foreignHandle
@@ -214,6 +217,7 @@ def Refusal.verdict : Refusal N → Verdict
   | .undeclaredBoundary => .undeclaredBoundary
   | .targetAbsent => .targetAbsent
   | .emptyExcision => .emptyExcision
+  | .outOfSort => .outOfSort
   | .notRefuted _ => .notRefuted
   | .circularDirect => .circular
   | .circularLink => .circular
@@ -228,9 +232,6 @@ def Refusal.verdict : Refusal N → Verdict
 section Check
 
 variable [DecidableEq N] [Ord N]
-
-/-- The criterion instance `δ(h)`. -/
-def Refinement.inst (r : Refinement N) (h : N) : Item N := (r.criterion.open h).canon
 
 /-- The instance `A(h)` of the universal's body when the universal is a `∀`, as M1(iii) reads it;
 none otherwise. -/
@@ -252,6 +253,14 @@ def Refinement.probes (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N)
 def Refinement.bindQuery (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N) :=
   r.universal :: (A.handles r.src).map r.inst
 
+/-- The universal is a `∀` over `B`, a constrained `∀(x : B ⊓ [γ])` included: the sort check
+that the kernel makes before evaluating (`M2-out-of-sort`). -/
+def Refinement.inSort (r : Refinement N) : Bool :=
+  match r.universal with
+  | .quant .all d _ => decide (d = r.src)
+  | .quantC .all d _ _ => decide (d = r.src)
+  | _ => false
+
 /-- The values of `Π(Σ)` for `Q`, passed on to `k`; an error of `evalPi` refuses. -/
 def withValues (σ : State N) (Q : List (Item N)) (k : PiValues N → Option (Refusal N)) :
     Option (Refusal N) :=
@@ -261,7 +270,7 @@ def withValues (σ : State N) (Q : List (Item N)) (k : PiValues N → Option (Re
 
 /-- The checks before any evaluation, in the kernel's order: `B'` a declared sub-boundary of `B`
 other than `⊥_B`, handles of `Dom(⊤_B)` only, boundaries of `𝔅(Σ)` only, the target relation in
-the universal, and a handle excised. -/
+the universal, a handle excised, and the universal a `∀` over `B`. -/
 def preRefusal (A : BoundaryAlgebra N) (r : Refinement N) : Option (Refusal N) :=
   bif !A.declared r.src || !A.declared r.dst || decide (r.dst = A.bot) || !A.refines r.dst r.src then
     some .notSubBoundary
@@ -271,6 +280,7 @@ def preRefusal (A : BoundaryAlgebra N) (r : Refinement N) : Option (Refusal N) :
     some .undeclaredBoundary
   else bif !memB r.target r.universal.relations then some .targetAbsent
   else bif (A.handles r.src).all (memB · (A.handles r.dst)) then some .emptyExcision
+  else bif !r.inSort then some .outOfSort
   else none
 
 /-- M2: the universal is `Excluded` or in `Collision` on `B`. -/
@@ -360,12 +370,11 @@ def m1m2Verdict (σ : State N) (r : Refinement N) : Verdict :=
   | none => .admitted
   | some e => e.verdict
 
-/-- `RefineBoundary(B → B')` for `r`: the request joins the admitted refinements, and the universal
-and `δ(h)` of every `h ∈ Dom(B)` join the tracked items; nothing else changes. -/
+/-- `RefineBoundary(B → B')` for `r`: the request joins the admitted refinements; nothing else
+changes. The universal and `δ(h)` of every `h ∈ Dom(B)` are tracked through the record
+(`Refinement.tracks`), so the step reads no part of the algebra. -/
 def State.refine (σ : State N) (r : Refinement N) : State N :=
-  { σ with
-    refinements := σ.refinements ++ [r]
-    history := σ.history ++ r.universal :: (σ.alg.handles r.src).map r.inst }
+  { σ with refinements := σ.refinements ++ [r] }
 
 /-- The revision obligations against the admitted refinements (item 7, M1(iv)): `(r, v)` for every
 `v ∈ Dom(B')` whose `δ(v)` is `Live -` on `B`. `δ(v)` is tracked, so it lies in `U(Σ, ∅)` and the
@@ -377,6 +386,64 @@ def refinementObligations (σ : State N) : List (Refinement N × N) :=
     let w := wfs P
     σ.refinements.flatMap fun r =>
       ((σ.alg.handles r.dst).filter fun v => liveIn w r.src .neg (r.inst v)).map fun v => (r, v)
+
+/-! ## Standing admissibility -/
+
+/-- Two records are of one request. The kernel's key (`recordedRequestKey`) is the source and
+target boundaries, the universal, the target relation, the criterion and its variable; Lean's
+`Refinement` holds exactly these, the variable absorbed by the locally nameless criterion, so
+the key is equality of records. Lean cannot tell α-variants apart, which the kernel's key does.
+This is the one definition that a key up to α-renaming would change. -/
+def Refinement.sameRequest (r r' : Refinement N) : Bool := decide (r = r')
+
+/-- `Σ ∖ r`: `σ` with every record of `r`'s request erased, and with them the items they track. -/
+def State.unrefine (σ : State N) (r : Refinement N) : State N :=
+  { σ with refinements := σ.refinements.filter fun r' => !r'.sameRequest r }
+
+/-- The standing refusal of the record `r` in `σ` (standing admissibility, item 7): the refusal
+its request would now get from the `M1 + M2` check, read on `σ ∖ r`; `none` while every
+admission guard still holds. -/
+def standingRefusal (σ : State N) (r : Refinement N) : Option (Refusal N) :=
+  m1m2Refusal (σ.unrefine r) r
+
+/-- The standing obligations of `σ` (the kernel's `standingObligations`): every record whose
+standing refusal is not `none`, with that refusal, in record order. Entries are per record, so a
+request recorded twice is listed twice. -/
+def standingObligations (σ : State N) : List (Refinement N × Refusal N) :=
+  σ.refinements.filterMap fun r => (standingRefusal σ r).map (r, ·)
+
+/-! ## Narrowing provenance -/
+
+/-- `u[B']`: the universal `∀(x : B) A(x)` with its domain replaced by `B'`, its body and
+constraint kept. Any other item is returned unchanged, for totality only: the sort check refuses
+every request whose universal is no `∀` over `B`. -/
+def Item.withDomain (u : Item N) (d : N) : Item N :=
+  match u with
+  | .quant .all _ body => .quant .all d body
+  | .quantC .all _ body γ => .quantC .all d body γ
+  | _ => u
+
+/-- The provenance slot of a record, `(B', u[B'])`. -/
+def Refinement.provSlot (r : Refinement N) : N × Item N := (r.dst, r.universal.withDomain r.dst)
+
+/-- The handles of `Dom(B')` whose `δ` is `Live -` on `B` in `w`: the obligations that
+`refinementObligations` lists for one record. -/
+def Refinement.owedIn (w : PiValues N) (A : BoundaryAlgebra N) (r : Refinement N) : List N :=
+  (A.handles r.dst).filter fun v => liveIn w r.src .neg (r.inst v)
+
+/-- The narrowing provenance of the slot `(b, a)` (the kernel's `narrowingProvenanceOf`): for
+every record whose provenance slot is `(b, a)`, items compared up to `canon`, in record order
+and duplicates kept, the record, its standing refusal and the handles it owes a revision on. It
+changes no status: `Π(Σ)` reads no part of it. -/
+def narrowingProvenance (σ : State N) (b : N) (a : Item N) :
+    List (Refinement N × Option (Refusal N) × List N) :=
+  let owed : Refinement N → List N :=
+    match evalPi σ [] with
+    | .error _ => fun _ => []
+    | .ok P => fun r => r.owedIn (wfs P) σ.alg
+  (σ.refinements.filter fun r =>
+      decide (r.provSlot.1 = b) && decide (r.provSlot.2.canon = a.canon)).map
+    fun r => (r, standingRefusal σ r, owed r)
 
 end Check
 

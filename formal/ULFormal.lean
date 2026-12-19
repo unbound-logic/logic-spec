@@ -37,6 +37,10 @@ import ULFormal.Pi.MT7
 import ULFormal.Pi.ExamplesMT7
 import ULFormal.Pi.ExamplesMT7Downstream
 import ULFormal.Pi.ExamplesMT7Honest
+import ULFormal.Pi.MT10
+import ULFormal.Pi.ExamplesMT10
+import ULFormal.Pi.ExamplesMT10Lake
+import ULFormal.Pi.ExamplesMT10Kinds
 import ULFormal.Pi.Query
 import ULFormal.Pi.Defs
 import ULFormal.Pi.DefSem

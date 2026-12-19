@@ -46,16 +46,19 @@ theorem trans {A A' A'' : BoundaryAlgebra N} (h₁ : A.Grows A') (h₂ : A'.Grow
 
 end BoundaryAlgebra.Grows
 
-/-- A state whose observations, constraints, past items and recorded theorems include those of
-`σ` tracks every item `σ` tracks. -/
-theorem State.tracked_sub {σ σ' : State N}
+/-- A state whose observations, constraints, past items, recorded theorems and admitted
+refinements include those of `σ`, over domains that include those of `σ`, tracks every item `σ`
+tracks. -/
+theorem State.tracked_sub [Ord N] {σ σ' : State N}
     (ho : ∀ o ∈ σ.observations, o ∈ σ'.observations)
     (hi : ∀ c ∈ σ.incompatibilities, c ∈ σ'.incompatibilities)
     (hc : ∀ c ∈ σ.collapses, c ∈ σ'.collapses) (hh : ∀ x ∈ σ.history, x ∈ σ'.history)
-    (ht : ∀ t ∈ σ.theorems, t ∈ σ'.theorems) : ∀ x ∈ σ.tracked, x ∈ σ'.tracked := by
+    (ht : ∀ t ∈ σ.theorems, t ∈ σ'.theorems)
+    (hr : ∀ r ∈ σ.refinements, r ∈ σ'.refinements)
+    (hA : ∀ b, ∀ h ∈ σ.alg.handles b, h ∈ σ'.alg.handles b) : ∀ x ∈ σ.tracked, x ∈ σ'.tracked := by
   intro x hx
   rw [State.mem_tracked] at hx ⊢
-  rcases hx with h | h | h | h | h | h
+  rcases hx with h | h | h | h | h | h | h
   · obtain ⟨o, ho', rfl⟩ := List.mem_map.mp h
     exact Or.inl (List.mem_map.mpr ⟨o, ho o ho', rfl⟩)
   · obtain ⟨c, hc', hx⟩ := List.mem_flatMap.mp h
@@ -65,7 +68,15 @@ theorem State.tracked_sub {σ σ' : State N}
   · exact Or.inr (Or.inr (Or.inr (Or.inl (hh x h))))
   · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
   · obtain ⟨t, ht', hx⟩ := List.mem_flatMap.mp h
-    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (List.mem_flatMap.mpr ⟨t, ht t ht', hx⟩)))))
+    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (List.mem_flatMap.mpr ⟨t, ht t ht', hx⟩))))))
+  · obtain ⟨r, hr', hx⟩ := List.mem_flatMap.mp h
+    refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
+      (List.mem_flatMap.mpr ⟨r, hr r hr', ?_⟩))))))
+    unfold Refinement.tracks at hx ⊢
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact List.mem_cons_self ..
+    · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hx
+      exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨v, hA _ v hv, rfl⟩)
 
 section Steps
 
@@ -83,23 +94,25 @@ theorem Step.tracked_sub {σ σ' : State N} (h : Step σ σ') : ∀ x ∈ σ.tra
   cases h with
   | observe o =>
     exact State.tracked_sub (fun _ h => List.mem_append_left _ h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => h)
+      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
   | retract i => exact fun x hx => ((retract_shrinks _ i).tracked x).mpr hx
   | withdraw c => exact fun x hx => ((withdraw_shrinks _ c).tracked x).mpr hx
   | refine r _ =>
-    exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => List.mem_append_left _ h) (fun _ h => h)
+    exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
+      (fun _ h => h) (fun _ h => List.mem_append_left _ h) (fun _ _ h => h)
   | constrain c =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => List.mem_append_left _ h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => h)
+      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
   | collapse c =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => List.mem_append_left _ h)
-      (fun _ h => h) (fun _ h => h)
+      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
   | close d => exact fun _ h => h
-  | declare A' _ => exact fun _ h => h
+  | declare A' hg =>
+    exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
+      (fun _ h => h) (fun _ h => h) hg.handles
   | recordTheorem t =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => List.mem_append_left _ h)
+      (fun _ h => List.mem_append_left _ h) (fun _ h => h) (fun _ _ h => h)
   | reflect vs => exact fun _ h => h
 
 /-- **Only a `Retract` removes an observation**, and only the `Retract` of a position that holds
@@ -146,10 +159,10 @@ theorem Reach.refinements_sub {σ σ' : State N} (h : Reach σ σ') :
 omit [DecidableEq N] in
 /-- `RefineBoundary` tracks the universal. -/
 theorem State.refine_tracks (σ : State N) (r : Refinement N) : r.universal ∈ (σ.refine r).tracked :=
-  State.mem_tracked.mpr (Or.inr (Or.inr (Or.inr (Or.inl
-    (List.mem_append_right _ (List.mem_cons_self ..))))))
+  State.mem_tracked.mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (List.mem_flatMap.mpr
+    ⟨r, List.mem_append_right _ (List.mem_singleton_self _), List.mem_cons_self ..⟩)))))))
 
-omit [DecidableEq N] in
+omit [DecidableEq N] [Ord N] in
 /-- `RefineBoundary` records the refinement. -/
 theorem State.refine_records (σ : State N) (r : Refinement N) : r ∈ (σ.refine r).refinements :=
   List.mem_append_right _ (List.mem_singleton_self _)
@@ -477,6 +490,9 @@ structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
   targetOccurs : r.target ∈ r.universal.relations
   /-- Some handle of `Dom(B)` is excised. -/
   excises : ∃ h ∈ σ.alg.handles r.src, h ∉ σ.alg.handles r.dst
+  /-- The universal is a `∀` over `B`, constrained or not (`M2-out-of-sort` otherwise). -/
+  inSort : (∃ body, r.universal = .quant .all r.src body) ∨
+    ∃ body γ, r.universal = .quantC .all r.src body γ
   /-- **M2**: `(B, u)` is `Excluded` or in `Collision`. -/
   refuted : ∀ M, IsWFM (pi σ [r.universal]) M → Refuted M r.src r.universal.canon
   /-- **(2), M1(i)**: `δ` does not name the target relation, and no literal of `δ` reaches `+` the
@@ -508,23 +524,46 @@ theorem withValues_eq_none {σ : State N} {Q : List (Item N)} {k : PiValues N �
   | ok P => rw [he] at h; exact ⟨P, rfl, h⟩
 
 omit [Ord N] in
+/-- The sort check passes exactly on a `∀` over `B`, constrained or not. -/
+theorem Refinement.inSort_eq_true {r : Refinement N} (h : r.inSort = true) :
+    (∃ body, r.universal = .quant .all r.src body) ∨
+      ∃ body γ, r.universal = .quantC .all r.src body γ := by
+  unfold Refinement.inSort at h
+  cases hu : r.universal with
+  | quant k d body =>
+    rw [hu] at h
+    cases k with
+    | all => exact Or.inl ⟨body, by rw [of_decide_eq_true h]⟩
+    | ex => exact nomatch h
+  | quantC k d body γ =>
+    rw [hu] at h
+    cases k with
+    | all => exact Or.inr ⟨body, γ, by rw [of_decide_eq_true h]⟩
+    | ex => exact nomatch h
+  | _ => rw [hu] at h; exact nomatch h
+
+omit [Ord N] in
 theorem preRefusal_none {A : BoundaryAlgebra N} {r : Refinement N} (h : preRefusal A r = none) :
     (A.declared r.src = true ∧ A.declared r.dst = true ∧ r.dst ≠ A.bot ∧
         A.refines r.dst r.src = true) ∧
       (∀ h ∈ r.universal.handles ++ r.criterion.handles, h ∈ A.allHandles) ∧
       (∀ b ∈ r.universal.boundaries ++ r.criterion.boundaries, b ∈ A.bounds) ∧
-      r.target ∈ r.universal.relations ∧ (∃ h ∈ A.handles r.src, h ∉ A.handles r.dst) := by
+      r.target ∈ r.universal.relations ∧ (∃ h ∈ A.handles r.src, h ∉ A.handles r.dst) ∧
+      ((∃ body, r.universal = .quant .all r.src body) ∨
+        ∃ body γ, r.universal = .quantC .all r.src body γ) := by
   unfold preRefusal at h
   obtain ⟨h1, h⟩ := cond_some_eq_none h
   obtain ⟨h2, h⟩ := cond_some_eq_none h
   obtain ⟨h3, h⟩ := cond_some_eq_none h
   obtain ⟨h4, h⟩ := cond_some_eq_none h
-  obtain ⟨h5, _⟩ := cond_some_eq_none h
+  obtain ⟨h5, h⟩ := cond_some_eq_none h
+  obtain ⟨h6, _⟩ := cond_some_eq_none h
   obtain ⟨h1, hd⟩ := bool_or_eq_false h1
   obtain ⟨h1, hc⟩ := bool_or_eq_false h1
   obtain ⟨ha, hb⟩ := bool_or_eq_false h1
   refine ⟨⟨bool_not_eq_false ha, bool_not_eq_false hb, of_decide_eq_false hc,
-    bool_not_eq_false hd⟩, fun x hx => ?_, fun x hx => ?_, memB_iff.mp (bool_not_eq_false h4), ?_⟩
+    bool_not_eq_false hd⟩, fun x hx => ?_, fun x hx => ?_, memB_iff.mp (bool_not_eq_false h4), ?_,
+    Refinement.inSort_eq_true (bool_not_eq_false h6)⟩
   · exact memB_iff.mp (List.all_eq_true.mp (bool_not_eq_false h2) x hx)
   · exact memB_iff.mp (List.all_eq_true.mp (bool_not_eq_false h3) x hx)
   · obtain ⟨x, hx, hn⟩ := exists_of_all_false h5
@@ -665,7 +704,7 @@ theorem m1m2_sound {σ : State N} {r : Refinement N} (h : m1m2 σ r = true) : M1
     | some e => rw [he] at h; exact nomatch h
   unfold m1m2Refusal at h0
   obtain ⟨hpre, h0⟩ := orElse_eq_none h0
-  obtain ⟨hsub, hdom, hbd, htgt, hexc⟩ := preRefusal_none hpre
+  obtain ⟨hsub, hdom, hbd, htgt, hexc, hsort⟩ := preRefusal_none hpre
   obtain ⟨P, hP, h0⟩ := withValues_eq_none h0
   obtain rfl := evalPi_ok hP
   obtain ⟨hm2, h0⟩ := orElse_eq_none h0
@@ -678,6 +717,7 @@ theorem m1m2_sound {σ : State N} {r : Refinement N} (h : m1m2 σ r = true) : M1
     inBounds := hbd
     targetOccurs := htgt
     excises := hexc
+    inSort := hsort
     refuted := fun M hM => (pi_refuted_iff hM).mp (cond_none_some_eq_none hm2)
     nonCircular := m1iRefusal_none hm1i
     namesOnly := m1iiRefusal_none hm1ii

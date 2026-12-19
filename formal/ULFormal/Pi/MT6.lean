@@ -93,7 +93,7 @@ def State.observe (σ : State N) (o : Observation N) : State N := σ.addObs [o]
 /-- **`σ'` only deletes from `σ`**: the same boundary algebra but for a sub-family of its witnessed
 covers, a subset of each of the observations, incompatibilities, collapses, closures, recorded
 theorems and reflection values, and the same tracked items. -/
-structure State.Shrinks (σ' σ : State N) : Prop where
+structure State.Shrinks [Ord N] (σ' σ : State N) : Prop where
   alg : σ'.alg = { σ.alg with covers := σ'.alg.covers, witnessed := σ'.alg.witnessed }
   covers : ∀ b, ∀ cells ∈ σ'.alg.covers b, cells ∈ σ.alg.covers b
   witnessed : ∀ b cells, σ'.alg.witnessed b cells = true → σ.alg.witnessed b cells = true
@@ -109,11 +109,14 @@ structure State.Shrinks (σ' σ : State N) : Prop where
 
 section Shrinks
 
+variable [Ord N]
+
 theorem State.mem_tracked {σ : State N} {x : Item N} :
     x ∈ σ.tracked ↔ x ∈ σ.observations.map (·.item) ∨
       x ∈ σ.incompatibilities.flatMap (fun c => [c.left, c.right]) ∨
       x ∈ σ.collapses.flatMap (fun c => [c.item, .imp c.item .bot]) ∨ x ∈ σ.history ∨
-      x ∈ [Item.bot] ∨ x ∈ σ.theorems.flatMap RecordedTheorem.items := by
+      x ∈ [Item.bot] ∨ x ∈ σ.theorems.flatMap RecordedTheorem.items ∨
+      x ∈ σ.refinements.flatMap (Refinement.tracks σ.alg) := by
   simp only [State.tracked, List.mem_append, or_assoc]
 
 theorem mem_of_mem_getElem?_toList {α : Type} {l : List α} {i : Nat} {a : α}
@@ -494,30 +497,29 @@ section Domination
 
 variable [DecidableEq N] [Ord N] {σ' σ : State N}
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.bounds (h : σ'.Shrinks σ) : σ'.alg.bounds = σ.alg.bounds := by
   rw [h.alg]
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.handles (h : σ'.Shrinks σ) : σ'.alg.handles = σ.alg.handles := by
   rw [h.alg]
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.bot (h : σ'.Shrinks σ) : σ'.alg.bot = σ.alg.bot := by
   rw [h.alg]
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.subs (h : σ'.Shrinks σ) : σ'.alg.subs = σ.alg.subs := by
   rw [h.alg]
   rfl
 
-omit [Ord N] in
 theorem State.Shrinks.heredity (h : σ'.Shrinks σ) (U : List (Item N)) :
     heredityInsts σ'.alg U = heredityInsts σ.alg U := by
   rw [h.alg]
   rfl
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.cut (h : σ'.Shrinks σ) (x c : Item N) :
     cutInsts σ'.alg x c = cutInsts σ.alg x c := by
   rw [h.alg]
@@ -528,20 +530,18 @@ theorem State.Shrinks.equiv (h : σ'.Shrinks σ) (U : List (Item N)) (a : Item N
   rw [h.alg]
   rfl
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem State.Shrinks.obsRules (h : σ'.Shrinks σ) (U : List (Item N)) :
     obsRules σ'.alg U = obsRules σ.alg U := by
   rw [h.alg]
   rfl
 
-omit [Ord N] in
 theorem State.Shrinks.closedD (h : σ'.Shrinks σ) (d : N) :
     (memB d σ'.closed && !decide (d = σ'.alg.bot)) = true →
       (memB d σ.closed && !decide (d = σ.alg.bot)) = true := by
   rw [h.bot, Bool.and_eq_true, Bool.and_eq_true]
   exact fun ⟨hd, hb⟩ => ⟨memB_iff.mpr (h.closed d (memB_iff.mp hd)), hb⟩
 
-omit [Ord N] in
 /-- **A minimal witnessed cover after a cover withdrawal contains a minimal witnessed cover
 before it.** It is the identity cover or a witnessed cover of `σ'`, so a cover that `σ` reads, and
 every such cover contains a minimal one (`exists_minimal_sub`). -/
@@ -632,7 +632,6 @@ theorem mem_gluingInsts {A : BoundaryAlgebra N} {U : List (Item N)} {i : Inst N}
     simp only [decide_eq_false hne, Bool.cond_false, List.mem_flatMap, List.mem_map]
     exact ⟨a, ha, p, hp, rfl⟩
 
-omit [Ord N] in
 /-- Cover-Gluing: an instance of `σ'` has one of `σ` below it, unless the minimal cover of `σ`
 inside its cover is the identity `{B}`, which has no Gluing instance; then its own `Live`
 conclusion is among its premises. -/
@@ -663,7 +662,6 @@ conclusion is among its premises. -/
 def Dominated (σ : State N) (U : List (Item N)) (i : Inst N) : Prop :=
   (∃ i₀ ∈ instances σ U, i₀.Below i) ∨ [[L i.b i.p i.a]] ∈ i.reqs
 
-omit [Ord N] in
 /-- A recorded theorem in force after a transition that only deletes was in force before it. -/
 theorem State.Shrinks.inForce (h : σ'.Shrinks σ) {t : RecordedTheorem N} (hf : t.inForce σ' = true) :
     t.inForce σ = true := by

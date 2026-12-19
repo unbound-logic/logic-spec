@@ -63,8 +63,13 @@ of `Π(Σ)`, every premise's `live` atom is true and `obs` on its slot is false.
 `maxRules`. Malformed input is reported on standard error with exit code 1.
 
 With `refine`, `pieval` reads the admitted refinements `refinements` into `State.refinements` and
-prints instead `{"refine": {"obligations": [obligation…], "request"?: {…}}}`: the revision
-obligations of `Σ` (`refinementObligations`), each `{"from", "to", "handle", "instance"}`; and for
+prints instead `{"refine": {"obligations": [obligation…], "standing": [entry…], "provenance":
+[slot…], "request"?: {…}}}`: the revision obligations of `Σ` (`refinementObligations`), each
+`{"from", "to", "handle", "instance"}`; the standing obligations of `Σ` (`standingObligations`),
+each `{"from", "to", "verdict", "reason"}` as the request's below; for each record, in record order,
+the narrowing provenance of its slot (`narrowingProvenance`), `{"boundary", "item", "entries"}`,
+each entry `{"from", "to", "verdict", "reason", "owed"}` with `admitted` for a record that stands
+and `owed` the handles it owes a revision on; and for
 the request, the `M1 + M2` check of `ULFormal.Pi.Refine` on `Σ`: `verdict` (`m1m2Verdict`),
 `reason` (the constructor of `m1m2Refusal`, or `admitted`), `foreign` and `contingent` (the flags
 of `namesHandle`), `statusBefore` (the status of the universal on `from` in the values of `Π(Σ)` for
@@ -385,6 +390,7 @@ def verdictJson : Verdict → Json
   | .undeclaredBoundary => "undeclaredBoundary"
   | .targetAbsent => "targetAbsent"
   | .emptyExcision => "emptyExcision"
+  | .outOfSort => "outOfSort"
   | .notRefuted => "notRefuted"
   | .circular => "circular"
   | .foreignHandle => "foreignHandle"
@@ -401,6 +407,7 @@ def reasonJson : Option (Refusal String) → Json
   | some .undeclaredBoundary => "undeclaredBoundary"
   | some .targetAbsent => "targetAbsent"
   | some .emptyExcision => "emptyExcision"
+  | some .outOfSort => "outOfSort"
   | some (.notRefuted _) => "notRefuted"
   | some .circularDirect => "circularDirect"
   | some .circularLink => "circularLink"
@@ -416,6 +423,25 @@ def reasonJson : Option (Refusal String) → Json
 def obligationsJson (σ : State String) : Json :=
   Json.arr ((refinementObligations σ).toArray.map fun (r, v) =>
     Json.mkObj [("from", r.src), ("to", r.dst), ("handle", v), ("instance", writeItem (r.inst v))])
+
+/-- A record by its boundaries, with the verdict and the reason of its standing refusal, as
+`requestJson` writes those of a check. -/
+def standingEntryJson (r : Refinement String) (c : Option (Refusal String)) : List (String × Json) :=
+  [("from", toJson r.src), ("to", toJson r.dst),
+    ("verdict", verdictJson (match c with | none => .admitted | some e => e.verdict)),
+    ("reason", reasonJson c)]
+
+/-- The standing obligations of `σ` (`standingObligations`), in record order. -/
+def standingJson (σ : State String) : Json :=
+  Json.arr ((standingObligations σ).toArray.map fun (r, c) => Json.mkObj (standingEntryJson r (some c)))
+
+/-- For each record of `σ`, in record order, the narrowing provenance of its slot
+(`narrowingProvenance`), each entry with the handles it owes a revision on. -/
+def provenanceJson (σ : State String) : Json :=
+  Json.arr (σ.refinements.toArray.map fun r =>
+    Json.mkObj [("boundary", toJson r.provSlot.1), ("item", writeItem r.provSlot.2),
+      ("entries", Json.arr ((narrowingProvenance σ r.provSlot.1 r.provSlot.2).toArray.map
+        fun (r', c, vs) => Json.mkObj (standingEntryJson r' c ++ [("owed", toJson vs)])))])
 
 /-- The check of the request `r` on `σ`, and what `State.refine` gives when it is admitted. -/
 def requestJson (σ : State String) (r : Refinement String) : Json :=
@@ -659,7 +685,8 @@ def run (j : Json) : Except String Json := do
     let request ← match optField mode "request" with
       | some req => (some ·) <$> readRequest req
       | none => pure none
-    return Json.mkObj [("refine", Json.mkObj ([("obligations", obligationsJson σ)] ++
+    return Json.mkObj [("refine", Json.mkObj ([("obligations", obligationsJson σ),
+      ("standing", standingJson σ), ("provenance", provenanceJson σ)] ++
       (request.toList.map fun r => ("request", requestJson σ r))))]
   let maxRules : Option Nat := (optField j "maxRules").bind fun v => (fromJson? v).toOption
   match evalPi σ Q with

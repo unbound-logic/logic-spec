@@ -334,6 +334,40 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
   nonvacuous_m1m2_sound owed_downstream owed_obligations nonvacuous_refinement_obligation
 
+open ULFormal.Pi in
+-- The sort check of a request, which the M1 + M2 check runs before the others.
+#check_axioms Refinement.inSort_eq_true
+
+open ULFormal.Pi in
+-- MT-10: transitions as labels, where a refinement's record sits in a run, the tracked items it
+-- adds, and the state with a request's records erased.
+#check_axioms Label.refinements_apply Label.refine_apply Label.run_refine State.refineAll_nil
+  State.refineAll_refine Label.run_split pi_mt10_permute State.tracked_refine
+  State.mem_tracked_refine Label.step Step.label Reach.head Label.reach_run
+  Refinement.sameRequest_self State.noCopy_of_not_mem State.unrefine_of_noCopy
+  State.unrefine_refine_same State.unrefine_refine_other Label.unrefine_apply State.NoCopy.apply
+  Label.unrefine_apply_of_keeps Label.unrefine_apply_of_drops Label.unrefine_run
+
+open ULFormal.Pi in
+-- MT-10 (1)–(4) and C4: standing verdicts, the two orders of a refinement and a transition, and
+-- the provenance of a narrowing.
+#check_axioms m1m2Refusal_of_verdict standingRefusal_refine_same pi_mt10_admission pi_mt10_run
+  pi_mt10_order_admitted pi_mt10_order_admitted_refused pi_mt10_order_refused_admitted
+  pi_mt10_standing_sound mem_refinementObligations mem_standingObligations narrowingProvenance_eq
+  mem_narrowingProvenance narrowingProvenance_complete standing_in_provenance
+  obligation_in_provenance
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-10 examples: a proxy standing at admission, both orders of a refinement and a transition,
+-- and each kind of transition that leaves an admitted refinement standing refused.
+#check_axioms lake'_noCopy nonvacuous_standing_at_admission nonvacuous_standing_sound
+  nonvacuous_run tagged_admitted nonvacuous_order_admitted nonvacuous_permute
+  nonvacuous_order_refused_admitted nonvacuous_obligation_in_provenance ground_retracted_refused
+  nonvacuous_witness_ground_retracted_after counterexample_retracted_refused
+  nonvacuous_counterexample_retracted_after alias_observed_refused nonvacuous_alias_observed_after
+  structAlg_grows structLake_admitted contingent_declared_refused nonvacuous_contingent_declare_after
+  collapsed_admitted collapse_withdrawn_refused nonvacuous_collapse_withdrawn_after
+
 open ULFormal.Pi.Defs in
 -- MT-2: the formation check is the conditions; the model, its leastness and its hierarchy.
 #check_axioms checkDefs_ok_iff mem_reach strictlyPositive_iff ev_congr ev_mono ev_eq_of_agree

@@ -265,15 +265,25 @@ theorem root_not_blocked (hroots : RootsIn σ U₀) {b : N} {p : Pol} {x : Item 
   rintro ⟨_, _, _, hn⟩
   exact hn.not_mem (hroots.tracked hx)
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem obs_mem_tracked {o : Observation N} (ho : o ∈ σ.observations) : o.item ∈ σ.tracked := by
   unfold State.tracked
   simp only [List.mem_append]
-  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_map.mpr ⟨o, ho, rfl⟩)))))
+  exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (List.mem_map.mpr ⟨o, ho, rfl⟩))))))
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem incomp_mem_tracked {c : Incompatibility N} (hc : c ∈ σ.incompatibilities) :
     c.left ∈ σ.tracked ∧ c.right ∈ σ.tracked := by
+  unfold State.tracked
+  simp only [List.mem_append]
+  refine ⟨Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨c, hc, ?_⟩)))))),
+    Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨c, hc, ?_⟩))))))⟩
+  · exact List.mem_cons_self ..
+  · exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
+
+omit [DecidableEq N] in
+theorem collapse_mem_tracked {c : Collapse N} (hc : c ∈ σ.collapses) :
+    c.item ∈ σ.tracked ∧ Item.imp c.item .bot ∈ σ.tracked := by
   unfold State.tracked
   simp only [List.mem_append]
   refine ⟨Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨c, hc, ?_⟩))))),
@@ -281,21 +291,11 @@ theorem incomp_mem_tracked {c : Incompatibility N} (hc : c ∈ σ.incompatibilit
   · exact List.mem_cons_self ..
   · exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
 
-omit [DecidableEq N] [Ord N] in
-theorem collapse_mem_tracked {c : Collapse N} (hc : c ∈ σ.collapses) :
-    c.item ∈ σ.tracked ∧ Item.imp c.item .bot ∈ σ.tracked := by
-  unfold State.tracked
-  simp only [List.mem_append]
-  refine ⟨Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨c, hc, ?_⟩)))),
-    Or.inl (Or.inl (Or.inl (Or.inr (List.mem_flatMap.mpr ⟨c, hc, ?_⟩))))⟩
-  · exact List.mem_cons_self ..
-  · exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
-
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem thm_mem_tracked {t : RecordedTheorem N} (ht : t ∈ σ.theorems) : t.item ∈ σ.tracked := by
   unfold State.tracked
   simp only [List.mem_append]
-  exact Or.inr (List.mem_flatMap.mpr ⟨t, ht, List.mem_cons_self ..⟩)
+  exact Or.inl (Or.inr (List.mem_flatMap.mpr ⟨t, ht, List.mem_cons_self ..⟩))
 
 /-- Base, Structural, Incompatibility and Theorem instances, and reflection values, have no blocked
 conclusion. -/

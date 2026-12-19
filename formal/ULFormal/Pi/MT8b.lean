@@ -151,7 +151,7 @@ theorem piOn₂_withObs {σ : State N} {O : List (Observation N)} {H : List (Ite
   unfold piOn₂
   exact (((instances_withObs hO U).flatMap _).append (SameMem.refl _)).append (SameMem.refl _)
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 /-- `σ` with its observations and past items reordered only deletes from `σ`, in the sense of MT-6,
 so `U(Σ, Q)` keeps its items (`univ_shrinks`). -/
 theorem withObs_shrinks {σ : State N} {O : List (Observation N)} {H : List (Item N)}
