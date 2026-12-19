@@ -81,6 +81,17 @@ function test_snapshot_built_without_obligations_reports_none(): void {
   const universal = forall("x", "B", Px);
   assert.deepEqual(empty.standingObligations(), []);
   assert.deepEqual(empty.narrowingProvenanceOf("B1", forall("x", "B1", Px)), []);
+  // Given a standing function and no records, a snapshot has no record to ask it about: the
+  // function is called once per record, so it is never called and no obligation is reported.
+  const asked: RecordedRefinement[] = [];
+  const standingOnly = new EvaluationSnapshot(report, {
+    standing: (r) => {
+      asked.push(r);
+      return [];
+    },
+  });
+  assert.deepEqual(standingOnly.standingObligations(), []);
+  assert.deepEqual(asked, []);
   // Given the records of refinements and nothing else, a snapshot reports each record's narrowing
   // provenance with no standing and no M1(iv) obligation. The slot of a record is (B', u[B']): the
   // domain of a ∀ is replaced by B', and any other universal is kept as it is.
