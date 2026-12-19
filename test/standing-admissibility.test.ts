@@ -123,6 +123,25 @@ function test_retracting_the_witness_of_the_criterion_leaves_the_standing_obliga
 }
 test("retracting the witness of +δ leaves the standing obligation M1-unwitnessed-proxy", test_retracting_the_witness_of_the_criterion_leaves_the_standing_obligation_m1_unwitnessed_proxy);
 
+function test_a_snapshot_answers_its_standing_obligations_from_its_cache(): void {
+  // A snapshot computes each record's standing obligations once and answers later reads from its
+  // cache: a second read returns the same obligation objects, here and in the slot report.
+  const { e } = swans();
+  assert.equal(e.refineBoundary(swanRequest).ok, true);
+  e.retract("h-b");
+  const snap = e.evaluate();
+  const first = snap.standingObligations();
+  const second = snap.standingObligations();
+  assert.deepEqual(first.map((o) => o.code), ["M1-unwitnessed-proxy"]);
+  assert.equal(second.length, first.length);
+  assert.equal(second[0], first[0]);
+  const slot = forall("x", "S_sub", W("x"));
+  const [entry] = snap.narrowingProvenanceOf("S_sub", slot);
+  assert.equal(entry!.standing[0], first[0]);
+  assert.equal(snap.narrowingProvenanceOf("S_sub", slot)[0]!.standing, entry!.standing);
+}
+test("a snapshot answers its standing obligations from its cache, the same objects on a second read", test_a_snapshot_answers_its_standing_obligations_from_its_cache);
+
 function test_retracting_the_exclusion_of_an_excised_handle_leaves_the_standing_obligation_m1_unbound_criterion(): void {
   const cell = bothOrders(() => swans("structural").e, swanRequest, (e) => {
     e.retract("h-a");

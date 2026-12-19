@@ -530,13 +530,10 @@ export class EvaluationSnapshot {
     // Keyed by the record itself: two records of one request get the same verdict, but each list
     // names its own record's request, as it is spelled.
     const cached = this.#standingCache.get(r);
-    // mutation-equivalent next-line ConditionalExpression `cached !== undefined` -> `false`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
     if (cached !== undefined) {
       return cached;
     }
     const found = this.#standingOf(r);
-    // mutation-equivalent next-line CallExpression `this.#standingCache.set(r, found);` -> `;`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
     this.#standingCache.set(r, found);
     return found;
   }

@@ -191,6 +191,27 @@ function test_inferred_refinement_below_disjoint_boundaries_is_refused(): void {
   assert.throws(() => b.meetStatus("A", "B"), /Ambiguous meet/);
 }
 
+function test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28(): void {
+  // G28 is reached here only through a defect that predates it, todo
+  // inferred-check-disjoint-name-order: the inferred-refinement check reads a disjoint pair in one
+  // name order only, so registering Z as a ⊓ b puts X below Z although X and Z are declared
+  // disjoint. Once that check reads both orders, the meet a ⊓ b = Z is refused and this test retires.
+  const b = new BoundarySystem();
+  b.defineBoundary("a");
+  b.defineBoundary("b");
+  b.defineBoundary("X", { parents: ["a", "b"] });
+  b.defineBoundary("Z", { parents: ["a", "b"] });
+  b.declareDisjoint("X", "Z");
+  b.defineMeet("a", "b", "Z");
+  assert.equal(b.refines("X", "Z"), true);
+  const version = b.version;
+  assert.throws(() => b.defineMeet("X", "Z", "X"), {
+    guard: "G28",
+    message: `Cannot register non-empty meet "X" for disjoint boundaries "X" and "Z".`,
+  });
+  assert.equal(b.version, version);
+}
+
 function test_meets_infer_refinement_through_chained_meets(): void {
   // N = M ⊓ C is registered before M = A ⊓ B, so placing X below N needs M first.
   const b = new BoundarySystem();
@@ -432,6 +453,7 @@ test("clone keeps meets and native relations", test_clone_keeps_meets_and_native
 test("disjointness is refused for the rule it breaks", test_disjointness_is_refused_for_the_rule_it_breaks);
 test("a defined meet must refine both, and a refused meet restores the previous", test_defined_meet_must_refine_both_and_a_refused_meet_restores_the_previous);
 test("inferred refinement below disjoint boundaries is refused", test_inferred_refinement_below_disjoint_boundaries_is_refused);
+test("a non-empty meet of two disjoint boundaries is refused as G28", test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28);
 test("meets infer refinement through chained meets", test_meets_infer_refinement_through_chained_meets);
 test("a boundary with no parents still refines top", test_a_boundary_with_no_parents_still_refines_top);
 test("bottom has no sub-boundaries and one empty cover", test_bottom_has_no_sub_boundaries_and_one_empty_cover);
