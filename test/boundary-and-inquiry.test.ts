@@ -60,7 +60,9 @@ function test_registered_meet_is_the_greatest_lower_bound(): void {
   a.defineBoundary("Field");
   a.defineBoundary("M1", { parents: ["Lab", "Field"] });
   a.defineBoundary("M2", { parents: ["Lab", "Field"] });
-  assert.throws(() => a.meetStatus("Lab", "Field"), /Ambiguous meet/);
+  // The refusals list every candidate, so a caller can tell which meet to register.
+  assert.throws(() => a.meetStatus("Lab", "Field"), /Ambiguous meet for "Lab" and "Field": candidates \[M1, M2\];/);
+  assert.throws(() => a.declareDisjoint("Lab", "Field"), /common non-empty sub-boundaries \[M1, M2\] exist/);
   a.defineBoundary("M", { parents: ["Lab", "Field"] });
   a.defineMeet("Lab", "Field", "M");
   assert.deepEqual(a.meetStatus("Lab", "Field"), { kind: "overlap", meet: "M" });

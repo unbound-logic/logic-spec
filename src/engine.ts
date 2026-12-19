@@ -2103,13 +2103,13 @@ function handleSignature(bounds: BoundarySystem, domain: string): string {
  * conclusion and the grounds it cites), both sides of each incompatibility, and both A and
  * A → ⊥ for each structural collapse B ⊓ [A] = ⊥_B. A recorded refinement adds its universal
  * and δ(h) for every h in the current Dom(B), derived from its record and the stage registry
- * rather than stored, so erasing a record erases exactly what it tracks.
+ * rather than stored, so erasing a record erases its own tracking; an item another source tracks
+ * stays, in the spelling it was first tracked in.
  */
 function trackedItemsOf(record: StageRecord): Item[] {
   const out = new Map(record.trackedItems);
   for (const item of refinementItems(record.refinements, record.boundarySnapshot)) {
     const key = itemKey(item);
-    // mutation-equivalent next-line ConditionalExpression `!out.has(key)` -> `true`: two items with one itemKey differ at most in the order of an atom's roles, which neither itemKey nor alphaKey reads, and Map.set keeps a key's first position, so the map holds the same items, by every reading the kernel makes, in the same order.
     if (!out.has(key)) {
       out.set(key, item);
     }
