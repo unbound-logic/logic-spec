@@ -760,6 +760,7 @@ export class InquiryEngine {
     }
     const [first, ...rest] = [...new Set(this.boundaries.editsSince(this.#boundaryVersion))];
     if (first === undefined) {
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
       throw guardError("G54", `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
     }
     const declared: readonly [TransitionKind, ...TransitionKind[]] = [first, ...rest];
@@ -1389,6 +1390,7 @@ export class InquiryEngine {
     // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
     if (currentRecord === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
       throw guardError("G54", `Missing archived inquiry stage ${this.#stage}.`);
     }
     return { ...currentRecord, boundarySnapshot: this.boundaries };
@@ -1663,6 +1665,7 @@ export class InquiryEngine {
     // mutation-equivalent next-line ConditionalExpression `currentRecord === undefined` -> `false`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
     if (currentRecord === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${this.#stage}.` `` -> ``` `` ```: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
       throw guardError("G54", `Missing archived inquiry stage ${this.#stage}.`);
     }
     // The lazy readers of the snapshot read the archived record: its registry is the live one,
@@ -1681,6 +1684,7 @@ export class InquiryEngine {
     // mutation-equivalent next-line ConditionalExpression `record === undefined` -> `false`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
     if (record === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Missing archived inquiry stage ${stage}.` `` -> ``` `` ```: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
       throw guardError("G54", `Missing archived inquiry stage ${stage}.`);
     }
     return this.#evaluateRecord(record, extraItems);
@@ -2231,6 +2235,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `it === undefined` -> `false`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
     if (it === undefined) {
       // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, slot ${s} out of range.` `` -> ``` `` ```: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
       throw guardError("G54", `Π(Σ): internal error, slot ${s} out of range.`);
     }
     return it;
@@ -2312,6 +2317,7 @@ function evaluatePi(input: PiInput): PiReport {
           // mutation-equivalent next-line ConditionalExpression `i === undefined` -> `false`: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
           if (i === undefined) {
             // mutation-equivalent next-line StringLiteral `` `Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.` `` -> ``` `` ```: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
+            // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
             throw guardError("G54", `Π(Σ): cover cell "${c}" of "${b}" is not a non-empty boundary.`);
           }
           return i;
@@ -3025,6 +3031,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line EqualityOperator `round > maxRounds` -> `round >= maxRounds`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
     if (round > maxRounds) {
       // mutation-equivalent next-line StringLiteral `` `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.` `` -> ``` `` ```: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
+      // mutation-equivalent next-line StringLiteral `"G53"` -> `""`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
       throw guardError("G53", `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.`);
     }
     const next = gamma(over.obs);
@@ -3043,6 +3050,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `under.truth[x] === 1 && over.truth[x] !== 1` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
     if (under.truth[x] === 1 && over.truth[x] !== 1) {
       // mutation-equivalent next-line StringLiteral `"Π(Σ): internal error, a true atom is missing from Γ(true)."` -> `""`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
       throw guardError("G54", "Π(Σ): internal error, a true atom is missing from Γ(true).");
     }
   }
@@ -3154,6 +3162,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `liveCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     // mutation-equivalent next-line ConditionalExpression `recCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     if (live ? liveCodes[pi][s] !== TRUE : recCodes[pi][s] !== TRUE) {
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
       throw guardError("G54", `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.`,
       );
     }
@@ -3320,12 +3329,14 @@ function evaluatePi(input: PiInput): PiReport {
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       // mutation-equivalent next-line ConditionalExpression `(recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {
+        // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
         throw guardError("G54", `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.`,
         );
       }
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       // mutation-equivalent next-line ConditionalExpression `(liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {
+        // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
         throw guardError("G54", `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.`,
         );
       }

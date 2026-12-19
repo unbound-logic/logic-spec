@@ -78,6 +78,23 @@ export const GUARD_IDS = [
 
 export type GuardId = (typeof GUARD_IDS)[number];
 
+// A guard is checked against GUARD_IDS whenever a refusal is built with it, not only by tsc: a guard
+// outside the list is a kernel fault, never a refusal of a request. Stryker's StringLiteral mutator
+// turns a guard's literal into "", never into another guard, so this check makes every such mutant
+// of a site that a test executes fail loudly rather than mislabel the refusal (mutation-runs.md).
+const KNOWN_GUARDS: ReadonlySet<string> = new Set(GUARD_IDS);
+
+/** A kernel fault: a refusal named a guard outside GUARD_IDS. Not a GuardError, so no site takes it for a refusal. */
+export class GuardFault extends Error {}
+
+/** The guard itself, once it is shown to be one of GUARD_IDS; a GuardFault otherwise. */
+function known(guard: GuardId): GuardId {
+  if (!KNOWN_GUARDS.has(guard)) {
+    throw new GuardFault(`kernel fault: a refusal names ${JSON.stringify(guard)}, which is no guard of GUARD_IDS`);
+  }
+  return guard;
+}
+
 // Only this module constructs a GuardError or a refusal value, so that tsc rejects a refusal that
 // no guard built: the constructor of GuardError asks for a token no other module can name, and a
 // refusal value carries a brand that only refused and relayed add.
@@ -89,7 +106,7 @@ export class GuardError extends Error {
 
   constructor(_token: typeof CONSTRUCT, guard: GuardId, message: string) {
     super(message);
-    this.guard = guard;
+    this.guard = known(guard);
   }
 }
 
@@ -117,7 +134,7 @@ const REFUSAL_GUARDS = new WeakMap<object, GuardId>();
 
 /** Tag a returned refusal with the guard that refused. */
 export function refused<const T extends object>(guard: GuardId, refusal: T): Refused<T> {
-  REFUSAL_GUARDS.set(refusal, guard);
+  REFUSAL_GUARDS.set(refusal, known(guard));
   return refusal as Refused<T>;
 }
 

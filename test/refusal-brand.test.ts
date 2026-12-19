@@ -3,36 +3,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import type { M1Result } from "../src/engine.ts";
-import { GuardError, guardError, guardOf, refused, relayed, relayedError } from "../src/guards.ts";
 
 // A refusal value carries its guard only if refused or relayed built it (K8). The brand of
-// src/guards.ts makes tsc reject any other construction; this file shows what tsc rejects, and
-// checks, from the types src declares, the ways around tsc that the brand cannot close itself.
+// src/guards.ts makes tsc reject any other construction (test/guard-ids.test.ts shows what tsc
+// rejects); this file checks, from the types src declares, the ways around tsc that the brand cannot
+// close itself. It reads the text of src/, so mutation runs leave it out (scripts/mutation/run-tests.mjs).
 
 const ROOT = join(fileURLToPath(import.meta.url), "..", "..");
 const SRC = join(ROOT, "src");
-
-function test_tsc_rejects_a_refusal_that_no_guard_built(): void {
-  const tagged: M1Result = refused("G16", { ok: false, violation: "M2-not-refuted", reason: "r" });
-  // @ts-expect-error a refusal literal carries no brand, as it carries no guard
-  const bare: M1Result = { ok: false, violation: "M2-not-refuted", reason: "r" };
-  // @ts-expect-error a spread copy drops the brand, as it drops the guard
-  const copy: M1Result = { ...tagged };
-  assert.equal(guardOf(tagged), "G16");
-  assert.equal(guardOf(bare), undefined);
-  assert.equal(guardOf(copy), undefined);
-  // A relay needs a source that carries a guard: a refusal value or a GuardError.
-  assert.equal(guardOf(relayed(tagged, { ok: false })), "G16");
-  // @ts-expect-error an unbranded object is no relay source
-  relayed({ ok: false }, { ok: false });
-  // @ts-expect-error neither is a plain Error
-  relayedError(new Error("e"), "m");
-  assert.equal(guardOf(relayedError(guardError("G01", "e"), "m")), "G01");
-  // GuardError's constructor asks for a token that only guards.ts can name.
-  // @ts-expect-error a GuardError built outside guards.ts
-  assert.ok(new GuardError("G01", "m") instanceof Error);
-}
 
 type Src = { readonly checker: ts.TypeChecker; readonly files: readonly ts.SourceFile[] };
 
@@ -157,7 +135,6 @@ function test_a_reason_returned_from_a_caught_error_is_a_guard_message(): void {
   assert.ok(checked > 0, "the check sees theoremRefusal's reason");
 }
 
-test("tsc rejects a refusal that no guard built", test_tsc_rejects_a_refusal_that_no_guard_built);
 test("every refused branch of a declared return type is branded", test_every_refused_branch_of_a_declared_return_type_is_branded);
 test("no cast in src produces a refusal type", test_no_cast_in_src_produces_a_refusal_type);
 test("a reason returned from a caught error is a guard's message", test_a_reason_returned_from_a_caught_error_is_a_guard_message);

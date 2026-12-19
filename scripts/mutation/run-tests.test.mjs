@@ -10,7 +10,7 @@
 // records were not measured, they check only that run-tests refuses it.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -398,4 +398,46 @@ test("a mutant run starts its files only when its own deadline plus the margin e
       assert.equal(r.status, 0, r.stderr);
     }),
   ]);
+});
+
+// The test files that read the text of src/ rather than run it, which run-tests leaves out
+// (READS_SRC_TEXT): in Stryker's sandbox that text is the instrumented copy, the same for every
+// mutant, so they can kill no mutant, and their checks fail on it.
+const REPO = fileURLToPath(new URL("../../", import.meta.url));
+const leftOut = () => {
+  const r = spawnSync(process.execPath, [RUN_TESTS, "--left-out"], { cwd: REPO, encoding: "utf8", env: { ...process.env, MUTATION_BOUND_SCALE: "1" } });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.split("\n").filter((line) => line !== "");
+};
+
+test("run-tests leaves out exactly the test files that build a TypeScript program, which read the text of src/", () => {
+  const listed = leftOut();
+  assert.ok(listed.length > 0);
+  assert.equal(new Set(listed).size, listed.length, "no file is listed twice");
+  for (const file of listed) assert.ok(fs.statSync(path.join(REPO, file), { throwIfNoEntry: false })?.isFile(), `${file} exists`);
+  // By what each file does, never by its name: every test file that builds a TypeScript program
+  // reads src/ through it, and no other test file reads the text of src/.
+  const reading = fs
+    .readdirSync(path.join(REPO, "test"))
+    .filter((f) => f.endsWith(".test.ts"))
+    .filter((f) => /\bcreateProgram\s*\(/.test(fs.readFileSync(path.join(REPO, "test", f), "utf8")))
+    .map((f) => `test/${f}`);
+  assert.deepEqual([...listed].sort(), reading.sort());
+});
+
+test("run-tests runs every other test file, in its dry run and in a mutant run, and records only those", { skip }, async () => {
+  const listed = leftOut();
+  const files = { "a.test.ts": 'test("passes", () => {});', "z.test.ts": 'test("passes too", () => {});' };
+  for (const file of listed) files[path.posix.basename(file)] = 'test("is left out", () => { assert.fail("a file that reads src/ ran"); });';
+  const dry = await run(files, { capture: true });
+  assert.equal(dry.status, 0, `${dry.stdout}\n${dry.stderr}`);
+  assert.doesNotMatch(dry.stdout, /is left out/);
+  assert.match(dry.stdout, /✔ passes too/);
+  const ran = ["test/a.test.ts", "test/z.test.ts"];
+  assert.deepEqual(Object.keys(JSON.parse(dry.recorded).files).sort(), ran, "the record names the files run, and nothing else is left out");
+  assert.deepEqual([...parseDryRun(dry.recorded, ran).files.keys()].sort(), ran);
+  // A mutant run reads that record as naming exactly the files it runs.
+  const mutant = await run(files, { record: dry.recorded, env: { __STRYKER_ACTIVE_MUTANT__: "7" } });
+  assert.equal(mutant.status, 0, `${mutant.stdout}\n${mutant.stderr}`);
+  assert.doesNotMatch(mutant.stdout, /is left out/);
 });
