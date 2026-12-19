@@ -108,12 +108,16 @@
  * observations, retractions, incompatibilities and two to four requests, and random cases with later
  * transitions among those steps (Declares of boundaries, disjointness, meets and covers, witnessed
  * covers, collapses, closures, Withdraws, recorded theorems and derivations), which the kernel may
- * refuse; and on two cases of this script (`ownRefineCases`), one where a Declare grows Dom(⊤_B)
- * under an admitted refinement and one that admits a request in two spellings of its bound
- * variable. Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted
- * so far, the kinds of handles (`BoundaryAlgebra.contingent`) and the request; its past items hold
- * none that a refinement tracks, since Lean derives those from the records over the current Dom(B).
- * Then
+ * refuse. A case with later transitions is run only if each state it passes through, replayed by the
+ * kernel first, has a ground program of at most `REFINE_LATER_MAX_RULES` rules by the oracle's count
+ * (the alternating fixpoint of formal/ULFormal/AltFixpoint.lean costs more than linearly in that
+ * count, and the few largest cases, up to fifteen thousand rules, took most of the suite's time);
+ * the others are skipped and counted, and a replayed seed is run whatever its size. The suite also
+ * runs two cases of this script (`ownRefineCases`): one where a Declare grows Dom(⊤_B) under an
+ * admitted refinement and one that admits a request in two spellings of its bound variable.
+ * Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted so far,
+ * the kinds of handles (`BoundaryAlgebra.contingent`) and the request; its past items hold none that
+ * a refinement tracks, since Lean derives those from the records over the current Dom(B). Then
  *
  * - Lean's verdict is the kernel's; a criterion that names both a handle outside Dom(B) and a
  *   contingent one may read either, since the kernel reports the first it collects, and Lean's
@@ -123,7 +127,9 @@
  *   kernel's status of the universal;
  * - the revision obligations against refinements (`refinementObligations`) are the kernel's before
  *   each request, after each admission, after each admitted later transition, after every other
- *   step of a named case, and in the last state;
+ *   step of a named case, and in the last state; the state an admitted later transition leaves is
+ *   compared by the run before the request that follows it at once, if one does, and otherwise by a
+ *   run of its own before the next step;
  * - in the same states but those right after an admission, the standing obligations
  *   (`standingObligations`: each record's request checked again in Σ without that request) are the
  *   kernel's, verdict by verdict in record order, and the narrowing provenance of each record's slot
@@ -189,10 +195,13 @@
  * Usage: node test/formal/lean-pi.ts <pieval executable>
  * (formal/.lake/build/bin/pieval after `lake build` in formal/). UL_FUZZ_MULTIPLIER and
  * UL_FUZZ_SEED act as in test/differential.test.ts. Exits with 1 at the first disagreement.
+ * As each suite finishes, one `lean-pi: progress:` line gives its time and its runs of `pieval`, so a
+ * run cancelled midway shows how far it got; the line of the cases with later transitions also names
+ * the slowest of them, with seed, runs of `pieval` and time.
  */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../../src/boundary.ts";
 import { admitVerifiedDerivation, verifyDerivation, type DeductionMode, type DerivationResult, type ProofNode } from "../../src/deduction.ts";
 import { InquiryEngine, type Authority, type Conflict, type LocalStatus, type M1RefinementRequest } from "../../src/engine.ts";
@@ -273,8 +282,14 @@ function assertLaws(laws: Readonly<Record<string, boolean>>, ctx: string, meets:
 }
 /** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
 const REFINE_CASES = 30;
-/** The random refinement cases with later transitions, before UL_FUZZ_MULTIPLIER. */
-const REFINE_LATER_CASES = 40;
+/**
+ * The seeds of random refinement cases with later transitions, before UL_FUZZ_MULTIPLIER, and the
+ * most ground rules, by the oracle's count, that a state of one may have to be run. Of the 82 seeds,
+ * 31 cases are run; among them each kind of later transition is admitted, followed by a run of
+ * `pieval` and compared right after, a derive is refused and a Withdraw is a no-op.
+ */
+const REFINE_LATER_CASES = 82;
+const REFINE_LATER_MAX_RULES = 3000;
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
 const DEFINITION_CASES = 1500;
 
@@ -499,8 +514,33 @@ type LeanOutput =
   | { readonly error: { readonly kind: string; readonly message: string; readonly cuts?: LeanCut[] } }
   | { readonly skipped: { readonly reason: string; readonly rules: number; readonly limit: number } };
 
+/** The runs of `pieval` so far. */
+let pievalRuns = 0;
+
+/** One run of `pieval` on `input`, counted. */
+function spawnPieval(exe: string, input: string): SpawnSyncReturns<string> {
+  pievalRuns += 1;
+  return spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+}
+
+/** The clock and the runs of `pieval` at some point, which `progress` measures from. */
+type Mark = { readonly ms: number; readonly runs: number };
+
+function mark(): Mark {
+  return { ms: performance.now(), runs: pievalRuns };
+}
+
+function seconds(ms: number): string {
+  return (ms / 1000).toFixed(1);
+}
+
+/** One line on stdout as a suite finishes, so that a run cancelled midway shows how far it got. */
+function progress(suite: string, since: Mark, detail = ""): void {
+  console.log(`lean-pi: progress: ${suite} done in ${seconds(performance.now() - since.ms)} s, ${pievalRuns - since.runs} runs of pieval${detail}`);
+}
+
 function runLean(exe: string, input: string, ctx: string): LeanOutput {
-  const run = spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  const run = spawnPieval(exe, input);
   if (run.error !== undefined) {
     throw run.error;
   }
@@ -1114,8 +1154,9 @@ const LATER_KINDS = ["declare boundary", "declare disjoint", "declare meet", "de
 
 /**
  * Later transitions of one kind: admitted, refused and no-ops (a Withdraw that names nothing in
- * force); the states compared right after an admitted one; and the runs of `pieval` in a state that
- * follows an admitted one in its case.
+ * force); the states compared right after an admitted one, by a run of their own or by the run
+ * before the request that follows; and the runs of `pieval` in a state that follows an admitted one
+ * in its case.
  */
 type LaterTally = { admitted: number; refused: number; noop: number; compared: number; followed: number };
 
@@ -1164,9 +1205,10 @@ type RefineTally = {
   /** States, and cases, that `requestIdentityGap` keeps out of the standing and provenance comparisons, by gap. */
   identityStates: Map<IdentityGap, number>;
   identityCases: Map<IdentityGap, number>;
-  /** Later transitions by `laterKind`, and the random cases that draw them. */
+  /** Later transitions by `laterKind`, the random cases that draw them, and those skipped past `REFINE_LATER_MAX_RULES`. */
   later: Map<string, LaterTally>;
   laterCases: number;
+  laterSkipped: number;
   /** Cases cut short where a replaced meet left a recorded theorem unchained (`unchainedTheorem`). */
   unchainedCases: number;
 };
@@ -1399,7 +1441,9 @@ function unchainedTheorem(world: RefineWorld): boolean {
  * Run a refinement case step by step, comparing every request with Lean; the revision obligations,
  * standing obligations and provenance before each request, after each admitted later transition,
  * after every other step (`everyStep`), and in the last state if no comparison saw it; and the
- * revision obligations after each admission.
+ * revision obligations after each admission. The state an admitted later transition leaves waits
+ * for its comparison until the next step: a request's run compares it before the request, and any
+ * other step has it compared by a run of its own first.
  */
 function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everyStep: boolean): void {
   const world = new RefineWorld(c.boundaries(), c.options);
@@ -1412,6 +1456,8 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
   let fresh = false;
   /** Whether a replaced meet has left a recorded theorem unchained, which ends the comparisons of the case. */
   let unchained = false;
+  /** The admitted later transition whose state waits for its comparison, and the step it was. */
+  let pending: { readonly tally: LaterTally; readonly ctx: string } | undefined;
   tally.cases += 1;
   const lean = (request: M1RefinementRequest | undefined, ctx: string): LeanRefine["refine"] => {
     for (const kind of followed) {
@@ -1428,11 +1474,22 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     }
     fresh = true;
   };
+  /** Compare the state an admitted later transition left, if it still waits. */
+  const settle = (): void => {
+    if (pending !== undefined) {
+      compare(lean(undefined, pending.ctx), pending.ctx);
+      pending.tally.compared += 1;
+      pending = undefined;
+    }
+  };
   c.steps.forEach((step, i) => {
     if (unchained) {
       return;
     }
     const ctx = `[${c.label}] step ${i}`;
+    if (step.kind !== "request") {
+      settle();
+    }
     if (laterTransition(step)) {
       const { verdict } = world.attempt(step);
       const kind = laterKind(step);
@@ -1454,8 +1511,7 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
         return;
       }
       if (world.refinements.length > 0) {
-        compare(lean(undefined, ctx), ctx);
-        t.compared += 1;
+        pending = { tally: t, ctx };
       }
       return;
     }
@@ -1470,8 +1526,12 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     const r = step.request;
     const out = lean(r, ctx);
     if (world.refinements.length > 0) {
-      compare(out, `${ctx} before the request`);
+      compare(out, `${ctx} before the request${pending !== undefined ? `, the state ${pending.ctx} left` : ""}`);
+      if (pending !== undefined) {
+        pending.tally.compared += 1;
+      }
     }
+    pending = undefined;
     const leanRequest = out.request;
     assert.ok(leanRequest !== undefined, `${ctx} Lean checks the request`);
     const kernelBefore = BEFORE_M2.has(leanRequest.verdict) ? undefined : world.engine.evaluate([r.originalUniversal]).localStatus(r.fromBoundary, r.originalUniversal);
@@ -1530,6 +1590,7 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       tally.admittedContingent += 1;
     }
   });
+  settle();
   if (world.refinements.length > 0 && !fresh && !unchained) {
     const ctx = `[${c.label}] the last state`;
     compare(lean(undefined, ctx), ctx);
@@ -1621,6 +1682,37 @@ function ownRefineCases(): RefineCase[] {
   ];
 }
 
+/**
+ * The most ground rules, by the oracle's count, of a state that the case passes through as the
+ * kernel runs it, or the first count past `limit`, where it stops.
+ */
+function caseRules(c: RefineCase, limit: number): number {
+  const world = new RefineWorld(c.boundaries(), c.options);
+  let most = 0;
+  for (const step of c.steps) {
+    if (laterTransition(step)) {
+      world.attempt(step);
+    } else {
+      world.apply(step);
+    }
+    const bounds = [...world.boundaries.nonEmptyBoundaries()];
+    const model = evaluatePi({
+      boundaries: world.boundaries,
+      observations: world.inForce().map((o) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item })),
+      incompatibilities: world.incompatibilities.map((x) => ({ boundary: x.boundary, left: x.left, right: x.right })),
+      collapses: world.collapses.map((x) => ({ boundary: x.boundary, item: x.item })),
+      closedDomains: bounds.filter((d) => world.engine.isDomainClosed(d)),
+      queries: [],
+      historyItems: world.tracked,
+    });
+    most = Math.max(most, model.groundProgram().rules.length);
+    if (most > limit) {
+      break;
+    }
+  }
+  return most;
+}
+
 function refineSuite(exe: string): { readonly tally: RefineTally; readonly replay: boolean } {
   const tally: RefineTally = {
     cases: 0,
@@ -1647,20 +1739,43 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     identityCases: new Map(),
     later: new Map(),
     laterCases: 0,
+    laterSkipped: 0,
     unchainedCases: 0,
   };
+  let since = mark();
   for (const c of [...namedRefineCases(), ...ownRefineCases()]) {
     checkRefineCase(exe, c, tally, true);
   }
+  progress("named refinement cases", since);
+  since = mark();
   const { seeds, replay } = suiteSeeds(46, REFINE_CASES);
   for (const seed of seeds) {
     checkRefineCase(exe, randomRefineCase(new Rng(seed), `refinements seed=${seed}; replay with UL_FUZZ_SEED=${seed}`), tally, false);
   }
+  progress("random refinement cases", since);
+  since = mark();
   const later = suiteSeeds(51, REFINE_LATER_CASES);
+  const times: { readonly seed: number; readonly ms: number; readonly runs: number }[] = [];
   for (const seed of later.seeds) {
-    checkRefineCase(exe, randomRefineCase(new Rng(seed), `refinements with later transitions seed=${seed}; replay with UL_FUZZ_SEED=${seed}`, { later: true }), tally, false);
+    const c = randomRefineCase(new Rng(seed), `refinements with later transitions seed=${seed}; replay with UL_FUZZ_SEED=${seed}`, { later: true });
+    if (!later.replay && caseRules(c, REFINE_LATER_MAX_RULES) > REFINE_LATER_MAX_RULES) {
+      tally.laterSkipped += 1;
+      continue;
+    }
+    const start = mark();
+    checkRefineCase(exe, c, tally, false);
+    times.push({ seed, ms: performance.now() - start.ms, runs: pievalRuns - start.runs });
     tally.laterCases += 1;
   }
+  const slowest = times
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, 5)
+    .map((t) => `seed=${t.seed} ${seconds(t.ms)} s ${t.runs} runs`);
+  progress(
+    "refinement cases with later transitions",
+    since,
+    `; ${tally.laterCases} cases run, ${tally.laterSkipped} skipped past ${REFINE_LATER_MAX_RULES} rules; slowest: ${slowest.join(", ") || "none"}`,
+  );
   return { tally, replay: replay || later.replay };
 }
 
@@ -1749,7 +1864,7 @@ function definitionSuite(exe: string): { readonly tally: DefinitionTally; readon
     systems.push(randomDefinitionSystem(new Rng(seed), `definitions seed=${seed}; replay with UL_FUZZ_SEED=${seed}`));
   }
   const input = JSON.stringify({ definitions: systems.map((sys) => ({ defs: sys.defs, external: [...sys.external] })) });
-  const run = spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  const run = spawnPieval(exe, input);
   if (run.status !== 0) {
     throw new Error(`pieval failed on the definition systems (exit ${run.status}): ${run.stderr}`);
   }
@@ -2157,7 +2272,7 @@ function boundNameFreshness(c: DerivationCase): boolean {
 function compareDerivations(exe: string, cases: readonly DerivationCase[], tally: DerivationTally): void {
   if (cases.length === 0) return;
   const input = JSON.stringify({ derivations: cases.map((c) => ({ env: c.env, proof: c.proof, modes: MODES })) });
-  const run = spawnSync(exe, [], { input, encoding: "utf8", maxBuffer: 1 << 28 });
+  const run = spawnPieval(exe, input);
   if (run.error !== undefined) throw run.error;
   assert.equal(run.status, 0, `${cases[0]?.ctx} pieval exits with 0 on the derivations (stderr: ${run.stderr.trim()})`);
   const out = (JSON.parse(run.stdout) as { derivations: LeanModes[] }).derivations;
@@ -2384,6 +2499,8 @@ function main(): void {
     [alpha, 0],
   ]);
   let replay = false;
+  const started = mark();
+  let since = mark();
   for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
     const part = suite === UNDETERMINED_SUITE ? cycles : suite === ALPHA_SUITE ? alpha : tally;
     const seeds = suiteSeeds(suite.id, suite.count);
@@ -2392,6 +2509,8 @@ function main(): void {
       counts.set(part, (counts.get(part) ?? 0) + 1);
       checkState(exe, randomState(new Rng(seed), suite.profile), `[suite=${suite.name} seed=${seed}]`, part);
     }
+    progress(`states of ${suite.name}`, since);
+    since = mark();
   }
   // The states that broke query conservativity, replayed as test/differential.test.ts replays them.
   const conservativity = fresh();
@@ -2404,6 +2523,8 @@ function main(): void {
     }
   }
   assert.equal(conservativity.compared, replayed, "every state that broke query conservativity is compared");
+  progress("query-conservativity seeds", since);
+  since = mark();
   // Queries that name an undeclared boundary, planted on the first ten states of each suite.
   let undeclared = 0;
   for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
@@ -2413,8 +2534,11 @@ function main(): void {
     }
   }
   assert.ok(undeclared > 0, "some query that names an undeclared boundary is checked");
+  progress("queries that name an undeclared boundary", since);
+  since = mark();
   // Recorded theorems, against the kernel alone.
   const theorems = theoremSuite(exe);
+  progress("recorded theorems", since);
   replay ||= theorems.replay;
   const th = theorems.tally;
   assert.ok(th.compared > 0 && th.live > 0 && th.notLive > 0, `some theorem is Live and some is not (${th.live} and ${th.notLive})`);
@@ -2431,11 +2555,16 @@ function main(): void {
   assert.ok(rf.slots > 0 && rf.alphaQueries > 0 && rf.sharedSlots > 0, `some provenance slot is compared, through an α-variant too, and some two records share (${rf.slots}, ${rf.alphaQueries}, ${rf.sharedSlots})`);
   assert.ok(rf.grownStates > 0 && rf.grownAdmissions > 0, `some state and some admission are compared after a Declare grew a record's refined boundary (${rf.grownStates}, ${rf.grownAdmissions})`);
   // Definition systems, against the kernel alone.
+  since = mark();
   const definitions = definitionSuite(exe);
+  progress("definition systems", since);
   replay ||= definitions.replay;
   const df = definitions.tally;
   // Derivations of the proof checker, against the kernel alone (MT-8a).
+  since = mark();
   const derivations = derivationSuite(exe);
+  progress("derivations", since);
+  progress("all suites", started);
   replay ||= derivations.replay;
   const dv = derivations.tally;
   // The comparison is not vacuous: states are compared, their models are three-valued, most of
@@ -2513,7 +2642,7 @@ function main(): void {
     `lean-pi: standing refinements: ${rf.standingStates} states agree on the standing obligations (${standing.length === 0 ? "none" : standing.join(", ")}) ` +
       `and on ${rf.slots} provenance slots, ${rf.sharedSlots} that two records or more share, ${rf.owing} entries owing a revision, ${rf.alphaQueries} asked again through an α-variant; ` +
       `${rf.grownStates} states and ${rf.grownAdmissions} admissions after a Declare grew a record's refined boundary; ` +
-      `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}), ` +
+      `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}) and ${rf.laterSkipped} skipped past ${REFINE_LATER_MAX_RULES} rules, ` +
       `${rf.unchainedCases} cut short where a replaced meet left a recorded theorem unchained; ` +
       `kept out where the kernel and Lean find the same request differently: ${gaps.join(", ")}`,
   );
