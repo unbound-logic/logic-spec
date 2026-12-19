@@ -161,8 +161,8 @@ export function snapshotProof(proof: ProofNode): ProofNode {
 
 /**
  * A frozen copy of an array or object, each own enumerable field read once; any other value as it
- * is. Any object is copied, whatever its prototype, and an array is copied by Array.from, never by a
- * method the caller's array may carry as its own.
+ * is. Any object is copied, whatever its prototype, and an array is copied by Array.from, so the
+ * list is iterated once and the copy is what is checked and recorded.
  */
 function snapshotValue(value: unknown): unknown {
   if (Array.isArray(value)) {
