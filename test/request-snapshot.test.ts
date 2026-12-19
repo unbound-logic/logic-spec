@@ -13,6 +13,7 @@ import {
   BoundarySystem,
   snapshotBoundaryConfig,
   snapshotHandleSpec,
+  TOP_BOUNDARY,
   type BoundaryConfig,
   type HandleSpec,
 } from "../src/boundary.ts";
@@ -448,6 +449,39 @@ test("defineBoundary reads its declaration once, and stores the parents, relatio
   for (const spec of b.handlesOf("D")) {
     assertDeepFrozen(spec);
   }
+});
+
+test("a handle whose contingent kind is inherited or read on ⊤_B is a frozen copy, which a caller cannot change", () => {
+  // h is structural in X and contingent in Y; Z below both inherits it as contingent (core.md §2
+  // item 6), and ⊤_B reads it as contingent in either declaration order (audit-top-boundary-kind).
+  const b = new BoundarySystem();
+  b.defineBoundary("X", { handles: [{ id: "h", criterion: "I(h)", kind: "structural" }] });
+  b.defineBoundary("Y", { handles: [{ id: "h", criterion: "I(h)", kind: "contingent" }] });
+  const contingent: HandleSpec = { id: "h", criterion: "I(h)", kind: "contingent" };
+  // The handle filter receives the inherited copy, the one the registry then keeps: a write to it
+  // fails, and the registry still holds the contingent kind.
+  const seen: HandleSpec[] = [];
+  b.defineBoundary("Z", {
+    parents: ["X", "Y"],
+    handleFilter: (spec) => {
+      seen.push(spec);
+      assert.equal(Reflect.set(spec, "kind", "structural"), false);
+      return true;
+    },
+  });
+  assert.equal(seen.length, 1);
+  assertDeepFrozen(seen[0]);
+  assert.deepStrictEqual(b.handlesOf("Z"), [contingent]);
+  assert.deepStrictEqual(b.getHandle("Z", "h"), contingent);
+  // ⊤_B reads the contingent kind into a copy of X's specification; that copy is frozen too.
+  const top = b.handlesOf(TOP_BOUNDARY);
+  assert.deepStrictEqual(top, [contingent]);
+  for (const spec of top) {
+    assertDeepFrozen(spec);
+    assert.equal(Reflect.set(spec, "kind", "structural"), false);
+  }
+  assert.deepStrictEqual(b.handlesOf(TOP_BOUNDARY), [contingent]);
+  assert.deepStrictEqual(b.handlesOf("X"), [{ id: "h", criterion: "I(h)", kind: "structural" }]);
 });
 
 test("registerCover, judgeCover and isWitnessedCover read their cells once", () => {
