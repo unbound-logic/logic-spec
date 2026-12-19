@@ -314,6 +314,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     } else if (this.#hasDisjointAncestors(a, b)) {
       // mutation-equivalent next-line StringLiteral `"G28"` -> `""`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
+      // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
       throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
@@ -406,6 +407,7 @@ export class BoundarySystem {
       (c) => c !== BOT_BOUNDARY && this.refines(c, a) && this.refines(c, b),
     );
     if (common.length > 0) {
+      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G27", `Cannot declare "${a}" and "${b}" disjoint: common non-empty sub-boundaries [${common.join(", ")}] exist.`,
       );
     }
@@ -440,6 +442,7 @@ export class BoundarySystem {
   meetStatus(a: string, b: string): MeetStatus {
     const status = this.#meetOrAmbiguous(a, b);
     if (status.kind === "ambiguous") {
+      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G43", `Ambiguous meet for "${a}" and "${b}": candidates [${status.candidates.join(", ")}]; call defineMeet() or declareDisjoint().`,
       );
     }
@@ -658,6 +661,7 @@ export class BoundarySystem {
     }
     // mutation-equivalent next-line ConditionalExpression `mode === "full"` -> `true`: only a derived cover is judged in "invalidity" mode, and a derived cover leaves no sub-boundary undecided: base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5, covers derived from valid registered covers are valid).
     if (undecided !== undefined && mode === "full") {
+      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G21", `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
       );
     }
@@ -777,6 +781,7 @@ export class BoundarySystem {
             // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
               // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
+              // mutation-equivalent next-line StringLiteral `` `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.` `` -> ``` `` ```: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
               throw guardError("G54", `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
               );
             }

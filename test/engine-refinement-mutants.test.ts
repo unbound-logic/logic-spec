@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem, type HandleSpec } from "../src/boundary.ts";
 import { InquiryEngine, type M1RefinementRequest, type M1Result } from "../src/engine.ts";
+import { GuardError } from "../src/guards.ts";
 import { and, atom, exists, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 
 const rel = (relation: string, handle: string): Item => atom(relation, [{ role: "subject", handle }]);
@@ -178,6 +179,29 @@ function test_universal_over_another_boundary_is_out_of_sort(): void {
   assert.equal(outcome(inSortRefuted.refineBoundary(request(H("x"), { originalUniversal: inSort }))), "M1-unwitnessed-proxy");
 }
 
+function test_an_existential_over_the_domain_is_out_of_sort(): void {
+  // Item 7 narrows a ∀ over B: an ∃ over B is out of sort even though its domain is B.
+  const { e } = swans();
+  bindH(e);
+  const some = exists("x", "S", W("x"));
+  assert.equal(outcome(e.refineBoundary(request(H("x"), { originalUniversal: some }))), "M2-out-of-sort");
+}
+
+function test_an_error_a_guard_throws_is_thrown_and_records_nothing(): void {
+  // A boundary that is not registered: the guard that reads it throws, and refineBoundary passes
+  // that error on instead of returning a refusal or recording the request.
+  const { e } = swans();
+  bindH(e);
+  const stage = e.stage;
+  const log = e.transitionLog.length;
+  assert.throws(
+    () => e.refineBoundary(request(H("x"), { toBoundary: "Nope" })),
+    (error: unknown) => error instanceof GuardError && error.message === 'Unknown boundary "Nope".',
+  );
+  assert.equal(e.stage, stage);
+  assert.equal(e.transitionLog.length, log);
+}
+
 function test_criterion_variable_defaults(): void {
   // A universal ∀y names the criterion's variable y.
   const fy = swans();
@@ -276,6 +300,8 @@ test("M1(iii) vacuous excision is named", test_m1_iii_vacuous_excision_is_named)
 test("M1(iii) inconsistent survivor and missing witness", test_m1_iii_inconsistent_survivor_and_missing_witness);
 test("M1(iii) survivor with a collided instance is no witness", test_m1_iii_survivor_with_a_collided_instance_is_no_witness);
 test("a universal over another boundary is out of sort", test_universal_over_another_boundary_is_out_of_sort);
+test("an ∃ over the domain is out of sort", test_an_existential_over_the_domain_is_out_of_sort);
+test("an error a guard throws is thrown and records nothing", test_an_error_a_guard_throws_is_thrown_and_records_nothing);
 test("criterion variable defaults", test_criterion_variable_defaults);
 test("domain binding violations", test_domain_binding_violations);
 test("indirect links follow every connective", test_indirect_links_follow_every_connective);
