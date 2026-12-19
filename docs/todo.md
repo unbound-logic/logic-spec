@@ -486,4 +486,32 @@ It is done when the cached array is frozen and a test fails if the freeze is rem
 **Next:** 2027-02-02
 **Class:** [wrong-decision-premise](problem-classes.md#wrong-decision-premise)
 
-A `mutation-equivalent` comment ([`precise-equivalence-comments`](rules/mutation-runs.md#precise-equivalence-comments)) turns a surviving mutant into `Ignored`, and the report fails only when a test later kills it; nothing checks that its reason holds when it is written. The fix round of the change that introduced standing admissibility found nine of the thirty-three comments one commit had added false: five on the filter of the standing replay, three on the separators of the boundary guards' messages, and one on the spelling a refinement's tracking keeps. Each had a scenario that changed a verdict, a list or a refusal message. The fix to design later: each comment names its evidence, either a test that shows the mutant unreachable or changes nothing observable, or an argument that a reviewer has checked, and review asks for a run of each mutant on a scratch copy before the comment lands. It is done when the rule of `mutation-runs` asks for that evidence, review applies it, and the comments in force name theirs.
+A `mutation-equivalent` comment ([`precise-equivalence-comments`](rules/mutation-runs.md#precise-equivalence-comments)) turns a surviving mutant into `Ignored`, and the report fails only when a test later kills it; nothing checks that its reason holds when it is written. The fix round of the change that introduced standing admissibility found nine of the thirty-three comments one commit had added false, 27 per cent: five on the filter of the standing replay, three on the separators of the boundary guards' messages, and one on the spelling a refinement's tracking keeps. Each was found by running the mutant, and each had a scenario that changed a verdict, a list or a refusal message.
+
+The comments already on `main` were written the same way. On 2026-12-20, `git grep -c -i "mutation-equivalent\|Stryker disable" origin/main -- src`, with `origin/main` at `61b9c32`, counted 402 lines that hold one: 239 in `src/engine.ts`, 76 in `src/boundary.ts`, 38 in `src/deduction.ts`, 29 in `src/specializations.ts` and 20 in `src/syntax.ts`. If the same share of them is false, about a hundred mutants are hidden from the report. They are not fixed one by one here.
+
+The first step, before the design below: a job on a GitHub runner applies each suppressed mutant to a copy of the kernel in turn and compares that kernel's output with the unmutated kernel's, over the property generators and the order seeds. This is a differential, not a run of the test suite, which by definition does not kill these mutants: any difference in a verdict, a list or a message marks the comment false. The job reports the false comments by file and line, and its count of them sizes the work that follows.
+
+The fix to design after that: each comment names its evidence, either a test that shows the mutant unreachable or changes nothing observable, or an argument that a reviewer has checked, and review asks for a run of each mutant on a scratch copy before the comment lands. It is done when the differential has run over every comment on `main`, the false ones are removed or replaced by tests, the rule of `mutation-runs` asks for that evidence, review applies it, and the comments in force name theirs.
+
+## mt-seven-proof-pronoun
+
+**Reword the sentence of MT-7's Proof on derived tracking so that its subject is plain.**
+
+**Next:** 2027-01-19
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The Proof of MT-7 in `spec/metatheory.md` says that `State.refine` only appends the request to the admitted refinements, that `State.tracked` derives each record's tracking, and then that "it adds no observation and no constraint". Since derived tracking moved into `State.tracked`, "it" may be read as `State.refine`, the subject of the sentence's first clause, or as `State.tracked`, the nearest one; the claim is about the refinement step. Naming `State.refine` there removes the doubt. The maintainer confirmed MT-7's text unchanged on 2026-12-20 for its reading of the admission check, so the rewording goes to him as a wording change of its own.
+
+It is done when the sentence names its subject and the maintainer has approved the wording.
+
+## order-seed-tracking-erasure
+
+**Add as an order seed the pair of two refinements in which one's tracking erases the refutation the other reads.**
+
+**Next:** 2027-01-19
+**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
+
+In the derived fixture of `test/mt7-non-erasure.test.ts`, a refinement with the criterion `R(x) ∧ (Z ∨ R(x))` tracks items that erase the derived refutation the refinement with the plain criterion `R(x)` reads. With the plain one first, the plain record stands with `M2-not-refuted`; with the other first, the plain request is refused with `M2-not-refuted`. The unit test `test_the_standing_verdict_keeps_the_records_of_other_requests` of `test/standing-admissibility.test.ts` checks both orders, but no order seed of `test/order-seeds.test.ts` holds the pair, so the tally of the order-agreement harness never counts the class `admittedFirst:replayed:G45` from it, and no generator reaches a record whose tracking erases another's derived refutation.
+
+It is done when the pair is an order seed whose expected class is `admittedFirst:replayed:G45`, and the seed's test fails if the class changes.
