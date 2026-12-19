@@ -22,6 +22,7 @@ import {
   collectRelations,
   computeItemLevel,
   equiv,
+  forall,
   alphaKey,
   implies,
   itemKey,
@@ -351,7 +352,7 @@ export class EvaluationSnapshot {
   readonly #refinementByRecord: readonly (readonly RefinementObligation[])[];
   readonly #refinements: readonly RecordedRefinement[];
   readonly #standingOf: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
-  readonly #standingCache = new Map<string, readonly StandingRefinementObligation[]>();
+  readonly #standingCache = new Map<RecordedRefinement, readonly StandingRefinementObligation[]>();
 
   constructor(report: PiReport, obligations: SnapshotObligations = {}) {
     this.#refinementObligations = obligations.refinement ?? [];
@@ -526,16 +527,17 @@ export class EvaluationSnapshot {
   }
 
   #standing(r: RecordedRefinement): readonly StandingRefinementObligation[] {
-    const key = recordedRequestKey(r);
-    const cached = this.#standingCache.get(key);
-    // mutation-equivalent next-line ConditionalExpression `cached !== undefined` -> `false`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
+    // Keyed by the record itself: two records of one request get the same verdict, but each list
+    // names its own record's request, as it is spelled.
+    const cached = this.#standingCache.get(r);
+    // mutation-equivalent next-line ConditionalExpression `cached !== undefined` -> `false`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
     if (cached !== undefined) {
       return cached;
     }
     const found = this.#standingOf(r);
-    // mutation-equivalent next-line CallExpression `this.#standingCache.set(key, found);` -> `;`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
-    this.#standingCache.set(key, found);
+    // mutation-equivalent next-line CallExpression `this.#standingCache.set(r, found);` -> `;`: #standingOf replays #refusalOf on the frozen stage record, which reads that record's registry and the archived earlier stages, never the live engine, so computing again for the same record returns an equal list; the two differ only as arrays, which a caller can tell apart only by writing into one, the route standing-list-freeze closes.
+    this.#standingCache.set(r, found);
     return found;
   }
 
@@ -637,16 +639,18 @@ function requestOf(r: RecordedRefinement): M1RefinementRequest {
 
 /**
  * The key of a recorded request: two records are of the same request exactly when their keys are
- * equal. Items are compared by itemKey, so α-variants are different requests.
+ * equal. Items are compared up to the names of bound variables (core.md §1 item 2), as Lean's
+ * `Refinement.sameRequest` compares them: the universal by its alphaKey, and the criterion with its
+ * variable bound, as `∀(x : B) δ(x)`, so a criterion read under another variable name is the same.
+ * alphaKey also reads an atom's roles in any order, which Lean's record keeps (request-identity-role-order).
  */
 function recordedRequestKey(r: RecordedRefinement): string {
   return JSON.stringify([
     r.fromBoundary,
     r.toBoundary,
-    itemKey(r.originalUniversal),
+    alphaKey(r.originalUniversal),
     r.targetRelation,
-    itemKey(r.criterionItem),
-    r.criterionVariable,
+    alphaKey(forall(r.criterionVariable, r.fromBoundary, r.criterionItem)),
   ]);
 }
 
@@ -1696,11 +1700,6 @@ export class InquiryEngine {
     const key = recordedRequestKey(r);
     const request = requestOf(r);
     const verdict = this.#refusalOf(
-      // mutation-equivalent next-line MethodExpression `record.refinements.filter((x) => recordedRequestKey(x) !== key)` -> `record.refinements`: the replay keeps every record, r's own included: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read.
-      // mutation-equivalent next-line ArrowFunction `(x) => recordedRequestKey(x) !== key` -> `() => undefined`: the replay drops every record, not only r's: another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
-      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `true`: the replay keeps every record, r's own included: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read.
-      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `false`: the replay drops every record, not only r's: another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
-      // mutation-equivalent next-line EqualityOperator `recordedRequestKey(x) !== key` -> `recordedRequestKey(x) === key`: the replay keeps only r's own record and drops the others: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read; and another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
       { ...record, refinements: record.refinements.filter((x) => recordedRequestKey(x) !== key) },
       request,
     );

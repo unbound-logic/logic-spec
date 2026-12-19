@@ -8,10 +8,11 @@ import {
   type M1Result,
 } from "../src/engine.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
-import { and, atom, equiv, flip, forall, implies, or, type Item } from "../src/syntax.ts";
+import { and, atom, equiv, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 
 // Standing admissibility: a refinement and a later transition run in both orders, the
-// meet-replacement instance, the slot report of narrowing provenance, and the sort check.
+// meet-replacement instance, the slot report of narrowing provenance, the sort check, and σ ∖ r
+// where a record's own tracking erases the refutation M2 reads.
 
 const rel =
   (relation: string) =>
@@ -577,8 +578,8 @@ function test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_eac
   assert.equal(entries.length, 3);
   assert.deepEqual(entries.map((x) => x.kept.map((o) => o.handle)), [["k"], ["k"], ["k"]]);
   assert.equal(s.refinementObligations().length, 3);
-  // The standing verdict erases every record of a request: the duplicate pair gives one verdict
-  // each, the α-variant its own.
+  // The standing verdict erases every record of a request, an α-variant among them: each record
+  // gets the verdict of its request, read with none of the three.
   assert.deepEqual(
     entries.map((x) => x.standing.map((o) => o.code)),
     [["M1-unbound-criterion"], ["M1-unbound-criterion"], ["M1-unbound-criterion"]],
@@ -587,8 +588,10 @@ function test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_eac
 test("slot report: duplicate and α-variant records are listed once each, with their own kept obligations", test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_each);
 
 function test_an_alpha_variant_beside_exact_duplicates_adds_no_standing_obligation(): void {
-  // σ ∖ r erases the records of r's own request only: an α-variant stays, and its tracking reads the
-  // same δ(h) instances as r's. Pin that every record's verdict equals the one it gets without the variant.
+  // σ ∖ r erases every record of r's request, an α-variant among them. Here the records track the
+  // same Marked instances, so their tracking changes no verdict either way: every record's verdict
+  // equals the one it gets alone. test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict
+  // is the case where it would.
   const variant = { ...aliasRequest, originalUniversal: forall("y", "B", A("y")), criterionItem: Marked("y") };
   const run = (requests: readonly M1RefinementRequest[]): { before: string[]; after: string[] } => {
     const { e } = aliasCase();
@@ -648,3 +651,142 @@ function test_a_universal_over_top_or_another_boundary_or_no_forall_is_refused_b
   assert.equal(outcome(contingent().refineBoundary(aliasRequest)), "M1-unwitnessed-proxy");
 }
 test("sort check: a universal over ⊤_B or another boundary, or no ∀, is refused before M2", test_a_universal_over_top_or_another_boundary_or_no_forall_is_refused_before_m2);
+
+// Σ ∖ r where a record's own tracking erases a refutation by a derived counterexample (the Σ of
+// test/mt7-non-erasure.test.ts): X admits b (structural), w and u (contingent) and is closed, with
+// +P(b), -Q(b) and a theorem +Q(b) grounded on +P(b). The counterexample -A(w) is derived from +P(b)
+// through P(b) ⊥_X A(w), or observed. X1 excises w by -R(w), with the witness +R(u). The criterion
+// R(x) ∧ (Z ∨ R(x)) carries Z = ∀(y : X ⊓ [~Q(y)]) ~P(y), and a record that tracks its instances
+// erases the derived refutation of ∀(x : X) A(x); the criterion R(x) carries nothing more.
+const P = rel("P");
+const R = rel("R");
+const Z = forall("y", "X", flip(P("y")), flip(Q("y")));
+const universalX = forall("x", "X", A("x"));
+
+function derivedCase(counterexample: "derived" | "observed"): InquiryEngine {
+  const b = new BoundarySystem();
+  b.defineBoundary("X", {
+    nativeRelations: ["P", "Q", "R", "A"],
+    handles: [
+      { id: "b", criterion: "I(b)", kind: "structural" },
+      { id: "w", criterion: "I(c)", kind: "contingent" },
+      { id: "u", criterion: "I(c)", kind: "contingent" },
+    ],
+  });
+  b.defineBoundary("X1", { parents: ["X"], handleFilter: (h) => h.id !== "w" });
+  const e = new InquiryEngine(b);
+  e.observePositive("X", P("b"), "wp");
+  e.observeNegative("X", Q("b"), "wq");
+  e.recordTheorem("X", "+", Q("b"), "t", [], [{ boundary: "X", polarity: "+", item: P("b") }]);
+  e.observePositive("X", Q("w"), "qw");
+  e.observePositive("X", Q("u"), "qu");
+  e.closeDomain("X");
+  if (counterexample === "derived") {
+    e.addIncompatibility("X", P("b"), A("w"), "inc");
+  } else {
+    e.observeNegative("X", A("w"), "cw");
+  }
+  e.observeNegative("X", R("w"), "rw");
+  e.observePositive("X", R("u"), "ru");
+  return e;
+}
+
+/** The request whose criterion carries Z, its variable spelled `v`. */
+const erasingRequest = (v = "x"): M1RefinementRequest => ({
+  fromBoundary: "X",
+  toBoundary: "X1",
+  originalUniversal: forall(v, "X", A(v)),
+  targetRelation: "A",
+  criterionItem: and(R(v), or(Z, R(v))),
+  criterionVariable: v,
+});
+/** The request whose criterion carries nothing more. */
+const plainRequest: M1RefinementRequest = { ...erasingRequest(), criterionItem: R("x") };
+
+const standingByCriterion = (s: EvaluationSnapshot): string[] =>
+  s.standingObligations().map((o) => `${itemKey(o.request.criterionItem)}:${o.code}`);
+
+function test_the_standing_verdict_erases_the_refinements_own_record(): void {
+  // σ ∖ r drops r's own record. Its tracking erases the derived refutation that M2 reads, so a
+  // replay that kept it would refuse r with M2-not-refuted.
+  const e = derivedCase("derived");
+  assert.equal(e.evaluate([universalX]).localStatus("X", universalX), "Excluded");
+  assert.equal(outcome(e.refineBoundary(erasingRequest())), "ok");
+  const s = e.evaluate();
+  assert.equal(s.localStatus("X", universalX), "Open");
+  assert.deepEqual(standingCodes(s), []);
+}
+test("the standing verdict erases the refinement's own record, whose tracking erases the refutation M2 reads", test_the_standing_verdict_erases_the_refinements_own_record);
+
+function test_the_standing_verdict_keeps_the_records_of_other_requests(): void {
+  // σ ∖ r keeps the records of other requests. Admitted after the plain request, the erasing one
+  // erases the refutation the plain one's M2 reads, so the plain record stands with M2-not-refuted,
+  // the refusal it gets at admission in the other order; the erasing record, read without its own
+  // tracking, stands with none.
+  const x = derivedCase("derived");
+  assert.equal(outcome(x.refineBoundary(plainRequest)), "ok");
+  assert.equal(outcome(x.refineBoundary(erasingRequest())), "ok");
+  assert.deepEqual(standingByCriterion(x.evaluate()), [`${itemKey(R("x"))}:M2-not-refuted`]);
+  const y = derivedCase("derived");
+  assert.equal(outcome(y.refineBoundary(erasingRequest())), "ok");
+  assert.equal(outcome(y.refineBoundary(plainRequest)), "M2-not-refuted");
+  assert.deepEqual(standingByCriterion(y.evaluate()), []);
+}
+test("the standing verdict keeps the records of other requests: a later record's tracking can count against an earlier one", test_the_standing_verdict_keeps_the_records_of_other_requests);
+
+function test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict(): void {
+  // Records whose requests differ only in the name of the bound variable are records of one request,
+  // so σ ∖ r erases them together and neither's tracking counts against the other. Both are admitted
+  // on an observed counterexample, which the incompatibility derives once the observation is
+  // retracted; the tracking then erases the refutation.
+  const run = (variables: readonly string[]): string[] => {
+    const e = derivedCase("observed");
+    for (const v of variables) {
+      assert.equal(outcome(e.refineBoundary(erasingRequest(v))), "ok");
+    }
+    e.addIncompatibility("X", P("b"), A("w"), "inc");
+    assert.equal(e.retract("cw"), true);
+    const s = e.evaluate();
+    assert.equal(s.localStatus("X", universalX), "Open");
+    return s.standingObligations().map((o) => `${o.request.criterionVariable}:${o.code}`);
+  };
+  assert.deepEqual(run(["x"]), []);
+  assert.deepEqual(run(["x", "x"]), []);
+  assert.deepEqual(run(["x", "v"]), []);
+  assert.deepEqual(run(["v", "x"]), []);
+  // The plain request admitted beside them is another request: their tracking counts against it.
+  const e = derivedCase("observed");
+  for (const r of [erasingRequest("x"), erasingRequest("v"), plainRequest]) {
+    assert.equal(outcome(e.refineBoundary(r)), "ok");
+  }
+  e.addIncompatibility("X", P("b"), A("w"), "inc");
+  assert.equal(e.retract("cw"), true);
+  assert.deepEqual(standingByCriterion(e.evaluate()), [`${itemKey(R("x"))}:M2-not-refuted`]);
+}
+test("an α-variant record is erased with its request in the standing verdict, so the two records flag neither", test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict);
+
+function test_each_records_standing_list_names_its_own_request_as_spelled(): void {
+  // Two records whose criteria differ only in the order of an atom's roles are records of one
+  // request, so they get one verdict; each list still names the request its own record holds.
+  const roles = (order: readonly string[]) => (h: string): Item =>
+    atom("R", order.map((role) => ({ role, handle: h })));
+  const forward = roles(["subject", "mark"]);
+  const backward = roles(["mark", "subject"]);
+  const e = derivedCase("derived");
+  e.observeNegative("X", forward("w"), "r2w");
+  e.observePositive("X", forward("u"), "r2u");
+  for (const criterionItem of [forward("x"), backward("x")]) {
+    assert.equal(outcome(e.refineBoundary({ ...plainRequest, criterionItem })), "ok");
+  }
+  assert.equal(outcome(e.refineBoundary(erasingRequest())), "ok");
+  const standing = e.evaluate().standingObligations();
+  assert.deepEqual(
+    standing.map((o) => o.code),
+    ["M2-not-refuted", "M2-not-refuted"],
+  );
+  assert.deepEqual(
+    standing.map((o) => o.request.criterionItem),
+    [forward("x"), backward("x")],
+  );
+}
+test("each record's standing list names its own request as it is spelled, roles in their order", test_each_records_standing_list_names_its_own_request_as_spelled);
