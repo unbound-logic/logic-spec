@@ -1690,9 +1690,9 @@ export class InquiryEngine {
     return this.#evaluateRecord(record, extraItems);
   }
 
-  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: every call of #evaluateRecord passes extraItems, so the default is never used.
   #evaluateRecord(
     record: StageRecord,
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: every call of #evaluateRecord passes extraItems, so the default is never used.
     extraItems: readonly Item[] = [],
     frozen: StageRecord = record,
   ): EvaluationSnapshot {
