@@ -467,3 +467,14 @@ The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-1
 **Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
 
 `M1` (i) and CORE-16 look for a link from the criterion to the target relation only among the laws of the source boundary and the boundaries above it: `#indirectLink` in `src/engine.ts`, called from `refineBoundary`, keeps a conditional or an incompatibility only if `fromBoundary` refines its boundary. A link on the target boundary `T`, or on a boundary between `T` and the source, whether a law, an incompatibility or one step of a chain, is therefore not seen. A narrowing that `M1` (i) refuses when asked from the parent of `T` can be admitted when asked from a grandparent, and a law on `T` itself is never seen. A targeted probe of this gap moved three of five cases from admitted to `M1-circular` once the laws from `toBoundary` up were read. Widening the scope changes the statement of MT-7 in [`metatheory.md` §4](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization) and its Lean proof, so it is a later `M1` change of its own, with its own design and review: the maintainer decided on 2026-12-20 that it is not part of the change that introduced standing admissibility. The slot-closure design of the authority model, whose nearest home is [`state-claimant-rights`](#state-claimant-rights), fences part of this gap at the facade and keeps the rest as a stated residual. It is done when `M1` (i) reads the laws from `toBoundary` up, MT-7 states that scope and its Lean proof holds, and a test asserts the refusal both from the parent and from a grandparent.
+
+## standing-list-freeze
+
+**Freeze the standing obligation lists a stage snapshot caches, as the request snapshot freezes what it copies.**
+
+**Next:** 2027-01-19
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`#standing` in `src/engine.ts` caches each record's standing obligations and returns the cached array itself; `standingObligations` and the `standing` field of each narrowing provenance entry hand that array to the caller. The types mark it readonly, but the array is not frozen, so a caller that ignores the types can push into it and change what every later read of the same snapshot returns, a route around the guards that compute it. Freezing the array where `#standing` stores it closes the route.
+
+It is done when the cached array is frozen and a test fails if the freeze is removed.
