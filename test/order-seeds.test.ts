@@ -116,6 +116,7 @@ function test_seeded_pre_states_keep_the_order_agreement_and_the_replay_invarian
   );
   assert.deepEqual(tally.violations.slice(0, 10), [], `${tally.violations.length} violations`);
   assert.ok(tally.count("replay:standing") > 0 && replayed > tally.count("replay:standing"), "the replay invariant compares standing and admitted refinements");
+  assert.ok(tally.count("replay:skipped") < replayed, "the replay invariant compares more refinements than it skips");
   assert.ok(tally.closure.withStanding > 0 && tally.closure.withSharedSlot > 0, "the closure check closes over standing obligations and shared slots");
 }
 

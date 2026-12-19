@@ -175,7 +175,7 @@ function test_a_request_refused_before_its_witness_is_observed_leaves_no_record_
 }
 test("a request refused before the witness is observed leaves no record and no obligation", test_a_request_refused_before_its_witness_is_observed_leaves_no_record_and_no_obligation);
 
-test("a handle declared on ⊤_B after a refinement of ⊤_B is tracked, and its excision is a standing obligation", () => {
+test("a handle declared on ⊤_B after a refinement of ⊤_B makes its excision a standing obligation", () => {
   const b = new BoundarySystem();
   b.defineBoundary("S", { handles: ["a", "b", "c"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })) });
   b.defineBoundary("S_sub", { parents: ["S"], handleFilter: (h) => h.id !== "a" });
@@ -188,9 +188,8 @@ test("a handle declared on ⊤_B after a refinement of ⊤_B is tracked, and its
   b.defineBoundary("N", { handles: [{ id: "n", criterion: "I(n)", kind: "structural" }] });
   const s = e.evaluate();
   assert.deepEqual(standingCodes(s), [`${TOP_BOUNDARY}→S_sub:M1-unbound-criterion`]);
-  // Derived tracking: δ(n) is tracked as if n had been declared before the refinement.
-  assert.equal(s.localStatus(TOP_BOUNDARY, H("n")), "Open");
-  assert.ok(e.mentionedHandles().has("n"));
+  // That δ(n) is tracked as if n had been declared before the refinement is not asserted here: an
+  // untracked item also reads Open, and every declared handle is mentioned (tracked-set-discriminating-test).
 });
 
 function test_two_cross_wired_refinements_keep_a_different_one_in_each_order(): void {

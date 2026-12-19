@@ -140,6 +140,7 @@ function test_both_orders_of_a_pair_agree_and_admitted_refinements_replay(): voi
     assert.ok(tally.count("agree") > 0, "some pair agrees with no verdict moving");
     assert.ok(tally.total("refusedFirst:") > 0, "some step is refused first and admitted after");
     assert.ok(replayed > 0, "the replay invariant compares some request");
+    assert.ok(tally.count("replay:skipped") < replayed, "the replay invariant compares more requests than it skips");
     assert.ok(tally.closure.withSlots > 0, "the closure check has a slot to close over");
     assert.deepEqual(TRANSITION_KINDS.filter((k) => !tally.kinds.has(k)), [], "the pairs log every kind of transition");
   }
@@ -181,6 +182,7 @@ function test_named_cases_keep_the_order_agreement_the_replay_invariant_and_the_
   assert.deepEqual(tally.violations.slice(0, 10), [], `${tally.violations.length} violations`);
   assert.ok(tally.closure.withKept > 0 && tally.closure.withStanding > 0, "the closure check closes over kept handles and standing obligations");
   assert.ok(tally.count("replay:standing") > 0, "the replay invariant compares a standing refinement");
+  assert.ok(tally.count("replay:skipped") < tally.count("replay:admitted") + tally.count("replay:standing"), "the replay invariant compares more refinements than it skips");
 }
 
 test("the named refinement cases keep the order agreement, the replay invariant and the closure of the slot report", test_named_cases_keep_the_order_agreement_the_replay_invariant_and_the_slot_closure);
