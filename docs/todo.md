@@ -449,3 +449,12 @@ The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-1
 **Class:** none (not a defect: repository tooling)
 
 `npm test` runs `node --test`, which starts one test process per core, and on a laptop with little memory the literal `npm run verify` runs out of memory; sessions have run its steps one by one, with `--test-concurrency` lowered. This entry sets a test concurrency that fits, either a fixed one in the `test` script or one read from the environment, with the default kept for the runners, and says in `README.md` how to run the checks locally. It is done when `npm run verify` completes locally on such a laptop with no step run by hand, and the runners' time is no worse.
+
+## lean-pi-later-large-cases
+
+**Run on a runner the refinement cases with later transitions that `lean-pi` skips past its rule bound.**
+
+**Next:** 2027-01-19
+**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
+
+`test/formal/lean-pi.ts` runs a random refinement case with later transitions only if every state it passes through has at most `UL_PI_LATER_MAX_RULES` ground rules by the oracle's count, 3000 by default, so that the step stays within the 30-minute job of `formal.yml`: Lean's alternating fixpoint costs more than linearly in the rules, and the largest cases, up to fifteen thousand rules, took most of the suite's time. On the commit that set the bound, 31 of the 82 seeds ran, in 128.5 seconds, and 51 were skipped; a seed replayed with `UL_FUZZ_SEED` always runs. The Lean model and the kernel are therefore compared after later transitions only on small states. The other suites are not bounded this way. This entry adds a runner job, dispatchable or scheduled, with a long timeout such as the 120 minutes of `fuzz.yml`, that builds `pieval` and runs `lean-pi` with the bound lifted. The job changes `.github/`, so it is a pull request of its own under [`ci-checks`](rules/ci-checks.md). It is done when such a job has run every seed of the suite with no case skipped and its result is recorded here or in the ledger.
