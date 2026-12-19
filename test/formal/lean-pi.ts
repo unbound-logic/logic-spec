@@ -138,6 +138,13 @@
  * two is kept out of the standing and provenance comparisons, and counted (`requestIdentityGap`);
  * which reading CORE-16 means is an open point.
  *
+ * A replaced meet takes with it the refinements it inferred, and can leave a recorded theorem with a
+ * premise that its boundary no longer reaches (`kernel-meet-replacement`, an open row of the design
+ * review ledger). The kernel keeps such a theorem in force, while Lean's `checkState` refuses the
+ * state (`unchainedTheorem`), so it is no valid Σ to compare. Once a Declare of a meet leaves one,
+ * `pieval` must refuse the state so, and the rest of the case is not compared but counted; any
+ * other step that leaves a recorded theorem unchained fails the script.
+ *
  * The script fails unless some request is admitted with its universal in Collision, some is
  * refused by a path of M1(i) through a conditional alone, some standing obligation and some
  * provenance slot are compared, the slot through an α-variant too, and some state and some
@@ -1160,6 +1167,8 @@ type RefineTally = {
   /** Later transitions by `laterKind`, and the random cases that draw them. */
   later: Map<string, LaterTally>;
   laterCases: number;
+  /** Cases cut short where a replaced meet left a recorded theorem unchained (`unchainedTheorem`). */
+  unchainedCases: number;
 };
 
 function laterTally(tally: RefineTally, kind: string): LaterTally {
@@ -1367,6 +1376,26 @@ function grownSource(world: RefineWorld, sources: readonly number[]): boolean {
 }
 
 /**
+ * Whether the kernel holds a recorded theorem that is not chained on its boundaries, as `isChained`
+ * reads one: a premise that the boundary moves from the theorem's boundary do not reach.
+ */
+function unchainedTheorem(world: RefineWorld): boolean {
+  return world.theorems.some(
+    (t) =>
+      !isChained(world.boundaries, world.observed, {
+        theoremId: t.id,
+        boundary: t.boundary,
+        polarity: t.polarity,
+        item: t.item,
+        requiredBaseIds: t.bases,
+        requiredGrounds: t.grounds,
+        requiredCovers: t.covers,
+        kinds: new Set(),
+      }),
+  );
+}
+
+/**
  * Run a refinement case step by step, comparing every request with Lean; the revision obligations,
  * standing obligations and provenance before each request, after each admitted later transition,
  * after every other step (`everyStep`), and in the last state if no comparison saw it; and the
@@ -1381,6 +1410,8 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
   const gaps = new Set<IdentityGap>();
   /** Whether the state as it stands has been compared. */
   let fresh = false;
+  /** Whether a replaced meet has left a recorded theorem unchained, which ends the comparisons of the case. */
+  let unchained = false;
   tally.cases += 1;
   const lean = (request: M1RefinementRequest | undefined, ctx: string): LeanRefine["refine"] => {
     for (const kind of followed) {
@@ -1398,6 +1429,9 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     fresh = true;
   };
   c.steps.forEach((step, i) => {
+    if (unchained) {
+      return;
+    }
     const ctx = `[${c.label}] step ${i}`;
     if (laterTransition(step)) {
       const { verdict } = world.attempt(step);
@@ -1409,6 +1443,16 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       }
       followed.add(kind);
       fresh = false;
+      if (unchainedTheorem(world)) {
+        assert.equal(kind, "declare meet", `${ctx} only a replaced meet leaves a recorded theorem unchained`);
+        const sigma = JSON.parse(refineSigmaJson(world, undefined)) as Record<string, unknown>;
+        delete sigma.refine;
+        const out = runLean(exe, JSON.stringify(sigma), ctx);
+        assert.ok("error" in out && out.error.kind === "unchainedTheorem", `${ctx} Lean refuses the state with a theorem no longer chained (${JSON.stringify(out).slice(0, 200)})`);
+        tally.unchainedCases += 1;
+        unchained = true;
+        return;
+      }
       if (world.refinements.length > 0) {
         compare(lean(undefined, ctx), ctx);
         t.compared += 1;
@@ -1486,7 +1530,7 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       tally.admittedContingent += 1;
     }
   });
-  if (world.refinements.length > 0 && !fresh) {
+  if (world.refinements.length > 0 && !fresh && !unchained) {
     const ctx = `[${c.label}] the last state`;
     compare(lean(undefined, ctx), ctx);
   }
@@ -1603,6 +1647,7 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     identityCases: new Map(),
     later: new Map(),
     laterCases: 0,
+    unchainedCases: 0,
   };
   for (const c of [...namedRefineCases(), ...ownRefineCases()]) {
     checkRefineCase(exe, c, tally, true);
@@ -2468,7 +2513,8 @@ function main(): void {
     `lean-pi: standing refinements: ${rf.standingStates} states agree on the standing obligations (${standing.length === 0 ? "none" : standing.join(", ")}) ` +
       `and on ${rf.slots} provenance slots, ${rf.sharedSlots} that two records or more share, ${rf.owing} entries owing a revision, ${rf.alphaQueries} asked again through an α-variant; ` +
       `${rf.grownStates} states and ${rf.grownAdmissions} admissions after a Declare grew a record's refined boundary; ` +
-      `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}); ` +
+      `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}), ` +
+      `${rf.unchainedCases} cut short where a replaced meet left a recorded theorem unchained; ` +
       `kept out where the kernel and Lean find the same request differently: ${gaps.join(", ")}`,
   );
   const results = [...df.results].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, k]) => `${k} ${key}`);
