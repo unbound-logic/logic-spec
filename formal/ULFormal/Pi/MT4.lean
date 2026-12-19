@@ -715,7 +715,7 @@ theorem pi_mt4_selective_survival {Q : List (Item N)} (htrans : σ.alg.TransOn)
   have hM₁' := (isWFM_congr (piOn₂_congr (σ := σ.addObs extra) hU₀ hU)).mp hM₁
   exact piOn₂_mt4_selective_survival htrans hmeet hwit hcw hb₂ hchain hextra hM₀ hcf hM₁' hπ hclear hx
 
-omit [DecidableEq N] [Ord N] in
+omit [DecidableEq N] in
 theorem mem_tracked_addObs {x : Item N} :
     x ∈ (σ.addObs extra).tracked ↔ x ∈ σ.tracked ∨ x ∈ extra.map (·.item) := by
   simp only [State.tracked, State.addObs, List.map_append, List.mem_append, or_comm, or_left_comm]
