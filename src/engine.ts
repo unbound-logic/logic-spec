@@ -528,10 +528,13 @@ export class EvaluationSnapshot {
   #standing(r: RecordedRefinement): readonly StandingRefinementObligation[] {
     const key = recordedRequestKey(r);
     const cached = this.#standingCache.get(key);
+    // mutation-equivalent next-line ConditionalExpression `cached !== undefined` -> `false`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
     if (cached !== undefined) {
       return cached;
     }
     const found = this.#standingOf(r);
+    // mutation-equivalent next-line CallExpression `this.#standingCache.set(key, found);` -> `;`: the standing function a snapshot is built with replays the guards on one frozen stage record and r alone, so computing again returns an equal list; the list is typed readonly, so a caller cannot tell a cached list from a fresh one, and the cache only saves the work.
     this.#standingCache.set(key, found);
     return found;
   }
@@ -789,8 +792,11 @@ export class InquiryEngine {
       }
     }
     const [first, ...rest] = [...new Set(this.boundaries.editsSince(this.#boundaryVersion))];
+    // mutation-equivalent next-line ConditionalExpression `first === undefined` -> `false`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
     if (first === undefined) {
       // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
+      // mutation-equivalent next-line StringLiteral `` `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.` `` -> ``` `` ```: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
       throw guardError("G54", `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
     }
     const declared: readonly [TransitionKind, ...TransitionKind[]] = [first, ...rest];
@@ -1069,6 +1075,7 @@ export class InquiryEngine {
     this.#syncBoundaries();
     const out = new Set<string>();
     // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(item)) { out.add(h); } }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
+    // mutation-equivalent next-line ArrayDeclaration `[...this.#trackedItems.values(), ...refinementItems(this.#refinements, this.boundaries)]` -> `[]`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
     for (const item of [...this.#trackedItems.values(), ...refinementItems(this.#refinements, this.boundaries)]) {
       // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
       for (const h of collectHandles(item)) {
@@ -1689,6 +1696,11 @@ export class InquiryEngine {
     const key = recordedRequestKey(r);
     const request = requestOf(r);
     const verdict = this.#refusalOf(
+      // mutation-equivalent next-line MethodExpression `record.refinements.filter((x) => recordedRequestKey(x) !== key)` -> `record.refinements`: the replay keeps every record, r's own included: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read.
+      // mutation-equivalent next-line ArrowFunction `(x) => recordedRequestKey(x) !== key` -> `() => undefined`: the replay drops every record, not only r's: another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
+      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `true`: the replay keeps every record, r's own included: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read.
+      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `false`: the replay drops every record, not only r's: another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
+      // mutation-equivalent next-line EqualityOperator `recordedRequestKey(x) !== key` -> `recordedRequestKey(x) === key`: the replay keeps only r's own record and drops the others: r's own record tracks exactly the universal and criterion instances the guard chain queries anyway, and as rows of U(Σ,∅) they are Live only by introduction from rows Σ tracks otherwise, while elimination from them concludes only what those rows give directly, so keeping it changes no status the guards read; and another record tracks only its universal and criterion instances, which no rule makes Live except by introduction from items Σ tracks otherwise, so dropping or keeping it adds no Live conditional to #indirectLink, no item that feeds back through a queried premise, and no status the guards read.
       { ...record, refinements: record.refinements.filter((x) => recordedRequestKey(x) !== key) },
       request,
     );
@@ -2098,6 +2110,7 @@ function trackedItemsOf(record: StageRecord): Item[] {
   const out = new Map(record.trackedItems);
   for (const item of refinementItems(record.refinements, record.boundarySnapshot)) {
     const key = itemKey(item);
+    // mutation-equivalent next-line ConditionalExpression `!out.has(key)` -> `true`: two items with one itemKey differ at most in the order of an atom's roles, which neither itemKey nor alphaKey reads, and Map.set keeps a key's first position, so the map holds the same items, by every reading the kernel makes, in the same order.
     if (!out.has(key)) {
       out.set(key, item);
     }
@@ -3065,6 +3078,7 @@ function evaluatePi(input: PiInput): PiReport {
       over.truth[liveAtom("+", cut.antecedent)] === 1 &&
       over.truth[liveAtom("+", cut.conditional)] === 1
     ) {
+      // mutation-equivalent next-line StringLiteral `"ambiguous meet"` -> `""`: every ambiguous cut's key was stored in meetErrors when its meet threw, so the fallback is never used.
       throw guardError("G43", `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
       );
     }
@@ -3220,6 +3234,7 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `recCodes[pi][s] !== TRUE` -> `false`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
     if (live ? liveCodes[pi][s] !== TRUE : recCodes[pi][s] !== TRUE) {
       // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
+      // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.` `` -> ``` `` ```: the witness search fires the program's own instances: a Live entry concludes a true live atom and every entry a true rec atom, so this internal check never fires.
       throw guardError("G54", `Π(Σ): internal error, a derivation of (${boundaryOf(s)}, ${inst.p}, ${itemKey(itemOf(s))}) disagrees with the well-founded model.`,
       );
     }
@@ -3387,6 +3402,12 @@ function evaluatePi(input: PiInput): PiReport {
       // mutation-equivalent next-line ConditionalExpression `(recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((recCodes[pi][s] === TRUE) !== ((allByKey[k]?.length ?? 0) > 0)) {
         // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `true`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line EqualityOperator `pi === 0` -> `pi !== 0`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
         throw guardError("G54", `Π(Σ): internal error, the records of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lack witnesses.`,
         );
       }
@@ -3394,6 +3415,12 @@ function evaluatePi(input: PiInput): PiReport {
       // mutation-equivalent next-line ConditionalExpression `(liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
       if ((liveCodes[pi][s] === TRUE) !== ((liveByKey[k]?.length ?? 0) > 0)) {
         // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.` `` -> ``` `` ```: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `true`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line ConditionalExpression `pi === 0` -> `false`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line EqualityOperator `pi === 0` -> `pi !== 0`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `"+"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
+        // mutation-equivalent next-line StringLiteral `"-"` -> `""`: the witness search fires every instance of the program until no premise gains an entry, so every true atom has a witnessing entry and this internal check never fires.
         throw guardError("G54", `Π(Σ): internal error, the authority of (${boundaryOf(s)}, ${pi === 0 ? "+" : "-"}, ${itemKey(itemOf(s))}) lacks a Live witness.`,
         );
       }

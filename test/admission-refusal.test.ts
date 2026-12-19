@@ -88,6 +88,26 @@ function test_theorem_refusal_reads_what_recording_refuses(): void {
   assert.equal(e.theoremRefusal("B", "+", P, "t"), 'Theorem identifier "t" is already used in this inquiry.');
 }
 
+function test_theorem_refusal_rethrows_an_error_no_guard_threw(): void {
+  // A refusal is a guard's message; an error no guard threw is a kernel fault, which theoremRefusal
+  // passes on rather than reading it as a reason, as recordTheorem does.
+  const e = engineOn();
+  const stage = e.stage;
+  const nonEmptySubBoundaries = BoundarySystem.prototype.nonEmptySubBoundaries;
+  BoundarySystem.prototype.nonEmptySubBoundaries = () => {
+    throw new Error("sub-boundaries failed");
+  };
+  try {
+    assert.throws(() => e.theoremRefusal("B", "+", S, "t"), /^Error: sub-boundaries failed$/);
+    assert.throws(() => e.recordTheorem("B", "+", S, "t"), /^Error: sub-boundaries failed$/);
+  } finally {
+    BoundarySystem.prototype.nonEmptySubBoundaries = nonEmptySubBoundaries;
+  }
+  assert.equal(e.stage, stage);
+  assert.equal(e.theoremRefusal("B", "+", S, "t"), undefined);
+}
+
 test("admission refuses a closed ⊥ it cannot record", test_admission_refuses_a_closed_bottom_it_cannot_record);
 test("admission refuses an identifier already used", test_admission_refuses_an_identifier_already_used);
 test("theoremRefusal reads what recording refuses", test_theorem_refusal_reads_what_recording_refuses);
+test("theoremRefusal rethrows an error no guard threw", test_theorem_refusal_rethrows_an_error_no_guard_threw);

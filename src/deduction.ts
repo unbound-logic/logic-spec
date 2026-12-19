@@ -782,6 +782,7 @@ function verifyRoot(
         // mutation-equivalent next-line ConditionalExpression `agreedPol === undefined` -> `false`: unreachable, since the empty cell list is refused above and the loop's first pass returns or sets agreedPol; the branch only narrows its type.
         if (agreedPol === undefined) {
           // mutation-equivalent next-line ObjectLiteral `{…}` -> `{}`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
+          // mutation-equivalent next-line StringLiteral `"G38"` -> `""`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
           return refused("G38", {
             // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since the loop above returns or sets agreedPol before this branch is tested.
             ok: false,

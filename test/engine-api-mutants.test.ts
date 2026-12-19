@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem } from "../src/boundary.ts";
-import { andAll, EvaluationSnapshot, InquiryEngine, isWellFoundedGraph, orAll } from "../src/engine.ts";
-import { and, atom, bottom, implies, itemKey, or, refl } from "../src/syntax.ts";
+import { andAll, EvaluationSnapshot, InquiryEngine, isWellFoundedGraph, orAll, type RecordedRefinement } from "../src/engine.ts";
+import { and, atom, bottom, exists, forall, implies, itemKey, or, refl, type Item } from "../src/syntax.ts";
 
 const P = atom("P");
 const Q = atom("Q");
@@ -61,7 +61,7 @@ function test_snapshot_queries_outside_the_universe(): void {
 }
 
 function test_snapshot_built_without_obligations_reports_none(): void {
-  const empty = new EvaluationSnapshot({
+  const report = {
     boundaries: [],
     universe: [],
     rec: [new Uint8Array(0), new Uint8Array(0)],
@@ -69,13 +69,39 @@ function test_snapshot_built_without_obligations_reports_none(): void {
     coll: new Uint8Array(0),
     obs: new Uint8Array(0),
     entries: [],
-    liveEntryIds: new Set(),
-  });
+    liveEntryIds: new Set<string>(),
+  } as const;
+  const empty = new EvaluationSnapshot(report);
   assert.deepEqual(empty.refinementObligations(), []);
   assert.deepEqual(empty.overlapObligations(), []);
   assert.deepEqual(empty.coverObligations(), []);
   assert.deepEqual(empty.revisionObligations(), []);
   assert.equal(empty.isCollisionFree(), true);
+  const Px = atom("P", [{ role: "subject", handle: "x" }]);
+  const universal = forall("x", "B", Px);
+  assert.deepEqual(empty.standingObligations(), []);
+  assert.deepEqual(empty.narrowingProvenanceOf("B1", forall("x", "B1", Px)), []);
+  // Given the records of refinements and nothing else, a snapshot reports each record's narrowing
+  // provenance with no standing and no M1(iv) obligation. The slot of a record is (B', u[B']): the
+  // domain of a ∀ is replaced by B', and any other universal is kept as it is.
+  const record = (originalUniversal: Item): RecordedRefinement => ({
+    fromBoundary: "B",
+    toBoundary: "B1",
+    originalUniversal,
+    targetRelation: "P",
+    criterionItem: atom("Q", [{ role: "subject", handle: "x" }]),
+    criterionVariable: "x",
+  });
+  const some = exists("x", "B", Px);
+  const recordsOnly = new EvaluationSnapshot(report, { refinements: [record(universal), record(some)] });
+  assert.deepEqual(recordsOnly.standingObligations(), []);
+  const Py = atom("P", [{ role: "subject", handle: "y" }]);
+  assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", forall("y", "B1", Py)), [
+    { request: record(universal), standing: [], kept: [] },
+  ]);
+  assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", universal), []);
+  assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", some), [{ request: record(some), standing: [], kept: [] }]);
+  assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", exists("x", "B1", Px)), []);
 }
 
 function test_every_transition_stages_a_pending_declare_first(): void {
