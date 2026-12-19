@@ -310,11 +310,7 @@ export class BoundarySystem {
       if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(pairKey(a, b));
       }
-    // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     } else if (this.#hasDisjointAncestors(a, b)) {
-      // mutation-equivalent next-line StringLiteral `"G28"` -> `""`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
-      // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
       throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
