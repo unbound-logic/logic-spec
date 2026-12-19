@@ -5,11 +5,14 @@
  * (test/mt7-non-erasure.test.ts).
  *
  * A case is a boundary system and a sequence of steps: base observations, Retract, incompatibilities
- * and RefineBoundary requests. `RefineWorld` applies them to an `InquiryEngine` and keeps what the
- * Lean state description needs: the observations with their identifiers and whether each is in
- * force, the incompatibilities, the items Σ tracks, and the admitted refinements with the variable of
- * each criterion. `kernelRefine` reads the kernel's answer to a request as a verdict of
- * `ULFormal.Pi.Verdict`.
+ * and RefineBoundary requests, and the later transitions: Declare edits of the boundary system,
+ * WitnessCover, collapses, CloseDomain, Withdraw, recorded theorems and admitted derivations.
+ * `RefineWorld` applies them to an `InquiryEngine` and keeps what the Lean state description needs:
+ * the observations with their identifiers and whether each is in force, the constraints in force,
+ * the items Σ tracks other than those a refinement's record derives, the theorems, and the admitted
+ * refinements with the variable of each criterion. `kernelRefine` reads the kernel's answer to a
+ * request as a verdict of `ULFormal.Pi.Verdict`; `RefineWorld.attempt` reads any step's verdict,
+ * with the guard of a refusal.
  *
  * `namedRefineCases` holds the requests of the specification and of the audit rows on M1: the three
  * attempts of `spec/worked-examples.md` §2, Corollary (a) and (b) of MT-7, the bypasses of
@@ -22,12 +25,27 @@
  * disjoint from them, with the handle `k1`; so every overlap is known and no evaluation stops at an
  * ambiguous meet. On it, usually a counterexample `-A(w)` to the universal, random observations,
  * conditionals and incompatibilities, sometimes the evidence a criterion needs (planted), and two to
- * four requests among later observations and retractions.
+ * four requests among later observations and retractions. With the option `later`, the steps
+ * between requests also draw the later transitions (`laterStep`): Declare edits that add `E` below
+ * `B`, `M` and `N` below `B1` and `E`, the meet `B1 ⊓ E` and its replacement, disjointness, a cover,
+ * and `F` with a new handle in `Dom(⊤_B)`; WitnessCover, collapses, CloseDomain, Withdraw, and
+ * theorems recorded on an earlier observation. Without it a seed draws exactly what it drew before.
  */
 
 import assert from "node:assert/strict";
-import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
-import { InquiryEngine, type LocalStatus, type M1RefinementRequest, type M1Result } from "../src/engine.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
+import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
+import {
+  InquiryEngine,
+  type CoverDependency,
+  type EngineOptions,
+  type GroundDependency,
+  type LocalStatus,
+  type M1RefinementRequest,
+  type M1Result,
+  type StandingRefusalCode,
+} from "../src/engine.ts";
+import { GuardError, guardOf, type GuardId } from "../src/guards.ts";
 import { and, atom, bottom, equiv, exists, flip, forall, implies, or, substituteHandle, type Item, type Polarity } from "../src/syntax.ts";
 import type { Rng } from "./differential-states.ts";
 
@@ -61,8 +79,33 @@ const VIOLATION: Record<Extract<M1Result, { ok: false }>["violation"], Verdict> 
   "M1-unbound-criterion": "unboundCriterion",
 };
 
-/** The kernel's answer to a request: its verdict, the status M2 read when admitted, and its message. */
-export type KernelAnswer = { readonly verdict: Verdict; readonly statusBefore?: LocalStatus; readonly message: string };
+/**
+ * The kernel's answer to a request: its verdict, the status M2 read when admitted, and its message;
+ * for a refusal, the code a standing obligation would carry and the guard that refused.
+ */
+export type KernelAnswer = {
+  readonly verdict: Verdict;
+  readonly statusBefore?: LocalStatus;
+  readonly message: string;
+  readonly code?: StandingRefusalCode;
+  readonly guard?: GuardId;
+};
+
+/** The code of `StandingRefusalCode` that each refusal verdict of the kernel carries. */
+const STANDING_CODE: Partial<Record<Verdict, StandingRefusalCode>> = {
+  notSubBoundary: "pre-not-sub-boundary",
+  outsideDomains: "pre-outside-domains",
+  undeclaredBoundary: "pre-undeclared-boundary",
+  evalError: "evaluation-error",
+  ...Object.fromEntries(Object.entries(VIOLATION).map(([code, verdict]) => [verdict, code])),
+};
+
+/** The verdict of `ULFormal.Pi.Verdict` that a standing obligation's code names. */
+export function standingVerdict(code: StandingRefusalCode): Verdict {
+  const found = (Object.entries(STANDING_CODE) as [Verdict, StandingRefusalCode][]).find(([, c]) => c === code);
+  assert.ok(found !== undefined, `the standing code ${code} names a verdict`);
+  return found[0];
+}
 
 /** The variable of the criterion, as `refineBoundary` determines it. */
 export function bindVariable(req: M1RefinementRequest): string {
@@ -92,21 +135,107 @@ export function kernelRefine(engine: InquiryEngine, req: M1RefinementRequest): K
         : /RefineBoundary names the boundary/.test(message)
           ? "undeclaredBoundary"
           : "evalError";
-    return { verdict, message };
+    const guard = guardOf(error);
+    const code = STANDING_CODE[verdict];
+    return { verdict, message, ...(code !== undefined ? { code } : {}), ...(guard !== undefined ? { guard } : {}) };
   }
-  return result.ok
-    ? { verdict: "admitted", statusBefore: result.originalStatusBefore, message: "admitted" }
-    : { verdict: VIOLATION[result.violation], message: result.reason };
+  if (result.ok) {
+    return { verdict: "admitted", statusBefore: result.originalStatusBefore, message: "admitted" };
+  }
+  const guard = guardOf(result);
+  return { verdict: VIOLATION[result.violation], message: result.reason, code: result.violation, ...(guard !== undefined ? { guard } : {}) };
 }
 
-export type RefineStep =
-  | { readonly kind: "observe"; readonly boundary: string; readonly polarity: Polarity; readonly item: Item }
-  /** Retract the `n`-th observation of the case, counted from 0 (its identifier is `o<n>`). */
-  | { readonly kind: "retract"; readonly observation: number }
-  | { readonly kind: "incompatibility"; readonly boundary: string; readonly left: Item; readonly right: Item }
-  | { readonly kind: "request"; readonly request: M1RefinementRequest; readonly expect?: Verdict };
+/** A Declare: an edit of the boundary system after the inquiry started, which the engine logs as a stage. */
+export type DeclareEdit =
+  | {
+      readonly op: "boundary";
+      readonly id: string;
+      readonly parents?: readonly string[];
+      /** The handles of the parents it keeps; all of them when absent. */
+      readonly keep?: readonly string[];
+      readonly handles?: readonly HandleSpec[];
+      readonly nativeRelations?: readonly string[];
+    }
+  | { readonly op: "disjoint"; readonly a: string; readonly b: string }
+  | { readonly op: "meet"; readonly a: string; readonly b: string; readonly meet: string }
+  | { readonly op: "cover"; readonly target: string; readonly cells: readonly string[]; readonly id: string };
 
-export type RefineCase = { readonly label: string; readonly boundaries: () => BoundarySystem; readonly steps: readonly RefineStep[] };
+export type RefineStep =
+  /** An observation, under `id` when given and as `o<n>` otherwise, `n` counting the case's observations from 0. */
+  | { readonly kind: "observe"; readonly boundary: string; readonly polarity: Polarity; readonly item: Item; readonly id?: string }
+  /** Retract the `n`-th observation of the case, counted from 0 (its identifier is `o<n>`), or the one named. */
+  | { readonly kind: "retract"; readonly observation: number | string }
+  | { readonly kind: "incompatibility"; readonly boundary: string; readonly left: Item; readonly right: Item; readonly id?: string }
+  | { readonly kind: "request"; readonly request: M1RefinementRequest; readonly expect?: Verdict }
+  | { readonly kind: "declare"; readonly edit: DeclareEdit }
+  | { readonly kind: "witness"; readonly target: string; readonly cells: readonly string[]; readonly id: string }
+  | { readonly kind: "collapse"; readonly boundary: string; readonly item: Item; readonly id: string }
+  | { readonly kind: "close"; readonly domain: string; readonly id: string }
+  | { readonly kind: "withdraw"; readonly id: string }
+  /** A theorem recorded as given (`recordTheorem`), on the base observations it names by identifier. */
+  | {
+      readonly kind: "theorem";
+      readonly boundary: string;
+      readonly polarity: Polarity;
+      readonly item: Item;
+      readonly id: string;
+      readonly bases: readonly string[];
+      readonly grounds: readonly GroundDependency[];
+      readonly covers?: readonly CoverDependency[];
+    }
+  /** A derivation admitted through `admitVerifiedDerivation`, whose guards read the evaluation. */
+  | { readonly kind: "derive"; readonly proof: ProofNode; readonly id: string };
+
+export type RefineCase = {
+  readonly label: string;
+  readonly boundaries: () => BoundarySystem;
+  readonly steps: readonly RefineStep[];
+  readonly options?: EngineOptions;
+};
+
+/** A step's admission verdict: admitted, refused by a guard, or a Retract or Withdraw that named nothing in force. */
+export type StepVerdict =
+  | { readonly kind: "admitted" }
+  | { readonly kind: "refused"; readonly guard: GuardId | undefined; readonly message: string; readonly code?: StandingRefusalCode }
+  | { readonly kind: "noop" };
+
+export type RecordedTheoremStep = {
+  readonly id: string;
+  readonly boundary: string;
+  readonly polarity: Polarity;
+  readonly item: Item;
+  readonly bases: readonly string[];
+  readonly grounds: readonly GroundDependency[];
+  readonly covers: readonly CoverDependency[];
+};
+
+const ADMITTED: StepVerdict = { kind: "admitted" };
+const NOOP: StepVerdict = { kind: "noop" };
+
+function declare(bs: BoundarySystem, edit: DeclareEdit): void {
+  switch (edit.op) {
+    case "boundary": {
+      const keep = edit.keep;
+      bs.defineBoundary(edit.id, {
+        ...(edit.parents !== undefined ? { parents: edit.parents } : {}),
+        ...(keep !== undefined ? { handleFilter: (h: HandleSpec) => keep.includes(h.id) } : {}),
+        ...(edit.handles !== undefined ? { handles: edit.handles } : {}),
+        ...(edit.nativeRelations !== undefined ? { nativeRelations: edit.nativeRelations } : {}),
+      });
+      return;
+    }
+    case "disjoint":
+      bs.declareDisjoint(edit.a, edit.b);
+      return;
+    case "meet":
+      bs.defineMeet(edit.a, edit.b, edit.meet);
+      return;
+    case "cover":
+      bs.registerCover(edit.target, edit.cells, edit.id);
+      return;
+  }
+}
 
 export type ObservedRecord = {
   readonly baseId: string;
@@ -124,22 +253,49 @@ export class RefineWorld {
   readonly engine: InquiryEngine;
   readonly observed: ObservedRecord[] = [];
   readonly current = new Set<string>();
-  readonly incompatibilities: { readonly boundary: string; readonly left: Item; readonly right: Item }[] = [];
-  /** The items Σ tracks besides `⊥`, in the order the transitions named them. */
+  /** The incompatibilities in force, with the identifier each was registered under. */
+  readonly incompatibilities: { readonly id: string; readonly boundary: string; readonly left: Item; readonly right: Item }[] = [];
+  /** The structural collapses in force. */
+  readonly collapses: { readonly id: string; readonly boundary: string; readonly item: Item }[] = [];
+  /**
+   * The items Σ tracks besides `⊥` and besides those an admitted refinement's record derives (the
+   * universal and every criterion instance), in the order the transitions named them; a
+   * retracted observation's item and a withdrawn constraint's items stay.
+   */
   readonly tracked: Item[] = [];
+  readonly theorems: RecordedTheoremStep[] = [];
   readonly refinements: AdmittedRefinement[] = [];
 
-  constructor(boundaries: BoundarySystem) {
+  constructor(boundaries: BoundarySystem, options: EngineOptions = {}) {
     this.boundaries = boundaries;
-    this.engine = new InquiryEngine(boundaries);
+    this.engine = new InquiryEngine(boundaries, options);
   }
 
-  /** Apply a step; a request returns the kernel's answer. */
+  /**
+   * Apply a step; a request returns the kernel's answer. A refusal of any other step throws as the
+   * kernel throws it, except a derivation's, which `attempt` reads.
+   */
   apply(step: RefineStep): KernelAnswer | undefined {
+    return this.#run(step).answer;
+  }
+
+  /** Apply a step and read its admission verdict, with the guard of a refusal, thrown or returned. */
+  attempt(step: RefineStep): { readonly verdict: StepVerdict; readonly answer?: KernelAnswer } {
+    try {
+      return this.#run(step);
+    } catch (error) {
+      if (error instanceof GuardError) {
+        return { verdict: { kind: "refused", guard: error.guard, message: error.message } };
+      }
+      throw error;
+    }
+  }
+
+  #run(step: RefineStep): { readonly verdict: StepVerdict; readonly answer?: KernelAnswer } {
     switch (step.kind) {
       case "observe": {
         const id = this.observed.length;
-        const baseId = `o${id}`;
+        const baseId = step.id ?? `o${id}`;
         if (step.polarity === "+") {
           this.engine.observePositive(step.boundary, step.item, baseId);
         } else {
@@ -148,33 +304,88 @@ export class RefineWorld {
         this.observed.push({ baseId, id, boundary: step.boundary, polarity: step.polarity, item: step.item });
         this.current.add(baseId);
         this.tracked.push(step.item);
-        return undefined;
+        return { verdict: ADMITTED };
       }
       case "retract": {
-        const baseId = `o${step.observation}`;
-        if (this.engine.retract(baseId)) {
-          this.current.delete(baseId);
+        const baseId = typeof step.observation === "number" ? `o${step.observation}` : step.observation;
+        if (!this.engine.retract(baseId)) {
+          return { verdict: NOOP };
         }
-        return undefined;
+        this.current.delete(baseId);
+        return { verdict: ADMITTED };
       }
-      case "incompatibility":
-        this.engine.addIncompatibility(step.boundary, step.left, step.right);
-        this.incompatibilities.push({ boundary: step.boundary, left: step.left, right: step.right });
+      case "incompatibility": {
+        const id = this.engine.addIncompatibility(step.boundary, step.left, step.right, step.id);
+        this.incompatibilities.push({ id, boundary: step.boundary, left: step.left, right: step.right });
         this.tracked.push(step.left, step.right);
-        return undefined;
+        return { verdict: ADMITTED };
+      }
       case "request": {
         const answer = kernelRefine(this.engine, step.request);
-        if (answer.verdict === "admitted") {
-          const variable = bindVariable(step.request);
-          this.refinements.push({ request: step.request, variable });
-          this.tracked.push(step.request.originalUniversal);
-          for (const h of this.boundaries.handlesOf(step.request.fromBoundary)) {
-            this.tracked.push(criterionInstance(step.request, h.id));
-          }
+        if (answer.verdict !== "admitted") {
+          return { verdict: refusalOf(answer), answer };
         }
-        return answer;
+        this.refinements.push({ request: step.request, variable: bindVariable(step.request) });
+        return { verdict: ADMITTED, answer };
+      }
+      case "declare":
+        declare(this.boundaries, step.edit);
+        // The engine records the Declare as a stage of its own now, not at the next transition.
+        void this.engine.stage;
+        return { verdict: ADMITTED };
+      case "witness":
+        this.engine.witnessCover(step.target, step.cells, step.id);
+        return { verdict: ADMITTED };
+      case "collapse":
+        this.engine.addStructuralCollapse(step.boundary, step.item, step.id);
+        this.collapses.push({ id: step.id, boundary: step.boundary, item: step.item });
+        this.tracked.push(step.item, implies(step.item, bottom()));
+        return { verdict: ADMITTED };
+      case "close":
+        this.engine.closeDomain(step.domain, step.id);
+        return { verdict: ADMITTED };
+      case "withdraw": {
+        if (!this.engine.withdraw(step.id)) {
+          return { verdict: NOOP };
+        }
+        const i = this.incompatibilities.findIndex((c) => c.id === step.id);
+        if (i >= 0) {
+          this.incompatibilities.splice(i, 1);
+        }
+        const j = this.collapses.findIndex((c) => c.id === step.id);
+        if (j >= 0) {
+          this.collapses.splice(j, 1);
+        }
+        return { verdict: ADMITTED };
+      }
+      case "theorem": {
+        const covers = step.covers ?? [];
+        this.engine.recordTheorem(step.boundary, step.polarity, step.item, step.id, step.bases, step.grounds, covers);
+        this.#recordTheorem({ id: step.id, boundary: step.boundary, polarity: step.polarity, item: step.item, bases: step.bases, grounds: step.grounds, covers });
+        return { verdict: ADMITTED };
+      }
+      case "derive": {
+        const result = admitVerifiedDerivation(this.engine, step.proof, step.id);
+        if (!result.ok) {
+          return { verdict: { kind: "refused", guard: guardOf(result), message: result.reason } };
+        }
+        this.#recordTheorem({
+          id: step.id,
+          boundary: result.boundary,
+          polarity: result.polarity,
+          item: result.item,
+          bases: result.requiredBaseIds,
+          grounds: result.requiredGrounds,
+          covers: result.requiredCovers ?? [],
+        });
+        return { verdict: ADMITTED };
       }
     }
+  }
+
+  #recordTheorem(t: RecordedTheoremStep): void {
+    this.theorems.push(t);
+    this.tracked.push(t.item, ...t.grounds.map((g) => g.item));
   }
 
   /** The observations in force. */
@@ -459,11 +670,16 @@ const SIDE = ["Q", "R", "S"] as const;
 
 type Universal = { readonly item: Item; readonly variable: string; readonly domain: string; readonly body: (h: string) => Item };
 
+export type RefineCaseOptions = {
+  /** Draw the later transitions between requests (`laterStep`); without it a seed draws what it drew before the option. */
+  readonly later?: boolean;
+};
+
 /**
  * A random case on the boundary system described in the header. `label` names it in failures. The
  * universal is usually `∀(x : B) P(x)`, refuted by `-P(w)` on `B`, `C` or `⊤_B`; the target is `P`.
  */
-export function randomRefineCase(rng: Rng, label: string): RefineCase {
+export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOptions = {}): RefineCase {
   const kinds = HANDLES.map(() => (rng.bool(0.5) ? "contingent" : "structural") as "contingent" | "structural");
   const withC = rng.bool(0.3);
   const c1Kind = rng.bool(0.5) ? "contingent" : "structural";
@@ -509,8 +725,11 @@ export function randomRefineCase(rng: Rng, label: string): RefineCase {
 
   const steps: RefineStep[] = [];
   let observations = 0;
+  /** The observations drawn, by the identifier `RefineWorld` gives each, for the theorems of `laterStep`. */
+  const drawn: { readonly baseId: string; readonly boundary: string; readonly polarity: Polarity; readonly item: Item }[] = [];
   const observe = (boundary: string, polarity: Polarity, item: Item): void => {
     steps.push({ kind: "observe", boundary, polarity, item });
+    drawn.push({ baseId: `o${observations}`, boundary, polarity, item });
     observations += 1;
   };
   /** A boundary for an observation that names only handles of `Dom(B)`. */
@@ -628,6 +847,191 @@ export function randomRefineCase(rng: Rng, label: string): RefineCase {
     return req(from, to, universal, target, criterion(variable, rng.int(0, 2)), v);
   };
 
+  // The later transitions, drawn only under `options.later`. The boundaries they declare: `E` below
+  // `B` keeping a random subset of `Dom(B)`; `M`, then `N`, below `B1` and `E`, with `M` registered
+  // as the meet `B1 ⊓ E` and then replaced by `N` (each declared under the meet registered before
+  // it, so no meet is ever ambiguous); `F` below `⊤_B` alone, with the new handle `f1`.
+  const later = options.later === true;
+  const parents = new Map<string, string[]>([
+    ["B", [withC ? "C" : TOP_BOUNDARY]],
+    ["B1", ["B"]],
+    ["B2", ["B1"]],
+    ["D", [TOP_BOUNDARY]],
+    ...(withC ? [["C", [TOP_BOUNDARY]] as [string, string[]]] : []),
+  ]);
+  let meetB1E: string | undefined;
+  const declaredBelow = (sub: string, sup: string): boolean =>
+    sub === sup || sup === TOP_BOUNDARY || (parents.get(sub) ?? []).some((p) => declaredBelow(p, sup));
+  /** Whether `sub ⊑ sup` in the system the drawn Declares build, with the refinement the registered meet infers. */
+  const below = (sub: string, sup: string): boolean =>
+    declaredBelow(sub, sup) ||
+    (meetB1E !== undefined && sub !== meetB1E && declaredBelow(sub, "B1") && declaredBelow(sub, "E") && declaredBelow(meetB1E, sup));
+  const domains = new Map<string, readonly string[]>([
+    ["B", domB],
+    ["B1", keep1],
+    ["B2", keep2],
+  ]);
+  const disjoint: string[] = [];
+  const withdrawable: string[] = [];
+  let fresh = 0;
+  const freshId = (prefix: string): string => `${prefix}${(fresh += 1)}`;
+  /** The next Declare of the chain `E`, `M`, `B1 ⊓ E = M`, `N`, `B1 ⊓ E = N`, while one is left. */
+  const chainStep = (): (() => void) | undefined => {
+    const keepE = domains.get("E");
+    if (keepE === undefined) {
+      return () => {
+        const keep = rng.subset(HANDLES, 0.6);
+        domains.set("E", keep);
+        parents.set("E", ["B"]);
+        steps.push({ kind: "declare", edit: { op: "boundary", id: "E", parents: ["B"], keep } });
+      };
+    }
+    const common = keep1.filter((h) => keepE.includes(h));
+    if (!parents.has("M")) {
+      return () => {
+        domains.set("M", common);
+        parents.set("M", ["B1", "E"]);
+        steps.push({ kind: "declare", edit: { op: "boundary", id: "M", parents: ["B1", "E"] } });
+      };
+    }
+    if (meetB1E === undefined) {
+      return () => {
+        meetB1E = "M";
+        steps.push({ kind: "declare", edit: { op: "meet", a: "B1", b: "E", meet: "M" } });
+      };
+    }
+    if (!parents.has("N")) {
+      return () => {
+        domains.set("N", common);
+        parents.set("N", ["B1", "E"]);
+        steps.push({ kind: "declare", edit: { op: "boundary", id: "N", parents: ["B1", "E"] } });
+      };
+    }
+    if (meetB1E === "M") {
+      return () => {
+        meetB1E = "N";
+        steps.push({ kind: "declare", edit: { op: "meet", a: "B1", b: "E", meet: "N" } });
+      };
+    }
+    return undefined;
+  };
+  const declareStep = (): void => {
+    const chain = chainStep();
+    if (chain !== undefined && rng.bool(0.8)) {
+      chain();
+      return;
+    }
+    const choices: (() => void)[] = chain !== undefined ? [chain] : [];
+    if (!parents.has("F")) {
+      choices.push(() => {
+        domains.set("F", ["f1"]);
+        parents.set("F", [TOP_BOUNDARY]);
+        const kind = rng.bool(0.5) ? "contingent" : "structural";
+        steps.push({ kind: "declare", edit: { op: "boundary", id: "F", nativeRelations: RELATIONS, handles: [{ id: "f1", criterion: "I_F", kind }] } });
+      });
+    }
+    const pairs = [
+      ["E", "F"],
+      ["F", "B2"],
+      ["F", "D"],
+      ["D", "E"],
+    ].filter(([a, b]) => parents.has(a as string) && parents.has(b as string) && !disjoint.includes(`${a}|${b}`));
+    if (pairs.length > 0) {
+      choices.push(() => {
+        const [a, b] = rng.pick(pairs) as [string, string];
+        disjoint.push(`${a}|${b}`);
+        steps.push({ kind: "declare", edit: { op: "disjoint", a, b } });
+      });
+    }
+    choices.push(() => {
+      const id = freshId("lv");
+      withdrawable.push(id);
+      steps.push({ kind: "declare", edit: { op: "cover", target: "B", cells: coverCells(), id } });
+    });
+    rng.pick(choices)();
+  };
+  const coverCells = (): string[] => {
+    const cells = rng.subset(["B1", "B2", "E", "M", "N"].filter((b) => parents.has(b)), 0.5);
+    return cells.length > 0 ? cells : ["B1"];
+  };
+  /** An observation on a boundary a Declare added, over its domain; on `Dom(B)` when it has none. */
+  const laterObservation = (): void => {
+    const added = ["E", "M", "N", "F"].filter((b) => (domains.get(b) ?? []).length > 0);
+    if (added.length === 0) {
+      randomObservation();
+      return;
+    }
+    const b = rng.pick(added);
+    const h = rng.pick(domains.get(b) ?? []);
+    observe(b, rng.bool(0.5) ? "+" : "-", rng.bool(0.6) ? sideAtom(h) : P(h));
+  };
+  /** A theorem or a derivation weakening an earlier observation to a boundary below its own. */
+  const theoremStep = (): void => {
+    const o = rng.pick(drawn);
+    const finer = [...parents.keys()].filter((b) => below(b, o.boundary));
+    const to = rng.bool(0.85) && finer.length > 0 ? rng.pick(finer) : rng.pick([...parents.keys()]);
+    const id = freshId("lt");
+    if (rng.bool(0.5)) {
+      const ground = { boundary: o.boundary, polarity: o.polarity, item: o.item };
+      steps.push({ kind: "theorem", boundary: to, polarity: o.polarity, item: o.item, id, bases: [o.baseId], grounds: [ground] });
+    } else {
+      const proof: ProofNode = { kind: "live-ground", boundary: o.boundary, polarity: o.polarity, item: o.item, baseId: o.baseId };
+      steps.push({ kind: "derive", proof: { kind: "weaken-boundary", toBoundary: to, proof }, id });
+    }
+  };
+  const laterStep = (): void => {
+    const k = rng.next();
+    if (k < 0.3) {
+      declareStep();
+    } else if (k < 0.38) {
+      const id = freshId("lw");
+      withdrawable.push(id);
+      steps.push({ kind: "witness", target: "B", cells: coverCells(), id });
+    } else if (k < 0.45) {
+      const id = freshId("lc");
+      withdrawable.push(id);
+      steps.push({ kind: "collapse", boundary: onB(), item: rng.bool(0.7) ? sideAtom(rng.pick(domB)) : P(rng.pick(domB)), id });
+    } else if (k < 0.52) {
+      const id = freshId("ld");
+      withdrawable.push(id);
+      steps.push({ kind: "close", domain: rng.pick([...parents.keys()]), id });
+    } else if (k < 0.62 && withdrawable.length > 0) {
+      steps.push({ kind: "withdraw", id: rng.pick(withdrawable) });
+    } else if (k < 0.78 && drawn.length > 0) {
+      theoremStep();
+    } else if (k < 0.84) {
+      const id = freshId("li");
+      withdrawable.push(id);
+      const h = rng.pick(domB);
+      steps.push({ kind: "incompatibility", boundary: "B", left: sideAtom(h), right: rng.bool(0.5) ? P(h) : sideAtom(h), id });
+    } else if (k < 0.92) {
+      laterObservation();
+    } else {
+      // A request between boundaries a Declare added, once they are declared.
+      const pairs = [
+        ["B", "E"],
+        ["B1", "M"],
+        ["E", "M"],
+        ["M", "N"],
+        ["B", "F"],
+      ].filter(([a, b]) => parents.has(a as string) && parents.has(b as string));
+      const [from, to] = (pairs.length > 0 ? rng.pick(pairs) : ["B", "B1"]) as [string, string];
+      const universal = rng.bool(0.7) ? u.item : forall("x", from, P("x"));
+      steps.push({ kind: "request", request: req(from, to, universal, "P", criterion("x", rng.int(0, 2))) });
+    }
+  };
+
+  if (later) {
+    // Sometimes the Declares up to `N` at once, so that the meet's replacement is often drawn later.
+    if (rng.bool(0.35)) {
+      while (!parents.has("N")) {
+        chainStep()?.();
+      }
+    }
+    for (let i = rng.int(1, 3); i > 0; i -= 1) {
+      laterStep();
+    }
+  }
   for (let i = rng.int(2, 4); i > 0; i -= 1) {
     steps.push({ kind: "request", request: request() });
     for (let j = rng.int(0, 2); j > 0; j -= 1) {
@@ -643,6 +1047,11 @@ export function randomRefineCase(rng: Rng, label: string): RefineCase {
         observe("B", "+", u.item);
       } else {
         randomObservation();
+      }
+    }
+    if (later) {
+      for (let j = rng.int(1, 3); j > 0; j -= 1) {
+        laterStep();
       }
     }
   }
@@ -665,18 +1074,34 @@ export function baseCounterexample(world: RefineWorld, refinement: AdmittedRefin
     .find((o) => o.polarity === "-" && world.boundaries.refines(refinement.request.fromBoundary, o.boundary) && instances.has(alphaKey(o.item)));
 }
 
-/** Apply every step of a case, asserting the verdict a named step expects; `visit` sees each state. */
+/**
+ * Whether a refusal of the step leaves the case running: a later transition may be refused, as any
+ * transition may; a base observation, Retract, incompatibility or request the case names is applied
+ * as before, and a refusal of one stops the case.
+ */
+function mayBeRefused(step: RefineStep): boolean {
+  return !(step.kind === "observe" || step.kind === "retract" || step.kind === "incompatibility" || step.kind === "request");
+}
+
+/**
+ * Apply every step of a case, asserting the verdict a named step expects; `visit` sees each state with
+ * the step's verdict. A refused later transition leaves the state as it was.
+ */
 export function runRefineCase(
   c: RefineCase,
-  visit: (world: RefineWorld, step: RefineStep, answer: KernelAnswer | undefined, index: number) => void,
+  visit: (world: RefineWorld, step: RefineStep, answer: KernelAnswer | undefined, index: number, verdict: StepVerdict) => void,
 ): RefineWorld {
-  const world = new RefineWorld(c.boundaries());
+  const world = new RefineWorld(c.boundaries(), c.options);
   c.steps.forEach((step, i) => {
-    const answer = world.apply(step);
+    const { verdict, answer } = mayBeRefused(step) ? world.attempt(step) : { verdict: undefined, answer: world.apply(step) };
     if (step.kind === "request" && step.expect !== undefined) {
       assert.equal(answer?.verdict, step.expect, `[${c.label}] step ${i}: the kernel's verdict (${answer?.message ?? ""})`);
     }
-    visit(world, step, answer, i);
+    visit(world, step, answer, i, verdict ?? (answer === undefined || answer.verdict === "admitted" ? ADMITTED : refusalOf(answer)));
   });
   return world;
+}
+
+function refusalOf(answer: KernelAnswer): StepVerdict {
+  return { kind: "refused", guard: answer.guard, message: answer.message, ...(answer.code !== undefined ? { code: answer.code } : {}) };
 }

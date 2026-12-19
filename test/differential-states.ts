@@ -92,12 +92,16 @@ export function suiteSeeds(suiteId: number, defaultCount: number): { readonly se
       mult = parsed;
     }
   }
-  const count = Math.max(1, Math.round(defaultCount * mult));
+  return { seeds: defaultSeeds(suiteId, Math.max(1, Math.round(defaultCount * mult))), replay: false };
+}
+
+/** The first `count` seeds of a suite, whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say. */
+export function defaultSeeds(suiteId: number, count: number): number[] {
   const seeds: number[] = [];
   for (let i = 0; i < count; i++) {
     seeds.push((Math.imul(suiteId + 101, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0);
   }
-  return { seeds, replay: false };
+  return seeds;
 }
 
 const HANDLES = ["a", "b", "c"] as const;
@@ -140,6 +144,13 @@ export type Profile = {
    * is the state drawn without it.
    */
   readonly queryCycle?: number;
+  /**
+   * The probability that a state edits its boundary system after the inquiry started, each edit a
+   * Declare the engine logs (core.md §2): a boundary `Y` below `B`, sometimes declared disjoint
+   * from `B2`, the meet `B1 ⊓ B2` registered and sometimes replaced in a diamond, and a cover of
+   * `B`. It is drawn after everything else, so a state that draws none is the state drawn without it.
+   */
+  readonly declares?: number;
 };
 
 export const GENERAL: Profile = { conditional: 0.3, incompatibilities: [0, 2], closure: 0.4, quantifier: 0.3, sweep: 0.2, retraction: 0.4, withdrawal: 0.35 };
@@ -152,6 +163,8 @@ export const ALPHA_VARIANTS: Profile = { ...QUANTIFIERS, variables: ["x", "y"] }
  * them a query that would close one through Σ.
  */
 export const UNDETERMINED: Profile = { ...CONFLICTS, incompatibilities: [0, 2], cycles: [1, 3], queryCycle: 0.3 };
+/** GENERAL with Declares after the inquiry started. */
+export const DECLARING: Profile = { ...GENERAL, declares: 0.8 };
 
 export type RandomState = {
   readonly boundaries: BoundarySystem;
@@ -628,6 +641,9 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     }
     queries.push(forall("x", s, flip(unary("P", "x")), flip(unary("Q", "x"))));
   }
+  if (profile.declares !== undefined && rng.bool(profile.declares)) {
+    declareLater(rng, bs, engine, topology, domB12);
+  }
 
   return {
     boundaries: bs,
@@ -642,6 +658,30 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     ambiguous: topology === "ambiguous-diamond",
     queryCycle,
   };
+}
+
+/**
+ * The Declares of `Profile.declares`: `Y ⊑ B` on a random part of `Dom(B)`, sometimes disjoint from
+ * `B2`; in a diamond, `B1 ⊓ B2 = B12` registered, and sometimes replaced by `B12c`, a second common
+ * sub-boundary with the same handles, declared under the registered meet so that no meet is
+ * ambiguous; and, outside the ambiguous diamond, a cover of `B`. Reading the stage logs them.
+ */
+function declareLater(rng: Rng, bs: BoundarySystem, engine: InquiryEngine, topology: string, domB12: readonly string[]): void {
+  bs.defineBoundary("Y", { parents: ["B"], handles: rng.subset(bs.handlesOf("B").map((h) => h.id), 0.7).map(handleSpec) });
+  if (topology !== "disjoint-siblings" && rng.bool(0.5)) {
+    bs.declareDisjoint("Y", "B2");
+  }
+  if (topology === "diamond" && rng.bool(0.7)) {
+    bs.defineMeet("B1", "B2", "B12");
+    if (rng.bool(0.6)) {
+      bs.defineBoundary("B12c", { parents: ["B1", "B2"], handles: domB12.map(handleSpec) });
+      bs.defineMeet("B1", "B2", "B12c");
+    }
+  }
+  if (topology !== "ambiguous-diamond" && rng.bool(0.6)) {
+    bs.registerCover("B", ["B1", "Y"]);
+  }
+  void engine.stage;
 }
 
 /**
@@ -718,6 +758,13 @@ export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, p
  * with earlier runs.
  */
 export const UNDETERMINED_SUITE: Suite = { id: 5, name: "undetermined", count: 100, profile: UNDETERMINED };
+
+/**
+ * States that Declare a boundary, a disjointness, a meet (sometimes replacing it) and a cover after
+ * the inquiry started. Kept out of SUITES so that their seeds keep their states;
+ * test/generator-coverage.test.ts reads their transition kinds.
+ */
+export const DECLARING_SUITE: Suite = { id: 49, name: "declaring", count: 10, profile: DECLARING };
 
 /**
  * The ten states of v0.6.0's generator that broke query conservativity at UL_FUZZ_MULTIPLIER=100

@@ -104,10 +104,16 @@
  * (`m1m2Refusal`) with the kernel's `refineBoundary`, against the kernel alone, on the cases of
  * test/random-refinements.ts: the named requests of the specification and of the audit rows on M1
  * (the attempts of spec/worked-examples.md §2, Corollary (a) and (b) of MT-7, repro-m1-guard-bypasses and repro-top-refinement-handle-kind in both
- * declaration orders, and repro-refinement-stays-in-collision, repro-later-observe-collides, repro-derived-counterexample-vanishes and repro-refinement-keeps-counterexample of audit-mt7-statement), and random cases, each a sequence of
- * observations, retractions, incompatibilities and two to four requests. Before each request, Σ goes
- * to `pieval` in refinement mode with the refinements admitted so far, the kinds of handles
- * (`BoundaryAlgebra.contingent`) and the request. Then
+ * declaration orders, and repro-refinement-stays-in-collision, repro-later-observe-collides, repro-derived-counterexample-vanishes and repro-refinement-keeps-counterexample of audit-mt7-statement), random cases, each a sequence of
+ * observations, retractions, incompatibilities and two to four requests, and random cases with later
+ * transitions among those steps (Declares of boundaries, disjointness, meets and covers, witnessed
+ * covers, collapses, closures, Withdraws, recorded theorems and derivations), which the kernel may
+ * refuse; and on two cases of this script (`ownRefineCases`), one where a Declare grows Dom(⊤_B)
+ * under an admitted refinement and one that admits a request in two spellings of its bound
+ * variable. Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted
+ * so far, the kinds of handles (`BoundaryAlgebra.contingent`) and the request; its past items hold
+ * none that a refinement tracks, since Lean derives those from the records over the current Dom(B).
+ * Then
  *
  * - Lean's verdict is the kernel's; a criterion that names both a handle outside Dom(B) and a
  *   contingent one may read either, since the kernel reports the first it collects, and Lean's
@@ -116,14 +122,30 @@
  * - after an admitted request, `State.refine` gives the kernel's U(Σ', ∅) as α-classes and the
  *   kernel's status of the universal;
  * - the revision obligations against refinements (`refinementObligations`) are the kernel's before
- *   each request, after each admission, and after every other step of a named case or in the last
- *   state of a random one.
+ *   each request, after each admission, after each admitted later transition, after every other
+ *   step of a named case, and in the last state;
+ * - in the same states but those right after an admission, the standing obligations
+ *   (`standingObligations`: each record's request checked again in Σ without that request) are the
+ *   kernel's, verdict by verdict in record order, and the narrowing provenance of each record's slot
+ *   (B', u[B']) is the kernel's `narrowingProvenanceOf`: for each record with that slot, in record
+ *   order, its standing verdict and the handles it owes a revision on. Lean writes a slot once for
+ *   each record that has it, and the kernel is asked once for each record too, with the slot's item
+ *   and again with an α-variant of it.
  *
- * The script fails unless some request is admitted with its universal in Collision and some is
- * refused by a path of M1(i) through a conditional alone; and, unless a seed is replayed, some request
- * gives each reason of the check, some admitted request excises a contingent handle and so passes
- * M1(iii), some is refused by a path of M1(i) through an incompatibility alone, some criterion names
- * both kinds of handle, and some obligation is compared.
+ * The kernel and Lean find "the same request" differently when `Σ ∖ r` erases it: the kernel by an
+ * exact key that spells the bound variables and takes an atom's roles in any order, Lean by the
+ * locally nameless record. A state with two records that one counts as one request and the other as
+ * two is kept out of the standing and provenance comparisons, and counted (`requestIdentityGap`);
+ * which reading CORE-16 means is an open point.
+ *
+ * The script fails unless some request is admitted with its universal in Collision, some is
+ * refused by a path of M1(i) through a conditional alone, some standing obligation and some
+ * provenance slot are compared, the slot through an α-variant too, and some state and some
+ * admission are compared after a Declare grew a record's refined boundary; and, unless a seed is
+ * replayed, some request gives each reason of the check, some admitted request excises a contingent
+ * handle and so passes M1(iii), some is refused by a path of M1(i) through an incompatibility alone,
+ * some criterion names both kinds of handle, some obligation is compared, and some run of `pieval`
+ * follows each kind of later transition admitted in its case.
  *
  * The definitions suite compares the formation check of MT-2 in formal/ULFormal/Pi/Defs.lean
  * (`checkDefs`, which `checkDefs_ok_iff` proves to admit exactly the systems meeting MT-2's
@@ -175,9 +197,11 @@ import {
   collectBoundaryRefs,
   collectHandles,
   flip,
+  forall,
   implies,
   itemKey,
   refl,
+  substituteHandle,
   type Item,
   type Polarity,
 } from "../../src/syntax.ts";
@@ -212,7 +236,10 @@ import {
   namedRefineCases,
   randomRefineCase,
   RefineWorld,
+  standingVerdict,
+  type ObservedRecord,
   type RefineCase,
+  type RefineStep,
   type Verdict,
 } from "../random-refinements.ts";
 
@@ -239,6 +266,8 @@ function assertLaws(laws: Readonly<Record<string, boolean>>, ctx: string, meets:
 }
 /** The random refinement cases, before UL_FUZZ_MULTIPLIER. */
 const REFINE_CASES = 30;
+/** The random refinement cases with later transitions, before UL_FUZZ_MULTIPLIER. */
+const REFINE_LATER_CASES = 40;
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
 const DEFINITION_CASES = 1500;
 
@@ -1019,10 +1048,26 @@ type LeanRequest = {
   readonly statusBefore: LocalStatus | null;
   readonly after?: { readonly universe: unknown[]; readonly status: LocalStatus | null; readonly obligations: LeanObligation[] };
 };
-type LeanRefine = { readonly refine: { readonly obligations: LeanObligation[]; readonly request?: LeanRequest } };
+/** A record by its boundaries, with the verdict and the reason of its standing refusal: `admitted` for a record that stands. */
+type LeanStanding = { readonly from: string; readonly to: string; readonly verdict: Verdict; readonly reason: string };
+/** The narrowing provenance of one record's slot: an entry for every record with that slot, with the handles it owes a revision on. */
+type LeanSlot = {
+  readonly boundary: string;
+  readonly item: unknown;
+  readonly entries: readonly (LeanStanding & { readonly owed: readonly string[] })[];
+};
+type LeanRefine = {
+  readonly refine: {
+    readonly obligations: LeanObligation[];
+    readonly standing: LeanStanding[];
+    readonly provenance: LeanSlot[];
+    readonly request?: LeanRequest;
+  };
+};
+type RefineSnapshot = ReturnType<InquiryEngine["evaluate"]>;
 
-/** The verdicts given before M2 evaluates the universal. */
-const BEFORE_M2: ReadonlySet<Verdict> = new Set(["notSubBoundary", "outsideDomains", "undeclaredBoundary", "targetAbsent", "emptyExcision"]);
+/** The verdicts given before M2 evaluates the universal, the check of its sort included. */
+const BEFORE_M2: ReadonlySet<Verdict> = new Set(["notSubBoundary", "outsideDomains", "undeclaredBoundary", "targetAbsent", "emptyExcision", "outOfSort"]);
 
 /** The reasons of `m1m2Refusal` that some compared request must give, `admitted` included. */
 const REASONS = [
@@ -1032,6 +1077,7 @@ const REASONS = [
   "undeclaredBoundary",
   "targetAbsent",
   "emptyExcision",
+  "outOfSort",
   "notRefuted",
   "circularDirect",
   "circularLink",
@@ -1041,6 +1087,43 @@ const REASONS = [
   "noWitness",
   "unbound",
 ];
+
+/**
+ * Whether a step is a later transition: any but an observation, a Retract, an incompatibility and a
+ * request. The kernel may refuse one, and the case goes on in the state it was in, as
+ * `runRefineCase` of test/random-refinements.ts runs it.
+ */
+function laterTransition(step: RefineStep): boolean {
+  return !(step.kind === "observe" || step.kind === "retract" || step.kind === "incompatibility" || step.kind === "request");
+}
+
+/** A later transition's kind, a Declare's with what it declares. */
+function laterKind(step: RefineStep): string {
+  return step.kind === "declare" ? `declare ${step.edit.op}` : step.kind;
+}
+
+/** Every kind of later transition that `randomRefineCase` draws with `later`. */
+const LATER_KINDS = ["declare boundary", "declare disjoint", "declare meet", "declare cover", "witness", "collapse", "close", "withdraw", "theorem", "derive"];
+
+/**
+ * Later transitions of one kind: admitted, refused and no-ops (a Withdraw that names nothing in
+ * force); the states compared right after an admitted one; and the runs of `pieval` in a state that
+ * follows an admitted one in its case.
+ */
+type LaterTally = { admitted: number; refused: number; noop: number; compared: number; followed: number };
+
+/**
+ * Where the kernel and Lean read "the same request" differently. `Σ ∖ r` erases every record of `r`'s
+ * request; the kernel finds them by an exact key (`recordedRequestKey`: the bound variables by name,
+ * an atom's roles in any order), Lean by equality of the locally nameless record
+ * (`Refinement.sameRequest`: the bound variables by position, the roles in the order given). Two
+ * records that differ only in the name of a bound variable are two requests to the kernel and one to
+ * Lean (`alpha`); two whose atoms list the same roles in another order are one request to the kernel
+ * and two to Lean (`roles`). Which reading CORE-16 means is an open point that this script does not
+ * settle.
+ */
+type IdentityGap = "alpha" | "roles";
+const IDENTITY_GAPS: readonly IdentityGap[] = ["alpha", "roles"];
 
 type RefineTally = {
   cases: number;
@@ -1060,7 +1143,33 @@ type RefineTally = {
   obligations: number;
   statusKept: number;
   statusChanged: number;
+  /** States whose standing obligations and provenance were compared, and the standing obligations among them by Lean's reason. */
+  standingStates: number;
+  standing: Map<string, number>;
+  /** Provenance slots compared, those that two records share, entries that owe a revision, and slots asked again through an α-variant of the item. */
+  slots: number;
+  sharedSlots: number;
+  owing: number;
+  alphaQueries: number;
+  /** States compared, and admissions, while a record's refined boundary has more handles than when the record was admitted. */
+  grownStates: number;
+  grownAdmissions: number;
+  /** States, and cases, that `requestIdentityGap` keeps out of the standing and provenance comparisons, by gap. */
+  identityStates: Map<IdentityGap, number>;
+  identityCases: Map<IdentityGap, number>;
+  /** Later transitions by `laterKind`, and the random cases that draw them. */
+  later: Map<string, LaterTally>;
+  laterCases: number;
 };
+
+function laterTally(tally: RefineTally, kind: string): LaterTally {
+  let t = tally.later.get(kind);
+  if (t === undefined) {
+    t = { admitted: 0, refused: 0, noop: 0, compared: 0, followed: 0 };
+    tally.later.set(kind, t);
+  }
+  return t;
+}
 
 const requestJson = (r: M1RefinementRequest, variable: string) => ({
   from: r.fromBoundary,
@@ -1071,18 +1180,38 @@ const requestJson = (r: M1RefinementRequest, variable: string) => ({
   variable,
 });
 
-/** Σ of a refinement world for `pieval`, in refinement mode, with the request when given. */
+/**
+ * Σ of a refinement world for `pieval`, in refinement mode, with the request when given: the
+ * boundary system as the Declares left it (its boundaries, disjointness, meets and covers, registered
+ * or witnessed), the observations, incompatibilities, collapses and closures in force, the recorded
+ * theorems, the past items, and the admitted refinements. `history` holds no item that a refinement
+ * tracks: Lean derives those from the records (`Refinement.tracks`), over the current Dom(B).
+ */
 function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | undefined): string {
   const bs = world.boundaries;
   const bounds = [...bs.nonEmptyBoundaries()];
   const declared = [...bounds, BOT_BOUNDARY];
   const relations = new Set<string>();
-  for (const item of [...world.tracked, ...(request !== undefined ? [request.originalUniversal, request.criterionItem] : [])]) {
+  const requests = [...world.refinements.map((r) => r.request), ...(request !== undefined ? [request] : [])];
+  for (const item of [...world.tracked, ...requests.flatMap((r) => [r.originalUniversal, r.criterionItem])]) {
     relationsOf(item, relations);
   }
   const covers = kernelCovers(bs);
   assert.ok(covers !== undefined, "a refinement world judges its covers with no ambiguous meet");
   const minimalCovers = new Map([...covers].map(([b, cs]) => [b, minimal(cs).map((c) => JSON.parse(c) as string[])] as const));
+  // A theorem's covers are named as its derivation used them, minimal or not; each the kernel judges witnessed is listed.
+  const witnessed = new Map<string, { boundary: string; cells: string[] }>();
+  const theoremCovers = world.theorems.flatMap((t) => t.covers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })));
+  for (const c of [...judgedCovers(bs, minimalCovers), ...theoremCovers.filter((c) => bs.isWitnessedCover(c.boundary, c.cells))]) {
+    witnessed.set(JSON.stringify([c.boundary, ...c.cells]), c);
+  }
+  const observation = (o: ObservedRecord) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id });
+  // A theorem names its bases by identifier: the observation in force under one, or else the last made under it.
+  const base = (id: string): ObservedRecord => {
+    const o = world.inForce().find((x) => x.baseId === id) ?? world.observed.filter((x) => x.baseId === id).at(-1);
+    assert.ok(o !== undefined, `the base observation ${id} a theorem names was made`);
+    return o;
+  };
   return JSON.stringify({
     algebra: {
       bounds,
@@ -1093,15 +1222,23 @@ function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | unde
       handles: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).map((h) => h.id) })),
       native: declared.map((d) => ({ boundary: d, relations: [...relations].filter((r) => bs.hasNativeRelation(d, r)) })),
       covers: bounds.map((b) => ({ boundary: b, cells: minimalCovers.get(b) ?? [] })),
-      witnessed: judgedCovers(bs, minimalCovers),
+      witnessed: [...witnessed.values()],
       contingent: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).filter((h) => h.kind === "contingent").map((h) => h.id) })),
     },
-    observations: world.inForce().map((o) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id })),
-    incompatibilities: world.incompatibilities,
-    collapses: [],
-    closedDomains: [],
+    observations: world.inForce().map(observation),
+    incompatibilities: world.incompatibilities.map((c) => ({ boundary: c.boundary, left: c.left, right: c.right })),
+    collapses: world.collapses.map((c) => ({ boundary: c.boundary, item: c.item })),
+    closedDomains: bounds.filter((d) => world.engine.isDomainClosed(d)),
     history: world.tracked,
     queries: [],
+    theorems: world.theorems.map((t) => ({
+      boundary: t.boundary,
+      polarity: t.polarity,
+      item: t.item,
+      bases: t.bases.map((id) => observation(base(id))),
+      grounds: t.grounds.map((g) => ({ boundary: g.boundary, polarity: g.polarity, item: g.item })),
+      covers: t.covers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
+    })),
     refinements: world.refinements.map((r) => requestJson(r.request, r.variable)),
     refine: request !== undefined ? { request: requestJson(request, bindVariable(request)) } : {},
   });
@@ -1114,7 +1251,7 @@ function runRefine(exe: string, world: RefineWorld, request: M1RefinementRequest
 }
 
 /** The kernel's and Lean's revision obligations against refinements agree, as multisets keyed by α-class. */
-function compareObligations(world: RefineWorld, snap: ReturnType<RefineWorld["engine"]["evaluate"]>, lean: readonly LeanObligation[], ctx: string, tally: RefineTally): void {
+function compareObligations(world: RefineWorld, snap: RefineSnapshot, lean: readonly LeanObligation[], ctx: string, tally: RefineTally): void {
   const classes = new Map<string, string>();
   for (const r of world.refinements) {
     for (const h of world.boundaries.handlesOf(r.request.toBoundary)) {
@@ -1129,49 +1266,189 @@ function compareObligations(world: RefineWorld, snap: ReturnType<RefineWorld["en
   tally.obligations += kernel.length;
 }
 
+/** The gap of `IdentityGap` that two records of the world fall in, if any two do. */
+function requestIdentityGap(world: RefineWorld): IdentityGap | undefined {
+  const keys = world.refinements.map(({ request: r, variable }) => ({
+    lean: JSON.stringify([r.fromBoundary, r.toBoundary, toLn(r.originalUniversal), r.targetRelation, toLn(r.criterionItem, [variable])]),
+    kernel: JSON.stringify([r.fromBoundary, r.toBoundary, itemKey(r.originalUniversal), r.targetRelation, itemKey(r.criterionItem), variable]),
+  }));
+  for (const [i, a] of keys.entries()) {
+    for (const b of keys.slice(i + 1)) {
+      if (a.lean === b.lean && a.kernel !== b.kernel) {
+        return "alpha";
+      }
+      if (a.kernel === b.kernel && a.lean !== b.lean) {
+        return "roles";
+      }
+    }
+  }
+  return undefined;
+}
+
+/** `u[B']`: a ∀ with its domain replaced by `domain`, any other item as it is (the kernel's `withDomain`, Lean's `Item.withDomain`). */
+function withDomain(item: Item, domain: string): Item {
+  return item.kind === "forall" ? { ...item, domain } : item;
+}
+
+/** The ∀ `item` with its bound variable renamed to a name the item does not use; undefined for any other item. */
+function renameBound(item: Item): Item | undefined {
+  if (item.kind !== "forall") {
+    return undefined;
+  }
+  const text = JSON.stringify(item);
+  let name = `${item.variable}0`;
+  while (text.includes(JSON.stringify(name))) {
+    name += "0";
+  }
+  const rename = (x: Item): Item => substituteHandle(x, item.variable, name);
+  return forall(name, item.domain, rename(item.body), item.domainConstraint !== undefined ? rename(item.domainConstraint) : undefined);
+}
+
+/** The kernel's provenance of a slot as Lean writes its entries: each record's boundaries, its standing verdict and the handles it owes, sorted. */
+function kernelEntries(snap: RefineSnapshot, boundary: string, item: Item, ctx: string): string[] {
+  return snap.narrowingProvenanceOf(boundary, item).map((e) => {
+    assert.ok(e.standing.length <= 1, `${ctx}: a record has at most one standing refusal`);
+    const refusal = e.standing[0];
+    return JSON.stringify([e.request.fromBoundary, e.request.toBoundary, refusal === undefined ? "admitted" : standingVerdict(refusal.code), e.kept.map((k) => k.handle).sort()]);
+  });
+}
+
 /**
- * Run a refinement case step by step, comparing every request with Lean, and the revision
- * obligations before each request, after each admission, and after every other step
- * (`everyStep`) or in the last state.
+ * The standing obligations and the narrowing provenance of the state. Lean's `standingObligations` is
+ * the kernel's `standingObligations()`, verdict by verdict in record order. Lean writes, for each
+ * record in record order, the provenance of its slot `(B', u[B'])`, so a slot that two records share
+ * appears once for each; the kernel is asked the same way, once for each record, with the slot's item
+ * and again with an α-variant of it, and must give Lean's entries in record order. A state that
+ * `requestIdentityGap` finds is kept out and counted, and its gap returned.
+ */
+function compareStanding(world: RefineWorld, snap: RefineSnapshot, lean: LeanRefine["refine"], ctx: string, tally: RefineTally, sources: readonly number[]): IdentityGap | undefined {
+  const gap = requestIdentityGap(world);
+  if (gap !== undefined) {
+    tally.identityStates.set(gap, (tally.identityStates.get(gap) ?? 0) + 1);
+    return gap;
+  }
+  const kernel = snap.standingObligations().map((o) => JSON.stringify([o.fromBoundary, o.toBoundary, standingVerdict(o.code)]));
+  assert.deepEqual(lean.standing.map((e) => JSON.stringify([e.from, e.to, e.verdict])), kernel, `${ctx} standing obligations in record order: Lean and the kernel`);
+  for (const e of lean.standing) {
+    tally.standing.set(e.reason, (tally.standing.get(e.reason) ?? 0) + 1);
+  }
+  tally.standingStates += 1;
+  assert.equal(lean.provenance.length, world.refinements.length, `${ctx} Lean writes the provenance of every record's slot`);
+  world.refinements.forEach(({ request: r }, i) => {
+    const at = `${ctx} the provenance slot of record ${i}`;
+    const slot = lean.provenance[i];
+    assert.ok(slot !== undefined, `${at}: Lean writes it`);
+    const item = withDomain(r.originalUniversal, r.toBoundary);
+    assert.equal(slot.boundary, r.toBoundary, `${at}: its boundary`);
+    assert.equal(lnKey(slot.item), alphaKey(item), `${at}: its item as an α-class`);
+    const entries = slot.entries.map((e) => JSON.stringify([e.from, e.to, e.verdict, [...e.owed].sort()]));
+    assert.deepEqual(entries, kernelEntries(snap, r.toBoundary, item, at), `${at}: its entries in record order, Lean and the kernel`);
+    const variant = renameBound(item);
+    if (variant !== undefined) {
+      assert.ok(alphaKey(variant) === alphaKey(item) && itemKey(variant) !== itemKey(item), `${at}: the renamed item is an α-variant spelled apart`);
+      assert.deepEqual(entries, kernelEntries(snap, r.toBoundary, variant, at), `${at}: the kernel asked with an α-variant of the item`);
+      tally.alphaQueries += 1;
+    }
+    tally.slots += 1;
+    if (entries.length > 1) {
+      tally.sharedSlots += 1;
+    }
+    tally.owing += slot.entries.filter((e) => e.owed.length > 0).length;
+  });
+  if (grownSource(world, sources)) {
+    tally.grownStates += 1;
+  }
+  return undefined;
+}
+
+/** Whether some record's refined boundary has more handles than `sources` says it had when the record was admitted. */
+function grownSource(world: RefineWorld, sources: readonly number[]): boolean {
+  return world.refinements.some(({ request: r }, i) => world.boundaries.handlesOf(r.fromBoundary).length > (sources[i] ?? Infinity));
+}
+
+/**
+ * Run a refinement case step by step, comparing every request with Lean; the revision obligations,
+ * standing obligations and provenance before each request, after each admitted later transition,
+ * after every other step (`everyStep`), and in the last state if no comparison saw it; and the
+ * revision obligations after each admission.
  */
 function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everyStep: boolean): void {
-  const world = new RefineWorld(c.boundaries());
+  const world = new RefineWorld(c.boundaries(), c.options);
+  /** |Dom(B)| of each record's refined boundary when the record was admitted. */
+  const sources: number[] = [];
+  /** The kinds of the later transitions admitted so far. */
+  const followed = new Set<string>();
+  const gaps = new Set<IdentityGap>();
+  /** Whether the state as it stands has been compared. */
+  let fresh = false;
   tally.cases += 1;
+  const lean = (request: M1RefinementRequest | undefined, ctx: string): LeanRefine["refine"] => {
+    for (const kind of followed) {
+      laterTally(tally, kind).followed += 1;
+    }
+    return runRefine(exe, world, request, ctx);
+  };
+  const compare = (out: LeanRefine["refine"], ctx: string): void => {
+    const snap = world.engine.evaluate([]);
+    compareObligations(world, snap, out.obligations, ctx, tally);
+    const gap = compareStanding(world, snap, out, ctx, tally, sources);
+    if (gap !== undefined) {
+      gaps.add(gap);
+    }
+    fresh = true;
+  };
   c.steps.forEach((step, i) => {
     const ctx = `[${c.label}] step ${i}`;
+    if (laterTransition(step)) {
+      const { verdict } = world.attempt(step);
+      const kind = laterKind(step);
+      const t = laterTally(tally, kind);
+      t[verdict.kind] += 1;
+      if (verdict.kind !== "admitted") {
+        return;
+      }
+      followed.add(kind);
+      fresh = false;
+      if (world.refinements.length > 0) {
+        compare(lean(undefined, ctx), ctx);
+        t.compared += 1;
+      }
+      return;
+    }
     if (step.kind !== "request") {
       world.apply(step);
+      fresh = false;
       if (world.refinements.length > 0 && everyStep) {
-        compareObligations(world, world.engine.evaluate([]), runRefine(exe, world, undefined, ctx).obligations, ctx, tally);
+        compare(lean(undefined, ctx), ctx);
       }
       return;
     }
     const r = step.request;
-    const out = runRefine(exe, world, r, ctx);
+    const out = lean(r, ctx);
     if (world.refinements.length > 0) {
-      compareObligations(world, world.engine.evaluate([]), out.obligations, `${ctx} before the request`, tally);
+      compare(out, `${ctx} before the request`);
     }
-    const lean = out.request;
-    assert.ok(lean !== undefined, `${ctx} Lean checks the request`);
-    const kernelBefore = BEFORE_M2.has(lean.verdict) ? undefined : world.engine.evaluate([r.originalUniversal]).localStatus(r.fromBoundary, r.originalUniversal);
+    const leanRequest = out.request;
+    assert.ok(leanRequest !== undefined, `${ctx} Lean checks the request`);
+    const kernelBefore = BEFORE_M2.has(leanRequest.verdict) ? undefined : world.engine.evaluate([r.originalUniversal]).localStatus(r.fromBoundary, r.originalUniversal);
     const answer = world.apply(step);
     assert.ok(answer !== undefined, `${ctx} the kernel answers the request`);
     if (step.expect !== undefined) {
       assert.equal(answer.verdict, step.expect, `${ctx} the kernel's verdict as the case expects (${answer.message})`);
     }
-    if (lean.foreign && lean.contingent) {
+    if (leanRequest.foreign && leanRequest.contingent) {
       // The kernel reports the first offending handle of δ, in the order it collects them.
       assert.ok(answer.verdict === "foreignHandle" || answer.verdict === "contingentExcision", `${ctx} a criterion naming both kinds of handle: the kernel says ${answer.verdict} (${answer.message})`);
       tally.bothKinds += 1;
     } else {
-      assert.equal(lean.verdict, answer.verdict, `${ctx} the verdict: Lean (${lean.reason}) and the kernel (${answer.message})`);
+      assert.equal(leanRequest.verdict, answer.verdict, `${ctx} the verdict: Lean (${leanRequest.reason}) and the kernel (${answer.message})`);
     }
     tally.requests += 1;
-    tally.reasons.set(lean.reason, (tally.reasons.get(lean.reason) ?? 0) + 1);
+    tally.reasons.set(leanRequest.reason, (tally.reasons.get(leanRequest.reason) ?? 0) + 1);
     if (kernelBefore !== undefined) {
-      assert.equal(lean.statusBefore, kernelBefore, `${ctx} the status of the universal on ${r.fromBoundary} that M2 reads: Lean and the kernel`);
+      assert.equal(leanRequest.statusBefore, kernelBefore, `${ctx} the status of the universal on ${r.fromBoundary} that M2 reads: Lean and the kernel`);
     }
-    if (lean.reason === "circularLink") {
+    if (leanRequest.reason === "circularLink") {
       const conditional = world.tracked.some((item) => item.kind === "implies");
       if (world.incompatibilities.length === 0) {
         tally.linkByConditional += 1;
@@ -1180,11 +1457,16 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       }
     }
     if (answer.verdict !== "admitted") {
-      assert.equal(lean.after, undefined, `${ctx} Lean gives no state after a refused request`);
+      assert.equal(leanRequest.after, undefined, `${ctx} Lean gives no state after a refused request`);
       return;
     }
-    assert.equal(lean.statusBefore, answer.statusBefore ?? null, `${ctx} the status M2 read: Lean and the kernel's M1Result`);
-    const after = lean.after;
+    fresh = false;
+    if (grownSource(world, sources)) {
+      tally.grownAdmissions += 1;
+    }
+    sources.push(world.boundaries.handlesOf(r.fromBoundary).length);
+    assert.equal(leanRequest.statusBefore, answer.statusBefore ?? null, `${ctx} the status M2 read: Lean and the kernel's M1Result`);
+    const after = leanRequest.after;
     assert.ok(after !== undefined, `${ctx} Lean gives the state after the admitted request`);
     const snap = world.engine.evaluate([]);
     assert.deepEqual([...new Set(after.universe.map(lnKey))].sort(), [...new Set(snap.universe().map(alphaKey))].sort(), `${ctx} U(Σ', ∅) as α-classes: Lean's State.refine and the kernel`);
@@ -1204,11 +1486,95 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       tally.admittedContingent += 1;
     }
   });
-  const last = c.steps[c.steps.length - 1];
-  if (!everyStep && world.refinements.length > 0 && last !== undefined) {
+  if (world.refinements.length > 0 && !fresh) {
     const ctx = `[${c.label}] the last state`;
-    compareObligations(world, world.engine.evaluate([]), runRefine(exe, world, undefined, ctx).obligations, ctx, tally);
+    compare(lean(undefined, ctx), ctx);
   }
+  for (const gap of gaps) {
+    tally.identityCases.set(gap, (tally.identityCases.get(gap) ?? 0) + 1);
+  }
+}
+
+const unary = (rel: string, h: string): Item => atom(rel, [{ role: "subject", handle: h }]);
+
+/**
+ * The cases this script adds to those of test/random-refinements.ts.
+ *
+ * - A Declare grows Dom(⊤_B) under an admitted refinement. `⊤_B → B1` is admitted on `B`'s handles;
+ *   then `F`, a boundary of its own with the handle `f1`, is declared, so Dom(⊤_B) gains `f1` and the
+ *   record's derived tracking gains δ(f1) with no transition naming it. The record's standing refusal
+ *   becomes M1's binding violation, since `f1` is excised with no Live exclusion of δ(f1); `B → B1`,
+ *   admitted next, has U(Σ', ∅) compared with δ(f1) in it, and the first request made again is
+ *   refused for the same reason. An observation restores the binding, and the first request, made a
+ *   third time, adds a second record of one request, so two records share one provenance slot.
+ * - One request admitted twice, its bound variable spelled `x` and then `y`, and the exclusion it rests
+ *   on retracted: two records that `requestIdentityGap` finds, so these states are kept out of the
+ *   standing and provenance comparisons and counted.
+ */
+function ownRefineCases(): RefineCase[] {
+  const twoHandles = (): BoundarySystem => {
+    const bs = new BoundarySystem();
+    bs.defineBoundary("B", {
+      nativeRelations: ["P", "Q", "R"],
+      handles: [
+        { id: "h1", criterion: "I_B", kind: "structural" },
+        { id: "h2", criterion: "I_B", kind: "structural" },
+      ],
+    });
+    bs.defineBoundary("B1", { parents: ["B"], handleFilter: (h) => h.id === "h2" });
+    return bs;
+  };
+  const fromTop: M1RefinementRequest = {
+    fromBoundary: TOP_BOUNDARY,
+    toBoundary: "B1",
+    originalUniversal: forall("x", TOP_BOUNDARY, unary("P", "x")),
+    targetRelation: "P",
+    criterionItem: flip(unary("Q", "x")),
+  };
+  const fromB: M1RefinementRequest = {
+    fromBoundary: "B",
+    toBoundary: "B1",
+    originalUniversal: forall("x", "B", unary("R", "x")),
+    targetRelation: "R",
+    criterionItem: flip(unary("Q", "x")),
+  };
+  const spelled = (v: string): M1RefinementRequest => ({
+    fromBoundary: "B",
+    toBoundary: "B1",
+    originalUniversal: forall(v, "B", unary("P", v)),
+    targetRelation: "P",
+    criterionItem: flip(unary("Q", v)),
+  });
+  return [
+    {
+      label: "a Declare grows Dom(⊤_B) under an admitted refinement",
+      boundaries: twoHandles,
+      steps: [
+        { kind: "observe", boundary: TOP_BOUNDARY, polarity: "-", item: unary("P", "h1") },
+        { kind: "observe", boundary: TOP_BOUNDARY, polarity: "+", item: unary("Q", "h1") },
+        { kind: "observe", boundary: TOP_BOUNDARY, polarity: "-", item: unary("Q", "h2") },
+        { kind: "request", request: fromTop, expect: "admitted" },
+        { kind: "declare", edit: { op: "boundary", id: "F", nativeRelations: ["P", "Q", "R"], handles: [{ id: "f1", criterion: "I_F", kind: "structural" }] } },
+        { kind: "observe", boundary: "B", polarity: "-", item: unary("R", "h1") },
+        { kind: "request", request: fromB, expect: "admitted" },
+        { kind: "request", request: fromTop, expect: "unboundCriterion" },
+        { kind: "observe", boundary: TOP_BOUNDARY, polarity: "+", item: unary("Q", "f1") },
+        { kind: "request", request: fromTop, expect: "admitted" },
+      ],
+    },
+    {
+      label: "one request admitted in two spellings of its bound variable",
+      boundaries: twoHandles,
+      steps: [
+        { kind: "observe", boundary: "B", polarity: "-", item: unary("P", "h1") },
+        { kind: "observe", boundary: "B", polarity: "+", item: unary("Q", "h1") },
+        { kind: "observe", boundary: "B", polarity: "-", item: unary("Q", "h2") },
+        { kind: "request", request: spelled("x"), expect: "admitted" },
+        { kind: "request", request: spelled("y"), expect: "admitted" },
+        { kind: "retract", observation: 1 },
+      ],
+    },
+  ];
 }
 
 function refineSuite(exe: string): { readonly tally: RefineTally; readonly replay: boolean } {
@@ -1225,15 +1591,32 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     obligations: 0,
     statusKept: 0,
     statusChanged: 0,
+    standingStates: 0,
+    standing: new Map(),
+    slots: 0,
+    sharedSlots: 0,
+    owing: 0,
+    alphaQueries: 0,
+    grownStates: 0,
+    grownAdmissions: 0,
+    identityStates: new Map(),
+    identityCases: new Map(),
+    later: new Map(),
+    laterCases: 0,
   };
-  for (const c of namedRefineCases()) {
+  for (const c of [...namedRefineCases(), ...ownRefineCases()]) {
     checkRefineCase(exe, c, tally, true);
   }
   const { seeds, replay } = suiteSeeds(46, REFINE_CASES);
   for (const seed of seeds) {
     checkRefineCase(exe, randomRefineCase(new Rng(seed), `refinements seed=${seed}; replay with UL_FUZZ_SEED=${seed}`), tally, false);
   }
-  return { tally, replay };
+  const later = suiteSeeds(51, REFINE_LATER_CASES);
+  for (const seed of later.seeds) {
+    checkRefineCase(exe, randomRefineCase(new Rng(seed), `refinements with later transitions seed=${seed}; replay with UL_FUZZ_SEED=${seed}`, { later: true }), tally, false);
+    tally.laterCases += 1;
+  }
+  return { tally, replay: replay || later.replay };
 }
 
 // ---------------------------------------------------------------- definition systems (MT-2)
@@ -1999,6 +2382,9 @@ function main(): void {
   const rf = refinements.tally;
   assert.ok(rf.admittedCollision > 0, "some admitted request finds its universal in Collision");
   assert.ok(rf.linkByConditional > 0, "some request is refused by a path of M1(i) through a conditional alone");
+  assert.ok(rf.standingStates > 0 && rf.standing.size > 0, `some standing obligation is compared (${rf.standingStates} states)`);
+  assert.ok(rf.slots > 0 && rf.alphaQueries > 0 && rf.sharedSlots > 0, `some provenance slot is compared, through an α-variant too, and some two records share (${rf.slots}, ${rf.alphaQueries}, ${rf.sharedSlots})`);
+  assert.ok(rf.grownStates > 0 && rf.grownAdmissions > 0, `some state and some admission are compared after a Declare grew a record's refined boundary (${rf.grownStates}, ${rf.grownAdmissions})`);
   // Definition systems, against the kernel alone.
   const definitions = definitionSuite(exe);
   replay ||= definitions.replay;
@@ -2029,6 +2415,8 @@ function main(): void {
     assert.ok(rf.linkByIncompatibility > 0, "some request is refused by a path of M1(i) through an incompatibility alone");
     assert.ok(rf.bothKinds > 0, "some criterion names a handle outside Dom(B) and a contingent one");
     assert.ok(rf.obligations > 0, `some revision obligation against a refinement is compared (${rf.obligations} in ${rf.obligationStates} states)`);
+    const unfollowed = LATER_KINDS.filter((kind) => (rf.later.get(kind)?.followed ?? 0) === 0);
+    assert.deepEqual(unfollowed, [], "some run of pieval follows each kind of later transition admitted in its case");
     const least = Math.min(50, Math.floor(df.random / 30));
     for (const key of ["accepted", "left-of-implies", "polarity-flip", "boundary-promotion", "stratification-violation"]) {
       assert.ok((df.results.get(key) ?? 0) >= least, `at least ${least} random definition systems give ${key} (${df.results.get(key) ?? 0})`);
@@ -2072,6 +2460,16 @@ function main(): void {
       `${rf.linkByConditional} M1(i) paths through conditionals alone, ${rf.linkByIncompatibility} through incompatibilities alone; ` +
       `after RefineBoundary the status is kept ${rf.statusKept} times, changed ${rf.statusChanged}; ` +
       `${rf.obligations} revision obligations in ${rf.obligationStates} states agree`,
+  );
+  const standing = [...rf.standing].sort(([a], [b]) => (a < b ? -1 : 1)).map(([reason, k]) => `${k} ${reason}`);
+  const later = [...rf.later].sort(([a], [b]) => (a < b ? -1 : 1)).map(([kind, t]) => `${kind} ${t.admitted}/${t.refused}/${t.noop}/${t.compared}/${t.followed}`);
+  const gaps = IDENTITY_GAPS.map((gap) => `${rf.identityStates.get(gap) ?? 0} states of ${rf.identityCases.get(gap) ?? 0} cases by ${gap}`);
+  console.log(
+    `lean-pi: standing refinements: ${rf.standingStates} states agree on the standing obligations (${standing.length === 0 ? "none" : standing.join(", ")}) ` +
+      `and on ${rf.slots} provenance slots, ${rf.sharedSlots} that two records or more share, ${rf.owing} entries owing a revision, ${rf.alphaQueries} asked again through an α-variant; ` +
+      `${rf.grownStates} states and ${rf.grownAdmissions} admissions after a Declare grew a record's refined boundary; ` +
+      `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}); ` +
+      `kept out where the kernel and Lean find the same request differently: ${gaps.join(", ")}`,
   );
   const results = [...df.results].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, k]) => `${k} ${key}`);
   const perCount = [...df.byCount].sort(([a], [b]) => a - b).map(([n, k]) => `${k} with ${n}`);
