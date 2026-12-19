@@ -965,7 +965,13 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
     const h = rng.pick(domains.get(b) ?? []);
     observe(b, rng.bool(0.5) ? "+" : "-", rng.bool(0.6) ? sideAtom(h) : P(h));
   };
-  /** A theorem or a derivation weakening an earlier observation to a boundary below its own. */
+  /**
+   * A theorem or a derivation weakening an earlier observation to a boundary below its own. A
+   * derivation sometimes names any boundary, which the proof checker refuses unless it lies below.
+   * A theorem recorded as given stays below, on the observation's own boundary when the draw named
+   * another: `recordTheorem` trusts its caller, and a theorem no derivation gives is not chained
+   * (`isChained`), so no valid Σ holds it and Lean's `checkState` refuses the state.
+   */
   const theoremStep = (): void => {
     const o = rng.pick(drawn);
     const finer = [...parents.keys()].filter((b) => below(b, o.boundary));
@@ -973,7 +979,8 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
     const id = freshId("lt");
     if (rng.bool(0.5)) {
       const ground = { boundary: o.boundary, polarity: o.polarity, item: o.item };
-      steps.push({ kind: "theorem", boundary: to, polarity: o.polarity, item: o.item, id, bases: [o.baseId], grounds: [ground] });
+      const boundary = finer.includes(to) ? to : o.boundary;
+      steps.push({ kind: "theorem", boundary, polarity: o.polarity, item: o.item, id, bases: [o.baseId], grounds: [ground] });
     } else {
       const proof: ProofNode = { kind: "live-ground", boundary: o.boundary, polarity: o.polarity, item: o.item, baseId: o.baseId };
       steps.push({ kind: "derive", proof: { kind: "weaken-boundary", toBoundary: to, proof }, id });
