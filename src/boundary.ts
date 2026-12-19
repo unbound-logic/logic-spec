@@ -288,6 +288,7 @@ export class BoundarySystem {
     // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
     } else if (this.#hasDisjointAncestors(a, b)) {
+      // mutation-equivalent next-line StringLiteral `"G28"` -> `""`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId, and no non-empty boundary's up-set holds two disjoint boundaries: defineBoundary, declareDisjoint and the inferred-refinement check below refuse every change that would put one below them.
       throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
@@ -743,6 +744,7 @@ export class BoundarySystem {
             // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
+              // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
               throw guardError("G54", `Cover closure derived ∅ ▷ "${sub}" from a cover of "${b}" that is not invalid, which Axiom 5 forbids.`,
               );
             }

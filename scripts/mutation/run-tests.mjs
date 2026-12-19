@@ -1,7 +1,8 @@
-// The test command of a mutation run (stryker.config.json): every test file, one after another,
-// the slowest last, stopping at the first that fails. A mutant some test catches stops there
-// rather than waiting for the slowest files; one that no test catches runs every file, as
-// `npm test` does. A new test file joins the run by itself.
+// The test command of a mutation run (stryker.config.json): every test file but those that read the
+// text of src/ (READS_SRC_TEXT, below), one after another, the slowest last, stopping at the first
+// that fails. A mutant some test catches stops there rather than waiting for the slowest files; one
+// that no test catches runs every file it runs, as `npm test` does. A new test file joins the run by
+// itself.
 //
 // A mutant that makes a test loop without end fails that test rather than waiting out Stryker's
 // timeout, so that its stop names a test or file:
@@ -59,7 +60,8 @@
 //
 // With --times=FILE, it writes each file's time to FILE; with --limits, it prints the floors of the
 // two bounds, the factor, and the timeout settings Stryker is to be given at the scale
-// (timeout_factor, timeout_ms), which the deadline assumes. MUTATION_BOUND_SCALE, a number above 0
+// (timeout_factor, timeout_ms), which the deadline assumes; with --left-out, it prints the test
+// files it leaves out, one a line. MUTATION_BOUND_SCALE, a number above 0
 // and at most 100, multiplies the bounds and those settings.
 
 import { spawnSync } from "node:child_process";
@@ -117,6 +119,14 @@ import {
 // The slowest files, in this order at the end: differential alone takes about as long as all the
 // others together, and property-fuzz is the next slowest.
 const LAST = ["test/property-fuzz.test.ts", "test/differential.test.ts"];
+
+// The test files that read the text of src/, by a TypeScript program built over it, instead of
+// running it; this command leaves them out, and `npm test` and CI run them as any other. In
+// Stryker's sandbox that text is the instrumented copy, the same for every mutant, so they can kill
+// no mutant, and what they check of it is the instrumentation, not the kernel: on it their checks
+// fail, which fails the dry run (rule mutation-test-bounds). run-tests.test.mjs checks that the list
+// names exactly the test files that build such a program. --left-out prints it.
+const READS_SRC_TEXT = ["test/guard-inventory.test.ts", "test/refusal-brand.test.ts"];
 
 /** The milliseconds since `start`, a process.hrtime.bigint() reading. */
 const since = (start) => Number(process.hrtime.bigint() - start) / 1e6;
@@ -193,6 +203,10 @@ function main() {
     return refuse(`stryker.config.json leaves no room for the command's deadline: ${error.message}`);
   }
   const stryker = strykerTimeouts(timeouts, scale);
+  if (process.argv.includes("--left-out")) {
+    console.log(READS_SRC_TEXT.join("\n"));
+    return;
+  }
   if (process.argv.includes("--limits")) {
     const floors = fileBounds({ scale, factor: timeouts.factor });
     console.log(`test_ms=${floors.testMs}\nfile_ms=${floors.fileMs}\nfactor=${timeouts.factor}\ntimeout_factor=${stryker.factor}\ntimeout_ms=${stryker.ms}`);
@@ -207,6 +221,7 @@ function main() {
     .readdirSync("test")
     .filter((f) => f.endsWith(".test.ts"))
     .map((f) => `test/${f}`)
+    .filter((f) => !READS_SRC_TEXT.includes(f))
     .sort();
   const order = [...files.filter((f) => !LAST.includes(f)), ...LAST.filter((f) => files.includes(f))];
   const unstated = order.filter((f) => !STOP_FILE.test(f));

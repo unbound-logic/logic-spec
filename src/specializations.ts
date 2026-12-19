@@ -77,6 +77,7 @@ export function verifyIntuitionisticSpecialization(
     // mutation-equivalent next-line ConditionalExpression `min.snapshot.allGrounds(b, "+", bot).length > 0` -> `false`: Π(Σ) records (B, -, ⊥) on every boundary and allGrounds lists only present records, so a +⊥ entry would put (B, ⊥) in Collision, which the No-Gluts check of verifyMinimalSpecialization has refused.
     if (min.snapshot.allGrounds(b, "+", bot).length > 0) {
       // mutation-equivalent next-line ObjectLiteral `{…}` -> `{}`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
+      // mutation-equivalent next-line StringLiteral `"G49"` -> `""`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
       return refused("G49", {
         // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since a collision-free snapshot has no +⊥ entry: Π(Σ) records (B, -, ⊥) on every boundary.
         ok: false,
@@ -374,6 +375,7 @@ export function evaluateClassicalSpecialization(
       // mutation-equivalent next-line StringLiteral `"ref"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
       case "ref":
         // mutation-equivalent next-line StringLiteral `` `UL-Classical requires level n = 0 closed formulas; found "${item.kind}".` `` -> ``` `` ```: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
+        // mutation-equivalent next-line StringLiteral `"G44e"` -> `""`: unreachable, since collectGroundAtoms refuses a reflection or reference in the atoms, the queries and every instance of their quantifiers, whose domains are non-empty, and considered admits no item that holds one.
         throw guardError("G44e", `UL-Classical requires level n = 0 closed formulas; found "${item.kind}".`);
     }
   };
@@ -472,6 +474,7 @@ export function evaluateClassicalSpecialization(
     if (conflictReason !== undefined) {
       // mutation-equivalent next-line ObjectLiteral `{ ok: false, reason: conflictReason }` -> `{}`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
       // mutation-equivalent next-line BooleanLiteral `false` -> `true`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
+      // mutation-equivalent next-line StringLiteral `"G44e"` -> `""`: unreachable, since the loop over tracked items has already valued every query, ~q and q → ⊥ that have a status, and returned on any conflict.
       return refused("G44e", { ok: false, reason: conflictReason });
     }
     results.set(itemKey(q), {
