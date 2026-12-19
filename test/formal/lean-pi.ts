@@ -109,10 +109,11 @@
  * transitions among those steps (Declares of boundaries, disjointness, meets and covers, witnessed
  * covers, collapses, closures, Withdraws, recorded theorems and derivations), which the kernel may
  * refuse. A case with later transitions is run only if each state it passes through, replayed by the
- * kernel first, has a ground program of at most `REFINE_LATER_MAX_RULES` rules by the oracle's count
+ * kernel first, has a ground program of at most UL_PI_LATER_MAX_RULES (default 3000) rules by the oracle's count
  * (the alternating fixpoint of formal/ULFormal/AltFixpoint.lean costs more than linearly in that
  * count, and the few largest cases, up to fifteen thousand rules, took most of the suite's time);
- * the others are skipped and counted, and a replayed seed is run whatever its size. The suite also
+ * the others are skipped and counted, and a replayed seed is run whatever its size. A runner job may
+ * raise the bound to run the skipped cases, given a timeout to match. The suite also
  * runs two cases of this script (`ownRefineCases`): one where a Declare grows Dom(⊤_B) under an
  * admitted refinement and one that admits a request in two spellings of its bound variable.
  * Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted so far,
@@ -289,7 +290,18 @@ const REFINE_CASES = 30;
  * `pieval` and compared right after, a derive is refused and a Withdraw is a no-op.
  */
 const REFINE_LATER_CASES = 82;
-const REFINE_LATER_MAX_RULES = 3000;
+const REFINE_LATER_MAX_RULES = laterMaxRules(process.env.UL_PI_LATER_MAX_RULES);
+
+/** UL_PI_LATER_MAX_RULES as a non-negative integer, 3000 when unset; any other value is refused. */
+function laterMaxRules(value: string | undefined): number {
+  if (value === undefined) {
+    return 3000;
+  }
+  if (!/^[0-9]+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new Error(`lean-pi: UL_PI_LATER_MAX_RULES must be a non-negative integer, not ${JSON.stringify(value)}`);
+  }
+  return Number(value);
+}
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
 const DEFINITION_CASES = 1500;
 
