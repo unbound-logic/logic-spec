@@ -148,6 +148,32 @@ export type ProofNode =
   | { readonly kind: "refl-intro"; readonly boundary: string; readonly reflItem: Item }
   | { readonly kind: "ex-falso-bottom"; readonly bottomProof: ProofNode; readonly target: Item };
 
+/**
+ * The verifier's own frozen copy of a proof: each own field of each node read once, and every
+ * nested node, item, array and cell proof copied the same way. The copy follows the proof's shape,
+ * not its rules, since a proof is external input that may come from JSON and need not have its
+ * declared types: whatever shape the caller passed, the verifier's checks see that shape, and
+ * admission records what they checked, however the caller's objects answer a second read.
+ */
+export function snapshotProof(proof: ProofNode): ProofNode {
+  return snapshotValue(proof) as ProofNode;
+}
+
+/**
+ * A frozen copy of an array or object, each own enumerable field read once; any other value as it
+ * is. Any object is copied, whatever its prototype, and an array is copied by Array.from, never by a
+ * method the caller's array may carry as its own.
+ */
+function snapshotValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return Object.freeze(Array.from(value, snapshotValue));
+  }
+  if (Object(value) === value) {
+    return Object.freeze(Object.fromEntries(Object.entries(value as object).map(([key, field]) => [key, snapshotValue(field)])));
+  }
+  return value;
+}
+
 export type DerivationResult =
   | {
       readonly ok: true;
@@ -1467,6 +1493,11 @@ export function verifyDerivation(
   // mutation-equivalent next-line StringLiteral `"UL-Core"` -> `""`: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
   mode: DeductionMode = "UL-Core",
 ): DerivationResult {
+  return verifySnapshot(engine, snapshotProof(proof), mode);
+}
+
+/** verifyDerivation on the verifier's own copy of the proof, made by snapshotProof. */
+function verifySnapshot(engine: InquiryEngine, proof: ProofNode, mode: DeductionMode): DerivationResult {
   // A derivation names only boundaries of 𝔅(Σ) (core.md §3 item 12), refused before the evaluation
   // below, which would throw on a cited item that names another (audit-undeclared-boundary-references).
   const undeclared = engine.undeclaredBoundary(introducedItems(proof));
@@ -1593,13 +1624,16 @@ export function admitVerifiedDerivation(
   // mutation-equivalent next-line StringLiteral `"UL-Core"` -> `""`: any mode other than UL-Minimal and UL-Intuitionistic is checked as UL-Core, so only the mode a reason quotes changes.
   mode: DeductionMode = "UL-Core",
 ): DerivationResult {
-  const res = verifyDerivation(engine, proof, mode);
+  // The verifier's own copy of the proof, read once: the proof verified is the proof whose rules
+  // admission inspects, so a node cannot show ex falso to the check and hide it from this one.
+  const derivation = snapshotProof(proof);
+  const res = verifySnapshot(engine, derivation, mode);
   if (!res.ok) {
     return res;
   }
   // Ex falso lies outside UL-Core (core.md §3 item 10): a UL-Intuitionistic result that uses it is
   // verified but not admitted into Σ, whose later growth could break No-Gluts.
-  if (proofNodes(proof).some((node) => node.kind === "ex-falso-bottom")) {
+  if (proofNodes(derivation).some((node) => node.kind === "ex-falso-bottom")) {
     return refused("G34", {
       ok: false,
       violation: "mode-only-rule",
