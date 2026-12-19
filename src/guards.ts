@@ -161,8 +161,7 @@ export function guardOf(value: unknown): GuardId | undefined {
   if (value instanceof GuardError) {
     return value.guard;
   }
-  if (typeof value === "object" && value !== null) {
-    return REFUSAL_GUARDS.get(value);
-  }
-  return undefined;
+  // WeakMap.prototype.get returns undefined for a key it cannot hold, such as a primitive (ECMA-262),
+  // so no value needs a check of its own before the lookup.
+  return REFUSAL_GUARDS.get(value as object);
 }
