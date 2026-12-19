@@ -174,6 +174,86 @@ export function ref(name: string): Item {
 }
 
 /**
+ * The kernel's own copy of a caller's item: every node and role list copied and frozen, each field
+ * of each node read once, and an optional field left out when it reads as undefined. A transition
+ * takes each item through it at entry and reads only the copy after, so what its guards check is
+ * what it records, however the caller's object answers a second read, and no caller keeps a
+ * reference into Σ. A list is copied by Array.from, never by a method the caller's array may carry
+ * as its own, so each element is copied by the kernel, whatever that method would return; the
+ * entries that take a caller's list of items copy it the same way.
+ */
+export function snapshotItem(item: Item): Item {
+  switch (item.kind) {
+    case "atom": {
+      const { relation, roles } = item;
+      return Object.freeze({
+        kind: "atom",
+        relation,
+        roles: Object.freeze(Array.from(roles, ({ role, handle }) => Object.freeze({ role, handle }))),
+      });
+    }
+    case "bottom":
+      return Object.freeze({ kind: "bottom" });
+    case "equiv": {
+      const { boundary, left, right } = item;
+      return Object.freeze({ kind: "equiv", boundary, left, right });
+    }
+    case "flip":
+      return Object.freeze({ kind: "flip", inner: snapshotItem(item.inner) });
+    case "and": {
+      const { left, right } = item;
+      return Object.freeze({ kind: "and", left: snapshotItem(left), right: snapshotItem(right) });
+    }
+    case "or": {
+      const { left, right } = item;
+      return Object.freeze({ kind: "or", left: snapshotItem(left), right: snapshotItem(right) });
+    }
+    case "implies": {
+      const { antecedent, consequent } = item;
+      return Object.freeze({
+        kind: "implies",
+        antecedent: snapshotItem(antecedent),
+        consequent: snapshotItem(consequent),
+      });
+    }
+    case "forall": {
+      const { variable, domain, body, domainConstraint } = item;
+      return Object.freeze({
+        kind: "forall",
+        variable,
+        domain,
+        body: snapshotItem(body),
+        ...(domainConstraint === undefined ? {} : { domainConstraint: snapshotItem(domainConstraint) }),
+      });
+    }
+    case "exists": {
+      const { variable, domain, body, domainConstraint } = item;
+      return Object.freeze({
+        kind: "exists",
+        variable,
+        domain,
+        body: snapshotItem(body),
+        ...(domainConstraint === undefined ? {} : { domainConstraint: snapshotItem(domainConstraint) }),
+      });
+    }
+    case "refl": {
+      const { reflectedLevel, targetBoundary, targetPolarity, targetItem, targetStage, targetStatus } = item;
+      return Object.freeze({
+        kind: "refl",
+        reflectedLevel,
+        targetBoundary,
+        targetPolarity,
+        targetItem: snapshotItem(targetItem),
+        ...(targetStage === undefined ? {} : { targetStage }),
+        ...(targetStatus === undefined ? {} : { targetStatus }),
+      });
+    }
+    case "ref":
+      return Object.freeze({ kind: "ref", name: item.name });
+  }
+}
+
+/**
  * The characters a key uses to end a name or to open one of its forms: whitespace, the quote, and
  * `( ) [ ] , : @ ~ ∀ ∃ ≈ ⊓ ⊩ ∧ ∨ →` (audit-item-key-injectivity).
  */

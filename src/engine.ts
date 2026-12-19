@@ -28,6 +28,7 @@ import {
   nameKey,
   or,
   reflectionLevelsAreNatural,
+  snapshotItem,
   substituteHandle,
   type Item,
   type Polarity,
@@ -85,6 +86,23 @@ export type M1RefinementRequest = {
   readonly criterionItem: Item;
   readonly criterionVariable?: string;
 };
+
+/**
+ * The kernel's own frozen copy of a refinement request, each field read once and its items copied
+ * by snapshotItem. refineBoundary reads only this copy, in its guards and in what it records, so a
+ * request whose fields answer a second read differently is checked and recorded as one request.
+ */
+export function snapshotRefinementRequest(req: M1RefinementRequest): M1RefinementRequest {
+  const { fromBoundary, toBoundary, originalUniversal, targetRelation, criterionItem, criterionVariable } = req;
+  return Object.freeze({
+    fromBoundary,
+    toBoundary,
+    originalUniversal: snapshotItem(originalUniversal),
+    targetRelation,
+    criterionItem: snapshotItem(criterionItem),
+    ...(criterionVariable === undefined ? {} : { criterionVariable }),
+  });
+}
 
 /** The refusal codes `refineBoundary` returns (core.md §2 item 7, M1, M2 and the sort of the universal). */
 export type M1Violation =
@@ -221,11 +239,23 @@ export type CoverDependency = {
   readonly cells: readonly string[];
 };
 
+/** The kernel's own frozen copy of a cover dependency, each field read once (see snapshotItem). */
+export function snapshotCoverDependency(dep: CoverDependency): CoverDependency {
+  const { boundary, cells } = dep;
+  return Object.freeze({ boundary, cells: Object.freeze([...cells]) });
+}
+
 export type GroundDependency = {
   readonly boundary: string;
   readonly polarity: Polarity;
   readonly item: Item;
 };
+
+/** The kernel's own frozen copy of a ground dependency, each field read once (see snapshotItem). */
+export function snapshotGroundDependency(dep: GroundDependency): GroundDependency {
+  const { boundary, polarity, item } = dep;
+  return Object.freeze({ boundary, polarity, item: snapshotItem(item) });
+}
 
 export type RevisionObligation = {
   readonly boundary: string;
@@ -828,16 +858,17 @@ export class InquiryEngine {
     baseId: string,
     handleAuth?: HandleAuth,
   ): void {
+    const observed = snapshotItem(item);
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G04", `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive witness.`,
       );
     }
-    if (item.kind === "bottom") {
+    if (observed.kind === "bottom") {
       throw guardError("G07", `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
       );
     }
-    this.#addBaseObservation(boundary, "+", item, baseId, handleAuth);
+    this.#addBaseObservation(boundary, "+", observed, baseId, handleAuth);
   }
 
   /** Add a base negative exclusion G- on non-empty boundary B != ⊥_B. */
@@ -851,7 +882,7 @@ export class InquiryEngine {
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G04", `Cannot record base observation on "${BOT_BOUNDARY}".`);
     }
-    this.#addBaseObservation(boundary, "-", item, baseId, handleAuth);
+    this.#addBaseObservation(boundary, "-", snapshotItem(item), baseId, handleAuth);
   }
 
   /**
@@ -867,24 +898,29 @@ export class InquiryEngine {
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
   ): void {
+    // The kernel's own copies, each read once: what #checkTheorem checks is what the record keeps.
+    const theorem = snapshotItem(item);
+    const baseIds = Object.freeze([...requiredBaseIds]);
+    const grounds = Object.freeze(Array.from(requiredGrounds, snapshotGroundDependency));
+    const covers = Object.freeze(Array.from(requiredCovers, snapshotCoverDependency));
     this.#syncBoundaries();
-    this.#checkTheorem(boundary, polarity, item, theoremId, requiredGrounds, requiredCovers);
+    this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers);
     this.#usedTheoremIds.add(theoremId);
-    this.#track(item);
-    for (const dep of requiredGrounds) {
+    this.#track(theorem);
+    for (const dep of grounds) {
       this.#track(dep.item);
     }
     this.#theorems.set(theoremId, {
       theoremId,
       boundary,
       polarity,
-      item,
-      requiredBaseIds: [...requiredBaseIds],
-      requiredGrounds: [...requiredGrounds],
-      requiredCovers: requiredCovers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
+      item: theorem,
+      requiredBaseIds: baseIds,
+      requiredGrounds: grounds,
+      requiredCovers: covers,
     });
     this.#stage += 1;
-    this.#log(`Theorem${polarity}(${boundary}, ${itemKey(item)}, ${theoremId})`, ["record-theorem"]);
+    this.#log(`Theorem${polarity}(${boundary}, ${itemKey(theorem)}, ${theoremId})`, ["record-theorem"]);
     this.#captureStage();
   }
 
@@ -901,9 +937,13 @@ export class InquiryEngine {
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
   ): string | undefined {
+    // The same copies recordTheorem checks, so the verdict is the one it would reach.
+    const theorem = snapshotItem(item);
+    const grounds = Array.from(requiredGrounds, snapshotGroundDependency);
+    const covers = Array.from(requiredCovers, snapshotCoverDependency);
     this.#syncBoundaries();
     try {
-      this.#checkTheorem(boundary, polarity, item, theoremId, requiredGrounds, requiredCovers);
+      this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers);
     } catch (error) {
       // Every refusal #checkTheorem throws is a GuardError, so the reason returned is a guard's
       // message; anything else is a kernel fault and propagates.
@@ -1106,7 +1146,10 @@ export class InquiryEngine {
    * when omitted), and return the identifier. Both sides name only handles of Dom(⊤_B)
    * (core.md §2 item 7, audit-constraint-foreign-handles).
    */
-  addIncompatibility(boundary: string, left: Item, right: Item, constraintId?: string): string {
+  addIncompatibility(boundary: string, leftItem: Item, rightItem: Item, constraintId?: string): string {
+    // The kernel's own copies, read once: the constraint checked is the constraint stored.
+    const left = snapshotItem(leftItem);
+    const right = snapshotItem(rightItem);
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G59", `Cannot add material incompatibility on "${BOT_BOUNDARY}".`);
@@ -1133,7 +1176,9 @@ export class InquiryEngine {
    * `constraintId` (a fresh one when omitted), and return the identifier. A names only handles of
    * Dom(⊤_B) (core.md §2 item 7, audit-constraint-foreign-handles).
    */
-  addStructuralCollapse(boundary: string, item: Item, constraintId?: string): string {
+  addStructuralCollapse(boundary: string, collapsed: Item, constraintId?: string): string {
+    // The kernel's own copy, read once: the constraint checked is the constraint stored.
+    const item = snapshotItem(collapsed);
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G59", `Cannot add structural collapse on "${BOT_BOUNDARY}".`);
@@ -1161,12 +1206,14 @@ export class InquiryEngine {
    * may make the cover invalid or unverified (core.md §2 item 5); coverObligations reports it.
    */
   witnessCover(target: string, cells: readonly string[], constraintId?: string): string {
+    // The kernel's own copy, read once: the log names the cells the registry checked.
+    const cellList = [...cells];
     this.#syncBoundaries();
     const id = this.#nextConstraintId(constraintId);
-    this.boundaries.registerCover(target, cells, id);
+    this.boundaries.registerCover(target, cellList, id);
     this.#recordConstraintId(id, "cover");
     this.#stage += 1;
-    this.#log(`WitnessCover({${cells.join(", ")}} ▷ ${target})`, ["witness-cover"]);
+    this.#log(`WitnessCover({${cellList.join(", ")}} ▷ ${target})`, ["witness-cover"]);
     this.#captureStage();
     return id;
   }
@@ -1343,8 +1390,10 @@ export class InquiryEngine {
    * the guard was split out; any other refusal is returned.
    */
   refineBoundary(req: M1RefinementRequest): M1Result {
+    // The kernel's own copy, read once: the guards check what the record keeps and the log names.
+    const request = snapshotRefinementRequest(req);
     this.#syncBoundaries();
-    const verdict = this.#refusalOf(this.#currentView(), req);
+    const verdict = this.#refusalOf(this.#currentView(), request);
     if (!verdict.ok) {
       if (verdict.code === "evaluation-error") {
         throw verdict.cause.error;
@@ -1361,20 +1410,20 @@ export class InquiryEngine {
     // The record keeps the whole request, with the criterion variable resolved; the items it tracks
     // are derived from it (core.md §5 item 14), so the commit tracks nothing itself.
     this.#refinements.push({
-      fromBoundary: req.fromBoundary,
-      toBoundary: req.toBoundary,
-      originalUniversal: req.originalUniversal,
-      targetRelation: req.targetRelation,
-      criterionItem: req.criterionItem,
+      fromBoundary: request.fromBoundary,
+      toBoundary: request.toBoundary,
+      originalUniversal: request.originalUniversal,
+      targetRelation: request.targetRelation,
+      criterionItem: request.criterionItem,
       criterionVariable: verdict.bindVar,
     });
     this.#stage += 1;
-    this.#log(`RefineBoundary(${req.fromBoundary} → ${req.toBoundary})`, ["refine-boundary"]);
+    this.#log(`RefineBoundary(${request.fromBoundary} → ${request.toBoundary})`, ["refine-boundary"]);
     this.#captureStage();
     return {
       ok: true,
-      fromBoundary: req.fromBoundary,
-      toBoundary: req.toBoundary,
+      fromBoundary: request.fromBoundary,
+      toBoundary: request.toBoundary,
       originalStatusBefore: verdict.statusBefore,
       originalExcludedPreserved: true,
     };
@@ -1659,6 +1708,9 @@ export class InquiryEngine {
 
   /** Evaluate Π(Σ) for the current Σ with the query set Q = extraItems. */
   evaluate(extraItems: readonly Item[] = []): EvaluationSnapshot {
+    // The kernel's own copies of the query, read once: the walk that refuses an undeclared boundary
+    // reads the items the evaluation judges.
+    const query = Array.from(extraItems, snapshotItem);
     this.#syncBoundaries();
     const currentRecord = this.#stageArchive.get(this.#stage);
     // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: #captureStage archives every stage the inquiry reaches, the current one included, so the record is always found.
@@ -1670,11 +1722,13 @@ export class InquiryEngine {
     }
     // The lazy readers of the snapshot read the archived record: its registry is the live one,
     // frozen, since #syncBoundaries has just archived any pending Declare.
-    return this.#evaluateRecord({ ...currentRecord, boundarySnapshot: this.boundaries }, extraItems, currentRecord);
+    return this.#evaluateRecord({ ...currentRecord, boundarySnapshot: this.boundaries }, query, currentRecord);
   }
 
   /** Evaluate the frozen historical inquiry state at `stage` (0 <= stage <= current stage). */
   evaluateAtStage(stage: number, extraItems: readonly Item[] = []): EvaluationSnapshot {
+    // As in evaluate, the kernel's own copies of the query, read once.
+    const query = Array.from(extraItems, snapshotItem);
     this.#syncBoundaries();
     if (!Number.isInteger(stage) || stage < 0 || stage > this.#stage) {
       throw guardError("G60", `Invalid stage ${stage}; expected integer in [0, ${this.#stage}].`);
@@ -1687,7 +1741,7 @@ export class InquiryEngine {
       // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the check above admits only an integer stage from 0 to the current one, and #captureStage archives every such stage, so the record is always found.
       throw guardError("G54", `Missing archived inquiry stage ${stage}.`);
     }
-    return this.#evaluateRecord(record, extraItems);
+    return this.#evaluateRecord(record, query);
   }
 
   #evaluateRecord(
@@ -1944,6 +1998,7 @@ export class InquiryEngine {
     return undefined;
   }
 
+  /** Both callers pass the kernel's own copy of the item, made by snapshotItem. */
   #addBaseObservation(
     boundary: string,
     polarity: Polarity,
@@ -1957,8 +2012,10 @@ export class InquiryEngine {
       );
     }
     if (handleAuth !== undefined) {
-      if (!this.boundaries.isAdmissibleHandle(boundary, handleAuth.handle, handleAuth.criterion)) {
-        throw guardError("G06", `Anti-Equivocation violation: handle "${handleAuth.handle}" with criterion "${handleAuth.criterion}" is not admissible in "${boundary}".`,
+      // Each field read once, so the message names the handle and criterion that were checked.
+      const { handle, criterion } = handleAuth;
+      if (!this.boundaries.isAdmissibleHandle(boundary, handle, criterion)) {
+        throw guardError("G06", `Anti-Equivocation violation: handle "${handle}" with criterion "${criterion}" is not admissible in "${boundary}".`,
         );
       }
     }

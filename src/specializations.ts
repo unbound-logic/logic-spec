@@ -7,7 +7,7 @@
 
 import { BOT_BOUNDARY } from "./boundary.ts";
 import { EvaluationSnapshot, InquiryEngine } from "./engine.ts";
-import { alphaKey, bottom, flip, itemKey, substituteHandle, type Item, type Polarity } from "./syntax.ts";
+import { alphaKey, bottom, flip, itemKey, snapshotItem, substituteHandle, type Item, type Polarity } from "./syntax.ts";
 import { guardError, refused, type Refused } from "./guards.ts";
 
 export type MinimalCheckResult =
@@ -106,9 +106,13 @@ export function verifyIntuitionisticSpecialization(
 export function evaluateClassicalSpecialization(
   engine: InquiryEngine,
   boundary: string,
-  atoms: readonly Item[],
-  queryItems: readonly Item[],
+  atomItems: readonly Item[],
+  queries: readonly Item[],
 ): ClassicalEvaluationResult {
+  // The kernel's own copies, each read once: the items checked for level 0 and for their handles
+  // are the items evaluated.
+  const atoms = Array.from(atomItems, snapshotItem);
+  const queryItems = Array.from(queries, snapshotItem);
   if (boundary === BOT_BOUNDARY) {
     return refused("G44e", { ok: false, reason: `Cannot evaluate UL-Classical on "${BOT_BOUNDARY}".` });
   }

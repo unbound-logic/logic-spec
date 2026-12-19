@@ -44,12 +44,36 @@ export type HandleSpec = {
   readonly kind: "structural" | "contingent";
 };
 
+/** The registry's own frozen copy of a handle specification, each field read once. */
+export function snapshotHandleSpec(spec: HandleSpec): HandleSpec {
+  const { id, criterion, kind } = spec;
+  return Object.freeze({ id, criterion, kind });
+}
+
 export type BoundaryConfig = {
   readonly parents?: readonly string[];
   readonly nativeRelations?: readonly string[];
   readonly handles?: readonly HandleSpec[];
   readonly handleFilter?: (handle: HandleSpec) => boolean;
 };
+
+/**
+ * The registry's own frozen copy of a boundary declaration's data: each list read once and copied,
+ * its handle specifications copied, and a list left out when it reads as undefined. defineBoundary
+ * reads the parents, the native relations and the handles only from this copy, so those it checks
+ * are those it stores, however the caller's config answers a second read, and no caller keeps a
+ * reference into the registry. The handle filter is left out: it is the caller's own function,
+ * which defineBoundary calls once for each inherited handle and never stores, so its answers are
+ * the caller's at every call, whichever function a read of the field returns.
+ */
+export function snapshotBoundaryConfig(config: BoundaryConfig): Omit<BoundaryConfig, "handleFilter"> {
+  const { parents, nativeRelations, handles } = config;
+  return Object.freeze({
+    ...(parents === undefined ? {} : { parents: Object.freeze([...parents]) }),
+    ...(nativeRelations === undefined ? {} : { nativeRelations: Object.freeze([...nativeRelations]) }),
+    ...(handles === undefined ? {} : { handles: Object.freeze(Array.from(handles, snapshotHandleSpec)) }),
+  });
+}
 
 /**
  * The key of the unordered pair {a, b}. Identifiers are arbitrary strings, so the key is the
@@ -136,6 +160,7 @@ export class BoundarySystem {
 
   /** Register a new Domain Boundary into the semilattice. */
   defineBoundary(id: string, config: BoundaryConfig = {}): void {
+    const declared = snapshotBoundaryConfig(config);
     if (id === TOP_BOUNDARY || id === BOT_BOUNDARY) {
       throw guardError("G03", `Cannot redefine reserved boundary "${id}".`);
     }
@@ -143,7 +168,7 @@ export class BoundarySystem {
       throw guardError("G03", `Boundary "${id}" is already defined.`);
     }
     // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B declares no native relation, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
-    const parentList = config.parents ?? [TOP_BOUNDARY];
+    const parentList = declared.parents ?? [TOP_BOUNDARY];
     for (const p of parentList) {
       this.#assertDefined(p);
     }
@@ -187,11 +212,11 @@ export class BoundarySystem {
 
     // Only the relations this boundary declares: hasNativeRelation reads the inherited ones over
     // the up-set, so they follow ⊑ however it is established (audit-native-relation-inheritance).
-    const rels = new Set<string>(config.nativeRelations ?? []);
+    const rels = new Set<string>(declared.nativeRelations ?? []);
 
     const handleMap = new Map<string, HandleSpec>();
-    if (config.handles !== undefined) {
-      for (const h of config.handles) {
+    if (declared.handles !== undefined) {
+      for (const h of declared.handles) {
         handleMap.set(h.id, h);
       }
     } else {
@@ -519,15 +544,17 @@ export class BoundarySystem {
    * cover that later structure refutes stays registered, and coverValidity reports it.
    */
   registerCover(target: string, cells: readonly string[], id?: string): string {
+    // The registry's own copy of the cells, read once: the cells it checks are the cells it stores.
+    const cellList = [...cells];
     this.#assertDefined(target);
-    for (const c of cells) {
+    for (const c of cellList) {
       // mutation-equivalent next-line CallExpression `this.#assertDefined(c);` -> `;`: refines(c, target) below checks c first and throws the same error for an undefined cell.
       this.#assertDefined(c);
       if (!this.refines(c, target)) {
         throw guardError("G20", `Cover Refinement violation: cell "${c}" does not refine "${target}".`);
       }
     }
-    const nonEmptyCells = [...new Set(cells.filter((c) => c !== BOT_BOUNDARY))];
+    const nonEmptyCells = [...new Set(cellList.filter((c) => c !== BOT_BOUNDARY))];
     if (target !== BOT_BOUNDARY && nonEmptyCells.length === 0) {
       throw guardError("G51", `Cover Non-Vacuity violation: empty cover cannot cover non-empty boundary "${target}".`,
       );
@@ -572,6 +599,11 @@ export class BoundarySystem {
 
   /** Validity of an arbitrary cover {cells} ▷ target against the current boundaries (item 5). */
   judgeCover(target: string, cells: readonly string[]): CoverValidity {
+    return this.#judgeCover(target, [...cells]);
+  }
+
+  /** judgeCover on the registry's own copy of the cells, so the cells it checks are those it judges. */
+  #judgeCover(target: string, cells: readonly string[]): CoverValidity {
     this.#assertDefined(target);
     for (const c of cells) {
       this.#assertDefined(c);
@@ -761,11 +793,13 @@ export class BoundarySystem {
 
   /** Check whether `cells` constitutes a witnessed exhaustive cover of `target`. */
   isWitnessedCover(target: string, cells: readonly string[]): boolean {
+    // The registry's own copy of the cells, read once: the cells it checks are the cells it matches.
+    const cellList = [...cells];
     this.#assertDefined(target);
-    for (const c of cells) {
+    for (const c of cellList) {
       this.#assertDefined(c);
     }
-    const normalized = [...new Set(cells.filter((c) => c !== BOT_BOUNDARY))];
+    const normalized = [...new Set(cellList.filter((c) => c !== BOT_BOUNDARY))];
     if (target === BOT_BOUNDARY) {
       return normalized.length === 0;
     }
