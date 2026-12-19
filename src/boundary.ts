@@ -227,7 +227,7 @@ export class BoundarySystem {
       const [first, ...rest] = constraining.map((p) => this.#handles.get(p) ?? new Map<string, HandleSpec>());
       for (const [hid, spec] of first ?? new Map<string, HandleSpec>()) {
         const inherited = rest.some((other) => other.get(hid)?.kind === "contingent")
-          ? { ...spec, kind: "contingent" as const }
+          ? Object.freeze({ ...spec, kind: "contingent" as const })
           : spec;
         if (
           rest.every((other) => other.has(hid)) &&
@@ -827,7 +827,7 @@ export class BoundarySystem {
           if (first === undefined) {
             union.set(id, spec);
           } else if (spec.kind === "contingent") {
-            union.set(id, { ...first, kind: "contingent" });
+            union.set(id, Object.freeze({ ...first, kind: "contingent" as const }));
           }
         }
       }
