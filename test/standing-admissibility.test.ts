@@ -790,3 +790,24 @@ function test_each_records_standing_list_names_its_own_request_as_spelled(): voi
   );
 }
 test("each record's standing list names its own request as it is spelled, roles in their order", test_each_records_standing_list_names_its_own_request_as_spelled);
+
+function test_a_refinements_tracking_keeps_the_spelling_an_item_was_first_tracked_in(): void {
+  // δ(w) of a criterion written with its roles in another order is the item -R(w) already tracks,
+  // so U(Σ, ∅) keeps the observation's spelling of it rather than the refinement's.
+  const roles = (order: readonly string[]) => (h: string): Item =>
+    atom("R", order.map((role) => ({ role, handle: h })));
+  const forward = roles(["subject", "mark"]);
+  const backward = roles(["mark", "subject"]);
+  const e = derivedCase("derived");
+  e.observeNegative("X", forward("w"), "r2w");
+  e.observePositive("X", forward("u"), "r2u");
+  assert.equal(outcome(e.refineBoundary({ ...plainRequest, criterionItem: backward("x") })), "ok");
+  const spelled = (it: Item): string[] => (it.kind === "atom" ? it.roles.map((r) => r.role) : []);
+  const universe = e.evaluate().universe();
+  for (const h of ["w", "u"]) {
+    const found = universe.filter((it) => itemKey(it) === itemKey(forward(h)));
+    assert.deepEqual(found.map(spelled), [["subject", "mark"]]);
+  }
+  assert.deepEqual(universe.filter((it) => itemKey(it) === itemKey(forward("b"))).map(spelled), [["mark", "subject"]]);
+}
+test("a refinement's tracking keeps the spelling an item was first tracked in", test_a_refinements_tracking_keeps_the_spelling_an_item_was_first_tracked_in);

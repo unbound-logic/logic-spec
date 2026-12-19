@@ -407,7 +407,6 @@ export class BoundarySystem {
       (c) => c !== BOT_BOUNDARY && this.refines(c, a) && this.refines(c, b),
     );
     if (common.length > 0) {
-      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G27", `Cannot declare "${a}" and "${b}" disjoint: common non-empty sub-boundaries [${common.join(", ")}] exist.`,
       );
     }
@@ -442,7 +441,6 @@ export class BoundarySystem {
   meetStatus(a: string, b: string): MeetStatus {
     const status = this.#meetOrAmbiguous(a, b);
     if (status.kind === "ambiguous") {
-      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G43", `Ambiguous meet for "${a}" and "${b}": candidates [${status.candidates.join(", ")}]; call defineMeet() or declareDisjoint().`,
       );
     }
@@ -661,7 +659,6 @@ export class BoundarySystem {
     }
     // mutation-equivalent next-line ConditionalExpression `mode === "full"` -> `true`: only a derived cover is judged in "invalidity" mode, and a derived cover leaves no sub-boundary undecided: base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5, covers derived from valid registered covers are valid).
     if (undecided !== undefined && mode === "full") {
-      // mutation-equivalent next-line StringLiteral `", "` -> `""`: the separator only shapes the error's message, which no contract reads.
       throw guardError("G21", `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
       );
     }

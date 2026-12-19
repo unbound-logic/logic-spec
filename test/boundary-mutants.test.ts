@@ -296,7 +296,7 @@ function test_judging_a_cover_needs_its_ambiguous_meets(): void {
   b.defineBoundary("Field", { parents: ["T"] });
   b.defineBoundary("X", { parents: ["Lab", "Field"] });
   b.defineBoundary("Y", { parents: ["Lab", "Field"] });
-  assert.throws(() => b.judgeCover("Lab", ["Field"]), /Ambiguous meet for "Field" and "Lab"/);
+  assert.throws(() => b.judgeCover("Lab", ["Field"]), /Ambiguous meet for "Field" and "Lab": candidates \[X, Y\]; judging the cover of "Lab"/);
   // A registered cover that needs the meet stops the closure, but an empty candidate cover is
   // refused without it.
   b.registerCover("T", ["Field"]);
