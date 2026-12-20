@@ -81,6 +81,26 @@ function test_restore_puts_every_reader_back(): void {
   assert.deepEqual(view(snapshot), before);
 }
 
+function test_restore_drops_a_meet_the_snapshot_does_not_register(): void {
+  // The edits above replace the meet of a pair the snapshot registers one for, which restore
+  // overwrites; a meet of a pair the snapshot registers none for must be dropped. With it, A lies
+  // below M by inference and P and Q meet in M; without it, P and Q have two candidate meets.
+  const b = new BoundarySystem();
+  b.defineBoundary("P");
+  b.defineBoundary("Q");
+  b.defineBoundary("A", { parents: ["P", "Q"] });
+  b.defineBoundary("M", { parents: ["P", "Q"] });
+  const before = view(b);
+  const snapshot = b.clone();
+  b.defineMeet("P", "Q", "M");
+  assert.equal(b.refines("A", "M"), true);
+  assert.deepEqual(b.meetStatus("P", "Q"), { kind: "overlap", meet: "M" });
+  b.restore(snapshot);
+  assert.equal(b.refines("A", "M"), false);
+  assert.equal((read(() => b.meetStatus("P", "Q")) as { refused?: unknown }).refused, "G43");
+  assert.deepEqual(view(b), before);
+}
+
 function test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back(): void {
   const b = registry();
   const snapshot = b.clone();
@@ -160,7 +180,8 @@ function test_an_inquiry_holding_the_registry_reads_the_restored_state(): void {
 }
 
 test("restore puts every reader back", test_restore_puts_every_reader_back);
-test("restore puts the version, the edit log and the cover counter back", test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
+test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
+test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
 test("restore from a registry that is no clone takes its edit log", test_restore_from_a_registry_that_is_no_clone_takes_its_edit_log);
 test("restoring a registry to itself changes nothing", test_restoring_a_registry_to_itself_changes_nothing);
 test("an inquiry holding the registry reads the restored state", test_an_inquiry_holding_the_registry_reads_the_restored_state);
