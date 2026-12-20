@@ -575,16 +575,25 @@ Once any refinement into a refinement target of [CORE-21](../spec/core.md#2-boun
 
 ## bottom-parent-order
 
-**Make the guard that refuses a definition under `⊥_B` and a boundary declared disjoint from it independent of the order of its parents, and remove the refuted comments above the `⊥_B` pair of `defineMeet`.**
+**Make the guard that refuses a definition under `⊥_B` and a boundary declared disjoint from it independent of the order of its parents.**
 
 **Next:** 2027-02-16
-**Class:** [presentation-dependence](problem-classes.md#presentation-dependence); [vacuous-evidence](problem-classes.md#vacuous-evidence)
+**Class:** [presentation-dependence](problem-classes.md#presentation-dependence)
 
 After `defineBoundary("b")` and `declareDisjoint("b", "⊥_B")`, which stores the pair, `defineBoundary("W", { parents: ["b", "⊥_B"] })` is refused with G27, under disjoint parents, while `parents: ["⊥_B", "b"]` is refused with G50: the loop over the parents of `defineBoundary` reads the up-set of `⊥_B` as a later parent before it reaches the G50 check for it. Both orders are refused, so no state goes wrong; what changes with the order of parents in one request is the guard. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md); it predates that change, and the order-reversing renaming of its property test keeps the order of parents and stores no pair with `⊥_B`.
 
-The four `mutation-equivalent` comments above the line of the `⊥_B` branch of `defineMeet` that stores a disjoint pair are refuted, not only vacuous. Their reason, that a disjoint pair holding `⊥_B` is never read, fails, since the parent check above reads one. Neither `defineMeet("a", "⊥_B", "⊥_B")` nor `defineMeet("⊥_B", "a", "⊥_B")` stores a pair, and `defineBoundary("W", { parents: ["a", "⊥_B"] })` after either is refused with G50. After the first meet, the mutants of the whole condition, of `b !== BOT_BOUNDARY` and of `&&` -> `||` store the pair of `a` and `⊥_B`, and the same definition is refused with G27; after the second, those of the whole condition, of `a !== BOT_BOUNDARY` and of `&&` -> `||` do. The two sequences together kill all four mutants; the first alone leaves `a !== BOT_BOUNDARY` -> `true` alive.
+It is done when a definition whose parents hold `⊥_B` is refused with the same guard whatever the order of its parents, for example by checking every parent for `⊥_B` before any pair of them, with a test that asserts it for both orders.
 
-It is done when a definition whose parents hold `⊥_B` is refused with the same guard whatever the order of its parents, for example by checking every parent for `⊥_B` before any pair of them, with a test that asserts it for both orders, and the four comments are removed with a test that runs both sequences.
+## bottom-pair-comments
+
+**Remove the refuted comments above the `⊥_B` pair of `defineMeet`, with a test that kills their mutants.**
+
+**Next:** 2027-02-16
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+The four `mutation-equivalent` comments above the line of the `⊥_B` branch of `defineMeet` that stores a disjoint pair are refuted, not only vacuous. Their reason, that a disjoint pair holding `⊥_B` is never read, fails, since the parent check above reads one. Neither `defineMeet("a", "⊥_B", "⊥_B")` nor `defineMeet("⊥_B", "a", "⊥_B")` stores a pair, and `defineBoundary("W", { parents: ["a", "⊥_B"] })` after either is refused with G50. After the first meet, the mutants of the whole condition, of `b !== BOT_BOUNDARY` and of `&&` -> `||` store the pair of `a` and `⊥_B`, and the same definition is refused with G27; after the second, those of the whole condition, of `a !== BOT_BOUNDARY` and of `&&` -> `||` do. The two sequences together kill all four mutants; the first alone leaves `a !== BOT_BOUNDARY` -> `true` alive. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md). The two sequences tell the mutants apart by the guard that refuses the definition, which [`bottom-parent-order`](#bottom-parent-order) changes; whichever of the two todos is done second checks that the test still kills all four mutants.
+
+It is done when the four comments are removed with a test that runs both sequences.
 
 ## conventional-commits-fix-type
 
@@ -594,3 +603,12 @@ It is done when a definition whose parents hold `⊥_B` is refused with the same
 **Class:** [stale-text](problem-classes.md#stale-text)
 
 The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) lists the types `meta:`, `docs:`, `spec:`, `feat:`, `test:` and `chore:`, and the commits `4b6a6ef`, `b37bb6c`, `9959cc9` and `fa9b0ef` on `main` use `fix:`, which it does not list. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md). It is done when the rule lists `fix:` and what it covers, through the code-owner approval of `docs/rules/`, or says that the types it lists are the only ones.
+
+## disjoint-pairs-self-copy
+
+**Keep a store of declared disjoint pairs whole when it is copied onto itself.**
+
+**Next:** 2027-02-16
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`DisjointPairs.copyFrom` in `src/boundary.ts` clears its own pairs and then copies those of its argument, so a store copied onto itself is left empty, and the registry would then admit what a declared pair refuses. No call does that today: `clone` copies into a fresh registry, and `restore` returns at once when the snapshot is the registry itself. That early return is the only guard, and it sits at the one caller, so a new route to `copyFrom` would not pass through it. Found by the review of the pull request of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md), which rated it optional. It is done when copying a store onto itself keeps its pairs, by a self-copy check in `copyFrom` or by a design that rules the call out, such as a copy that returns a new store, and a test copies a store holding a pair onto itself and asserts that the pair is still declared.
