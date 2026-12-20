@@ -1313,6 +1313,15 @@ export class InquiryEngine {
       case "cover":
         this.boundaries.withdrawCover(constraintId);
         break;
+      // mutation-equivalent next-line ConditionalExpression `default: {…}` -> `default:`: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
+      // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
+      default: {
+        // A constraint kind with no case above fails to compile here, so Withdraw removes every kind of constraint it can find.
+        const never: never = kind;
+        // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
+        // mutation-equivalent next-line StringLiteral `` `Internal error: Withdraw has no case for the constraint kind ${JSON.stringify(never)}.` `` -> ``` `` ```: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
+        throw guardError("G54", `Internal error: Withdraw has no case for the constraint kind ${JSON.stringify(never)}.`);
+      }
     }
     this.#constraintKinds.delete(constraintId);
     this.#stage += 1;
