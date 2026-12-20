@@ -865,6 +865,21 @@ function test_a_data_config_keeps_or_leaves_out_inherited_handles_by_id(): void 
     [admitted("Out", "0"), admitted("Out", "2"), admitted("In", "0"), admitted("In", "2"), admitted("All", "0"), admitted("All", "2"), admitted("Own", "n")],
     [false, true, true, false, true, true, true],
   );
+  // Each id is kept or left out by its own entry alone, whatever it reads: ids that a record with a
+  // prototype would find, and the string Stryker seeds into an empty list, which no list names here.
+  const odd = ["__proto__", "constructor", "Stryker was here"];
+  w.reg.declareBoundary("Odd", { handles: odd.map((id) => ({ id, criterion: `c_${id}`, kind: "structural" as const })) });
+  w.reg.declareBoundary("OddAll", { parents: ["Odd"] });
+  w.reg.declareBoundary("OddOut", { parents: ["Odd"], excluded: ["constructor"] });
+  w.reg.declareBoundary("OddIn", { parents: ["Odd"], kept: ["__proto__"] });
+  assert.deepEqual(
+    ["OddAll", "OddOut", "OddIn"].map((boundary) => odd.map((handle) => admitted(boundary, handle))),
+    [
+      [true, true, true],
+      [true, false, true],
+      [true, false, false],
+    ],
+  );
   const lists = { excluded: ["0"], kept: ["2"], handles: [{ id: "m", criterion: "c_m", kind: "structural" as const }] };
   for (const named of [["excluded", "kept"], ["excluded", "handles"], ["kept", "handles"], ["excluded", "kept", "handles"]] as const) {
     const config = Object.fromEntries(named.map((key) => [key, lists[key]])) as DataBoundaryConfig;
@@ -896,6 +911,14 @@ function test_sigma0_is_a_record_of_data(): void {
   g.handleFor("a").observePositive("S", p(), "s");
   assert.equal(g.log().length, 1);
   assert.deepEqual(new GovernedInquiry({ policy: {} }).log(), []);
+  // Σ₀ with no boundaries declares none: a cover of ⊤_B by the one boundary declared after it is
+  // valid, and glues an observation on that boundary to ⊤_B.
+  const bare = new GovernedInquiry({ policy: { ob: ["observer"], reg: ["registrar"] } });
+  bare.handleFor("reg").declareBoundary("S");
+  bare.handleFor("ob").observePositive("S", p(), "s");
+  assert.equal(bare.status("⊤_B", p()), "Open");
+  bare.handleFor("reg").witnessCover("⊤_B", ["S"]);
+  assert.equal(bare.status("⊤_B", p()), "Grounded");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -916,6 +939,11 @@ function test_a_kernel_error_crosses_as_a_fresh_one(): void {
   // A guarded refusal keeps its guard and message.
   assert.deepEqual(refusal(() => w.reg.declareBoundary("X", { parents: ["nope"] })), { guard: "G01", message: 'Unknown boundary "nope".' });
   assert.deepEqual(refusal(() => w.ob.observePositive("nope", p(), "o")), { guard: "G01", message: 'Unknown boundary "nope".' });
+  // A query that names an undeclared boundary is refused by each reader that evaluates it, alike.
+  const undeclared = forall("x", "nope", inv("x"));
+  const queried = refusal(() => w.g.status("R", undeclared));
+  assert.equal(queried.guard, "G01");
+  assert.deepEqual(refusal(() => w.g.narrowingProvenance("R", undeclared)), queried);
   assert.deepEqual(w.g.log(), []);
   // Withdraw under monotoneOnly is refused by the kernel; an unknown id withdraws nothing.
   w.reg.addIncompatibility("R", p(), q(), "c1");
