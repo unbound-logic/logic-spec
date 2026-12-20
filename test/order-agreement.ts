@@ -134,8 +134,20 @@ function explicit(s: RefineStep, world: RefineWorld): RefineStep {
       return typeof s.observation === "number" ? { kind: "retract", observation: `o${s.observation}` } : s;
     case "incompatibility":
       return s.id !== undefined ? s : { ...s, id: lastOf(world.incompatibilities, "incompatibility").id };
-    default:
+    case "request":
+    case "declare":
+    case "witness":
+    case "collapse":
+    case "close":
+    case "withdraw":
+    case "theorem":
+    case "derive":
       return s;
+    default: {
+      // A step kind with no case above fails to compile here.
+      const never: never = s;
+      throw new Error(`explicit has no case for the step ${JSON.stringify(never)}`);
+    }
   }
 }
 
@@ -515,8 +527,15 @@ function introduces(s: RefineStep): Set<string> {
         return new Set([`boundary ${s.edit.id}`, ...(s.edit.handles ?? []).map((h) => `handle ${h.id}`)]);
       }
       return new Set();
-    default:
+    case "retract":
+    case "request":
+    case "withdraw":
       return new Set();
+    default: {
+      // A step kind with no case above fails to compile here.
+      const never: never = s;
+      throw new Error(`introduces has no case for the step ${JSON.stringify(never)}`);
+    }
   }
 }
 
@@ -609,8 +628,19 @@ function stepId(s: RefineStep): string | undefined {
       return s.id;
     case "declare":
       return s.edit.op === "cover" ? s.edit.id : undefined;
-    default:
+    case "observe":
+    case "retract":
+    case "incompatibility":
+    case "request":
+    case "collapse":
+    case "close":
+    case "withdraw":
       return undefined;
+    default: {
+      // A step kind with no case above fails to compile here.
+      const never: never = s;
+      throw new Error(`stepId has no case for the step ${JSON.stringify(never)}`);
+    }
   }
 }
 
