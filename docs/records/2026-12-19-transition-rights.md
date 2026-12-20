@@ -85,7 +85,7 @@ What is decided, in short:
 
 **The review of MT-11's Lean theorems (2026-12-20).** Norman's answers, each the label he picked in the manager session's questions of 2026-12-20 on the statement review of MT-11's Lean theorems, which the manager session relayed:
 
-- **The Lean statements and definitions:** 「看過，相符 (Recommended)」 ("reviewed, they match"). This covers the theorems of MT-11 (0), (a), (b) and (c) and for the claimant, the definitions they use, and the examples and the `Retract` control that meet their premises. MT-11 is raised to `Proved`. Its Proof reads "tracked" in (a) as tracked in `σ`, and says that no theorem states that a `+` record can still put the universal in `Collision`.
+- **The Lean statements and definitions:** 「看過，相符 (Recommended)」 ("reviewed, they match"). This covers the theorems of MT-11 (0), (a), (b) and (c) and for the claimant, the definitions they use, and the examples that meet their premises, and the `Retract` control. MT-11 is raised to `Proved`. Its Proof reads "tracked" in (a) as tracked in `σ`, and says that no theorem states that a `+` record can still put the universal in `Collision`.
 - **The induction sentence of MT-11 (0):** 「照草稿逐字核准 (Recommended)」 ("approve the draft word for word"). "(a)–(c) follow from (0) by induction on the run." becomes "(b) and (c) follow from (0) by induction on the run; (a) also uses MT-7: no step removes a tracked item, and (1)." This is how the Lean proves (a): its tracked half is MT-7's `Step.tracked_sub`, and its `-` record MT-7 (1)'s `pi_counterexample_refutes`.
 - **The two doubts of the pull request's review:** 「兩個都照現狀接受 (Recommended)」 ("accept both as they are"). No example runs an `S` that holds `observe`, so the case of (0) with an `observe` step is met only by the proof, and the Proof says so; and the kind `witness-cover` is the Lean `declare`, as MT-11's statement names `Declare` with `WitnessCover`. `formal/` does not change.
 - **The head of pull request #113:** 「已在 GitHub 核准 (Recommended)」 ("approved on GitHub").
@@ -94,7 +94,7 @@ What is decided, in short:
 
 ## Premises
 
-Each was checked on `main` at `db39c04` on 2026-12-20, by the command named.
+Each premise but the last was checked on `main` at `db39c04` on 2026-12-20, by the command named; the last names its own checks.
 
 - The kernel's transitions take no actor: `git grep -n -i actor db39c04 -- src` prints nothing.
 - `TRANSITION_SOURCES` lists 18 transition kinds: `sed -n 19,41p src/transitions.ts | grep -cE '^  ("[a-z-]+"|retract):'` prints 18.
@@ -111,7 +111,7 @@ Each was checked on `main` at `db39c04` on 2026-12-20, by the command named.
 - CORE-17 says a refused request leaves no trace, and CORE-19 reports a refinement that lost its standing as an obligation: `sed -n 186p spec/core.md` and `sed -n 385p spec/core.md`.
 - The member test of `no-authority-model` is "the erasure uses only legal transitions, each chosen by the claimant", and that of `guard-bypass-by-route` is "the bypass works in a single fixed order, through a form or a route that the guard's code never reads": `sed -n '73p;86p' docs/problem-classes.md`.
 - The todos `state-claimant-rights` and `m1-law-scope-to-target` exist, the second with the class `guard-bypass-by-route`: `grep -n "^## state-claimant-rights\|^## m1-law-scope-to-target" docs/todo.md` prints `:297` and `:462`, and `sed -n 467p docs/todo.md` prints its class.
-- The premises of the review of 2026-12-20, checked on `main` after the merge of pull request #113. The statements and definitions he reviewed are those of `75f5e26` (commit "feat(formal): prove MT-11 in Lean for runs without gating steps", pull request #113), and no later commit of the pull request changes `formal/`: checked by `git log 75f5e26..018283c -- formal/` on `main`, which lists none, `018283c` being the pull request's last commit on `main`. The premises of `pi_mt11_a` are those of MT-7 (1), with the universal tracked in `σ` and `B` and `B₀` boundaries of `σ`; `pi_mt11_b_enumeration` reads a domain that `σ` does not close as one not in `σ.closed`; and no theorem states that a `+` record can still put the universal in `Collision`: checked by the statement review against the claim's text, and by the `formal` check, which builds the modules.
+- The premises of the review of 2026-12-20, each checked before Norman was asked. The statements and definitions he reviewed are those of `75f5e26` (commit "feat(formal): prove MT-11 in Lean for runs without gating steps", pull request #113), and no later commit of the pull request changes `formal/`: checked before Norman was asked by `git log -- formal/` over the commits of the pull request after it, which listed none, and rerun after the merge as `git log 75f5e26..018283c -- formal/` on `main`, which lists none, `018283c` being the pull request's last commit on `main`. The premises of `pi_mt11_a` are those of MT-7 (1), with the universal tracked in `σ` and `B` and `B₀` boundaries of `σ`; `pi_mt11_b_enumeration` reads a domain that `σ` does not close as one not in `σ.closed`; and no theorem states that a `+` record can still put the universal in `Collision`: checked by the statement review against the claim's text, and by the `formal` check, which builds the modules.
 
 ## Consequences
 
