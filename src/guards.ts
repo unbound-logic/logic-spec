@@ -74,6 +74,9 @@ export const GUARD_IDS = [
   "G61", // M2 sort check: the universal of RefineBoundary ranges over B (kernel K10, core:137).
   "G62", // kernel-only: andAll and orAll need at least one item.
   "G63", // RefineBoundary names only boundaries of 𝔅(Σ): G01 on the refine chain, replayed with it (core:134, core:137).
+  "G64", // the governed facade: the actor's roles hold every kind the call makes, the policy is well formed and names the actor (transition rights, docs/records/2026-12-19-transition-rights.md).
+  "G65", // the governed facade: CloseDomain of a refinement target waits for an admitted refinement into it (transition rights).
+  "G66", // the governed facade: only plain data crosses it, and a boundary config names at most one handle list (transition rights).
 ] as const;
 
 export type GuardId = (typeof GUARD_IDS)[number];

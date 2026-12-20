@@ -111,6 +111,12 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   G61: replayed,
   G62: unaffected("readsRequestOnly"),
   G63: replayed,
+  // The policy is fixed with Σ₀, and a meet replacement is the only kind whose holding reads Σ (the
+  // pair's registered meet): once a pair has a meet, every other meet for it is a replacement, which
+  // no role holds, so it is refused in either order.
+  G64: unaffected("refusedInEitherOrder"),
+  G65: unaffected("monotone"), // the record of admitted refinements, which only grows.
+  G66: unaffected("readsRequestOnly"), // the arguments alone, before any state is read.
 };
 
 /**
