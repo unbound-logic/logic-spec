@@ -36,8 +36,8 @@ The rule or statement of `spec/` is itself wrong or missing. The kernel, the ora
 
 - **Member if:** two states that are the same up to such a change get different verdicts.
 - **Instances:** [`audit-alpha-equivalent-items`](design-review.md#audit-alpha-equivalent-items); [`audit-native-relation-inheritance`](design-review.md#audit-native-relation-inheritance); [`audit-unverified-cover-authority`](design-review.md#audit-unverified-cover-authority); [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles); [`audit-top-boundary-kind`](design-review.md#audit-top-boundary-kind); [`audit-disjoint-pair-name-order`](design-review.md#audit-disjoint-pair-name-order).
-- **Covered now:** catches some. The α-variants of `test/differential-states.ts` and `test/alpha-equivalent-items.test.ts`, the query-conservativity seeds of the same differential, and the locally nameless encoding of the Lean proofs. The query-conservativity check existed before `audit-query-conservativity-cycles` and failed only with `UL_FUZZ_MULTIPLIER` at 100.
-- **Planned:** the todo `spec-adequacy-checks`: renaming of relations and handles, and conservative extension.
+- **Covered now:** catches some. The α-variants of `test/differential-states.ts` and `test/alpha-equivalent-items.test.ts`, the query-conservativity seeds of the same differential, the order-reversing renaming of boundary names in `test/property-fuzz.test.ts`, which compares the boundary registry's guard verdicts step by step, and the locally nameless encoding of the Lean proofs. The query-conservativity check existed before `audit-query-conservativity-cycles` and failed only with `UL_FUZZ_MULTIPLIER` at 100.
+- **Planned:** the todo `spec-adequacy-checks`: renaming of relations, handles and boundaries, and conservative extension.
 
 ### absence-read-as-verdict
 

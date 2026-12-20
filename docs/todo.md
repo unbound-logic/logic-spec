@@ -310,7 +310,7 @@ The `scratchRoot()` helpers of `test/register-form.test.ts` and `test/release-ga
 
 The kernel, the oracle and the Lean evaluator implement the same rule text and are compared with one another, and mutation testing measures the tests against the kernel, so a rule that is wrong is wrong in each of them alike. Only the metatheorems of `spec/metatheory.md`, proved in Lean, check the rules against properties stated apart from them, and only for the properties they state. This entry adds properties of that kind, stated in the specification as metamorphic properties:
 
-- renaming relations and handles leaves every verdict unchanged: the property behind MT-7's Formal Horizon Corollary (b), which X1 and X2 of [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) rest on. A check of it confirms the horizon and does not catch X1 or X2. Renaming of bound variables is already checked, by `test/alpha-equivalent-items.test.ts` and the respelling of `test/differential-states.ts`; this extends it to the names of relations and handles;
+- renaming relations, handles and boundaries leaves every verdict unchanged: for relations and handles, the property behind MT-7's Formal Horizon Corollary (b), which X1 and X2 of [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) rest on. A check of it confirms the horizon and does not catch X1 or X2. Renaming of bound variables is already checked, by `test/alpha-equivalent-items.test.ts` and the respelling of `test/differential-states.ts`, and an order-reversing renaming of boundary names is checked for the boundary registry's guard verdicts by `fuzz declared disjoint pairs under an order-reversing renaming of boundary names` in `test/property-fuzz.test.ts`, a property test bound to no claim, which [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md) confirmed as a property the specification intends; this extends the check to the names of relations and handles, and to every verdict under a renaming of boundaries;
 - conservative extension: adding a boundary or an observation unrelated to a verdict leaves the existing verdicts unchanged;
 - every example of `spec/core.md` and `spec/worked-examples.md` runs and gives the verdict it states (the class of [`case-2a-grounding-steps`](#case-2a-grounding-steps)). The examples are already bound to tests by `@assert-count` ([`claim-status`](rules/claim-status.md)), which checks that a test exists, not what it asserts; this adds that each bound test asserts every verdict its example states.
 
@@ -572,3 +572,25 @@ The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--in
 **Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
 
 Once any refinement into a refinement target of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) is admitted, closing the target grounds every universal over it, including one whose own refinement `M1` refused. CORE-21 states this target residual as a limit. In its follow-ups to D5, [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md#options) chose to close the target slot by slot instead: a new kind `CloseSlot(D, u)` licenses the enumerative grounding of the one universal `u` only, replaces the closure precondition, and takes the alphabet from 18 kinds to 19. A target's closure then answers only admitted narrowings, and anything a slot closure does not name stays refused. It is done when the tests of the slot closure's design pass under the facade, and the pull request of the slot closure closes it.
+
+## bottom-parent-order
+
+**Make the guard that refuses a definition under `⊥_B` and a boundary declared disjoint from it independent of the order of its parents, and remove the refuted comments above the `⊥_B` pair of `defineMeet`.**
+
+**Next:** 2027-02-16
+**Class:** [presentation-dependence](problem-classes.md#presentation-dependence); [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+After `defineBoundary("b")` and `declareDisjoint("b", "⊥_B")`, which stores the pair, `defineBoundary("W", { parents: ["b", "⊥_B"] })` is refused with G27, under disjoint parents, while `parents: ["⊥_B", "b"]` is refused with G50: the loop over the parents of `defineBoundary` reads the up-set of `⊥_B` as a later parent before it reaches the G50 check for it. Both orders are refused, so no state goes wrong; what changes with the order of parents in one request is the guard. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md); it predates that change, and the order-reversing renaming of its property test keeps the order of parents and stores no pair with `⊥_B`.
+
+The four `mutation-equivalent` comments above the line of the `⊥_B` branch of `defineMeet` that stores a disjoint pair are refuted, not only vacuous. Their reason, that a disjoint pair holding `⊥_B` is never read, fails, since the parent check above reads one. Neither `defineMeet("a", "⊥_B", "⊥_B")` nor `defineMeet("⊥_B", "a", "⊥_B")` stores a pair, and `defineBoundary("W", { parents: ["a", "⊥_B"] })` after either is refused with G50. After the first meet, the mutants of the whole condition, of `b !== BOT_BOUNDARY` and of `&&` -> `||` store the pair of `a` and `⊥_B`, and the same definition is refused with G27; after the second, those of the whole condition, of `a !== BOT_BOUNDARY` and of `&&` -> `||` do. The two sequences together kill all four mutants; the first alone leaves `a !== BOT_BOUNDARY` -> `true` alive.
+
+It is done when a definition whose parents hold `⊥_B` is refused with the same guard whatever the order of its parents, for example by checking every parent for `⊥_B` before any pair of them, with a test that asserts it for both orders, and the four comments are removed with a test that runs both sequences.
+
+## conventional-commits-fix-type
+
+**List the type `fix:` in the rule `conventional-commits`, which `main` uses and the rule leaves out.**
+
+**Next:** 2027-02-16
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) lists the types `meta:`, `docs:`, `spec:`, `feat:`, `test:` and `chore:`, and the commits `4b6a6ef`, `b37bb6c`, `9959cc9` and `fa9b0ef` on `main` use `fix:`, which it does not list. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md). It is done when the rule lists `fix:` and what it covers, through the code-owner approval of `docs/rules/`, or says that the types it lists are the only ones.
