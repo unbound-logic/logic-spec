@@ -103,12 +103,19 @@ function test_registered_meet_is_the_greatest_lower_bound(): void {
   c.defineBoundary("Inner", { parents: ["Shared"] });
   assert.throws(() => c.defineMeet("Big", "Other", "Inner"), /refine each other/);
   assert.equal(c.refines("Shared", "Inner"), false);
-  // A boundary below a meet and below a boundary declared disjoint from it is refused.
+  // A boundary below a meet and below a boundary declared disjoint from it is refused, whether the
+  // partner's name sorts after the meet's (Z) or before it (A); the refusal names the pair in key order.
   e.defineBoundary("Z", { handles: [h("x")] });
   e.declareDisjoint("M", "Z");
   assert.throws(
     () => e.defineBoundary("W", { parents: ["P", "Q", "Z"], handles: [h("x")] }),
     /below disjoint boundaries "M" and "Z"/,
+  );
+  e.defineBoundary("A", { handles: [h("x")] });
+  e.declareDisjoint("M", "A");
+  assert.throws(
+    () => e.defineBoundary("W", { parents: ["P", "Q", "A"], handles: [h("x")] }),
+    /below disjoint boundaries "A" and "M"/,
   );
 }
 
