@@ -556,9 +556,27 @@ A getter in an argument runs once, as party code, during the facade's entry copy
 
 ## facade-refusal-fixed-message
 
-**Build the facade's refusal from a fixed message when its entry copy throws.**
+**Test that the facade's refusal never reads a value its entry copy throws.**
 
 **Next:** when the facade `GovernedInquiry` of CORE-21 is on `main`
 **Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
 
-When the facade's entry copy of an argument throws, a refusal built from the thrown value reads that value. A getter can throw a Proxy, and reading that Proxy's `message` runs a trap: party code inside the facade, after the copy that [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 allows. The homelab coordinator's verification of the authority model's design found it and rated it low. It is done when such a refusal is built from a fixed message that never reads the thrown value, and a test that throws a Proxy whose traps record every read finds none.
+When the facade's entry copy of an argument throws, a refusal built from the thrown value would read that value. A getter can throw a Proxy, and reading that Proxy's `message` runs a trap: party code inside the facade, after the copy that [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 allows. The homelab coordinator's verification of the authority model's design found it and rated it low. The facade in `src/governed.ts` already refuses a failed copy under `DATA_GUARD` with a fixed message, and its `catch` binds nothing; it builds a message from a thrown value only when the kernel throws it, and the kernel runs on the facade's own copy. No test holds this. It is done when a test throws a Proxy, whose traps record every read, from a getter in an argument, expects the refusal under `DATA_GUARD`, and finds no read recorded.
+
+## derivation-entry-unknown-proof-kind
+
+**Refuse, instead of throwing a `TypeError`, a proof given to `verifyDerivation` or `admitVerifiedDerivation` that is not a proof node.**
+
+**Next:** 2027-02-09
+**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
+
+`verifyDerivation` and `admitVerifiedDerivation` in `src/deduction.ts` throw `TypeError: Cannot read properties of undefined (reading 'ok')` on a proof that is a number, a string, a boolean, an empty object or an object whose `kind` names no rule, and `Cannot convert undefined or null to object` on `null`, where a typed refusal is due. A proof is external input that may come from JSON, so its shape is checked at run time. The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) relays the throw of its `recordTheorem` as a fresh error and records no step, so no state changes, but the caller gets a crash instead of a refusal. The test of [`default-deny-entries`](#default-deny-entries) lists the methods of `InquiryEngine` and `BoundarySystem`, and these two are free functions, so it does not reach them. The work on the facade of the authority model found it and rated it low. It is done when each of these proofs is refused with a guard and a reason, and a test asserts each refusal, through both functions and through the facade.
+
+## facade-mutant-equivalence
+
+**Kill, or record by precise equivalence comments, the five mutants of the authority model's kernel that the hand mutants left alive.**
+
+**Next:** when the mutation gate has run on the pull request of the authority model
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+Hand mutants of the commits that add the facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) left five alive. Three are the `.clear()` calls of `#parents`, `#nativeRelations` and `#handles` in `restore` of `src/boundary.ts`: `restore` clears `#defined`, so their leftover entries cannot be reached and are overwritten when a boundary is defined again. Two are the copies of `refineBoundary`'s result in `src/governed.ts`: the engine builds that result fresh on each call from strings, a status and a boolean, so no copy of it holds kernel state, and the copy matters only if that result type later gains an object. The tests pass with each of them, and the mutation gate fails on an unexplained survivor in a changed line of `src/` ([`mutation-diff-gate`](rules/mutation-runs.md#mutation-diff-gate)). It is done when the gate's run confirms the survivors, and each is killed by a test, removed under [`redundant-code-removed`](rules/mutation-runs.md#redundant-code-removed), or given a precise equivalence comment in a commit of its own ([`mutation-triage`](rules/mutation-runs.md#mutation-triage)), and the gate passes.
