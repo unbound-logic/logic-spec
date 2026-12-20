@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
 import { admitVerifiedDerivation, type ProofNode, verifyDerivation } from "../src/deduction.ts";
 import { InquiryEngine } from "../src/engine.ts";
+import { GuardError } from "../src/guards.ts";
 import {
   evaluateClassicalSpecialization,
   verifyIntuitionisticSpecialization,
@@ -81,7 +82,11 @@ function getSuiteSeeds(suiteId: number, defaultCount: number): readonly number[]
       mult = parsed;
     }
   }
-  const count = Math.max(1, Math.round(defaultCount * mult));
+  return defaultSuiteSeeds(suiteId, Math.max(1, Math.round(defaultCount * mult)));
+}
+
+/** The first `count` seeds of a suite, whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say. */
+function defaultSuiteSeeds(suiteId: number, count: number): readonly number[] {
   const seeds: number[] = [];
   for (let i = 0; i < count; i++) {
     const seed = (Math.imul(suiteId + 1, 0x9e3779b1) ^ Math.imul(i + 1, 0x85ebca6b)) >>> 0;
@@ -2063,6 +2068,134 @@ function test_fuzz_m1_m2_anti_immunization_refine_boundary(): void {
   }
 }
 
+/**
+ * Suite 8 (core.md §2 item 4): declared disjoint pairs under an order-reversing renaming of
+ * boundary names. Each sequence of definitions, disjointness declarations and meets runs twice, its
+ * slots named n<slot> and then n<5 - slot>, which reverses the name order of every declared pair.
+ * After every admitted step no defined boundary lies below both members of a declared pair, and the
+ * two spellings draw the same guard verdicts step by step. No pair holds ⊥_B.
+ */
+const RENAMING_SLOTS = 6;
+const RENAMING_STEPS = 16;
+// The smallest count whose seeds reach a meet refused for putting a declared member below its own
+// partner: the seed at index 1811 is the first, and a registry that read each pair in one name order
+// only fails that seed.
+const RENAMING_DEFAULT_COUNT = 1812;
+
+type RenamingOp =
+  | { readonly kind: "define"; readonly slot: number; readonly parents: readonly number[] }
+  | { readonly kind: "disjoint"; readonly p: number; readonly q: number }
+  | { readonly kind: "meet"; readonly a: number; readonly b: number; readonly m: number | "bottom" };
+
+/** A sequence of steps over slots: disjointness biased to slots that share a parent, meets to the parents of a two-parent slot. */
+function renamingOps(seed: number): RenamingOp[] {
+  const rng = new Rng(seed);
+  const defined: number[] = [];
+  const parents = new Map<number, readonly number[]>();
+  const parentsOf = (slot: number): readonly number[] => parents.get(slot) ?? [];
+  const ops: RenamingOp[] = [];
+  for (let step = 0; step < RENAMING_STEPS; step++) {
+    const r = rng.next();
+    if ((r < 0.4 || defined.length < 2) && defined.length < RENAMING_SLOTS) {
+      const slot = defined.length;
+      const count = defined.length === 0 ? 0 : rng.int(0, 2);
+      const ps = [...new Set(Array.from({ length: count }, () => rng.pick(defined)))];
+      ops.push({ kind: "define", slot, parents: ps });
+      defined.push(slot);
+      parents.set(slot, ps);
+    } else if (r < 0.65) {
+      const p = rng.pick(defined);
+      const siblings = defined.filter((c) => c !== p && parentsOf(c).some((x) => parentsOf(p).includes(x)));
+      const q = siblings.length > 0 && rng.bool(0.7) ? rng.pick(siblings) : rng.pick(defined);
+      ops.push({ kind: "disjoint", p, q });
+    } else {
+      const twoParents = defined.filter((c) => parentsOf(c).length === 2);
+      const pair = twoParents.length > 0 && rng.bool(0.7) ? parentsOf(rng.pick(twoParents)) : undefined;
+      const a = pair?.[0] ?? rng.pick(defined);
+      const b = pair?.[1] ?? rng.pick(defined);
+      const common = defined.filter((c) => parentsOf(c).includes(a) && parentsOf(c).includes(b));
+      const m = rng.bool(0.1) ? "bottom" : common.length > 0 ? rng.pick(common) : rng.pick(defined);
+      ops.push({ kind: "meet", a, b, m });
+    }
+  }
+  return ops;
+}
+
+/**
+ * Run one spelling of a sequence: the guard id of each refused step, or "admitted", and how many
+ * refusals named a boundary below a declared pair of which it is itself a member.
+ */
+function runRenamed(
+  ops: readonly RenamingOp[],
+  name: (slot: number) => string,
+  ctx: string,
+): { readonly verdicts: readonly string[]; readonly nestingRefusals: number } {
+  const b = new BoundarySystem();
+  const defined: string[] = [];
+  const pairs: (readonly [string, string])[] = [];
+  const verdicts: string[] = [];
+  let nestingRefusals = 0;
+  for (const op of ops) {
+    try {
+      if (op.kind === "define") {
+        b.defineBoundary(name(op.slot), { parents: op.parents.map(name) });
+        defined.push(name(op.slot));
+      } else if (op.kind === "disjoint") {
+        b.declareDisjoint(name(op.p), name(op.q));
+        pairs.push([name(op.p), name(op.q)]);
+      } else {
+        const m = op.m === "bottom" ? BOT_BOUNDARY : name(op.m);
+        b.defineMeet(name(op.a), name(op.b), m);
+        if (m === BOT_BOUNDARY) {
+          pairs.push([name(op.a), name(op.b)]);
+        }
+      }
+      verdicts.push("admitted");
+    } catch (error) {
+      if (!(error instanceof GuardError)) {
+        throw error;
+      }
+      verdicts.push(error.guard);
+      const nested = /"([^"]+)" would lie below the disjoint boundaries "([^"]+)" and "([^"]+)"/.exec(error.message);
+      if (nested !== null && (nested[1] === nested[2] || nested[1] === nested[3])) {
+        nestingRefusals++;
+      }
+      continue;
+    }
+    for (const x of defined) {
+      for (const [p, q] of pairs) {
+        assert.ok(
+          !(b.refines(x, p) && b.refines(x, q)),
+          `${ctx} "${x}" lies below the declared disjoint pair "${p}" and "${q}" after ${JSON.stringify(op)}`,
+        );
+      }
+    }
+  }
+  return { verdicts, nestingRefusals };
+}
+
+/** Run a sequence under both spellings and compare their verdicts; returns the nesting refusals of both. */
+function runBothSpellings(seed: number): number {
+  const ctx = `[suite=disjoint-renaming seed=${seed}]`;
+  const ops = renamingOps(seed);
+  const forward = runRenamed(ops, (slot) => `n${slot}`, ctx);
+  const reversed = runRenamed(ops, (slot) => `n${RENAMING_SLOTS - 1 - slot}`, ctx);
+  assert.deepEqual(reversed.verdicts, forward.verdicts, `${ctx} the guard verdicts depend on the order of boundary names`);
+  return forward.nestingRefusals + reversed.nestingRefusals;
+}
+
+function test_fuzz_declared_disjoint_pairs_under_an_order_reversing_renaming_of_boundary_names(): void {
+  for (const seed of getSuiteSeeds(8, RENAMING_DEFAULT_COUNT)) {
+    runBothSpellings(seed);
+  }
+  // Non-vacuity, over the default seeds whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say: some
+  // sequence reaches a meet refused because it would put a declared member below its own partner.
+  assert.ok(
+    defaultSuiteSeeds(8, RENAMING_DEFAULT_COUNT).some((seed) => runBothSpellings(seed) > 0),
+    "no default seed reaches a meet that would put a declared member below its own partner",
+  );
+}
+
 test("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers", test_fuzz_semilattice_and_finitary_covers);
 test(
   "fuzz MT-1 MT-3 & MT-6 inquiry dynamics, Quarantine, biased tension-source-scc-filtering conflict graphs, and Retract purity",
@@ -2076,3 +2209,7 @@ test(
 );
 test("fuzz MT-9 UL-Classical 2/2^k Boolean recovery and precondition guards", test_fuzz_ul_classical_boolean_recovery);
 test("fuzz MT-7 M1(i)-(iii) anti-immunization and M2 non-erasure on refineBoundary", test_fuzz_m1_m2_anti_immunization_refine_boundary);
+test(
+  "fuzz declared disjoint pairs under an order-reversing renaming of boundary names",
+  test_fuzz_declared_disjoint_pairs_under_an_order_reversing_renaming_of_boundary_names,
+);
