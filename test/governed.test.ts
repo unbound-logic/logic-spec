@@ -756,6 +756,46 @@ function test_a_standing_obligation_and_a_provenance_cross_out_as_copies(): void
   assert.deepEqual(observation(w.g), expected);
 }
 
+/**
+ * Run `run` while a probe records each value the engine's `refineBoundary` returns, and put the
+ * method back after. The probe stands in for no party: it only shows what the kernel handed back.
+ */
+function withEngineRefinements<T>(run: () => T): { readonly value: T; readonly returned: readonly unknown[] } {
+  const original = InquiryEngine.prototype.refineBoundary;
+  const returned: unknown[] = [];
+  InquiryEngine.prototype.refineBoundary = function (this: InquiryEngine, req: M1RefinementRequest) {
+    const result = original.call(this, req);
+    returned.push(result);
+    return result;
+  };
+  try {
+    return { value: run(), returned };
+  } finally {
+    InquiryEngine.prototype.refineBoundary = original;
+  }
+}
+
+function test_a_refinement_result_crosses_out_as_a_fresh_copy(): void {
+  const w = world();
+  w.reg.declareRefinementTarget("R_star", "R", ["0"]);
+  w.ob.observeNegative("R", inv("0"), "zero_no_inv");
+  // A refusal the engine returns crosses as an equal copy that keeps its guard.
+  const refused = withEngineRefinements(() => w.cl.refineBoundary(request()));
+  assert.equal(refused.returned.length, 1);
+  assert.equal(refused.value.ok, false);
+  assert.notEqual(refused.value, refused.returned[0]);
+  assert.deepEqual(refused.value, refused.returned[0]);
+  assert.notEqual(guardOf(refused.value), undefined);
+  assert.equal(guardOf(refused.value), guardOf(refused.returned[0]));
+  // An admitted result crosses as an equal copy too.
+  w.ob.observePositive("R", addId("0"), "zero_is_add_id");
+  const admitted = withEngineRefinements(() => w.cl.refineBoundary(request()));
+  assert.equal(admitted.returned.length, 1);
+  assert.equal(admitted.value.ok, true);
+  assert.notEqual(admitted.value, admitted.returned[0]);
+  assert.deepEqual(admitted.value, admitted.returned[0]);
+}
+
 function test_p3_a_target_read_twice_is_read_once(): void {
   const control = world();
   honest(control);
@@ -1292,6 +1332,7 @@ test("nothing but data crosses out", test_nothing_but_data_crosses_out);
 test("P1: a returned theorem rewritten grounds nothing", test_p1_a_returned_theorem_rewritten_grounds_nothing);
 test("P2: a request rewritten after its refinement changes nothing", test_p2_a_request_rewritten_after_its_refinement_changes_nothing);
 test("a standing obligation and a provenance cross out as copies", test_a_standing_obligation_and_a_provenance_cross_out_as_copies);
+test("a refinement result crosses out as a fresh copy", test_a_refinement_result_crosses_out_as_a_fresh_copy);
 test("P3: a target read twice is read once", test_p3_a_target_read_twice_is_read_once);
 test("P4b: a party handle filter never runs", test_p4b_a_party_handle_filter_never_runs);
 test("a data config keeps or leaves out inherited handles by id", test_a_data_config_keeps_or_leaves_out_inherited_handles_by_id);
