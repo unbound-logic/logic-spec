@@ -158,6 +158,53 @@ export class BoundarySystem {
     return copy;
   }
 
+  /**
+   * Put this registry back to a snapshot that clone() took of it, in place, so that an inquiry that
+   * holds this registry reads the snapshot's state: every field is replaced, the version and the
+   * edit log included, and the up-set cache is dropped. The governed facade undoes a refused
+   * Declare with it (transition rights, docs/records/2026-12-19-transition-rights.md). The
+   * snapshot keeps its own state.
+   */
+  restore(snapshot: BoundarySystem): void {
+    if (snapshot === this) {
+      return;
+    }
+    this.#defined.clear();
+    for (const id of snapshot.#defined) {
+      this.#defined.add(id);
+    }
+    this.#parents.clear();
+    for (const [id, ps] of snapshot.#parents) {
+      this.#parents.set(id, new Set(ps));
+    }
+    this.#disjointPairs.clear();
+    for (const dp of snapshot.#disjointPairs) {
+      this.#disjointPairs.add(dp);
+    }
+    this.#explicitMeets.clear();
+    for (const [k, m] of snapshot.#explicitMeets) {
+      this.#explicitMeets.set(k, m);
+    }
+    this.#nativeRelations.clear();
+    for (const [id, rels] of snapshot.#nativeRelations) {
+      this.#nativeRelations.set(id, new Set(rels));
+    }
+    this.#handles.clear();
+    for (const [id, hm] of snapshot.#handles) {
+      this.#handles.set(id, new Map(hm));
+    }
+    this.#registeredCovers.clear();
+    for (const [id, cover] of snapshot.#registeredCovers) {
+      this.#registeredCovers.set(id, { id, target: cover.target, cells: [...cover.cells] });
+    }
+    this.#coverCounter = snapshot.#coverCounter;
+    this.#version = snapshot.#version;
+    this.#editsBase = snapshot.#editsBase;
+    this.#edits.length = 0;
+    this.#edits.push(...snapshot.#edits);
+    this.#upCache.clear();
+  }
+
   /** Register a new Domain Boundary into the semilattice. */
   defineBoundary(id: string, config: BoundaryConfig = {}): void {
     const declared = snapshotBoundaryConfig(config);

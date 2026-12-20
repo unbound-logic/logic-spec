@@ -16,12 +16,13 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const SRC = join(ROOT, "src");
 
 /** X1: the files whose entry points are roots, and the library files, each with its reason. */
-const ROOT_FILES = ["engine.ts", "boundary.ts", "deduction.ts"] as const;
+const ROOT_FILES = ["engine.ts", "boundary.ts", "deduction.ts", "governed.ts"] as const;
 const LIBRARY_FILES: Record<string, string> = {
   "syntax.ts": "items and their checks, called by the root files; no transition of its own",
   "specializations.ts": "the specializations' closure checks; a client calls them, no transition does",
   "transitions.ts": "the transition alphabet and its tags; data only",
   "guards.ts": "the guard IDs and the tagging helpers; holds no refusal site",
+  "rights.ts": "the roles, the rights tables and the policy check; data and pure checks, no refusal site",
 };
 
 /** The entry points of each transition kind; tsc holds the record total over TransitionKind. */
@@ -48,9 +49,12 @@ const TRANSITION_ENTRIES: Record<TransitionKind, readonly string[]> = {
 
 /** X4: every call through a parameter or a property in a reachable function, with its value source. */
 const INDIRECT_CALLS: Record<string, string> = {
-  "boundary.ts:config.handleFilter": "BoundaryConfig.handleFilter: client code only; no src file passes one (checked below)",
+  "boundary.ts:config.handleFilter":
+    "BoundaryConfig.handleFilter: client code, or a filter governed.ts builds from handle ids, which no party function reaches; no other src file passes one (checked below)",
   "engine.ts:this.#standingOf":
     "EvaluationSnapshot#standingOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
+  "governed.ts:edit": "GovernedInquiry#declare's edit: every value passed is an arrow of governed.ts (checked below)",
+  "governed.ts:run": "crossed's run: every value passed is an arrow of governed.ts, or #perform's run, itself one (checked below)",
   "syntax.ts:visitor": "walkItem's visitor: walkItem is not exported, and every value passed is an arrow of syntax.ts (checked below)",
 };
 
@@ -61,6 +65,9 @@ const RELAY_THROWS: Record<string, string> = {
   "engine.ts|evaluatePi|throw error;": "rethrows what bounds.meetStatus threw, a G43 site of boundary.ts",
   "engine.ts|InquiryEngine.theoremRefusal|throw error;":
     "rethrows a kernel fault #checkTheorem raised; its refusals are GuardErrors and are returned",
+  "governed.ts|crossed|throw crossing(error);": "rethrows what a kernel call threw as a fresh error with its guard (relayedError)",
+  "governed.ts|GovernedInquiry.#declare|throw crossing(error);":
+    "rethrows what a Declare on the live registry threw, after restore, as a fresh error with its guard (relayedError)",
 };
 
 // GuardError is constructed only in guards.ts (its constructor asks for a token no other module can
@@ -368,7 +375,19 @@ function test_x4_value_sources_hold(): void {
     const sf = a.program.getSourceFile(f)!;
     const walk = (n: ts.Node): void => {
       if (ts.isObjectLiteralElementLike(n) && n.name !== undefined && n.name.getText() === "handleFilter") {
-        assert.fail(`${basename(f)} passes a handleFilter`);
+        // governed.ts is the one src file that passes a filter: an arrow it builds from handle ids.
+        assert.equal(basename(f), "governed.ts", `${basename(f)} passes a handleFilter`);
+        assert.ok(ts.isPropertyAssignment(n) && ts.isArrowFunction(n.initializer), "governed.ts's handleFilter is an arrow of governed.ts");
+      }
+      if (basename(f) === "governed.ts" && ts.isCallExpression(n)) {
+        const callee = n.expression.getText();
+        const last = n.arguments[n.arguments.length - 1];
+        if (callee === "crossed") {
+          assert.ok(last && (ts.isArrowFunction(last) || (ts.isIdentifier(last) && last.text === "run")), "crossed's run is an arrow of governed.ts");
+        }
+        if (callee === "this.#perform" || callee === "this.#declare") {
+          assert.ok(last && ts.isArrowFunction(last), `${callee}'s last argument is an arrow of governed.ts`);
+        }
       }
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "walkItem") {
         assert.equal(f, syntax, "walkItem is called only in syntax.ts");

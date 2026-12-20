@@ -686,7 +686,7 @@ type StageRecord = {
  * evaluating Π(Σ) for the current or an archived stage.
  */
 /** The kind of a Withdraw, by the kind of the constraint it removes. */
-const WITHDRAW_KIND: Readonly<Record<ConstraintKind, TransitionKind>> = {
+export const WITHDRAW_KIND: Readonly<Record<ConstraintKind, TransitionKind>> = {
   incompatibility: "withdraw-incompatibility",
   collapse: "withdraw-collapse",
   cover: "withdraw-cover",
