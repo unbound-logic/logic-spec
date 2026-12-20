@@ -112,6 +112,7 @@ function configOf(config: DataBoundaryConfig = {}): BoundaryConfig {
     throw guardError("G66", "A boundary config names at most one of excluded, kept and handles.");
   }
   const out = idsOf(excluded ?? []);
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: keep is read only when kept is defined, where kept ?? [] is kept, so the fallback is never read.
   const keep = idsOf(kept ?? []);
   return { ...declared, handleFilter: (handle: HandleSpec) => (kept === undefined ? out[handle.id] !== true : keep[handle.id] === true) };
 }
@@ -242,6 +243,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
       },
       withdraw: (constraintId) => {
         const id = entry(constraintId);
+        // mutation-equivalent next-line ArrowFunction `() => this.#engine.constraintKind(id)` -> `() => undefined`: RIGHTS gives every withdraw kind to the registrar alone, so a handle that carries withdraw holds all four and passes the gate for all four as for one; and the registry is synced between calls, so constraintKind's sync never throws and withdraw runs it again.
         const kind = crossed(() => this.#engine.constraintKind(id));
         return this.#perform(actor, held, withdrawKindsOf(kind), () => this.#engine.withdraw(id));
       },
@@ -279,6 +281,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   /** The gate: the actor's roles hold every kind of the list (G64). */
   #gate(actor: string, held: KindRecord, kinds: readonly TransitionKind[]): void {
     if (!holdsAll(held, kinds)) {
+      // mutation-equivalent next-line StringLiteral `", "` -> `""`: a refusal names at most one kind, since #perform's gate never refuses and a Declare's single edit bumps the registry at most once, so the separator never joins two kinds.
       throw guardError("G64", `The roles of the actor ${JSON.stringify(actor)} do not hold every kind of ${kinds.join(", ")}.`);
     }
   }
@@ -293,6 +296,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
 
   /** One kernel transition: gated, run so that its errors cross as fresh ones, and attributed. */
   #perform<T>(actor: string, held: KindRecord, kinds: readonly TransitionKind[], run: () => T): T {
+    // mutation-equivalent next-line CallExpression `this.#gate(actor, held, kinds);` -> `;`: a handle carries a method only when its roles hold one of the method's kinds, every method run here makes one kind but withdraw, and RIGHTS gives every withdraw kind to the registrar alone, so this gate never refuses.
     this.#gate(actor, held, kinds);
     try {
       return crossed(run);
