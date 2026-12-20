@@ -520,16 +520,18 @@ It is done when the pair is an order seed whose expected class is `admittedFirst
 
 **Make the check of a meet's inferred refinements read a disjoint pair that holds the boundary it checks, whatever the names.**
 
-**Next:** 2027-01-19
+**Next:** 2026-12-23
 **Class:** [presentation-dependence](problem-classes.md#presentation-dependence)
 
 `#inferredRefinementProblem` in `src/boundary.ts` reads a declared disjoint pair of a boundary's up-set only as `(y, z)` with `y < z`, and `y` is never the boundary itself, so two boundaries declared disjoint can come to nest through a meet when the lower one's name sorts first: [`audit-disjoint-pair-name-order`](design-review.md#audit-disjoint-pair-name-order), with its reproduction. The fix reads such a pair whatever the names, and a test runs the reproduction under both names and expects both refused.
 
-Fixing it should make the G28 branch of `defineMeet`, `} else if (this.#hasDisjointAncestors(a, b))`, unreachable again: G28 is reached now only through this defect, by `test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28` of `test/boundary-mutants.test.ts`, which retires with the fix. Pull request #111 deleted the equivalence comments that said no state reaches that branch, since this test kills their mutants. If the fix makes the branch unreachable again, the fix removes it under [`redundant-code-removed`](rules/mutation-runs.md#redundant-code-removed), in a `feat:` commit that names the earlier line that guarantees it, and adds no equivalence comment.
+The maintainer decided on 2026-12-20 that this fix lands after the pull request of the authority model, whose nearest home is [`state-claimant-rights`](#state-claimant-rights), and before the pull request of that model's slot-closure design.
+
+Fixing it should make the G28 branch of `defineMeet`, `} else if (this.#hasDisjointAncestors(a, b))`, unreachable again: G28 is reached now only through this defect, by `test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28` of `test/boundary-mutants.test.ts`, which retires with the fix. Pull request #111 deleted the equivalence comments that said no state reaches that branch, since this test kills their mutants. If the fix leaves the branch unreachable, it removes the branch under [`redundant-code-removed`](rules/mutation-runs.md#redundant-code-removed) only when earlier code of `defineMeet` guarantees it, in a `feat:` commit that names that line, and then adds no equivalence comment; otherwise the branch stays, reached by a test where one can reach it, and where none can, with an equivalence comment for each mutant that names the check keeping the branch unreachable and the test that holds that check. The fix's design says which case holds, and names the invariant and the test that holds it.
 
 Before the fix, check whether any test or claim relies on the kernel refusing a state in which two disjoint boundaries nest, in particular the kernel side of [MT-4](../spec/metatheory.md#3-boundary-algebra-disjoint-isolation--cover-stability.1) and the generators of `test/differential-states.ts`. Pull request #111 does not answer this.
 
-It is done when the check reads such a pair whatever the names, a test holds it under both names, the G28 test is gone, the G28 branch is removed or still reached by a test, and the check above is answered.
+It is done when the check reads such a pair whatever the names, a test holds it under both names, the G28 test is gone, the G28 branch is removed, reached by a test or kept under equivalence comments as above, and the check above is answered.
 
 ## refine-docstring-alpha-key
 
