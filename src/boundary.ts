@@ -173,6 +173,7 @@ export class BoundarySystem {
     for (const id of snapshot.#defined) {
       this.#defined.add(id);
     }
+    // mutation-equivalent next-line CallExpression `this.#parents.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, the parent sets are read only by #computeUp's climb, which starts at defined boundaries and reaches only their parents and registered meets, all defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
     this.#parents.clear();
     for (const [id, ps] of snapshot.#parents) {
       this.#parents.set(id, new Set(ps));
@@ -185,10 +186,12 @@ export class BoundarySystem {
     for (const [k, m] of snapshot.#explicitMeets) {
       this.#explicitMeets.set(k, m);
     }
+    // mutation-equivalent next-line CallExpression `this.#nativeRelations.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, hasNativeRelation reads only the up-set of a defined boundary, all of it defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
     this.#nativeRelations.clear();
     for (const [id, rels] of snapshot.#nativeRelations) {
       this.#nativeRelations.set(id, new Set(rels));
     }
+    // mutation-equivalent next-line CallExpression `this.#handles.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, every lookup (defineBoundary's constraining boundaries, #inferredRefinementProblem, handlesOf, getHandle, isAdmissibleHandle) is of a defined boundary or of a member of a defined boundary's up-set, which is defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
     this.#handles.clear();
     for (const [id, hm] of snapshot.#handles) {
       this.#handles.set(id, new Map(hm));
