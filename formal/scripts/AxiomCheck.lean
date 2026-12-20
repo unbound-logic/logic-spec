@@ -368,6 +368,20 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   structAlg_grows structLake_admitted contingent_declared_refused nonvacuous_contingent_declare_after
   collapsed_admitted collapse_withdrawn_refused nonvacuous_collapse_withdrawn_after
 
+open ULFormal.Pi in
+-- MT-11: steps labelled with their constructor, runs of a set of kinds, one step keeping the frame
+-- (0), and what a run without gating steps keeps (a)-(c), for the claimant too.
+#check_axioms KeepsFrame.refl KeepsFrame.trans pi_mt11_claimant pi_mt11_claimant_no_observe
+  StepK.toStep Step.toStepK ReachBy.toReach pi_mt11_step pi_mt11_step_outside pi_mt11_b
+  pi_mt11_a_keeps pi_mt11_a pi_mt11_c shapeInsts_frame pi_mt11_b_enumeration
+  pi_mt11_b_enumeration_c pi_mt11_b_covers pi_mt11_claimant_run
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-11 witnesses: a run of the claimant's kinds on the swan inquiry, and a Retract after which
+-- the - record that (a) keeps is gone.
+#check_axioms lake_refine_step lakeRun lakeRefinedRun nonvacuous_mt11_step nonvacuous_mt11_step_outside nonvacuous_mt11_run
+  nonvacuous_mt11 lakeRetracted_no_record retract_control_mt11
+
 open ULFormal.Pi.Defs in
 -- MT-2: the formation check is the conditions; the model, its leastness and its hierarchy.
 #check_axioms checkDefs_ok_iff mem_reach strictlyPositive_iff ev_congr ev_mono ev_eq_of_agree
