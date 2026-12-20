@@ -2076,18 +2076,26 @@ function test_fuzz_m1_m2_anti_immunization_refine_boundary(): void {
  * two spellings draw the same guard verdicts step by step. No pair holds ⊥_B.
  */
 const RENAMING_SLOTS = 6;
-const RENAMING_STEPS = 16;
-// The smallest count whose seeds reach a meet refused for putting a declared member below its own
-// partner: the seed at index 1811 is the first, and a registry that read each pair in one name order
-// only fails that seed.
-const RENAMING_DEFAULT_COUNT = 1812;
+const RENAMING_STEPS = 24;
+// Measured by running the default seeds of this suite through runBothSpellings, outside the test: of
+// the first 1100, 48 reach a meet refused for putting a declared member below its own partner, the
+// first at index 7. A registry that reads each pair in one name order only, as the kernel did before
+// the pairs were read unordered, fails on 46 of them, the first at index 7 too. One pass over the
+// 1100 takes about as long as the 1812 seeds of 16 steps that this generator replaced. The
+// non-vacuity check asks that at least RENAMING_MIN_REACHING of them reach that meet.
+const RENAMING_DEFAULT_COUNT = 1100;
+const RENAMING_MIN_REACHING = 5;
 
 type RenamingOp =
   | { readonly kind: "define"; readonly slot: number; readonly parents: readonly number[] }
   | { readonly kind: "disjoint"; readonly p: number; readonly q: number }
   | { readonly kind: "meet"; readonly a: number; readonly b: number; readonly m: number | "bottom" };
 
-/** A sequence of steps over slots: disjointness biased to slots that share a parent, meets to the parents of a two-parent slot. */
+/**
+ * A sequence of steps over slots: definitions that often copy the parents of a two-parent slot,
+ * disjointness biased to slots with the same parents and then to slots that share a parent, meets
+ * to the parents of a two-parent slot.
+ */
 function renamingOps(seed: number): RenamingOp[] {
   const rng = new Rng(seed);
   const defined: number[] = [];
@@ -2098,15 +2106,31 @@ function renamingOps(seed: number): RenamingOp[] {
     const r = rng.next();
     if ((r < 0.4 || defined.length < 2) && defined.length < RENAMING_SLOTS) {
       const slot = defined.length;
-      const count = defined.length === 0 ? 0 : rng.int(0, 2);
-      const ps = [...new Set(Array.from({ length: count }, () => rng.pick(defined)))];
+      const twoParents = defined.filter((c) => parentsOf(c).length === 2);
+      let ps: readonly number[];
+      if (twoParents.length > 0 && rng.bool(0.5)) {
+        ps = parentsOf(rng.pick(twoParents));
+      } else {
+        const count = defined.length === 0 ? 0 : rng.int(0, 2);
+        ps = [...new Set(Array.from({ length: count }, () => rng.pick(defined)))];
+      }
       ops.push({ kind: "define", slot, parents: ps });
       defined.push(slot);
       parents.set(slot, ps);
     } else if (r < 0.65) {
       const p = rng.pick(defined);
+      const sameParents = (c: number): boolean =>
+        parentsOf(c).length > 0 &&
+        parentsOf(c).length === parentsOf(p).length &&
+        parentsOf(c).every((x) => parentsOf(p).includes(x));
+      const twins = defined.filter((c) => c !== p && sameParents(c));
       const siblings = defined.filter((c) => c !== p && parentsOf(c).some((x) => parentsOf(p).includes(x)));
-      const q = siblings.length > 0 && rng.bool(0.7) ? rng.pick(siblings) : rng.pick(defined);
+      const q =
+        twins.length > 0 && rng.bool(0.7)
+          ? rng.pick(twins)
+          : siblings.length > 0 && rng.bool(0.7)
+            ? rng.pick(siblings)
+            : rng.pick(defined);
       ops.push({ kind: "disjoint", p, q });
     } else {
       const twoParents = defined.filter((c) => parentsOf(c).length === 2);
@@ -2188,11 +2212,13 @@ function test_fuzz_declared_disjoint_pairs_under_an_order_reversing_renaming_of_
   for (const seed of getSuiteSeeds(8, RENAMING_DEFAULT_COUNT)) {
     runBothSpellings(seed);
   }
-  // Non-vacuity, over the default seeds whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say: some
-  // sequence reaches a meet refused because it would put a declared member below its own partner.
+  // Non-vacuity, over the default seeds whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say: at least
+  // RENAMING_MIN_REACHING sequences reach a meet refused because it would put a declared member below
+  // its own partner.
+  const reaching = defaultSuiteSeeds(8, RENAMING_DEFAULT_COUNT).filter((seed) => runBothSpellings(seed) > 0).length;
   assert.ok(
-    defaultSuiteSeeds(8, RENAMING_DEFAULT_COUNT).some((seed) => runBothSpellings(seed) > 0),
-    "no default seed reaches a meet that would put a declared member below its own partner",
+    reaching >= RENAMING_MIN_REACHING,
+    `${reaching} default seeds reach a meet that would put a declared member below its own partner, fewer than ${RENAMING_MIN_REACHING}`,
   );
 }
 
