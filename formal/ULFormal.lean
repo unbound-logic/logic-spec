@@ -41,6 +41,8 @@ import ULFormal.Pi.MT10
 import ULFormal.Pi.ExamplesMT10
 import ULFormal.Pi.ExamplesMT10Lake
 import ULFormal.Pi.ExamplesMT10Kinds
+import ULFormal.Pi.Rights
+import ULFormal.Pi.ExamplesMT11
 import ULFormal.Pi.Query
 import ULFormal.Pi.Defs
 import ULFormal.Pi.DefSem
