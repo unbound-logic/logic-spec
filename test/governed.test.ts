@@ -992,6 +992,13 @@ function test_a_theorem_is_recorded_only_through_a_checked_proof(): void {
   assert.notEqual(guardOf(refused), undefined);
   assert.deepEqual(w.g.log(), []);
   w.ob.observePositive("R", addId("0"), "zero_is_add_id");
+  // The mode crosses to the verifier: a proof UL-Core admits is refused under UL-Minimal outside
+  // monotoneOnly, as the bare engine refuses it.
+  bare.observePositive("R", addId("0"), "zero_is_add_id");
+  const minimal = w.cl.recordTheorem(orIntro(), "t1", "UL-Minimal");
+  assert.deepEqual(minimal, admitVerifiedDerivation(bare, orIntro(), "t1", "UL-Minimal"));
+  assert.equal(guardOf(minimal), "G44d");
+  assert.equal(w.g.log().length, 1);
   const recorded = w.cl.recordTheorem(orIntro(), "t1");
   assert.equal(recorded.ok, true);
   assert.equal(guardOf(recorded), undefined);
