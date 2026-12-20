@@ -572,6 +572,15 @@ When the facade's entry copy of an argument throws, a refusal built from the thr
 
 `verifyDerivation` and `admitVerifiedDerivation` in `src/deduction.ts` throw `TypeError: Cannot read properties of undefined (reading 'ok')` on a proof that is a number, a string, a boolean, an empty object or an object whose `kind` names no rule, and `Cannot convert undefined or null to object` on `null`, where a typed refusal is due. A proof is external input that may come from JSON, so its shape is checked at run time. The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) relays the throw of its `recordTheorem` as a fresh error and records no step, so no state changes, but the caller gets a crash instead of a refusal. The test of [`default-deny-entries`](#default-deny-entries) lists the methods of `InquiryEngine` and `BoundarySystem`, and these two are free functions, so it does not reach them. The work on the facade of the authority model found it and rated it low. It is done when each of these proofs is refused with a guard and a reason, and a test asserts each refusal, through both functions and through the facade.
 
+## facade-entry-out-of-sort-shapes
+
+**Refuse, at the handle methods and the constructor of the facade, an argument whose shape is outside the sort its type declares.**
+
+**Next:** 2027-02-09
+**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
+
+The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) checks that an argument is plain data, and not that it has the shape its type declares. The review of its pull request found, by a probe: `declareRefinementTarget("T3", "R", "0")` is accepted, since the list of excluded ids is read by iterating the string's characters, so `"01"` would leave out both `0` and `1`; `declareRefinementTarget("T4", "R", [5])` is accepted; `new GovernedInquiry({ boundaries: [{ id: 5 }] })` is accepted; `new GovernedInquiry({ boundaries: [null] })` throws a raw `TypeError` with no guard; and `refineBoundary(null)` throws a raw `Error` with no guard. The declares are the registrar's, a trusted role, and `refineBoundary(null)` changes no state, so the review rated it low. [`facade-entry-allowlist`](#facade-entry-allowlist) does not catch these, since a string and a number are primitives, and the reflection test of [`default-deny-entries`](#default-deny-entries) lists only the methods of `InquiryEngine` and `BoundarySystem`. It is done when the facade's handle methods and its constructor refuse each of these with a guard and a reason, for example by extending `default-deny-entries` to the facade, and a test asserts each refusal.
+
 ## slot-closure
 
 **Close a refinement target slot by slot, so that its closure answers only admitted narrowings.**
