@@ -320,7 +320,7 @@ The `nonvacuous_*` theorems of `ULFormal/Pi/ExamplesMT6.lean`:
 
 ## MT-8b for `Π(Σ)`
 
-`ULFormal/Pi/MT8b.lean` reads MT-8b (`spec/metatheory.md` result 9) for the Theorem row of item 14. The record a recorded theorem `t` supplies is `Live` in a model `M` of a program `P` (`ThmLive σ P M t`) when `t` is in force for `Σ`, the Theorem rule of its instance is in `P`, the `live` atoms of all its premises are true in `M` and `obs` on its boundary and item is false: the kernel's `isEntryLive` for a theorem entry.
+`ULFormal/Pi/MT8b.lean` reads MT-8b of `spec/metatheory.md` for the Theorem row of item 14. The record a recorded theorem `t` supplies is `Live` in a model `M` of a program `P` (`ThmLive σ P M t`) when `t` is in force for `Σ`, the Theorem rule of its instance is in `P`, the `live` atoms of all its premises are true in `M` and `obs` on its boundary and item is false: the kernel's `isEntryLive` for a theorem entry.
 
 - **Live only while its named premises hold** — `pi_mt8b_live_only_while`: if the record `t` supplies is `Live` in a model of `Π(Σ)`, every base observation `t` names is in the observations of `Σ` (by id as well as fact), every cover it names is witnessed, and the `live` atom of every ground it requires is true. So `Retract` of a named observation, or `Withdraw` of a named cover, takes the record out of `Live`, even when the same fact is observed again under another id.
 - **It supplies a `Live` record** — `pi_mt8b_supplies`: if `ThmLive` holds in the well-founded model of `Π(Σ)`, the `live` atom of the theorem's boundary, polarity and item is true. `pi_thm_liveRule_mem` gives the Theorem rule's membership in `Π(Σ)` from the theorem being in force and its premises in the universe.

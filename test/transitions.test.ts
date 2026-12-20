@@ -201,8 +201,11 @@ function test_the_item_7_kinds_name_exactly_the_bold_transitions_of_item_7(): vo
   const core = readFileSync(new URL("../spec/core.md", import.meta.url), "utf8").split(/\r?\n/);
   const start = core.findIndex((line) => /^7\. .*\*\*CORE-7:/.test(line));
   assert.ok(start >= 0, "core.md §2 item 7 not found");
-  const end = core.findIndex((line, i) => i > start && /^\d+\. /.test(line));
-  assert.ok(end > start, "the item after item 7 not found");
+  const next = core.findIndex((line, i) => i > start && /^\d+\. /.test(line));
+  assert.ok(next > start, "the item after item 7 not found");
+  // Item 7's transitions end at its first sub-claim of its own, such as CORE-17, whose numbered parts are no transitions.
+  const claim = core.findIndex((line, i) => i > start && i < next && /^ {3}- `[A-Z][a-z]+` \*\*CORE-\d+:/.test(line));
+  const end = claim > start ? claim : next;
   const fromSpec = new Set<string>();
   let numbered = 0;
   for (const line of core.slice(start + 1, end)) {
