@@ -82,8 +82,64 @@ export function snapshotBoundaryConfig(config: BoundaryConfig): Omit<BoundaryCon
  */
 function pairKey(a: string, b: string): string {
   // mutation-equivalent next-line EqualityOperator `a < b` -> `a <= b`: the branches differ only for a === b, where both build the same key.
-  // mutation-equivalent next-line EqualityOperator `a < b` -> `a >= b`: every pair is then listed larger member first instead of smaller first, which keeps any two pairs apart as well, and every reader takes a key as an unordered pair: lookups build it with pairKey, and #computeUp reads both members.
   return JSON.stringify(a < b ? [a, b] : [b, a]);
+}
+
+/** A declared disjoint pair. It names neither member first: its only use is to be rendered. */
+class UnorderedPair {
+  readonly #key: string;
+
+  constructor(key: string) {
+    this.#key = key;
+  }
+
+  /** The two members, quoted, in key order. */
+  toString(): string {
+    const [p, q] = JSON.parse(this.#key) as [string, string];
+    return `"${p}" and "${q}"`;
+  }
+}
+
+/**
+ * The declared disjoint pairs, each held once as an unordered pair. A reader can only ask whether
+ * some pair lies within one set of boundaries or across two, so no reader enumerates the pairs, and
+ * none reads a pair in an order of names.
+ */
+class DisjointPairs {
+  readonly #pairs = new Map<string, readonly [string, string]>();
+
+  add(a: string, b: string): void {
+    const key = pairKey(a, b);
+    this.#pairs.set(key, JSON.parse(key) as [string, string]);
+  }
+
+  /** A declared pair both of whose members lie in `members`, named in its key's order. */
+  within(members: ReadonlySet<string>): UnorderedPair | undefined {
+    for (const [key, [p, q]] of this.#pairs) {
+      if (members.has(p) && members.has(q)) {
+        return new UnorderedPair(key);
+      }
+    }
+    return undefined;
+  }
+
+  /** Whether a declared pair has one member in `left` and the other in `right`. */
+  across(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+    for (const [p, q] of this.#pairs.values()) {
+      if ((left.has(p) && right.has(q)) || (left.has(q) && right.has(p))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Replace this set's pairs with those of `other`. */
+  copyFrom(other: DisjointPairs): void {
+    this.#pairs.clear();
+    for (const [key, pair] of other.#pairs) {
+      this.#pairs.set(key, pair);
+    }
+  }
 }
 
 /** Largest cover the transitivity closure of witnessedCoversOf enumerates. */
@@ -101,7 +157,7 @@ function coverSignature(cells: readonly string[]): string {
 export class BoundarySystem {
   readonly #defined = new Set<string>([TOP_BOUNDARY, BOT_BOUNDARY]);
   readonly #parents = new Map<string, Set<string>>();
-  readonly #disjointPairs = new Set<string>();
+  readonly #disjointPairs = new DisjointPairs();
   readonly #explicitMeets = new Map<string, string>();
   readonly #nativeRelations = new Map<string, Set<string>>();
   readonly #handles = new Map<string, Map<string, HandleSpec>>();
@@ -137,9 +193,7 @@ export class BoundarySystem {
     for (const [id, ps] of this.#parents) {
       copy.#parents.set(id, new Set(ps));
     }
-    for (const dp of this.#disjointPairs) {
-      copy.#disjointPairs.add(dp);
-    }
+    copy.#disjointPairs.copyFrom(this.#disjointPairs);
     for (const [k, m] of this.#explicitMeets) {
       copy.#explicitMeets.set(k, m);
     }
@@ -178,10 +232,7 @@ export class BoundarySystem {
     for (const [id, ps] of snapshot.#parents) {
       this.#parents.set(id, new Set(ps));
     }
-    this.#disjointPairs.clear();
-    for (const dp of snapshot.#disjointPairs) {
-      this.#disjointPairs.add(dp);
-    }
+    this.#disjointPairs.copyFrom(snapshot.#disjointPairs);
     this.#explicitMeets.clear();
     for (const [k, m] of snapshot.#explicitMeets) {
       this.#explicitMeets.set(k, m);
@@ -249,14 +300,10 @@ export class BoundarySystem {
     // registered meet infers (core.md §2 item 4). A non-empty boundary below two disjoint ones is
     // refused, as above for its declared parents.
     const up = this.#computeUp(parentList);
-    for (const x of up) {
-      for (const y of up) {
-        // mutation-equivalent next-line EqualityOperator `x < y` -> `x <= y`: no pair (x, x) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B, refused as a parent above, is in no up-set.
-        if (x < y && this.#disjointPairs.has(pairKey(x, y))) {
-          throw guardError("G27", `Cannot define non-empty boundary "${id}" below disjoint boundaries "${x}" and "${y}" (one of them through a registered meet).`,
-          );
-        }
-      }
+    const below = this.#disjointPairs.within(up);
+    if (below !== undefined) {
+      throw guardError("G27", `Cannot define non-empty boundary "${id}" below disjoint boundaries ${below} (one of them through a registered meet).`,
+      );
     }
     const constraining = [...up].filter((x) => x !== TOP_BOUNDARY);
 
@@ -338,7 +385,7 @@ export class BoundarySystem {
     this.#assertDefined(a);
     this.#assertDefined(b);
     this.#assertCanBeDisjoint(a, b);
-    this.#disjointPairs.add(pairKey(a, b));
+    this.#disjointPairs.add(a, b);
     this.#bump("declare-disjointness");
   }
 
@@ -358,7 +405,7 @@ export class BoundarySystem {
       // mutation-equivalent next-line ConditionalExpression `b !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
       // mutation-equivalent next-line LogicalOperator `a !== BOT_BOUNDARY && b !== BOT_BOUNDARY` -> `a !== BOT_BOUNDARY || b !== BOT_BOUNDARY`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
       if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
-        this.#disjointPairs.add(pairKey(a, b));
+        this.#disjointPairs.add(a, b);
       }
     } else if (this.#hasDisjointAncestors(a, b)) {
       throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
@@ -399,8 +446,6 @@ export class BoundarySystem {
   #inferredRefinementProblem(): string | undefined {
     for (const x of this.#defined) {
       // ⊤_B is checked as any other boundary: nothing but ⊤_B may lie above it (audit-top-boundary-meet).
-      // mutation-equivalent next-line ConditionalExpression `x === BOT_BOUNDARY` -> `false`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
-      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: the up-set of ⊥_B is {⊤_B, ⊥_B}: ⊥_B has no parents, and the only meets of a pair in that set are ⊤_B ⊓ ⊤_B, which can only be ⊤_B, and those that are ⊥_B, which #computeUp skips; the loop below skips both members, ⊥_B as x itself and ⊤_B as for every x.
       if (x === BOT_BOUNDARY) {
         continue;
       }
@@ -423,12 +468,10 @@ export class BoundarySystem {
         if (relabelled !== undefined) {
           return `"${x}" would refine "${y}", but its handle "${relabelled.id}" is structural in "${x}" and contingent in "${y}" (kind monotonicity).`;
         }
-        for (const z of up) {
-          // mutation-equivalent next-line EqualityOperator `y < z` -> `y <= z`: no pair (y, y) in an up-set is disjoint: declareDisjoint refuses a non-empty boundary with itself, and ⊥_B is in no up-set.
-          if (y < z && this.#disjointPairs.has(pairKey(y, z))) {
-            return `"${x}" would lie below the disjoint boundaries "${y}" and "${z}".`;
-          }
-        }
+      }
+      const below = this.#disjointPairs.within(up);
+      if (below !== undefined) {
+        return `"${x}" would lie below the disjoint boundaries ${below}.`;
       }
     }
     return undefined;
@@ -519,12 +562,8 @@ export class BoundarySystem {
     }
 
     // Disjoint if either pair or any pair of ancestors is declared disjoint.
-    for (const x of this.#up(a)) {
-      for (const y of this.#up(b)) {
-        if (this.#disjointPairs.has(pairKey(x, y))) {
-          return { kind: "disjoint" };
-        }
-      }
+    if (this.#hasDisjointAncestors(a, b)) {
+      return { kind: "disjoint" };
     }
 
     const common = [...this.#defined].filter(
@@ -925,14 +964,7 @@ export class BoundarySystem {
   }
 
   #hasDisjointAncestors(a: string, b: string): boolean {
-    for (const x of this.#up(a)) {
-      for (const y of this.#up(b)) {
-        if (this.#disjointPairs.has(pairKey(x, y))) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return this.#disjointPairs.across(this.#up(a), this.#up(b));
   }
 
   /** The boundaries b refines, b included (cached). */

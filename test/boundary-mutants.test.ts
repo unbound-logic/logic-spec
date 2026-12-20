@@ -191,25 +191,57 @@ function test_inferred_refinement_below_disjoint_boundaries_is_refused(): void {
   assert.throws(() => b.meetStatus("A", "B"), /Ambiguous meet/);
 }
 
-function test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28(): void {
-  // G28 is reached here only through a defect that predates it, todo
-  // inferred-check-disjoint-name-order: the inferred-refinement check reads a disjoint pair in one
-  // name order only, so registering Z as a ⊓ b puts X below Z although X and Z are declared
-  // disjoint. Once that check reads both orders, the meet a ⊓ b = Z is refused and this test retires.
+function test_a_meet_that_would_put_a_declared_member_below_its_own_partner_is_refused_in_either_name_order(): void {
+  // Registering Z as a ⊓ b would put the lower boundary, a common sub-boundary of a and b, below Z,
+  // its own declared partner (core.md §2 item 4). Its name sorts before Z in one case and after it in
+  // the other; the refusal names the pair in key order either way.
+  const cases = [
+    { lower: "X", pair: `"X" and "Z"` },
+    { lower: "ZZ", pair: `"Z" and "ZZ"` },
+  ];
+  for (const { lower, pair } of cases) {
+    const b = new BoundarySystem();
+    b.defineBoundary("a");
+    b.defineBoundary("b");
+    b.defineBoundary(lower, { parents: ["a", "b"] });
+    b.defineBoundary("Z", { parents: ["a", "b"] });
+    b.declareDisjoint(lower, "Z");
+    const version = b.version;
+    assert.throws(() => b.defineMeet("a", "b", "Z"), {
+      guard: "G29",
+      message: `Cannot register "Z" as the meet of "a" and "b": "${lower}" would lie below the disjoint boundaries ${pair}.`,
+    });
+    // The refused meet is not kept.
+    assert.equal(b.refines(lower, "Z"), false);
+    assert.equal(b.version, version);
+  }
+}
+
+function test_a_definition_under_both_members_of_a_declared_pair_is_refused_in_either_name_order(): void {
+  // The parents come in one order, the declared member first; its name sorts before Z in one case
+  // and after it in the other.
+  for (const lower of ["X", "ZZ"]) {
+    const b = new BoundarySystem();
+    b.defineBoundary(lower);
+    b.defineBoundary("Z");
+    b.declareDisjoint(lower, "Z");
+    assert.throws(() => b.defineBoundary("W", { parents: [lower, "Z"] }), {
+      guard: "G27",
+      message: /under disjoint parents/,
+    });
+  }
+}
+
+function test_a_disjoint_pair_of_top_and_bottom_blocks_no_meet(): void {
+  // declareDisjoint admits ⊤_B with ⊥_B, and the up-set of ⊥_B holds both; the inferred-refinement
+  // check of a later meet skips ⊥_B, the empty boundary, so the pair blocks no ordinary meet.
   const b = new BoundarySystem();
+  b.declareDisjoint(TOP_BOUNDARY, BOT_BOUNDARY);
   b.defineBoundary("a");
-  b.defineBoundary("b");
-  b.defineBoundary("X", { parents: ["a", "b"] });
-  b.defineBoundary("Z", { parents: ["a", "b"] });
-  b.declareDisjoint("X", "Z");
-  b.defineMeet("a", "b", "Z");
-  assert.equal(b.refines("X", "Z"), true);
-  const version = b.version;
-  assert.throws(() => b.defineMeet("X", "Z", "X"), {
-    guard: "G28",
-    message: `Cannot register non-empty meet "X" for disjoint boundaries "X" and "Z".`,
-  });
-  assert.equal(b.version, version);
+  b.defineBoundary("c");
+  b.defineBoundary("m", { parents: ["a", "c"] });
+  b.defineMeet("a", "c", "m");
+  assert.deepEqual(b.meetStatus("a", "c"), { kind: "overlap", meet: "m" });
 }
 
 function test_meets_infer_refinement_through_chained_meets(): void {
@@ -453,7 +485,9 @@ test("clone keeps meets and native relations", test_clone_keeps_meets_and_native
 test("disjointness is refused for the rule it breaks", test_disjointness_is_refused_for_the_rule_it_breaks);
 test("a defined meet must refine both, and a refused meet restores the previous", test_defined_meet_must_refine_both_and_a_refused_meet_restores_the_previous);
 test("inferred refinement below disjoint boundaries is refused", test_inferred_refinement_below_disjoint_boundaries_is_refused);
-test("a non-empty meet of two disjoint boundaries is refused as G28", test_a_non_empty_meet_of_two_disjoint_boundaries_is_refused_as_g28);
+test("a meet that would put a declared member below its own partner is refused in either name order", test_a_meet_that_would_put_a_declared_member_below_its_own_partner_is_refused_in_either_name_order);
+test("a definition under both members of a declared pair is refused in either name order", test_a_definition_under_both_members_of_a_declared_pair_is_refused_in_either_name_order);
+test("a disjoint pair of top and bottom blocks no meet", test_a_disjoint_pair_of_top_and_bottom_blocks_no_meet);
 test("meets infer refinement through chained meets", test_meets_infer_refinement_through_chained_meets);
 test("a boundary with no parents still refines top", test_a_boundary_with_no_parents_still_refines_top);
 test("bottom has no sub-boundaries and one empty cover", test_bottom_has_no_sub_boundaries_and_one_empty_cover);
