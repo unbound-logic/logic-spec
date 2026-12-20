@@ -71,9 +71,9 @@ The rule or statement of `spec/` is itself wrong or missing. The kernel, the ora
 **The party a guard constrains chooses the guard's inputs, such as items, criteria, boundaries, retractions or the route around the guard, and nothing says which moves that party may make.**
 
 - **Member if:** the erasure uses only legal transitions, each chosen by the claimant.
-- **Instances:** [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure) (open); the red-team review's X1 (an unregistered synonym of the target), X2 (a property chosen to exclude the failure) and X3 (a parallel boundary that declares the counterexample's handle structural), which [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) records; its X4 (a boundary declared and its domain closed with no `RefineBoundary`) and X5 (the counterexample retracted), which the todo `state-claimant-rights` records.
+- **Instances:** [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure) (open); the red-team review's X1 (an unregistered synonym of the target), X2 (a property chosen to exclude the failure) and X3 (a parallel boundary that declares the counterexample's handle structural), which [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) records; its X4 (a boundary declared and its domain closed with no `RefineBoundary`) and X5 (the counterexample retracted), which the todo `state-claimant-rights` recorded.
 - **Covered now:** none. Red teams by hand.
-- **Planned:** the todo `state-claimant-rights`, which states the claimant's rights for X4 and X5. A written threat and authority model is planned, but no todo or row holds it yet.
+- **Planned:** CORE-21 ([`spec/core.md`](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 7), which states which party may make each transition, the deployment assumption it rests on and what it leaves outside `M1` and `M2`, and MT-11 ([`spec/metatheory.md`](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization)), which states what a run of the claimant's transitions keeps, both `Decided` by [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md).
 
 ## Kernel against spec
 
