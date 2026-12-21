@@ -14,6 +14,10 @@
  *   the revision obligations read from the Lean model must equal the kernel's (src/engine.ts) for
  *   every slot of 𝔅(Σ) × U(Σ, Q).
  *
+ * Slot closures, `CloseSlot(D, u)` (spec/core.md §2 item 7), reach the oracle as `closedSlots`,
+ * the random state's as the kernel holds them, so the program carries the enumerative universals
+ * they gate. The script fails unless some compared state of SUITES closes a slot.
+ *
  * This checks the oracle's evaluation engine, not its translation: the program is the oracle's.
  * A state whose program needs an ambiguous meet is an error in both the kernel and the oracle and
  * has no program; it is counted and skipped (test/differential.test.ts checks those states).
@@ -49,6 +53,8 @@ type Tally = {
   values: Record<Truth, number>;
   /** States with some undefined atom. */
   threeValued: number;
+  /** Compared states with a slot closure, `CloseSlot(D, u)` (spec/core.md §2 item 7). */
+  slotClosures: number;
 };
 
 /** Run `wfs` on the program, its atoms written as their numbers; the value of every atom. */
@@ -128,6 +134,7 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
       incompatibilities: state.incompatibilities,
       collapses: state.collapses,
       closedDomains: state.closedDomains,
+      closedSlots: state.closedSlots,
       queries: state.queries,
       historyItems: state.historyItems,
     }),
@@ -185,6 +192,9 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
   if (lean.includes("undefined")) {
     tally.threeValued += 1;
   }
+  if (state.closedSlots.length > 0) {
+    tally.slotClosures += 1;
+  }
 }
 
 function main(): void {
@@ -201,6 +211,7 @@ function main(): void {
     slots: 0,
     values: { true: 0, false: 0, undefined: 0 },
     threeValued: 0,
+    slotClosures: 0,
   });
   // SUITES, the undetermined suite and the alpha-variant suite are tallied apart.
   const tally = fresh();
@@ -216,7 +227,7 @@ function main(): void {
     }
   }
   // The comparison is not vacuous: the programs have undefined atoms (a three-valued model), most
-  // of the undetermined suite's do, and some states need an ambiguous meet.
+  // of the undetermined suite's do, some states need an ambiguous meet, and some close a slot.
   if (!replay) {
     assert.ok(tally.values.undefined > 0, "some atom is undefined in some state of SUITES");
     assert.ok(
@@ -225,11 +236,13 @@ function main(): void {
     );
     assert.ok(tally.ambiguous + cycles.ambiguous > 0, "some state needs an ambiguous meet");
     assert.ok(alpha.states > 0, "some state of the alpha-variant suite is compared");
+    assert.ok(tally.slotClosures > 0, "some compared state of SUITES closes a slot");
   }
   const line = (t: Tally): string =>
     `${t.states} states agree (${t.ambiguous} skipped: ambiguous meet); ` +
     `${t.rules} rules, ${t.atoms} atoms (${t.values.true} true, ${t.values.false} false, ` +
-    `${t.values.undefined} undefined), ${t.slots} slots; ${t.threeValued} states have an undefined atom`;
+    `${t.values.undefined} undefined), ${t.slots} slots; ` +
+    `${t.threeValued} states have an undefined atom; ${t.slotClosures} close a slot`;
   console.log(`lean-wfs: SUITES: ${line(tally)}`);
   console.log(`lean-wfs: ${UNDETERMINED_SUITE.name}: ${line(cycles)}`);
   console.log(`lean-wfs: ${ALPHA_SUITE.name}: ${line(alpha)}`);
