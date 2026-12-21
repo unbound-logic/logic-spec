@@ -620,7 +620,7 @@ The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) l
 **Next:** 2027-02-23
 **Class:** [stale-text](problem-classes.md#stale-text)
 
-The guard comments of `src/guards.ts` cite `core:N`, and each insertion above shifts them. Pull request #118 moved core:192, :229, :250, :252, :254, :255, :287 and :343. Done when each citation names an anchor or a heading, or a check fails when the cited line's text changes.
+The guard comments of `src/guards.ts` cite `core:N`, and each insertion above shifts them. Pull request #118 moved core:192, :229, :250, :252, :254, :255, :287 and :343; pull request #119 moved all but core:192 two lines further. Done when each citation names an anchor or a heading, or a check fails when the cited line's text changes.
 
 ## facade-refusal-vm-throw-row
 
@@ -647,7 +647,7 @@ The guard comments of `src/guards.ts` cite `core:N`, and each insertion above sh
 **Next:** 2027-03-09
 **Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
 
-`G65` (`src/governed.ts:239` at `a0095fb`) and `G70` (`:250`, `:255`, `:267`) interpolate a boundary id as `${d}`, which converts caller data: `{ a: 1 }` reads as "[object Object]", and `["T"]` reads as `T`, the same conversion to a property key that `this.#targets[d]` does. A probe found no state change and no party code run: `closeDomain(["T"], …)` gives `G65` naming the refinement target "T", `closeSlot(["T"], …)` and `closeSlot(["V"], …)` give `G70` naming `T` and `V`, and `closeDomain(["U"], …)` reaches the kernel, whose `G01` says 'Unknown boundary "U".'; all the same on `main` and through the plain-data walk. Found by the coordinator's review of the design of the facade's plain-data entry, which makes `G64` interpolate only a string. It is done when each facade refusal that interpolates a caller's value does so only when `typeof` gives `"string"`, with a fixed text otherwise, and a test asserts the fixed text for an array id and an object id at each site. A kernel message such as `G01` still renders the id, since the facade passes a non-string id on; refusing that id is `facade-entry-out-of-sort-shapes`.
+`G65` (`src/governed.ts:239` at `a0095fb`) and `G70` (`:250`, `:255`, `:267` at `a0095fb`) interpolate a boundary id as `${d}`, which converts caller data: `{ a: 1 }` reads as "[object Object]", and `["T"]` reads as `T`, the same conversion to a property key that `this.#targets[d]` does. A probe found no state change and no party code run: `closeDomain(["T"], …)` gives `G65` naming the refinement target "T", `closeSlot(["T"], …)` and `closeSlot(["V"], …)` give `G70` naming `T` and `V`, and `closeDomain(["U"], …)` reaches the kernel, whose `G01` says 'Unknown boundary "U".'; all the same on `main` and through the plain-data walk. Found by the coordinator's review of the design of the facade's plain-data entry, which makes `G64` interpolate only a string. It is done when each facade refusal that interpolates a caller's value does so only when `typeof` gives `"string"`, with a fixed text otherwise, and a test asserts the fixed text for an array id and an object id at each site. A kernel message such as `G01` still renders the id, since the facade passes a non-string id on; refusing that id is `facade-entry-out-of-sort-shapes`.
 
 ## item-key-atom-quadratic
 
