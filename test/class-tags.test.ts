@@ -212,6 +212,17 @@ test("the base tree written with CRLF line endings has no finding", () => {
   assert.deepEqual(findings(crlf), []);
 });
 
+for (const [file, sub] of [
+  [REG, `${T}register-form`],
+  [TODO, `${T}todo-form`],
+  [LEDGER, `${T}ledger-form`],
+  [NEW, `${P}record-form`],
+] as const) {
+  test(`a byte order mark at the start of ${file} is a ${sub.split("/")[1]} at its line 1`, () => {
+    assert.deepEqual(findings({ [file]: `\uFEFF${BASE[file] ?? ""}` }), [`${file}:1: ${sub}`]);
+  });
+}
+
 test("derive returns the entries that carry no marker or no Premises section", () => {
   const root = temporary("class-tags-");
   for (const [file, text] of Object.entries(BASE)) if (text !== null) write(root, file, text);
@@ -242,10 +253,19 @@ test("a class under Review questions is no class: its heading is a register-form
   assert.deepEqual(findings(changes), [at(changes, REG, "### other-class", `${T}register-form`), at(changes, TODO, "#other-class", `${T}class-unknown`)]);
 });
 
-test("a family section the check does not name is a register-form", () => {
-  const changes = edit(REG, ["## Review questions", `## Other things\n\n### other-class\n\n${CLASS_BODY}\n\n## Review questions`]);
-  assert.deepEqual(findings(changes), [at(changes, REG, "## Other things", `${T}register-form`)]);
-});
+for (const heading of ["## Other things", "# Appendix"]) {
+  test(`a heading ${heading} the check does not name is a register-form, and a class under it is no class`, () => {
+    const changes = {
+      ...edit(REG, ["## Process and governance", `${heading}\n\n### other-class\n\n${CLASS_BODY}\n\n## Process and governance`]),
+      ...edit(TODO, ["**Class:** [foo-bar](problem-classes.md#foo-bar)", "**Class:** [other-class](problem-classes.md#other-class)"]),
+    };
+    assert.deepEqual(findings(changes), [
+      at(changes, REG, heading, `${T}register-form`),
+      at(changes, REG, "### other-class", `${T}register-form`),
+      at(changes, TODO, "#other-class", `${T}class-unknown`),
+    ]);
+  });
+}
 
 test("a class with no Covered now line is a class-form", () => {
   const changes = edit(REG, ["- **Covered now:** none.", "- **Coverage:** none."]);
@@ -315,6 +335,26 @@ test("a split class that keeps its membership test is a class-form", () => {
   assert.deepEqual(findings(changes), [at(changes, REG, "### old-class", `${T}class-form`)]);
 });
 
+test("a split class that keeps its membership test with no space after it is a class-form", () => {
+  const changes = edit(REG, ["## Process and governance", `${SPLIT_CLASS}\n- **Member if:**z.\n\n## Process and governance`]);
+  assert.deepEqual(findings(changes), [at(changes, REG, "### old-class", `${T}class-form`)]);
+});
+
+test("a split class that keeps its coverage is a class-form", () => {
+  const changes = edit(REG, ["## Process and governance", `${SPLIT_CLASS}\n- **Covered now:** none.\n\n## Process and governance`]);
+  assert.deepEqual(findings(changes), [at(changes, REG, "### old-class", `${T}class-form`)]);
+});
+
+test("a split link whose text is not its anchor is a class-form", () => {
+  const changes = edit(REG, ["## Process and governance", `${SPLIT_CLASS.replace("[foo-bar](#foo-bar)", "[a](#foo-bar)")}\n\n## Process and governance`]);
+  assert.deepEqual(findings(changes), [at(changes, REG, "### old-class", `${T}class-form`)]);
+});
+
+test("a later class of a split class's slug is a register-form", () => {
+  const changes = edit(REG, ["## Process and governance", `${SPLIT_CLASS}\n\n## Process and governance\n\n### old-class\n\n${CLASS_BODY}`]);
+  assert.deepEqual(findings(changes), [at(changes, REG, "### old-class", `${T}register-form`, 2)]);
+});
+
 test("a fence in the register is a register-form on each of its lines", () => {
   const changes = edit(REG, ["The questions are written elsewhere.", "The questions are written elsewhere.\n\n```text\n### hidden-class\n```"]);
   assert.deepEqual(findings(changes), [
@@ -342,6 +382,11 @@ test("an HTML line behind a list marker in a class section is a register-form", 
 test("a footnote definition behind a quote marker in a class section is a register-form", () => {
   const changes = edit(REG, ["- **Member if:** a foo.", "- **Member if:** a foo.\n\n> [^n]: ~~~"]);
   assert.deepEqual(findings(changes), [at(changes, REG, "[^n]", `${T}register-form`)]);
+});
+
+test("a heading behind a list marker in a class section is a register-form", () => {
+  const changes = edit(REG, ["- **Member if:** a foo.", "- **Member if:** a foo.\n- ### fake-class"]);
+  assert.deepEqual(findings(changes), [at(changes, REG, "- ### fake-class", `${T}register-form`)]);
 });
 
 // The todos.
@@ -454,6 +499,46 @@ test("a footnote definition in a todo's body is a todo-form", () => {
   assert.deepEqual(findings(changes), [at(changes, TODO, "[^1]", `${T}todo-form`)]);
 });
 
+test("a setext underline in a todo's body is a todo-form", () => {
+  const changes = edit(TODO, ["Body of the listed todo.", "Body of the listed todo.\n---"]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "---", `${T}todo-form`)]);
+});
+
+test("a heading behind a quote marker in a todo's body is a todo-form", () => {
+  const changes = edit(TODO, ["Body of the listed todo.", "Body of the listed todo.\n\n> ## todo-fake"]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "> ## todo-fake", `${T}todo-form`)]);
+});
+
+for (const [name, character] of [
+  ["a tab, which HIDDEN alone catches,", "\t"],
+  ["U+3164, which IGNORABLE alone catches,", "\u3164"],
+] as const) {
+  test(`${name} in a listed todo's body is a todo-form`, () => {
+    const changes = edit(TODO, ["Body of the listed todo.", `Body of the${character}listed todo.`]);
+    assert.deepEqual(findings(changes), [at(changes, TODO, "listed todo.", `${T}todo-form`)]);
+  });
+}
+
+test("a second todo.md title is a todo-form", () => {
+  const changes = edit(TODO, ["Body of the last todo.", "Body of the last todo.\n\n# Todo"]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "# Todo", `${T}todo-form`, 2)]);
+});
+
+test("a reason of no defect that holds parentheses is a class-value", () => {
+  const changes = edit(TODO, ["**Class:** none (not a defect: a plan)", "**Class:** none (not a defect: a (b))"]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "(not a defect: a (b))", `${T}class-value`)]);
+});
+
+test("a marker split over a line end in a listed todo's prose is a todo-class-place at the line it starts on", () => {
+  const changes = edit(TODO, ["Body of the listed todo.", "Body of the listed todo, **Class\n:** none (not a defect: x)."]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "Body of the listed todo", `${T}todo-class-place`)]);
+});
+
+test("a second marker split over a line end in a todo's prose is a todo-class-count at the line it starts on", () => {
+  const changes = edit(TODO, ["Body of the marked todo.", "Body of the marked todo, see\nits **class\n:** here."]);
+  assert.deepEqual(findings(changes), [at(changes, TODO, "its **class", `${T}todo-class-count`)]);
+});
+
 // A line of list markers, each followed by two spaces, has two ways to split each pair of spaces between
 // a marker and the blanks after it: a pattern that allows both backtracks through every split, which with
 // forty markers runs for hours. Each reader takes such a line, which holds nothing it refuses, at once.
@@ -516,7 +601,7 @@ test("a row outside register-form's form is a ledger-form", () => {
 
 test("a lone CR in a ledger line is a ledger-form", () => {
   const changes = edit(LEDGER, [LAST_ROW, `${LAST_ROW}${ROW_FIVE}**Class:** none (not a defect: x). A problem.\r| r | open |\n`]);
-  assert.ok(findings(changes).includes(at(changes, LEDGER, "k-five", `${T}ledger-form`)));
+  assert.deepEqual(findings(changes), [at(changes, LEDGER, "k-five", `${T}ledger-form`)]);
 });
 
 test("a listed row that gains a marker is checked like any other", () => {
@@ -534,6 +619,11 @@ test("a listed row that gains a marker is checked like any other", () => {
 test("an unlisted record with no Premises section is a premises-missing, whatever its date", () => {
   const changes = { "docs/records/2026-12-01-x.md": lines("# A decision", "", "The decision.") };
   assert.deepEqual(findings(changes), [`docs/records/2026-12-01-x.md:1: ${P}premises-missing`]);
+});
+
+test("an unlisted record with no Premises section and a comment opener is a premises-missing and a record-form", () => {
+  const changes = { "docs/records/2026-12-01-x.md": lines("# A decision", "", "<!-- x -->", "The decision.") };
+  assert.deepEqual(findings(changes), [`docs/records/2026-12-01-x.md:1: ${P}premises-missing`, `docs/records/2026-12-01-x.md:3: ${P}record-form`]);
 });
 
 test("a listed record that does not exist is a written-before at its line 1", () => {
@@ -607,6 +697,21 @@ test("a heading inside the premises section is a premises-form", () => {
   assert.deepEqual(findings(changes), [at(changes, NEW, "### Notes", `${P}premises-form`)]);
 });
 
+test("a setext underline inside the premises section is a premises-form", () => {
+  const changes = edit(NEW, ["## Premises\n", "## Premises\n\nNotes\n===\n"]);
+  assert.deepEqual(findings(changes), [at(changes, NEW, "===", `${P}premises-form`)]);
+});
+
+test("a heading behind a quote marker inside the premises section is a premises-form", () => {
+  const changes = edit(NEW, ["## Premises\n", "## Premises\n\n> ### Notes\n"]);
+  assert.deepEqual(findings(changes), [at(changes, NEW, "> ### Notes", `${P}premises-form`)]);
+});
+
+test("a bare ## line ends the premises section", () => {
+  const changes = edit(NEW, ["## Decision", "##"]);
+  assert.deepEqual(findings(changes), []);
+});
+
 test("a lead line that does not start with a capital letter is a premises-form", () => {
   const changes = edit(NEW, ["Each premise was checked", "each premise was checked"]);
   assert.deepEqual(findings(changes), [at(changes, NEW, "each premise was checked", `${P}premises-form`)]);
@@ -625,4 +730,9 @@ test("a premises section with no bullet is a premises-form at its heading", () =
 test("a second Premises section is a premises-count", () => {
   const changes = edit(NEW, ["## Decision", "## Premises\n\n- The tree holds w: `npm test`.\n\n## Decision"]);
   assert.deepEqual(findings(changes), [at(changes, NEW, "## Premises", `${P}premises-count`, 2)]);
+});
+
+test("a second Premises section and a fence are a premises-count and a record-form", () => {
+  const changes = edit(NEW, ["## Decision", "## Premises\n\n- The tree holds w: `npm test`.\n\n## Decision"], ["The decision.", "```\nThe decision.\n```"]);
+  assert.deepEqual(findings(changes), [at(changes, NEW, "## Premises", `${P}premises-count`, 2), at(changes, NEW, "```", `${P}record-form`)]);
 });
