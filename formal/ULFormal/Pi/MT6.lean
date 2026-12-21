@@ -59,18 +59,20 @@ def State.retract (σ : State N) (i : Nat) : State N :=
     observations := σ.observations.eraseIdx i
     history := σ.history ++ σ.observations[i]?.toList.map (·.item) }
 
-/-- A constraint of `C_B` that `Withdraw` names (item 7): an incompatibility, a structural collapse
-or a closure by its position, or the witnessed covers that stay witnessed once a cover is
-withdrawn, `keep b cells` for each witnessed cover `cells` of `b`, which also judges the covers that
-recorded theorems name (`BoundaryAlgebra.witnessed`). -/
+/-- A constraint of `C_B` that `Withdraw` names (item 7): an incompatibility, a structural collapse,
+a closure or a slot closure by its position, or the witnessed covers that stay witnessed once a
+cover is withdrawn, `keep b cells` for each witnessed cover `cells` of `b`, which also judges the
+covers that recorded theorems name (`BoundaryAlgebra.witnessed`). -/
 inductive Constraint (N : Type) where
   | incompatibility (i : Nat)
   | collapse (i : Nat)
   | closure (i : Nat)
+  | slotClosure (i : Nat)
   | covers (keep : N → List N → Bool)
 
 /-- `Withdraw(c)`: the constraint is no longer in force; the items an incompatibility or a collapse
-names join the items of past transitions, and a closure or a cover names none (reading-withdrawn-constraints). -/
+names join the items of past transitions, and a closure, a slot closure or a cover names none
+(reading-withdrawn-constraints). -/
 def State.withdraw (σ : State N) : Constraint N → State N
   | .incompatibility i =>
     { σ with
@@ -81,6 +83,7 @@ def State.withdraw (σ : State N) : Constraint N → State N
       collapses := σ.collapses.eraseIdx i
       history := σ.history ++ σ.collapses[i]?.toList.flatMap fun c => [c.item, .imp c.item .bot] }
   | .closure i => { σ with closed := σ.closed.eraseIdx i }
+  | .slotClosure i => { σ with slotClosed := σ.slotClosed.eraseIdx i }
   | .covers keep =>
     { σ with
       alg := { σ.alg with
@@ -91,8 +94,8 @@ def State.withdraw (σ : State N) : Constraint N → State N
 def State.observe (σ : State N) (o : Observation N) : State N := σ.addObs [o]
 
 /-- **`σ'` only deletes from `σ`**: the same boundary algebra but for a sub-family of its witnessed
-covers, a subset of each of the observations, incompatibilities, collapses, closures, recorded
-theorems and reflection values, and the same tracked items. -/
+covers, a subset of each of the observations, incompatibilities, collapses, closures, slot
+closures, recorded theorems and reflection values, and the same tracked items. -/
 structure State.Shrinks [Ord N] (σ' σ : State N) : Prop where
   alg : σ'.alg = { σ.alg with covers := σ'.alg.covers, witnessed := σ'.alg.witnessed }
   covers : ∀ b, ∀ cells ∈ σ'.alg.covers b, cells ∈ σ.alg.covers b
@@ -103,6 +106,7 @@ structure State.Shrinks [Ord N] (σ' σ : State N) : Prop where
   incompatibilities : ∀ c ∈ σ'.incompatibilities, c ∈ σ.incompatibilities
   collapses : ∀ c ∈ σ'.collapses, c ∈ σ.collapses
   closed : ∀ d ∈ σ'.closed, d ∈ σ.closed
+  slotClosed : ∀ p ∈ σ'.slotClosed, p ∈ σ.slotClosed
   tracked : SameMem σ'.tracked σ.tracked
 
 /-! ## Each transition only deletes -/
@@ -181,6 +185,7 @@ theorem retract_shrinks (σ : State N) (i : Nat) : (σ.retract i).Shrinks σ whe
   incompatibilities := fun _ h => h
   collapses := fun _ h => h
   closed := fun _ h => h
+  slotClosed := fun _ h => h
   tracked := fun x => by
     have e := sameMem_eraseIdx_map σ.observations i (·.item) x
     simp only [State.mem_tracked, State.retract, List.mem_append] at e ⊢
@@ -213,6 +218,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       incompatibilities := fun _ h => List.mem_of_mem_eraseIdx h
       collapses := fun _ h => h
       closed := fun _ h => h
+      slotClosed := fun _ h => h
       tracked := fun x => by
         have e := sameMem_eraseIdx_flatMap σ.incompatibilities i (fun c => [c.left, c.right]) x
         simp only [State.mem_tracked, State.withdraw, List.mem_append] at e ⊢
@@ -242,6 +248,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       incompatibilities := fun _ h => h
       collapses := fun _ h => List.mem_of_mem_eraseIdx h
       closed := fun _ h => h
+      slotClosed := fun _ h => h
       tracked := fun x => by
         have e := sameMem_eraseIdx_flatMap σ.collapses i (fun c => [c.item, .imp c.item .bot]) x
         simp only [State.mem_tracked, State.withdraw, List.mem_append] at e ⊢
@@ -271,6 +278,19 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       incompatibilities := fun _ h => h
       collapses := fun _ h => h
       closed := fun _ h => List.mem_of_mem_eraseIdx h
+      slotClosed := fun _ h => h
+      tracked := SameMem.refl _ }
+  | .slotClosure _ => {
+      alg := rfl
+      covers := fun _ _ h => h
+      witnessed := fun _ _ h => h
+      theorems := fun _ h => h
+      reflections := fun _ h => h
+      observations := fun _ h => h
+      incompatibilities := fun _ h => h
+      collapses := fun _ h => h
+      closed := fun _ h => h
+      slotClosed := fun _ h => List.mem_of_mem_eraseIdx h
       tracked := SameMem.refl _ }
   | .covers _ => {
       alg := rfl
@@ -282,6 +302,7 @@ theorem withdraw_shrinks (σ : State N) : ∀ c : Constraint N, (σ.withdraw c).
       incompatibilities := fun _ h => h
       collapses := fun _ h => h
       closed := fun _ h => h
+      slotClosed := fun _ h => h
       tracked := SameMem.refl _ }
 
 /-- **Shrinking survives adding the same observations to both states**, as the values of reflection
@@ -300,6 +321,7 @@ theorem State.Shrinks.addObs {σ' σ : State N} (h : σ'.Shrinks σ) (extra : Li
   incompatibilities := h.incompatibilities
   collapses := h.collapses
   closed := h.closed
+  slotClosed := h.slotClosed
   tracked := fun x => by
     rw [mem_tracked_addObs, mem_tracked_addObs, h.tracked x]
 
@@ -542,6 +564,26 @@ theorem State.Shrinks.closedD (h : σ'.Shrinks σ) (d : N) :
   rw [h.bot, Bool.and_eq_true, Bool.and_eq_true]
   exact fun ⟨hd, hb⟩ => ⟨memB_iff.mpr (h.closed d (memB_iff.mp hd)), hb⟩
 
+/-- A shrink can only turn the gate of the enumerative rules off: it keeps no closure and no slot
+closure that `σ` lacks, and the same `⊥_B`. -/
+theorem State.Shrinks.gate (h : σ'.Shrinks σ) (k : QKind) (d : N) (a : Item N) :
+    quantGate σ' k d a = true → quantGate σ k d a = true := by
+  have hs : σ'.slotD d a = true → σ.slotD d a = true := fun hs => by
+    unfold State.slotD at hs ⊢
+    obtain ⟨p, hp, hpe⟩ := List.any_eq_true.mp hs
+    exact List.any_eq_true.mpr ⟨p, h.slotClosed p hp, hpe⟩
+  have hc : memB d σ'.closed = true → memB d σ.closed = true := fun hd =>
+    memB_iff.mpr (h.closed d (memB_iff.mp hd))
+  cases k
+  · show ((memB d σ'.closed || σ'.slotD d a) && !decide (d = σ'.alg.bot)) = true →
+      ((memB d σ.closed || σ.slotD d a) && !decide (d = σ.alg.bot)) = true
+    rw [h.bot, Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true]
+    exact fun ⟨hd, hb⟩ => ⟨hd.imp hc hs, hb⟩
+  · show (memB d σ'.closed && !decide (d = σ'.alg.bot)) = true →
+      (memB d σ.closed && !decide (d = σ.alg.bot)) = true
+    rw [h.bot, Bool.and_eq_true, Bool.and_eq_true]
+    exact fun ⟨hd, hb⟩ => ⟨hc hd, hb⟩
+
 /-- **A minimal witnessed cover after a cover withdrawal contains a minimal witnessed cover
 before it.** It is the identity cover or a witnessed cover of `σ'`, so a cover that `σ` reads, and
 every such cover contains a minimal one (`exists_minimal_sub`). -/
@@ -591,11 +633,13 @@ theorem State.Shrinks.shapeInsts_below (h : σ'.Shrinks σ) {U : List (Item N)} 
   | quant k d body =>
     simp only [shapeInsts, hB, hH] at hi ⊢
     obtain ⟨b, hb, hi⟩ := List.mem_flatMap.mp hi
-    exact ⟨i, List.mem_flatMap.mpr ⟨b, hb, quantInsts_mono (h.closedD d) hi⟩, Inst.Below.refl i⟩
+    exact ⟨i, List.mem_flatMap.mpr ⟨b, hb, quantInsts_mono (h.gate k d (.quant k d body)) hi⟩,
+      Inst.Below.refl i⟩
   | quantC k d body δ =>
     simp only [shapeInsts, hB, hH] at hi ⊢
     obtain ⟨b, hb, hi⟩ := List.mem_flatMap.mp hi
-    exact ⟨i, List.mem_flatMap.mpr ⟨b, hb, quantInsts_mono (h.closedD d) hi⟩, Inst.Below.refl i⟩
+    exact ⟨i, List.mem_flatMap.mpr ⟨b, hb, quantInsts_mono (h.gate k d (.quantC k d body δ)) hi⟩,
+      Inst.Below.refl i⟩
   | or x y =>
     simp only [shapeInsts, hB, List.mem_append, List.mem_flatMap, List.mem_map,
       List.mem_singleton] at hi ⊢

@@ -5,16 +5,18 @@ import ULFormal.Pi.Shape
 
 MT-1 (2) speaks of records "with no derivation from base observations, recorded theorems or
 structural axioms", to which the maintainer decided on 2026-11-29 to add "or the closure of an
-empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`)". In `Π(Σ)` a derivation starts from the rules with no positive premise, which
-`mt1_underivable_false` reads with every `not obs(…)` literal satisfied. This file proves where
-those rules come from: they are the `rec` and `live` rules of the instances of item 14's table with
-no requirement (`piOn_premise_free`), and those are exactly
+empty domain (`∀` generic and `∃` exclusion over a closed `D` with empty `Dom(D)`)", and the record
+`2026-12-21-slot-closure` adds "or a slot closure of the universal". In `Π(Σ)` a derivation starts
+from the rules with no positive premise, which `mt1_underivable_false` reads with every `not obs(…)`
+literal satisfied. This file proves where those rules come from: they are the `rec` and `live` rules
+of the instances of item 14's table with no requirement (`piOn_premise_free`), and those are exactly
 
 * Base: `(B, p, A)` for `Observe±(B, A, w)`;
 * Structural: `(B, -, ⊥)`, `(B, +, A → ⊥)` and `(B, -, A)` for a collapse `B ⊓ [A] = ⊥_B`,
   `(D, +, t ≈_D t)` for `t ∈ Dom(D)`, and `(B, p, R)` on every boundary for a reflection value;
 * `∀` generic and `∃` exclusion over a closed domain `D ≠ ⊥_B` with `Dom(D)` empty, true or false
-  vacuously, grounded by the closure;
+  vacuously, grounded by the closure, and `∀` generic over a domain `D ≠ ⊥_B` with `Dom(D)` empty
+  and a slot closure of the universal, true vacuously, grounded by the slot closure;
 * Theorem: `(B, p, A)` for a recorded theorem in force that names no base observation and requires
   no ground;
 * `∨` by cover and Cover-Gluing over an empty witnessed cover, which item 5's Non-Vacuity rules out
@@ -87,9 +89,11 @@ inductive FactSource (σ : State N) : Inst N → Prop
   /-- Structural: `(D, +, t ≈_D t)` for `t ∈ Dom(D)`. -/
   | equivRefl {d h : N} : d ∈ σ.alg.bounds → h ∈ σ.alg.handles d →
       FactSource σ ⟨d, .pos, .equiv d (.fvar h) (.fvar h), []⟩
-  /-- `∀` generic over a closed domain `D ≠ ⊥_B` with `Dom(D)` empty. -/
-  | vacuousAll {b d : N} {a : Item N} : a.quantOver = some (.all, d) → d ∈ σ.closed →
-      d ≠ σ.alg.bot → σ.alg.handles d = [] → FactSource σ ⟨b, .pos, a, []⟩
+  /-- `∀` generic over a domain `D ≠ ⊥_B` with `Dom(D)` empty that is closed or carries a slot
+  closure of the universal. -/
+  | vacuousAll {b d : N} {a : Item N} : a.quantOver = some (.all, d) →
+      (d ∈ σ.closed ∨ σ.slotD d a = true) → d ≠ σ.alg.bot → σ.alg.handles d = [] →
+      FactSource σ ⟨b, .pos, a, []⟩
   /-- `∃` exclusion over a closed domain `D ≠ ⊥_B` with `Dom(D)` empty. -/
   | vacuousEx {b d : N} {a : Item N} : a.quantOver = some (.ex, d) → d ∈ σ.closed →
       d ≠ σ.alg.bot → σ.alg.handles d = [] → FactSource σ ⟨b, .neg, a, []⟩
@@ -269,13 +273,15 @@ theorem cutInsts_not_vacuous {A : BoundaryAlgebra N} {x c : Item N} {i : Inst N}
 theorem quant_fact {b d : N} {a : Item N} {k : QKind} {i : Inst N}
     (hq : a.quantOver = some (k, d)) {ws : List (Item N × Option (Item N))}
     (hws : ws = [] → σ.alg.handles d = [])
-    (hi : i ∈ quantInsts b a k (memB d σ.closed && !decide (d = σ.alg.bot)) ws)
+    (hi : i ∈ quantInsts b a k (quantGate σ k d a) ws)
     (hv : i.Vacuous) : FactSource σ i := by
   obtain ⟨hw, hc, rfl⟩ := quantInsts_vacuous hi hv
-  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hc
   cases k
-  · exact .vacuousAll hq (memB_iff.mp hc.1) hc.2 (hws hw)
-  · exact .vacuousEx hq (memB_iff.mp hc.1) hc.2 (hws hw)
+  · simp only [quantGate, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      decide_eq_false_iff_not] at hc
+    exact .vacuousAll hq (hc.1.imp_left memB_iff.mp) hc.2 (hws hw)
+  · simp only [quantGate, Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not] at hc
+    exact .vacuousEx hq (memB_iff.mp hc.1) hc.2 (hws hw)
 
 theorem shapeInsts_fact {a : Item N} {i : Inst N} (hi : i ∈ shapeInsts σ U a) (hv : i.Vacuous) :
     FactSource σ i ∨ [] ∈ σ.alg.covers i.b := by
@@ -336,8 +342,8 @@ theorem reflInsts_fact {i : Inst N} (hi : i ∈ reflInsts σ) : FactSource σ i 
 
 /-- **The instances of item 14 with no requirement.** An instance of `Π(Σ)` over `U` some choice of
 whose alternatives has no premise comes from Base, Structural (a reflection value included), `∀`
-generic or `∃` exclusion over a closed domain with an empty `Dom`, or a recorded theorem with no
-premise (`FactSource`), or else
+generic or `∃` exclusion over a closed domain with an empty `Dom`, `∀` generic with a slot closure
+of the universal over an empty `Dom`, or a recorded theorem with no premise (`FactSource`), or else
 from `∨` by cover or Cover-Gluing over an empty witnessed cover of its boundary. -/
 theorem instances_fact {i : Inst N} (hi : i ∈ instances σ U) (hv : i.Vacuous) :
     FactSource σ i ∨ [] ∈ σ.alg.covers i.b := by
@@ -376,7 +382,8 @@ theorem piOn_premise_free {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) (hp : r.po
 /-- **The premise-free rules of `Π(Σ)` under item 5's Non-Vacuity**, by which no boundary of `𝔅(Σ)`
 has the empty cover: each is the `rec` or the `live` rule of an instance from Base, Structural (a
 reflection value included), Theorem (a recorded theorem in force that names no base observation and
-requires no ground), or `∀` generic or `∃` exclusion over a closed domain with an empty `Dom`. -/
+requires no ground), `∀` generic or `∃` exclusion over a closed domain with an empty `Dom`, or `∀`
+generic with a slot closure of the universal over an empty `Dom`. -/
 theorem piOn_premise_free_of_nonVacuous (hnv : ∀ b ∈ σ.alg.bounds, [] ∉ σ.alg.covers b)
     {r : Rule (PiAtom N)} (h : r ∈ piOn σ U) (hp : r.pos = []) :
     ∃ i : Inst N, FactSource σ i ∧ i.b ∈ σ.alg.bounds ∧ i.a ∈ U ∧

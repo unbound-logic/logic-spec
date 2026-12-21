@@ -270,7 +270,7 @@ theorem shapeInsts_key {σ : State N} {a : Item N} {i : Inst N} (h : i ∈ shape
       · exact Or.inr ⟨_, mem_each (List.mem_cons_self ..), rfl⟩
       · exact Or.inl rfl
       · revert h
-        cases (memB d σ.closed && !decide (d = σ.alg.bot)) <;>
+        cases (quantGate σ .all d (.quant .all d body)) <;>
           simp only [Bool.cond_true, Bool.cond_false, List.mem_singleton, List.not_mem_nil] <;>
           intro h
         · exact absurd h id
@@ -280,7 +280,7 @@ theorem shapeInsts_key {σ : State N} {a : Item N} {i : Inst N} (h : i ∈ shape
       rcases h with ⟨w, _, rfl⟩ | h
       · exact Or.inl rfl
       · revert h
-        cases (memB d σ.closed && !decide (d = σ.alg.bot)) <;>
+        cases (quantGate σ .ex d (.quant .ex d body)) <;>
           simp only [Bool.cond_true, Bool.cond_false, List.mem_singleton, List.not_mem_nil] <;>
           intro h
         · exact absurd h id
@@ -297,7 +297,7 @@ theorem shapeInsts_key {σ : State N} {a : Item N} {i : Inst N} (h : i ∈ shape
       · exact Or.inr ⟨_, mem_each (List.mem_cons_self ..), rfl⟩
       · exact Or.inl rfl
       · revert h
-        cases (memB d σ.closed && !decide (d = σ.alg.bot)) <;>
+        cases (quantGate σ .all d (.quantC .all d body δ)) <;>
           simp only [Bool.cond_true, Bool.cond_false, List.mem_singleton, List.not_mem_nil] <;>
           intro h
         · exact absurd h id
@@ -307,7 +307,7 @@ theorem shapeInsts_key {σ : State N} {a : Item N} {i : Inst N} (h : i ∈ shape
       rcases h with ⟨w, _, rfl⟩ | h
       · exact Or.inl rfl
       · revert h
-        cases (memB d σ.closed && !decide (d = σ.alg.bot)) <;>
+        cases (quantGate σ .ex d (.quantC .ex d body δ)) <;>
           simp only [Bool.cond_true, Bool.cond_false, List.mem_singleton, List.not_mem_nil] <;>
           intro h
         · exact absurd h id

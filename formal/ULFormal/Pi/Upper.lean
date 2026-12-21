@@ -516,7 +516,7 @@ theorem shape_prem_blocked (hM : IsWFM (piOn₂ σ U₀ U) M) (hself : σ.alg.Me
       rw [quantInsts_ex_head hi] at hn
       exact hn.not_ex.elim
     | all =>
-      generalize (memB d σ.closed && !decide (d = σ.alg.bot)) = cl at hi
+      generalize quantGate σ .all d (.quant .all d body) = cl at hi
       simp only [quantInsts] at hi
       rcases List.mem_append.mp hi with hi | hi
       · obtain ⟨w, hw, hi⟩ := List.mem_flatMap.mp hi
@@ -544,7 +544,7 @@ theorem shape_prem_blocked (hM : IsWFM (piOn₂ σ U₀ U) M) (hself : σ.alg.Me
       rw [quantInsts_ex_head hi] at hn
       exact hn.not_exC.elim
     | all =>
-      generalize (memB d σ.closed && !decide (d = σ.alg.bot)) = cl at hi
+      generalize quantGate σ .all d (.quantC .all d body δ) = cl at hi
       simp only [quantInsts] at hi
       rcases List.mem_append.mp hi with hi | hi
       · obtain ⟨w, hw, hi⟩ := List.mem_flatMap.mp hi

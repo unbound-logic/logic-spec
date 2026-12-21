@@ -474,6 +474,8 @@ inductive Step : State N → State N → Prop where
       Step σ { σ with incompatibilities := σ.incompatibilities ++ [c] }
   | collapse (σ : State N) (c : Collapse N) : Step σ { σ with collapses := σ.collapses ++ [c] }
   | close (σ : State N) (d : N) : Step σ { σ with closed := σ.closed ++ [d] }
+  | closeSlot (σ : State N) (d : N) (u : Item N) :
+      Step σ { σ with slotClosed := σ.slotClosed ++ [(d, u)] }
   | declare (σ : State N) (A' : BoundaryAlgebra N) (h : σ.alg.Grows A') : Step σ { σ with alg := A' }
   | recordTheorem (σ : State N) (t : RecordedTheorem N) :
       Step σ { σ with theorems := σ.theorems ++ [t] }

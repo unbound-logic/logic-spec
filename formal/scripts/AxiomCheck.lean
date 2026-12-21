@@ -155,7 +155,8 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 #check_axioms symmetric_undetermined inherited_quarantined alphaVariants_collide
   ambiguousCut_error ambiguousUnused_checked meetElsewhere_rejected nonvacuous_live nonvacuous_obs
   nonvacuous_coll nonvacuous_pi_cycle_false nonvacuous_pi_underivable_false
-  nonvacuous_pi_collision_free vacuous_values nonvacuous_premise_free
+  nonvacuous_pi_collision_free vacuous_values nonvacuous_premise_free nonvacuous_premise_free_slot
+  bottom_slot_grounds_nothing
 
 open ULFormal.Pi in
 -- MT-3 read for Π(Σ): non-explosion and non-witnessing of ⊥.
@@ -380,6 +381,7 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-11 witnesses: a run of the claimant's kinds on the swan inquiry, and a Retract after which
 -- the - record that (a) keeps is gone.
 #check_axioms lake_refine_step lakeRun lakeRefinedRun nonvacuous_mt11_step nonvacuous_mt11_step_outside nonvacuous_mt11_run
+  nonvacuous_mt11_step_outside_slot
   nonvacuous_mt11 lakeRetracted_no_record retract_control_mt11
 
 open ULFormal.Pi.Defs in

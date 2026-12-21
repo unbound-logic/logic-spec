@@ -10,6 +10,8 @@ The premises of `ULFormal.Pi.Rights` met on the swan inquiry of `ULFormal.Pi.Exa
 * `lakeRun`, a run of the claimant's kinds from `lake'`: the admitted `RefineBoundary` of the proxy
   (`lake_admitted`), a recorded theorem `+∀(x : Swan) White(x)` with no grounds, and reflection
   values. It meets the premises of (0), (b) and (c) (`nonvacuous_mt11_step`, `nonvacuous_mt11_run`).
+* A `CloseDomain` and a `CloseSlot` on `lake'` change the frame, so each step has a kind outside
+  the claimant's (`nonvacuous_mt11_step_outside`, `nonvacuous_mt11_step_outside_slot`).
 * `lakeRefinedRun`, the same run after the refinement. `lakeRefined` tracks `∀(x : Swan) White(x)`
   and keeps the counterexample `-White(swan_402)`, so the run meets every premise of (a)
   (`nonvacuous_mt11`). `lake'` does not track the universal; only the refinement tracks it.
@@ -66,9 +68,19 @@ theorem nonvacuous_mt11_step_outside :
     fun h => List.cons_ne_nil 1 [] h.closed
   ⟨hch, pi_mt11_step_outside pi_mt11_claimant (.close lake' 1) hch⟩
 
+/-- `pi_mt11_step_outside` with its premise met by a slot closure: closing the slot of
+`∀(x : Swan) White(x)` in `lake'` changes the slot closures, so the step, a `closeSlot`, has a kind
+outside the claimant's. -/
+theorem nonvacuous_mt11_step_outside_slot :
+    ¬ KeepsFrame lake' { lake' with slotClosed := lake'.slotClosed ++ [(1, allWhite)] } ∧
+      ∃ k', some Kind.closeSlot = some k' ∧ ¬ Claimant k' :=
+  have hch : ¬ KeepsFrame lake' { lake' with slotClosed := lake'.slotClosed ++ [(1, allWhite)] } :=
+    fun h => List.cons_ne_nil (1, allWhite) [] h.slotClosed
+  ⟨hch, pi_mt11_step_outside pi_mt11_claimant (.closeSlot lake' 1 allWhite) hch⟩
+
 /-- (b) and (c) on `lakeRun`: the frame and the observations of `lake'`, the rules of
-`∀(x : Swan) White(x)` without the enumeration instance (`lake'` does not close `Swan`), and the
-minimal witnessed covers of `lake'`. -/
+`∀(x : Swan) White(x)` without the enumeration instance (`lake'` closes `Swan` neither whole nor by
+a slot closure), and the minimal witnessed covers of `lake'`. -/
 theorem nonvacuous_mt11_run :
     KeepsFrame lake' lakeReflected ∧ lakeReflected.observations = lake'.observations ∧
       shapeInsts lakeReflected [] (.quant .all 1 (subjX 10)) =
@@ -78,8 +90,8 @@ theorem nonvacuous_mt11_run :
       ∀ b, lakeReflected.alg.minimalCovers b = lake'.alg.minimalCovers b :=
   ⟨pi_mt11_b pi_mt11_claimant lakeRun,
     pi_mt11_c pi_mt11_claimant pi_mt11_claimant_no_observe lakeRun,
-    pi_mt11_b_enumeration (d := 1) pi_mt11_claimant lakeRun (fun h => List.not_mem_nil h) [] .all
-      (subjX 10),
+    pi_mt11_b_enumeration (d := 1) pi_mt11_claimant lakeRun (fun h => List.not_mem_nil h)
+      (fun _ h _ => List.not_mem_nil h) [] .all (subjX 10),
     (pi_mt11_b_covers pi_mt11_claimant lakeRun).2.2.1⟩
 
 /-- (a) on `lakeRefinedRun`: the counterexample `-White(swan_402)` on `Swan` refutes the tracked
