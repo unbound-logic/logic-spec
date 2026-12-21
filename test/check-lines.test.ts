@@ -539,6 +539,13 @@ test("the release gate's scripts and their tests are code-owned, so no pull requ
   }
 });
 
+test("the class check and its test are code-owned, so no pull request adds to its list of older entries or weakens it without the code owner", () => {
+  const codeowners = fsTree(root).file(".github/CODEOWNERS") ?? "";
+  for (const file of ["scripts/class-tags.ts", "test/class-tags.test.ts"]) {
+    assert.deepEqual(ownersOf(codeowners, file), ["@Dancraft3746"], file);
+  }
+});
+
 type Json = Record<string, unknown>;
 const mainRules = (): Json[] => structuredClone(PINNED["rules-of-main"]) as Json[];
 // Where a rule of main comes from, as rules/branches/main says it: the ruleset main, or a ruleset of the organization.

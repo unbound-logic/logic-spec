@@ -29,6 +29,11 @@
 /scripts/check-lines.ts @Dancraft3746
 /test/check-lines.test.ts @Dancraft3746
 
+# The check of class tags and premises and its tests (problem-class-tags and decisions-list-premises
+# in docs/rules/project-records.md): its list of the entries written before it decides which need no class.
+/scripts/class-tags.ts @Dancraft3746
+/test/class-tags.test.ts @Dancraft3746
+
 # The release gate and its tests ([[release-blockers-strict]]): the gate, the form and configuration
 # check with the contract it reads spec-graph's report by, and the frontmatter check, all of which
 # decide whether a commit may be tagged.

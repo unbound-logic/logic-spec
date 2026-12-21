@@ -30,15 +30,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
+import { ATX, HTML, NESTED, SETEXT, SLUG } from "../scripts/class-tags.ts";
 
 const root = new URL("../", import.meta.url);
-
-/**
- * dev-method's slug: lowercase ASCII words joined by single hyphens, at least two of them, starting
- * with a letter, with no later word made only of digits, and 3 to 40 characters in all. Each later
- * word is its digits, then its first letter, then the rest, so a word matches in one way only.
- */
-const SLUG = /^(?=[a-z0-9-]{3,40}$)[a-z][a-z0-9]*(?:-[0-9]*[a-z][a-z0-9]*)+$/;
 
 interface Section {
   /** The heading's level, 1 to 6; 0 for the lines above the first heading. */
@@ -60,15 +54,6 @@ interface Parsed {
   /** Every line of the file, headings, fenced code and frontmatter included; line n is lines[n - 1]. */
   lines: string[];
 }
-
-/** An ATX heading as CommonMark reads it: 0 to 3 spaces, 1 to 6 marks, then a space, a tab or the end. */
-const ATX = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
-/** A `#` heading behind a block quote marker, a list marker or deeper indent: GitHub renders it too. */
-const NESTED = /^(?: {4,}|\t|[ \t]*>|[ \t]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+)?#{1,6}(?:[ \t]|$)/;
-/** A setext underline, which makes the line above it a heading. */
-const SETEXT = /^ {0,3}(?:=+|-+)[ \t]*$/;
-/** An HTML heading. */
-const HTML = /^[ \t>]*<h[1-6](?:[\s>]|$)/i;
 
 /**
  * The sections of a Markdown file, one for each ATX heading outside fenced code and the

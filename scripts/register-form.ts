@@ -139,7 +139,7 @@ const HTML = /<[A-Za-z/!?]/;
 /** A character reference, which GitHub renders as the character it names. */
 const CHARACTER_REFERENCE = /&#?[A-Za-z0-9]+;/;
 /** A format or default-ignorable character, which renders as nothing. */
-const IGNORABLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+export const IGNORABLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
 /** The one HTML a register file holds: the anchor that opens a row's key cell, before the same key in backticks. */
 const KEY_ANCHOR = /^\| <a id="([^"<>]*)"><\/a>`([^`]*)` \|/;
 /** Default status words and closing statuses, those of .spec-graph.json today, for a parse given none. */

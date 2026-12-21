@@ -2,11 +2,11 @@
 
 The classes of defect that logic-spec has met, each named by the check that would have caught every instance in it, had that check existed. A class is defined by its root cause, not by its symptom: "a test missed it" fits almost every defect, so the class names the property or the check that was missing. Each class below has a slug heading, its definition in a line, a membership test, the instances the class audit of 2026-12-15 assigned to it, the checks that cover it now, and the work planned for it.
 
-An instance is one ledger row that records a defect, one finding in a record or a review, or one finding in a todo; a todo that names several findings is split, and each instance has exactly one class. The instances listed are those of the audit, read at `2300fc9` and re-checked against `main` at `37325dd`. A later instance names its class where it is written, as [`problem-class-tags`](rules/project-records.md#problem-class-tags) asks, so it is found by its class link rather than added here; until the todo `check-class-tags` adds a check, review alone holds that each new entry names one.
+An instance is one ledger row that records a defect, one finding in a record or a review, or one finding in a todo; a todo that names several findings is split, and each instance has exactly one class. The instances listed are those of the audit, read at `2300fc9` and re-checked against `main` at `37325dd`. A later instance names its class where it is written, as [`problem-class-tags`](rules/project-records.md#problem-class-tags) asks, so it is found by its class link rather than added here; `test/class-tags.test.ts` holds that each new todo and ledger row names one, and review that each new finding does.
 
-Where a defect meets the membership tests of two classes, the class of its root cause wins, and `stale-text` takes only text that was once true. A class slug that the tree links is never renamed, since decision records that link it are never edited: a class found too broad is split by adding classes, and the old heading stays with a line naming them.
+Where a defect meets the membership tests of two classes, the class of its root cause wins, and `stale-text` takes only text that was once true. A class slug that the tree links is never renamed, since decision records that link it are never edited: a class found too broad is split by adding classes, and the old heading stays with one line `- **Split into:** ` that links each of them, in place of its membership test and its coverage.
 
-Coverage is one of: none; review only; catches some; closes by construction.
+Under its heading, each class has one line in bold that defines it, one line `- **Member if:** ` that gives its membership test, and one line `- **Covered now:** ` that starts with its coverage, which is one of: none; review only; catches some; closes by construction.
 
 ## Spec semantics
 
