@@ -289,6 +289,26 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
 const markers = (text: string): number => (text.match(MARK_ANY) ?? []).length;
 
+/**
+ * The line numbers at which the markers of `lines` start, read over the lines joined by `\n`, so that a
+ * marker split over a line end counts.
+ */
+function markerLines(lines: readonly (readonly [number, string])[]): number[] {
+  const text = lines.map(([, line]) => line).join("\n");
+  const found: number[] = [];
+  let k = 0;
+  let start = 0;
+  for (const match of text.matchAll(MARK_ANY)) {
+    // Line k starts at offset start; move to the line that holds the match's first character.
+    while (k + 1 < lines.length && start + (lines[k]?.[1].length ?? 0) + 1 <= match.index) {
+      start += (lines[k]?.[1].length ?? 0) + 1;
+      k += 1;
+    }
+    found.push(lines[k]?.[0] ?? 0);
+  }
+  return found;
+}
+
 /** A line that a heading pattern or the refusals of UNMODELLED catch: what no allowlisted file holds but in its admitted form. */
 function unmodelled(line: string): boolean {
   return UNMODELLED.test(line) || SETEXT.test(line) || HTML.test(line) || NESTED.test(line);
@@ -315,7 +335,11 @@ function readLines(root: string, file: string): string[] {
   return text.split(/\r?\n/);
 }
 
-/** The slugs `- **Split into:** ` links, `[S](#S)` each, joined by `, `, ` and ` or `, and `, with an optional full stop; null if the line has another form. */
+/**
+ * The slugs `- **Split into:** ` links, `[S](#S)` each, joined by `, `, ` and ` or `, and `, with an optional full
+ * stop; null if the line has another form. This is stricter than a line that holds one or more links:
+ * prose around the links is refused, which fails closed.
+ */
 function splitTargets(line: string): string[] | null {
   if (!line.startsWith(SPLIT)) return null;
   let rest = line.slice(SPLIT.length);
@@ -384,15 +408,16 @@ function inspect(root: string, list: EntryList): Inspection {
       if (title === undefined || title[1].startsWith("**Next:**") || next.length !== 1) {
         return report(TODOS, at, TAGS, "todo-form", "no title, or not one **Next:** line");
       }
-      const marked = body.filter(([, text]) => markers(text) > 0);
-      const count = body.reduce((sum, [, text]) => sum + markers(text), 0);
+      const marked = markerLines(body);
+      const count = marked.length;
       if (count === 0) {
         const entry: [string, string] = [head.slug, sha256(title[1])];
         derived.todos.push(entry);
         if (!list.todos.some(([slug, hash]) => slug === entry[0] && hash === entry[1])) report(TODOS, at, TAGS, "todo-class-missing", head.slug);
         return;
       }
-      const [n, text] = (count > 1 ? (marked[1] ?? marked[0]) : marked[0]) ?? [at, ""];
+      const n = marked[count > 1 ? 1 : 0] ?? at;
+      const text = lines[n - 1] ?? "";
       if (count > 1) return report(TODOS, n, TAGS, "todo-class-count", `${head.slug}: ${count} markers`);
       if (n !== (next[0]?.[0] ?? 0) + 1 || !text.startsWith(`${MARK} `)) return report(TODOS, n, TAGS, "todo-class-place", head.slug);
       const [sub, rest] = value(text.slice(MARK.length + 1));
@@ -464,20 +489,14 @@ function inspect(root: string, list: EntryList): Inspection {
     }
     const heads = lines.flatMap((line, index) => (line === PREMISES ? [index] : []));
     const head = heads[0];
-    if (head === undefined) {
-      derived.records.push(entry.name);
-      if (!list.records.includes(entry.name)) report(file, 1, PREMISE_RULE, "premises-missing", entry.name);
-      continue;
-    }
+    if (head === undefined) derived.records.push(entry.name);
+    if (head === undefined && list.records.includes(entry.name)) continue;
+    // The three refusals of the record's frame are each reported; the section is read only if none holds.
     const bad = lines.findIndex((line) => UNMODELLED.test(line));
-    if (bad >= 0) {
-      report(file, bad + 1, PREMISE_RULE, "record-form", "unmodelled construct");
-      continue;
-    }
-    if (heads.length > 1) {
-      report(file, (heads[1] ?? head) + 1, PREMISE_RULE, "premises-count", entry.name);
-      continue;
-    }
+    if (bad >= 0) report(file, bad + 1, PREMISE_RULE, "record-form", "unmodelled construct");
+    if (head === undefined) report(file, 1, PREMISE_RULE, "premises-missing", entry.name);
+    if (heads.length > 1) report(file, (heads[1] ?? 0) + 1, PREMISE_RULE, "premises-count", entry.name);
+    if (bad >= 0 || head === undefined || heads.length > 1) continue;
     let end = lines.findIndex((line, index) => index > head && SECTION_END.test(line));
     if (end < 0) end = lines.length;
     const body = lines
@@ -534,7 +553,8 @@ function readRegister(root: string, report: (file: string, line: number, rule: F
       }
     } else {
       const targets = split.length === 1 ? splitTargets(split[0] ?? "") : null;
-      if (targets === null || members !== 0 || covered !== 0) report(REGISTER, open.line, TAGS, "class-form", `${open.slug}: split form`);
+      const tests = body.filter((line) => line.startsWith(MEMBER.trimEnd())).length;
+      if (targets === null || tests !== 0 || covered !== 0) report(REGISTER, open.line, TAGS, "class-form", `${open.slug}: split form`);
       else splits.push({ slug: open.slug, line: open.line, targets });
       classes.delete(open.slug);
       splitSlugs.add(open.slug);
@@ -560,6 +580,8 @@ function readRegister(root: string, report: (file: string, line: number, rule: F
       return;
     }
     report(REGISTER, n, TAGS, "register-form", "heading outside the allowed form");
+    // A refused `#` or `##` heading ends the family above it: on GitHub a `###` below it is under it.
+    if (!/^ {0,3}###/.test(line)) family = null;
   });
   close(lines.length);
   for (const split of splits) {
