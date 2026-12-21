@@ -22,13 +22,13 @@ A second review found that a walk which keeps a shared object shared bounds its 
 
 **E5. Weaken item 2 to "copied on entry" only.** Rejected as the fix: it settles `facade-entry-freeze` alone.
 
-**E7. Count the expanded size in the walk (Q10).** One running count, kept with the memo, adds each object's own keys and the characters of its keys and strings, and adds a shared object's stored size again at each place it recurs; the walk refuses once the count passes 2^20. Chosen. Unsharing on copy is no alternative: the copy would itself be exponential.
+**E7. Count the expanded size in the walk (Q10).** One running count, kept with the memo, adds each object, each own key of a plain object, each array element, and the characters (UTF-16 code units) of those keys and of strings, and adds a shared object's stored size again at each place it recurs; the walk refuses once the count passes 2^20. Chosen. Unsharing on copy is no alternative: the copy would itself be exponential.
 
 **E6. Tell a vm global apart before any read.** Not found: `util.types.isProxy` and `vm.isContext` are false for it, and its prototype reads as `Object.prototype` once reset; `structuredClone` would tell it apart, but it runs an ordinary object's getters, which E1 exists to stop. Item 4 excludes the object instead.
 
 ## Decision
 
-1. Plain data is as CORE-21 item 2 now defines it; an argument nests at most 1024 deep, counted on every path. The arguments of one call hold at most 2^20 objects, own keys and characters of keys and strings, a shared object counted at each place it occurs; the count is one running total kept with the walk's memo, and it is checked before each object's own keys are read where that is possible (an array's `length`), after them otherwise.
+1. Plain data is as CORE-21 item 2 now defines it; an argument nests at most 1024 deep, counted on every path. The arguments of one call hold at most 2^20 objects, own keys of plain objects, array elements, and characters (UTF-16 code units) of those keys and of strings, a shared object counted at each place it occurs; the count is one running total kept with the walk's memo, and it is checked before each object's own keys are read where that is possible (an array's `length`), after them otherwise.
 2. `src/plain-data.ts`, a library file, holds the walk `plainArguments`; `entry` in `src/governed.ts` calls it on the tuple of a call's arguments, and its `catch`, which binds nothing, turns any throw into `G66` with one fixed message.
 3. The handle methods keep their own `entry` calls; `HANDLE_METHODS`, the test's `CASES`, and a new table `FACADE_ENTRIES`, checked by `satisfies`, by reflection and against each member's `.length`, list every way in.
 4. Item 2 names the class of objects that can still run party code on entry, objects whose own properties a host callback computes, such as the global of a `node:vm` context made from a Proxy, and says what such an object reports is refused or copied as plain data before any state is read. Item 4's shared-process bullet adds that party code cannot create such an object: no `node:vm` context by any route, and no native addon.
