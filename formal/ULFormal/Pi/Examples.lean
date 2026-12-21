@@ -30,6 +30,10 @@ programs, so their premises are satisfiable, and meet the premises of the MT-1 r
   `live(⊤_B, +, P)` undefined.
 * `vacuous`: `∀(x : 1) R(r: x)` over the closed boundary `1`, whose `Dom` is empty, is grounded by
   a rule with no premise, from the closure alone (`ULFormal.Pi.Facts`).
+* `slotVacuous`: the same universal, with no closure of `1` but a slot closure of the universal, is
+  grounded the same way, from the slot closure alone (`nonvacuous_premise_free_slot`).
+* `bottomSlot`: a slot closure listed for `⊥_B` grounds nothing, since item 14's side condition
+  `D ≠ ⊥_B` guards it too (`bottom_slot_grounds_nothing`; reading-bottom-closure-ignored).
 -/
 
 namespace ULFormal.Pi.Examples
@@ -292,5 +296,53 @@ theorem nonvacuous_premise_free :
   have hcov : ∀ b ∈ vacuous.alg.bounds, [] ∉ vacuous.alg.covers b := fun _ _ h => nomatch h
   obtain ⟨i, hs, _, _, hri⟩ := piOn_premise_free_of_nonVacuous hcov (pi_sub hr) hp
   exact ⟨r, hr, of_decide_eq_true hh.1, hp, i, hs, hri⟩
+
+/-! ## A premise-free rule from a slot closure -/
+
+/-- `CloseSlot(1, ∀(x : 1) R(r: x))` and nothing else: no closure of `1`. -/
+def slotVacuous : State Nat := { mkState threeBounds [] [] [] with slotClosed := [(1, allR1)] }
+
+/-- **Non-vacuity of `piOn_premise_free` for a slot closure.** `Π(Σ)` has a rule with no premise
+for `rec(⊤_B, +, ∀(x : 1) R(r: x))` with no closure of `1`, and it comes from a source of
+`FactSource`, here `∀` generic over an empty domain with a slot closure of the universal. -/
+theorem nonvacuous_premise_free_slot :
+    ∃ r ∈ pi slotVacuous [allR1], r.head = .record 0 .pos allR1 ∧ r.pos = [] ∧
+      ∃ i : Inst Nat, FactSource slotVacuous i ∧ (r = i.recRule [] ∨ r = i.liveRule []) := by
+  obtain ⟨r, hr, hh⟩ := List.any_eq_true.mp
+    (show (pi slotVacuous [allR1]).any
+        (fun r => decide (r.head = .record 0 .pos allR1) && decide (r.pos = [])) = true by decide)
+  rw [Bool.and_eq_true] at hh
+  have hp : r.pos = [] := of_decide_eq_true hh.2
+  have hcov : ∀ b ∈ slotVacuous.alg.bounds, [] ∉ slotVacuous.alg.covers b := fun _ _ h => nomatch h
+  obtain ⟨i, hs, _, _, hri⟩ := piOn_premise_free_of_nonVacuous hcov (pi_sub hr) hp
+  exact ⟨r, hr, of_decide_eq_true hh.1, hp, i, hs, hri⟩
+
+/-! ## A slot closure of `⊥_B` grounds nothing -/
+
+/-- `∀(x : ⊥_B) R(r: x)`: `⊥_B` is `99` in `threeBounds`, with no handle. -/
+def allBot : Item Nat := .quant .all 99 (.atom 3 [(4, .bvar 0)])
+
+/-- `CloseSlot(⊥_B, ∀(x : ⊥_B) R(r: x))` and nothing else. -/
+def bottomSlot : State Nat := { mkState threeBounds [] [] [] with slotClosed := [(99, allBot)] }
+
+/-- Whether an atom is a `+` record of `allBot`, on any boundary. -/
+def posRecOfAllBot : PiAtom Nat → Bool
+  | .record _ .pos a => decide (a = allBot)
+  | _ => false
+
+/-- **A slot closure listed for `⊥_B` is ignored** (reading-bottom-closure-ignored). The side
+condition `D ≠ ⊥_B` of item 14 guards the slot closure too, so `Π(Σ)` has no rule with no premise
+for a `+` record of `∀(x : ⊥_B) R(r: x)`, on any boundary. -/
+theorem bottom_slot_grounds_nothing :
+    ∀ r ∈ pi bottomSlot [allBot], ∀ b, r.head = .record b .pos allBot → r.pos ≠ [] := by
+  intro r hr b hh hp
+  have h : (!(posRecOfAllBot r.head && r.pos.isEmpty)) = true := List.all_eq_true.mp
+    (show (pi bottomSlot [allBot]).all (fun r => !(posRecOfAllBot r.head && r.pos.isEmpty)) = true by
+      decide) r hr
+  have hb : posRecOfAllBot (.record b .pos allBot) = true := by
+    show decide (allBot = allBot) = true
+    exact decide_eq_true rfl
+  rw [hh, hp, hb] at h
+  exact absurd h (by decide)
 
 end ULFormal.Pi.Examples

@@ -215,6 +215,11 @@ export type RecordedTheoremStep = {
 const ADMITTED: StepVerdict = { kind: "admitted" };
 const NOOP: StepVerdict = { kind: "noop" };
 
+/** The handle set of Dom(domain), as a key a slot closure keeps from when it was made. */
+function handleSet(bs: BoundarySystem, domain: string): string {
+  return JSON.stringify(bs.handlesOf(domain).map((h) => h.id).sort());
+}
+
 function declare(bs: BoundarySystem, edit: DeclareEdit): void {
   switch (edit.op) {
     case "boundary": {
@@ -259,6 +264,12 @@ export class RefineWorld {
   readonly incompatibilities: { readonly id: string; readonly boundary: string; readonly left: Item; readonly right: Item }[] = [];
   /** The structural collapses in force. */
   readonly collapses: { readonly id: string; readonly boundary: string; readonly item: Item }[] = [];
+  /**
+   * The slot closures not withdrawn, with the identifier each was registered under and the handle
+   * set of its domain when it was made; the kernel has no reader for them, so `closedSlots` reads
+   * them here.
+   */
+  readonly slotClosures: { readonly id: string; readonly domain: string; readonly item: Item; readonly handles: string }[] = [];
   /**
    * The items Σ tracks besides `⊥` and besides those an admitted refinement's record derives (the
    * universal and every criterion instance), in the order the transitions named them; a
@@ -346,9 +357,11 @@ export class RefineWorld {
       case "close":
         this.engine.closeDomain(step.domain, step.id);
         return { verdict: ADMITTED };
-      case "close-slot":
-        this.engine.closeSlot(step.domain, step.item, step.id);
+      case "close-slot": {
+        const id = this.engine.closeSlot(step.domain, step.item, step.id);
+        this.slotClosures.push({ id, domain: step.domain, item: step.item, handles: handleSet(this.boundaries, step.domain) });
         return { verdict: ADMITTED };
+      }
       case "withdraw": {
         if (!this.engine.withdraw(step.id)) {
           return { verdict: NOOP };
@@ -360,6 +373,10 @@ export class RefineWorld {
         const j = this.collapses.findIndex((c) => c.id === step.id);
         if (j >= 0) {
           this.collapses.splice(j, 1);
+        }
+        const k = this.slotClosures.findIndex((s) => s.id === step.id);
+        if (k >= 0) {
+          this.slotClosures.splice(k, 1);
         }
         return { verdict: ADMITTED };
       }
@@ -396,6 +413,14 @@ export class RefineWorld {
   /** The observations in force. */
   inForce(): ObservedRecord[] {
     return this.observed.filter((o) => this.current.has(o.baseId));
+  }
+
+  /**
+   * The universals of the slot closures in force: those whose domain still has the handle set it
+   * had when the closure was made, as the kernel reads C_B (spec/core.md §2 item 7).
+   */
+  closedSlots(): Item[] {
+    return this.slotClosures.filter((s) => s.handles === handleSet(this.boundaries, s.domain)).map((s) => s.item);
   }
 }
 

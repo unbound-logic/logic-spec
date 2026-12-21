@@ -85,6 +85,9 @@ structure State (N : Type) where
   collapses : List (Collapse N)
   /-- The domains `D` with `CloseDomain(D)` in `C_B` (reading-closures-currently-valid and reading-top-domain-and-closures). -/
   closed : List N
+  /-- The slot closures `(D, u)` with `CloseSlot(D, u)` in `C_B` (reading-closures-currently-valid
+  and reading-top-domain-and-closures). -/
+  slotClosed : List (N × Item N) := []
   /-- The items that past transitions track besides those in force: the items of retracted
   observations and withdrawn constraints (reading-past-transition-items and reading-withdrawn-constraints). An admitted refinement adds nothing here:
   the items it tracks are derived from its record (`Refinement.tracks`). -/

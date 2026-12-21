@@ -165,6 +165,7 @@ theorem withObs_shrinks {σ : State N} {O : List (Observation N)} {H : List (Ite
   incompatibilities := fun _ h => h
   collapses := fun _ h => h
   closed := fun _ h => h
+  slotClosed := fun _ h => h
   tracked := fun x => by
     have ho : x ∈ O.map (·.item) ↔ x ∈ σ.observations.map (·.item) := (hO.map _) x
     simp only [State.mem_tracked, State.withObs]

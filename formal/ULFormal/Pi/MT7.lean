@@ -107,6 +107,7 @@ theorem Step.tracked_sub {σ σ' : State N} (h : Step σ σ') : ∀ x ∈ σ.tra
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => List.mem_append_left _ h)
       (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
   | close d => exact fun _ h => h
+  | closeSlot d u => exact fun _ h => h
   | declare A' hg =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
       (fun _ h => h) (fun _ h => h) hg.handles

@@ -22,7 +22,8 @@ Input:
                  "witnessed"?: [{"boundary", "cells": [B…]}…]},  the covers judged witnessed
      "observations": [{"boundary", "polarity", "item", "id"?}…],     id: the baseId's number
      "incompatibilities": [{"boundary", "left", "right"}…], "collapses": [{"boundary", "item"}…],
-     "closedDomains": […], "history": [item…], "queries": [item…], "maxRules": n?,
+     "closedDomains": […], "closedSlots"?: [[D, item]…],
+     "history": [item…], "queries": [item…], "maxRules": n?,
      "theorems"?: [{"boundary", "polarity", "item", "bases": [observation…],
                     "grounds": [{"boundary", "polarity", "item"}…],
                     "covers": [{"boundary", "cells": [B…]}…]}…],
@@ -37,7 +38,9 @@ An observation without `id` takes its position. `witnessed` answers item 5's jud
 (`BoundaryAlgebra.witnessed`), in any order of cells, for every cover in `covers` and every cover a
 theorem names; a cover it does not list is not witnessed, and `evalPi` refuses a state with a cover
 in `covers` it does not list (`unwitnessedCover`). `reflections` gives the value of each stage-indexed reflection
-item (`State.reflections`), as the kernel computes it from its archived stages.
+item (`State.reflections`), as the kernel computes it from its archived stages. `closedSlots` gives
+the slot closures `CloseSlot(D, u)` (`State.slotClosed`), each a pair of the domain and the item;
+none when absent.
 
 Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
 name is the variable of an enclosing quantifier (the innermost, if several) is that variable; any
@@ -268,6 +271,12 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
     return (⟨← c.getObjValAs? String "boundary", ← readItem [] (← c.getObjVal? "item")⟩ :
       Collapse String)
   let closed ← j.getObjValAs? (List String) "closedDomains"
+  let slotClosed : List (String × Item String) ← match optField j "closedSlots" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM fun p => do
+        match (← fromJson? (α := Array Json) p).toList with
+        | [d, it] => return (← d.getStr?, ← readItem [] it)
+        | _ => throw "closedSlots: each entry is [domain, item]"
+    | none => pure []
   let history ← readItems j "history"
   let queries ← readItems j "queries"
   let theorems ← match optField j "theorems" with
@@ -281,7 +290,8 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
     | some v => (← fromJson? (α := Array Json) v).toList.mapM readRequest
     | none => pure []
   let σ : State String :=
-    { alg, observations, incompatibilities, collapses, closed, history, theorems, reflections }
+    { alg, observations, incompatibilities, collapses, closed, slotClosed, history, theorems,
+      reflections }
   return ({ σ with refinements }, queries)
 
 /-! ## Writing -/
@@ -333,6 +343,7 @@ def errorJson : PiError String → Json
     err "unchainedTheorem" s!"a recorded theorem on {b} has a premise its boundary moves do not reach"
   | .unwitnessedCover b => err "unwitnessedCover" s!"a cover listed for {b} is not judged witnessed"
   | .closedDomain d => err "closedDomain" s!"closure of {d}, not declared"
+  | .slotDomain d => err "slotDomain" s!"slot closure over {d}, not declared"
   | .itemBoundary d => err "itemBoundary" s!"an item names {d}, not declared"
   | .notLocallyClosed a => err "notLocallyClosed" s!"an item is not closed: {(writeItem a).compress}"
   | .notConverged => err "notConverged" "U(Σ, Q) did not close within its bound"

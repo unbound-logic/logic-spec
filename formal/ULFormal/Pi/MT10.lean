@@ -60,6 +60,7 @@ inductive Label (N : Type) where
   | constrain (c : Incompatibility N)
   | collapse (c : Collapse N)
   | close (d : N)
+  | closeSlot (d : N) (u : Item N)
   | declare (A' : BoundaryAlgebra N)
   | recordTheorem (t : RecordedTheorem N)
   | reflect (vs : List (Pol × Item N))
@@ -73,6 +74,7 @@ def Label.apply : Label N → State N → State N
   | .constrain c, σ => { σ with incompatibilities := σ.incompatibilities ++ [c] }
   | .collapse c, σ => { σ with collapses := σ.collapses ++ [c] }
   | .close d, σ => { σ with closed := σ.closed ++ [d] }
+  | .closeSlot d u, σ => { σ with slotClosed := σ.slotClosed ++ [(d, u)] }
   | .declare A', σ => { σ with alg := A' }
   | .recordTheorem t, σ => { σ with theorems := σ.theorems ++ [t] }
   | .reflect vs, σ => { σ with reflections := vs }
@@ -206,6 +208,7 @@ theorem Label.step {l : Label N} {σ : State N} (h : l.premise σ) : Step σ (l.
   | constrain c => exact .constrain σ c
   | collapse c => exact .collapse σ c
   | close d => exact .close σ d
+  | closeSlot d u => exact .closeSlot σ d u
   | declare A' => exact .declare σ A' h
   | recordTheorem t => exact .recordTheorem σ t
   | reflect vs => exact .reflect σ vs
@@ -220,6 +223,7 @@ theorem Step.label {σ σ' : State N} (h : Step σ σ') : ∃ l : Label N, l.pre
   | constrain c => exact ⟨.constrain c, trivial, rfl⟩
   | collapse c => exact ⟨.collapse c, trivial, rfl⟩
   | close d => exact ⟨.close d, trivial, rfl⟩
+  | closeSlot d u => exact ⟨.closeSlot d u, trivial, rfl⟩
   | declare A' h => exact ⟨.declare A', h, rfl⟩
   | recordTheorem t => exact ⟨.recordTheorem t, trivial, rfl⟩
   | reflect vs => exact ⟨.reflect vs, trivial, rfl⟩

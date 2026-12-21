@@ -187,8 +187,9 @@ def cutInsts (A : BoundaryAlgebra N) (x c : Item N) : List (Inst N) :=
 
 /-- `∀E`, `∀` counterexample and `∀` generic, or `∃I` and `∃` exclusion, on boundary `b` for the
 quantifier `a` whose instances are `ws`, each an instance of the body with the instance of the
-constraint if there is one. The enumerative rules need `CloseDomain(D)` with `D ≠ ⊥_B` (reading-forall-generic-empty-domains and reading-bottom-closure-ignored);
-over an empty `Dom(D)` they have no requirement. -/
+constraint if there is one. The enumerative rules need `CloseDomain(D)`, or for a `∀` a
+`CloseSlot(D, u)` of that item, with `D ≠ ⊥_B` (reading-forall-generic-empty-domains and
+reading-bottom-closure-ignored); over an empty `Dom(D)` they have no requirement. -/
 def quantInsts (b : N) (a : Item N) (k : QKind) (closed : Bool)
     (ws : List (Item N × Option (Item N))) : List (Inst N) :=
   let plusDelta : Option (Item N) → List (Prem N) := fun
@@ -214,12 +215,24 @@ def quantInsts (b : N) (a : Item N) (k : QKind) (closed : Bool)
           | none => [[R b .neg w.1]]⟩]
       else [])
 
+/-- Whether `σ` holds a slot closure `CloseSlot(D, u)` of the item `a` over `d`: `u` and `a` are
+the same up to renaming of bound variables, as MT-10's CORE-20 theorems compare items. -/
+def State.slotD (σ : State N) (d : N) (a : Item N) : Bool :=
+  σ.slotClosed.any fun p => decide (p.1 = d) && decide (p.2.canon = a.canon)
+
+/-- The gate of the enumerative rules for the quantifier `a` of kind `k` over `d`: `∀` generic
+needs `CloseDomain(D)` or a `CloseSlot(D, u)` of `a`, the `∃` exclusion needs `CloseDomain(D)`, and
+both need `D ≠ ⊥_B` (reading-forall-generic-empty-domains and reading-bottom-closure-ignored). -/
+def quantGate (σ : State N) (k : QKind) (d : N) (a : Item N) : Bool :=
+  match k with
+  | .all => (memB d σ.closed || σ.slotD d a) && !decide (d = σ.alg.bot)
+  | .ex => memB d σ.closed && !decide (d = σ.alg.bot)
+
 /-- The rules keyed by the shape of an item `a` of `U(Σ, Q)`: polarity flip, `∧`, `∨`, `→` and the
 quantifiers. -/
 def shapeInsts (σ : State N) (U : List (Item N)) (a : Item N) : List (Inst N) :=
   let A := σ.alg
   let Bs := A.bounds
-  let closedD : N → Bool := fun d => memB d σ.closed && !decide (d = A.bot)
   match a with
   | .flip x =>
     Bs.flatMap fun b => pols.flatMap fun p =>
@@ -244,10 +257,10 @@ def shapeInsts (σ : State N) (U : List (Item N)) (a : Item N) : List (Inst N) :
             | _ => [])
   | .quant k d body =>
     Bs.flatMap fun b =>
-      quantInsts b a k (closedD d) ((A.handles d).map fun h => ((body.open h).canon, none))
+      quantInsts b a k (quantGate σ k d a) ((A.handles d).map fun h => ((body.open h).canon, none))
   | .quantC k d body δ =>
     Bs.flatMap fun b =>
-      quantInsts b a k (closedD d)
+      quantInsts b a k (quantGate σ k d a)
         ((A.handles d).map fun h => ((body.open h).canon, some (δ.open h).canon))
   | _ => []
 
@@ -444,6 +457,8 @@ inductive PiError (N : Type) where
   | unwitnessedCover (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)
+  /-- A slot closure over a domain not declared in `Σ`. -/
+  | slotDomain (d : N)
   /-- An item of `Σ` or `Q` names, at any depth, a boundary not declared in `Σ` (item 14,
   Universe; reading-invalid-states-rejected). -/
   | itemBoundary (d : N)
@@ -508,6 +523,8 @@ def checkState (σ : State N) (Q : List (Item N)) : Except (PiError N) Unit := d
     unless memB c.b A.bounds do throw (.collapseBoundary c.b)
   for d in σ.closed do
     unless A.declared d do throw (.closedDomain d)
+  for p in σ.slotClosed do
+    unless A.declared p.1 do throw (.slotDomain p.1)
   for a in σ.tracked ++ Q do
     unless a.lcAt 0 do throw (.notLocallyClosed a)
   for a in σ.tracked ++ Q do

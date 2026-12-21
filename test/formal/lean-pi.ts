@@ -42,6 +42,14 @@
  * (audit-undeclared-boundary-queries). The kernel and the oracle must refuse each, and Lean
  * must report the error `itemBoundary` for it, naming the same boundary.
  *
+ * Slot closures, `CloseSlot(D, u)` (spec/core.md §2 item 7), reach `pieval` as `closedSlots`: those
+ * of the random states, and those in force in a refinement case, which `RefineWorld.closedSlots`
+ * reads. A fixed state (`checkSlotClosures`) closes the slot of a universal over an empty domain in
+ * the kernel, and hands the oracle and `pieval` that slot and one listed for ⊥_B, which the kernel
+ * refuses (G67): all three must agree, the slot must ground its universal alone, and the one for
+ * ⊥_B nothing (reading-bottom-closure-ignored). The script fails unless some compared state of
+ * SUITES closes a slot.
+ *
  * The boundaries reach Lean through the `BoundaryAlgebra` interface as tables read from the
  * kernel's boundary system: 𝔅(Σ) (reading-top-in-boundary-set), refinement, the overlap of every pair of 𝔅(Σ) with its meet,
  * or ambiguous (reading-overlap-from-meet-status and reading-ambiguous-meet-error), Dom of every declared boundary (reading-domain-from-boundary-system and reading-top-domain-and-closures), the native relations of the
@@ -214,6 +222,7 @@ import {
   checkRecursiveDefinitionSystem,
   collectBoundaryRefs,
   collectHandles,
+  exists,
   flip,
   forall,
   implies,
@@ -482,6 +491,14 @@ function judgedCovers(bs: BoundarySystem, covers: Covers): { boundary: string; c
   return [...covers].flatMap(([b, cs]) => cs.filter((cells) => bs.isWitnessedCover(b, cells)).map((cells) => ({ boundary: b, cells: [...cells] })));
 }
 
+/** The slot closures as `pieval` reads them (`closedSlots`): each a pair of the domain and the universal. */
+function slotsJson(slots: readonly Item[]): [string, Item][] {
+  return slots.map((u) => {
+    assert.ok(u.kind === "forall", `a slot closure closes a universal, not ${itemKey(u)}`);
+    return [u.domain, u];
+  });
+}
+
 function sigmaJson(state: RandomState, covers: Covers): string {
   const bs = state.boundaries;
   const bounds = [...bs.nonEmptyBoundaries()];
@@ -506,6 +523,7 @@ function sigmaJson(state: RandomState, covers: Covers): string {
     incompatibilities: state.incompatibilities.map((c) => ({ boundary: c.boundary, left: c.left, right: c.right })),
     collapses: state.collapses.map((c) => ({ boundary: c.boundary, item: c.item })),
     closedDomains: state.closedDomains,
+    closedSlots: slotsJson(state.closedSlots),
     history: state.historyItems,
     queries: state.queries,
     maxRules: MAX_RULES,
@@ -599,6 +617,8 @@ type Tally = {
   alphaVariants: number;
   /** Compared states that plant a query closing a cycle through Σ (audit-query-conservativity-cycles). */
   queryCycles: number;
+  /** Compared states with a slot closure, `CloseSlot(D, u)` (spec/core.md §2 item 7). */
+  slotClosures: number;
 };
 
 /** Whether the state names two items, or sub-items, that differ only in their bound variables. */
@@ -741,6 +761,7 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
       incompatibilities: state.incompatibilities,
       collapses: state.collapses,
       closedDomains: state.closedDomains,
+      closedSlots: state.closedSlots,
       queries: state.queries,
       historyItems: state.historyItems,
     }),
@@ -769,6 +790,9 @@ function checkState(exe: string, state: RandomState, ctx: string, tally: Tally):
     }
     if (state.queryCycle) {
       tally.queryCycles += 1;
+    }
+    if (state.closedSlots.length > 0) {
+      tally.slotClosures += 1;
     }
     return;
   }
@@ -831,6 +855,7 @@ function checkUndeclared(exe: string, state: RandomState, rng: Rng, ctx: string)
           incompatibilities: state.incompatibilities,
           collapses: state.collapses,
           closedDomains: state.closedDomains,
+          closedSlots: state.closedSlots,
           queries,
           historyItems: state.historyItems,
         }),
@@ -1163,7 +1188,7 @@ function laterKind(step: RefineStep): string {
 }
 
 /** Every kind of later transition that `randomRefineCase` draws with `later`. */
-const LATER_KINDS = ["declare boundary", "declare disjoint", "declare meet", "declare cover", "witness", "collapse", "close", "withdraw", "theorem", "derive"];
+const LATER_KINDS = ["declare boundary", "declare disjoint", "declare meet", "declare cover", "witness", "collapse", "close", "close-slot", "withdraw", "theorem", "derive"];
 
 /**
  * Later transitions of one kind: admitted, refused and no-ops (a Withdraw that names nothing in
@@ -1293,6 +1318,7 @@ function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | unde
     incompatibilities: world.incompatibilities.map((c) => ({ boundary: c.boundary, left: c.left, right: c.right })),
     collapses: world.collapses.map((c) => ({ boundary: c.boundary, item: c.item })),
     closedDomains: bounds.filter((d) => world.engine.isDomainClosed(d)),
+    closedSlots: slotsJson(world.closedSlots()),
     history: world.tracked,
     queries: [],
     theorems: world.theorems.map((t) => ({
@@ -1714,6 +1740,7 @@ function caseRules(c: RefineCase, limit: number): number {
       incompatibilities: world.incompatibilities.map((x) => ({ boundary: x.boundary, left: x.left, right: x.right })),
       collapses: world.collapses.map((x) => ({ boundary: x.boundary, item: x.item })),
       closedDomains: bounds.filter((d) => world.engine.isDomainClosed(d)),
+      closedSlots: world.closedSlots(),
       queries: [],
       historyItems: world.tracked,
     });
@@ -2481,6 +2508,54 @@ function derivationSuite(exe: string): { readonly tally: DerivationTally; readon
   return { tally, replay };
 }
 
+/**
+ * The fixed slot-closure state (spec/core.md §2 item 7; reading-bottom-closure-ignored): the kernel
+ * closes the slot of ∀(x:E0).P(x) over the empty, non-bottom domain `E0` by CloseSlot, and refuses
+ * one for ⊥_B (G67); the oracle and `pieval` are handed both. The kernel, the oracle and Lean must
+ * agree on every row, and the oracle's rows must show the slot grounding its universal vacuously,
+ * up to the names of bound variables, and nothing else, and the slot listed for ⊥_B grounding
+ * nothing.
+ */
+function checkSlotClosures(exe: string, tally: Tally): void {
+  const bs = new BoundarySystem();
+  bs.defineBoundary("E0", { handles: [] });
+  const engine = new InquiryEngine(bs);
+  const emptyUniversal = forall("x", "E0", unary("P", "x"));
+  const emptyVariant = forall("y", "E0", unary("P", "y"));
+  const otherUniversal = forall("x", "E0", unary("Q", "x"));
+  const emptyExistential = exists("x", "E0", unary("P", "x"));
+  const bottomUniversal = forall("x", BOT_BOUNDARY, unary("P", "x"));
+  engine.closeSlot("E0", emptyUniversal);
+  assert.throws(() => engine.closeSlot(BOT_BOUNDARY, bottomUniversal), /CloseSlot requires a declared boundary/, "the kernel refuses a slot closure over ⊥_B");
+  const state: RandomState = {
+    boundaries: bs,
+    engine,
+    observations: [],
+    incompatibilities: [],
+    collapses: [],
+    closedDomains: [],
+    closedSlots: [emptyUniversal, bottomUniversal],
+    queries: [emptyUniversal, emptyVariant, otherUniversal, emptyExistential, bottomUniversal],
+    historyItems: [],
+    withdrawn: undefined,
+    ambiguous: false,
+    queryCycle: false,
+  };
+  checkState(exe, state, "[fixed slot closures]", tally);
+  const model = evaluatePi({ boundaries: bs, observations: [], closedSlots: state.closedSlots, queries: state.queries });
+  for (const b of [TOP_BOUNDARY, "E0"]) {
+    for (const [item, grounded] of [
+      [emptyUniversal, "true"],
+      [emptyVariant, "true"],
+      [otherUniversal, "false"],
+      [emptyExistential, "false"],
+      [bottomUniversal, "false"],
+    ] as const) {
+      assert.equal(model.at(b, item).rec["+"], grounded, `[fixed slot closures] rec(${b}, +, ${itemKey(item)})`);
+    }
+  }
+}
+
 function main(): void {
   const exe = process.argv[2];
   if (exe === undefined) {
@@ -2499,6 +2574,7 @@ function main(): void {
     threeValued: 0,
     alphaVariants: 0,
     queryCycles: 0,
+    slotClosures: 0,
   });
   // SUITES, the undetermined suite and the alpha-variant suite are tallied apart, so the figures
   // of each stay comparable from run to run.
@@ -2537,6 +2613,10 @@ function main(): void {
   assert.equal(conservativity.compared, replayed, "every state that broke query conservativity is compared");
   progress("query-conservativity seeds", since);
   since = mark();
+  // The fixed slot-closure state: an empty domain's slot, and a slot listed for ⊥_B.
+  const slotted = fresh();
+  checkSlotClosures(exe, slotted);
+  assert.equal(slotted.compared, 1, "the fixed slot-closure state is compared");
   // Queries that name an undeclared boundary, planted on the first ten states of each suite.
   let undeclared = 0;
   for (const suite of [...Object.values(SUITES), UNDETERMINED_SUITE, ALPHA_SUITE]) {
@@ -2592,6 +2672,7 @@ function main(): void {
     assert.ok(tally.ambiguousCut + cycles.ambiguousCut > 0, "some state needs an ambiguous meet for a Scoped Cut");
     assert.ok(alpha.alphaVariants > 0, "some compared state of the alpha-variant suite spells one item two ways");
     assert.ok(cycles.queryCycles > 0, "some compared state of the undetermined suite plants a query cycle through Σ");
+    assert.ok(tally.slotClosures > 0, "some compared state of SUITES closes a slot");
     for (const kind of ["settled", "possible"] as const) {
       assert.ok(tally.conflicts[kind] + cycles.conflicts[kind] > 0, `some slot of SUITES or the undetermined suite holds a ${kind} conflict that Lean and the kernel agree on`);
     }
@@ -2622,7 +2703,7 @@ function main(): void {
       `${t.ambiguousCut} report the same ambiguous Scoped Cut; ` +
       `${t.overlapUnknown} need an ambiguous meet only to report OverlapUnknown, with no Scoped Cut needing one in Lean; ` +
       `${t.alphaVariants} compared states spell one item two ways; ` +
-      `${t.queryCycles} plant a query cycle through Σ; ` +
+      `${t.queryCycles} plant a query cycle through Σ; ${t.slotClosures} close a slot; ` +
       `skipped: ${skipped.length === 0 ? "none" : skipped.join(", ")}`
     );
   };
@@ -2630,6 +2711,7 @@ function main(): void {
   console.log(`lean-pi: ${UNDETERMINED_SUITE.name}: ${line(cycles, counts.get(cycles) ?? 0)}`);
   console.log(`lean-pi: ${ALPHA_SUITE.name}: ${line(alpha, counts.get(alpha) ?? 0)}`);
   console.log(`lean-pi: query-conservativity seeds: ${line(conservativity, replayed)}`);
+  console.log(`lean-pi: the fixed slot-closure state: ${line(slotted, 1)}`);
   console.log(`lean-pi: ${undeclared} queries that name an undeclared boundary are refused by all three`);
   const thSkipped = [...th.skipped].map(([reason, k]) => `${k} ${reason}`);
   console.log(
