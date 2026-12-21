@@ -7,9 +7,9 @@ What the continuous integration of this repository runs, and how: the hardening 
 **Every workflow is hardened against its supply chain.**
 
 **Status:** active
-**Check:** unchecked: the pins, checkouts, tokens and triggers of `.github/workflows/`, Dependabot's weekly grouped updates in `.github/dependabot.yml`, the private reporting of `SECURITY.md`, and the organization's Actions policy, until the todo check-workflow-hardening
+**Check:** unchecked: the pins, checkouts, tokens and triggers of `.github/workflows/`, Dependabot's weekly updates in `.github/dependabot.yml`, the private reporting of `SECURITY.md`, and the organization's Actions policy, until the todo check-workflow-hardening
 
-Every action is pinned by its full commit SHA, with its version in a comment beside it; every checkout keeps no credentials (`persist-credentials: false`); every workflow's token reads only (`contents: read`), and a job that needs more grants it to itself alone, as the `alarm` job of `.github/workflows/scheduled.yml` grants `actions: read` and its `issue` job `issues: write`; no workflow runs on `pull_request_target`; and Dependabot proposes the updates of the actions and of the npm packages weekly, one grouped pull request for each (`.github/dependabot.yml`). `SECURITY.md` sends vulnerability reports to private vulnerability reporting.
+Every action is pinned by its full commit SHA, with its version in a comment beside it; every checkout keeps no credentials (`persist-credentials: false`); every workflow's token reads only (`contents: read`), and a job that needs more grants it to itself alone, as the `alarm` job of `.github/workflows/scheduled.yml` grants `actions: read` and its `issue` job `issues: write`; no workflow runs on `pull_request_target`; and Dependabot proposes the updates of the actions and of the npm packages weekly, one grouped pull request for each, but `@spec-family/spec-graph` in a pull request of its own ([`spec-graph-certified`](release-process.md#spec-graph-certified)) (`.github/dependabot.yml`). `SECURITY.md` sends vulnerability reports to private vulnerability reporting.
 
 ## no-second-verify-run
 
