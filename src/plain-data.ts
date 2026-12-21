@@ -19,7 +19,7 @@ export type PlainData =
 /** The deepest an argument may nest plain objects and dense arrays, on any path (1 for an object of primitives). */
 export const MAX_DEPTH = 1024;
 
-/** The most objects, own keys and characters a call's arguments may hold, a shared object counted at each place it occurs. */
+/** The most objects, own keys of plain objects, array elements, and characters (UTF-16 code units) of those keys and of strings a call's arguments may hold, a shared object counted at each place it occurs. */
 export const MAX_SIZE = 2 ** 20;
 
 // Bound at load (CORE-21 item 4 covers the realm they come from).
