@@ -519,33 +519,6 @@ The docstring of `Refinement.sameRequest` in `formal/ULFormal/Pi/Refine.lean` sa
 
 It is done when the docstring states what the kernel's key and Lean's equality each find to be one request.
 
-## facade-entry-allowlist
-
-**Let the facade's entry copy pass only primitives, plain objects and arrays.**
-
-**Next:** when the facade `GovernedInquiry` of CORE-21 is on `main`
-**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
-
-[CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 has the facade copy and freeze each argument on entry, and lets a getter in an argument run once, as party code, during that copy. A class instance, a `String` wrapper, a `Map`, a `Set` or a `Date` passes as whatever the copy makes of it, so "plain data" holds only of the copy's result. An allowlist after the copy, or a walk before it that uses `util.types.isProxy`, would let only primitives, plain objects and arrays through and refuse the rest; with the walk before the copy, a getter is refused too, no party code runs in the facade at all, and the exception of item 2 can go. The homelab coordinator's verification of the authority model's design found it and rated it low. It is done when the facade refuses each of those values by an allowlist, a test asserts each refusal, and CORE-21 item 2 says whether a getter still runs.
-
-## facade-reentrant-getter
-
-**Test that a getter which calls another handle gives the result of the two calls made one after the other.**
-
-**Next:** when the facade `GovernedInquiry` of CORE-21 is on `main`
-**Class:** [no-authority-model](problem-classes.md#no-authority-model)
-
-A getter in an argument runs once, as party code, during the facade's entry copy ([CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2). Such a getter can call a method of another party's handle before the first call reaches its gate, and no test covers that re-entry. The homelab coordinator's verification of the authority model's design found it and rated it low. It is done when a test holds that a getter which calls another handle's method leaves the same state and the same log as the two calls made one after the other.
-
-## facade-refusal-fixed-message
-
-**Test that the facade's refusal never reads a value its entry copy throws.**
-
-**Next:** when the facade `GovernedInquiry` of CORE-21 is on `main`
-**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
-
-When the facade's entry copy of an argument throws, a refusal built from the thrown value would read that value. A getter can throw a Proxy, and reading that Proxy's `message` runs a trap: party code inside the facade, after the copy that [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 allows. The homelab coordinator's verification of the authority model's design found it and rated it low. The facade in `src/governed.ts` already refuses a failed copy under `DATA_GUARD` with a fixed message, and its `catch` binds nothing; it builds a message from a thrown value only when the kernel throws it, and the kernel runs on the facade's own copy. No test holds this. It is done when a test throws a Proxy, whose traps record every read, from a getter in an argument, expects the refusal under `DATA_GUARD`, and finds no read recorded.
-
 ## derivation-entry-unknown-proof-kind
 
 **Refuse, instead of throwing a `TypeError`, a proof given to `verifyDerivation` or `admitVerifiedDerivation` that is not a proof node.**
@@ -562,7 +535,7 @@ When the facade's entry copy of an argument throws, a refusal built from the thr
 **Next:** 2027-02-09
 **Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
 
-The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) checks that an argument is plain data, and not that it has the shape its type declares. The review of its pull request found, by a probe: `declareRefinementTarget("T3", "R", "0")` is accepted, since the list of excluded ids is read by iterating the string's characters, so `"01"` would leave out both `0` and `1`; `declareRefinementTarget("T4", "R", [5])` is accepted; `new GovernedInquiry({ boundaries: [{ id: 5 }] })` is accepted; `new GovernedInquiry({ boundaries: [null] })` throws a raw `TypeError` with no guard; and `refineBoundary(null)` throws a raw `Error` with no guard. The declares are the registrar's, a trusted role, and `refineBoundary(null)` changes no state, so the review rated it low. [`facade-entry-allowlist`](#facade-entry-allowlist) does not catch these, since a string and a number are primitives, and the reflection test of [`default-deny-entries`](#default-deny-entries) lists only the methods of `InquiryEngine` and `BoundarySystem`. It is done when the facade's handle methods and its constructor refuse each of these with a guard and a reason, for example by extending `default-deny-entries` to the facade, and a test asserts each refusal.
+The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) checks that an argument is plain data, and not that it has the shape its type declares. The review of its pull request found, by a probe: `declareRefinementTarget("T3", "R", "0")` is accepted, since the list of excluded ids is read by iterating the string's characters, so `"01"` would leave out both `0` and `1`; `declareRefinementTarget("T4", "R", [5])` is accepted; `new GovernedInquiry({ boundaries: [{ id: 5 }] })` is accepted; `new GovernedInquiry({ boundaries: [null] })` throws a raw `TypeError` with no guard; and `refineBoundary(null)` throws a raw `Error` with no guard. The declares are the registrar's, a trusted role, and `refineBoundary(null)` changes no state, so the review rated it low. The plain-data entry of the facade (CORE-21 item 2) does not catch these, since a string and a number are primitives, and the reflection test of [`default-deny-entries`](#default-deny-entries) lists only the methods of `InquiryEngine` and `BoundarySystem`. The design of the facade's plain-data entry and its reviews found more by probes: `closeSlot("T", null)` throws a raw `Error`, an object such as `{ toString: 1 }` passed where `closeDomain` or `closeSlot` takes a boundary id throws a raw `TypeError` from the conversion of a property key, a method of `GovernedInquiry` called with another `this` throws a raw `TypeError` or `Error` from a private-field check, and `declareBoundary` with `kept: {}`, or with a `Date` whose prototype was reset (copied to `{}`), throws a raw `TypeError` "ids is not iterable" from `idsOf`, while `kept: "ab"` is iterated character by character and accepted; none runs party code, and each is plain data or no argument at all, so the plain-data entry does not refuse them. It is done when the facade's handle methods and its constructor refuse each of these with a guard and a reason, for example by extending `default-deny-entries` to the facade, and a test asserts each refusal.
 
 ## bottom-parent-order
 
@@ -604,15 +577,6 @@ The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) l
 
 `DisjointPairs.copyFrom` in `src/boundary.ts` clears its own pairs and then copies those of its argument, so a store copied onto itself is left empty, and the registry would then admit what a declared pair refuses. No call does that today: `clone` copies into a fresh registry, and `restore` returns at once when the snapshot is the registry itself. That early return is the only guard, and it sits in `restore` alone, so a new route to `copyFrom` would not pass through it. Found by the review of the pull request of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md), which rated it optional. No test can make the call today, as the verification review of that pull request found: `DisjointPairs` is not exported, and the only public route to `copyFrom` with the store itself is `restore`, which returns first. It is done when copying a store onto itself keeps its pairs by construction, for example by a `copyFrom` that first copies its argument's pairs into a new list and only then clears its own, or by a copy that returns a new store and so rules the call out; if a new route by then reaches `copyFrom` with the store itself, a test through that route copies a store holding a pair onto itself and asserts that the pair is still declared.
 
-## facade-entry-freeze
-
-**Make CORE-21 item 2 and the facade's entry copy agree on whether that copy is frozen.**
-
-**Next:** 2027-02-16
-**Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
-
-[CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 says that each argument "is copied and frozen on entry", and [`facade-entry-allowlist`](#facade-entry-allowlist) repeats it. `entry` in `src/governed.ts` returns the `structuredClone` of each argument and does not freeze it; the module calls its bound `Object.freeze` on the handles only. The facade's copy reaches no party, so no state goes wrong: the sentence states more than the code does. It meets the class's test, since the corrected item, that each argument is copied on entry, is strictly weaker than "copied and frozen on entry". It is not part of `facade-entry-allowlist`, whose class, `out-of-sort-input`, fits a fix that refuses at the entry, and this fix refuses nothing. Found by the review of MT-11's statement against its Lean proof, outside that review's scope, and filed as a todo by the Manager's decision of 2026-12-20. It is done when either CORE-21 item 2 says only that each argument is copied on entry, or `entry` freezes its copy and a test asserts it; either way, the sentence of `facade-entry-allowlist` that has the facade copy and freeze each argument, and the module comment of `src/governed.ts` that says the kernel keeps its own frozen copies, then say no more than the code does.
-
 ## generator-target-observations
 
 **Draw observations, laws and incompatibilities on refinement targets in the generators.**
@@ -629,7 +593,7 @@ The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) l
 **Next:** 2027-02-23
 **Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
 
-`test_named_cases_keep_the_order_agreement_the_replay_invariant_and_the_slot_closure`, bound at `spec/metatheory.md:352` and defined in `test/order-agreement.test.ts`, uses "slot closure" for the closure of CORE-20's slot report. Since [`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md), "slot closure" also names the transition `CloseSlot(D, u)`, so a bound name carries two meanings. Done when the test and its binding use a name that does not say "slot closure".
+`test_named_cases_keep_the_order_agreement_the_replay_invariant_and_the_slot_closure`, bound at `spec/metatheory.md:354` and defined in `test/order-agreement.test.ts`, uses "slot closure" for the closure of CORE-20's slot report. Since [`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md), "slot closure" also names the transition `CloseSlot(D, u)`, so a bound name carries two meanings. Done when the test and its binding use a name that does not say "slot closure".
 
 ## assert-count-symbol-prefix
 
@@ -656,4 +620,58 @@ The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) l
 **Next:** 2027-02-23
 **Class:** [stale-text](problem-classes.md#stale-text)
 
-The guard comments of `src/guards.ts` cite `core:N`, and each insertion above shifts them. This PR moved core:192, :229, :250, :252, :254, :255, :287 and :343. Done when each citation names an anchor or a heading, or a check fails when the cited line's text changes.
+The guard comments of `src/guards.ts` cite `core:N`, and each insertion above shifts them. Pull request #118 moved core:192, :229, :250, :252, :254, :255, :287 and :343. Done when each citation names an anchor or a heading, or a check fails when the cited line's text changes.
+
+## facade-refusal-vm-throw-row
+
+**Send a value that a party threw into the facade's entry catch, in a test.**
+
+**Next:** 2027-03-02
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+`test_a_refusal_reads_nothing_a_party_threw` in `test/governed.test.ts` sends a getter, which the plain-data walk of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 never runs, and a recording Proxy, which it refuses before any trap. So no value a party threw ever reaches `entry`'s `catch`, and a regression to a catch that reads the thrown value would stay green. The global of a `node:vm` context made from a Proxy, its prototype reset, does reach it: when its `ownKeys` trap throws a recording Proxy, the throw leaves the walk, `entry` gives `G66` with the fixed text, and the recording Proxy counts 0 traps (probed in a container by the design of the facade's plain-data entry). Found by the coordinator's review of that design. It is done when the test has that row, asserting `G66`, the fixed text and 0 recording traps.
+
+## handle-method-arity-check
+
+**Check that no handle method of the facade reads an argument past its declared ones.**
+
+**Next:** 2027-03-02
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+`test/governed.test.ts` (line 638 at `a0095fb`) takes a handle method's arity from its `.length`, which stops counting at a default or a rest parameter, so a handle method that gained `b = x` or `...rest` could read an argument the check never sends. The design of the facade's plain-data entry covers its new table `FACADE_ENTRIES` with a comment on defaults and rest parameters and a call with one extra argument, but not the handle methods. Found by the coordinator's review of that design. It is done when the handle methods carry the same comment, and a test calls each `CASES` method with one extra argument, a recording Proxy, and asserts 0 traps and the same result as without it.
+
+## facade-refusal-string-only
+
+**Let a facade refusal interpolate a caller's value only when it is a string.**
+
+**Next:** 2027-03-09
+**Class:** [out-of-sort-input](problem-classes.md#out-of-sort-input)
+
+`G65` (`src/governed.ts:239` at `a0095fb`) and `G70` (`:250`, `:255`, `:267`) interpolate a boundary id as `${d}`, which converts caller data: `{ a: 1 }` reads as "[object Object]", and `["T"]` reads as `T`, the same conversion to a property key that `this.#targets[d]` does. A probe found no state change and no party code run: `closeDomain(["T"], …)` gives `G65` naming the refinement target "T", `closeSlot(["T"], …)` and `closeSlot(["V"], …)` give `G70` naming `T` and `V`, and `closeDomain(["U"], …)` reaches the kernel, whose `G01` says 'Unknown boundary "U".'; all the same on `main` and through the plain-data walk. Found by the coordinator's review of the design of the facade's plain-data entry, which makes `G64` interpolate only a string. It is done when each facade refusal that interpolates a caller's value does so only when `typeof` gives `"string"`, with a fixed text otherwise, and a test asserts the fixed text for an array id and an object id at each site. A kernel message such as `G01` still renders the id, since the facade passes a non-string id on; refusing that id is `facade-entry-out-of-sort-shapes`.
+
+## item-key-atom-quadratic
+
+**Key an atom in one sorted pass over its roles.**
+
+**Next:** 2027-03-09
+**Class:** [unbounded-input-cost](problem-classes.md#unbounded-input-cost)
+
+`itemKey`'s atom case (`src/syntax.ts:280–296` at `a0095fb`) collects the distinct role names and then filters `item.roles` once per name, so an atom of R distinct roles costs time quadratic in R. An observation that passes its first checks keys its item (`src/engine.ts:2108` and `2113`): in `G05`'s message when the item names a handle outside the boundary, and as the key it stores otherwise, so a call that `G05` refuses pays it too. An atom of 57,712 distinct roles, which the facade admits (within CORE-21 item 2's bound of 2^20 objects, keys and characters), takes about 11.5 seconds in one `itemKey` call on one CPU, and about four times that on the kernel's frozen snapshot of it: one `observePositive` of an atom of 54,826 roles took 92 seconds through the facade (probed in a container by the design of the facade's plain-data entry). `alphaKey` on the same atom takes milliseconds. Found by the coordinator's verification of that design. It is done when the atom key is built from one sorted pass over the `(role, handle)` pairs, in time O(R log R), with the same text as today, and a test pins the key of an atom with repeated and distinct roles.
+
+## deep-item-evaluation-cost
+
+**Bound the cost of evaluating an item that the facade admits.**
+
+**Next:** 2027-02-23
+**Class:** [unbounded-input-cost](problem-classes.md#unbounded-input-cost)
+
+An observer can record an item nested 1000 deep through the facade, which admits up to 1024 levels ([CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2), and `evaluate().localStatus` on such an item did not finish in 140 seconds on the maintainer's laptop. Found while sizing the facade's depth bound, outside that design's scope. Its size matters as much as its depth: an item that shares an object, `s = { a: s, b: s }` nested d deep, is d + 1 objects whose expanded tree has 2^d leaves, and the kernel's `snapshotItem`, `itemKey` and `alphaKey` expand it, so an item of 23 objects ends the process (found by the coordinator's review of the same design). CORE-21 item 2 bounds an argument's expanded tree at 2^20 objects, keys and characters, so what stays open is the cost per unit of that size, as the chain 1000 deep shows. The cost per unit is not constant before evaluation either: an observation keys its item before any evaluation, and an atom of 57,712 distinct roles, which the facade admits, takes about 11.5 seconds in one `itemKey` call, since its atom case is quadratic in distinct roles; that key path is [`item-key-atom-quadratic`](#item-key-atom-quadratic), and this todo keeps the cost of evaluation. It is done when the cost of evaluating an admitted item is measured against its expanded tree size, its objects, own keys and characters with each shared object counted at each place it occurs, and against its depth, and either a bound that CORE-21 states keeps it within a stated time, or the specification says that no such bound holds.
+
+## rights-tables-frozen
+
+**Freeze the kernel's rights tables at load.**
+
+**Next:** 2027-03-02
+**Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
+
+`ROLES`, `RIGHTS`, `GATING`, `METHOD_KINDS` and `HANDLE_METHODS` in `src/rights.ts` are mutable, and the facade reads them when it builds a handle and on each call, so party code that shares the process ([CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 4) can widen a role: after `RIGHTS.retract.push("observer")` an observer's handle has `retract`. Item 2's "a capability handle that has exactly the methods of its roles" then overclaims. Found by the review of the design of the facade's plain-data entry, outside that design's scope. It is done when each of the five tables, and each array inside one, is frozen when the module loads, a test asserts `Object.isFrozen` on every one of them and that a push into a role list throws, and item 4 says that the kernel's own tables are frozen at load.

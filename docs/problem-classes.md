@@ -124,6 +124,15 @@ The implementation departs from a specification that is right.
 - **Covered now:** none. Each gap was closed by adding its feature to one generator.
 - **Planned:** a test of the generators' feature coverage, which the maintainer approved on 2026-12-15 for the design that follows `audit-m1-lawful-entailment-overblocking`: each generator reports the transitions and features it reaches, and the test fails when no generator reaches a transition of `spec/core.md` §2 item 7.
 
+### unbounded-input-cost
+
+**A public entry accepts an input whose processing cost has no bound that the specification states.**
+
+- **Member if:** the fix bounds the input at the entry, or bounds the work done on it, or states that no bound holds.
+- **Not a member if:** the input is outside its sort (`out-of-sort-input`).
+- **Covered now:** none.
+- **Instances:** the todos `item-key-atom-quadratic` and `deep-item-evaluation-cost`.
+
 ## Evidence and text
 
 A check, a label or a description says more than it exercises.
