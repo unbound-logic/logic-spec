@@ -851,7 +851,7 @@ export function certificationFindings(root: string, certified: CertifiedSpecGrap
       if (isRecord(entry)) {
         for (const key of Object.keys(entry)) {
           if (!SPEC_GRAPH_LOCK_KEYS.includes(key)) {
-            findings.push(certification(LOCKFILE, keyLine, "lock-entry", `the entry of spec-graph holds ${escaped(JSON.stringify(key))}, which spec-graph-certified does not admit`));
+            findings.push(certification(LOCKFILE, keyLine, "lock-entry", `the entry of spec-graph holds "${escaped(key)}", which spec-graph-certified does not admit`));
           }
         }
       }
@@ -878,7 +878,9 @@ export function certificationFindings(root: string, certified: CertifiedSpecGrap
     }
     const version = isRecord(installed) ? installed["version"] : undefined;
     if (parsed && version !== certified.version) {
-      findings.push(certification(installedAt, 1, "installed", `the installed spec-graph is ${escaped(String(JSON.stringify(version)))}, not ${escaped(certified.version)}; run npm ci`));
+      // A string is quoted and escaped once; any other value is named by its JSON, or as undefined.
+      const named = typeof version === "string" ? `"${escaped(version)}"` : escaped(String(JSON.stringify(version)));
+      findings.push(certification(installedAt, 1, "installed", `the installed spec-graph is ${named}, not ${escaped(certified.version)}; run npm ci`));
     }
   }
 
