@@ -1,6 +1,6 @@
 # Todo
 
-Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, a `**Next:**` line, on each todo written since 2026-12-15 a `**Class:**` line ([`problem-class-tags`](rules/project-records.md#problem-class-tags)), and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where the release gate holds it to its release; it is not copied here.
+Every todo of `logic-spec` that no row of the [design review ledger](design-review.md) tracks, as dev-method keeps them: one entry per piece of work, a second-level heading that is its slug, a title in bold on the next line, one `**Next:**` line, directly after it a `**Class:**` line on each todo but the older ones `scripts/class-tags.ts` lists ([`problem-class-tags`](rules/project-records.md#problem-class-tags)), and what is to be done. The pull request that does the work deletes the entry, and git keeps it. A decision not yet carried out stays a `decided` row of the ledger, where the release gate holds it to its release; it is not copied here.
 
 An entry that ends an exception of `dev-method.json` says so; the runner refuses an exception whose todo is missing. A `**Next:**` date is a clock: the daily scheduled run of the method's checks fails once it has come, and opens an alarm issue, but no pull request is blocked by it.
 
@@ -361,15 +361,6 @@ Six rows record a case that `spec/` did not decide, which the kernel, the oracle
 
 Seven rows record a public entry that accepted an input outside its sort, or threw where a refusal was due, each fixed at its own entry: [`audit-constraint-foreign-handles`](design-review.md#audit-constraint-foreign-handles), [`audit-refinement-foreign-handles`](design-review.md#audit-refinement-foreign-handles), [`audit-undeclared-boundary-references`](design-review.md#audit-undeclared-boundary-references), [`audit-reflection-level-domain`](design-review.md#audit-reflection-level-domain), [`audit-identifier-reuse`](design-review.md#audit-identifier-reuse), [`audit-cover-id-reuse`](design-review.md#audit-cover-id-reuse) and [`audit-admission-throws`](design-review.md#audit-admission-throws). A new entry starts open, since nothing refuses by default. This entry adds one test that lists every public method of `InquiryEngine` (`src/engine.ts`) and `BoundarySystem` (`src/boundary.ts`) by reflection, so that a method added later is included with no edit, and calls each with an undeclared boundary, a foreign handle, a reused identifier and a level that is not a natural number, where its parameters take one, expecting a refusal and never a throw or an acceptance. A method that takes none of them is listed in the test by name, with the reason. Two more inputs belong to the same test: an item of a kind that no constructor of `src/syntax.ts` makes, which since every entry reads its request into a frozen copy throws a `TypeError` at the entry, since `snapshotItem` returns no item for it and the first guard reads its kind, where a typed refusal is due (before that, `observe` recorded it with an undefined item); and a value that is not a string where the parameter's type declares one, such as a handle or a cell that is an object whose `toString` changes between reads, which no entry turns into a string. It is done when that test runs in `npm test` and passes.
 
-## check-class-tags
-
-**Check by an allowlist that every new ledger row and todo names a class of the register, or says it is no defect, and that every new decision record lists its premises.**
-
-**Next:** 2027-01-12
-**Class:** none (process choice: a check deferred by [the record of the problem-class register](records/2026-12-15-problem-class-register.md))
-
-[`problem-class-tags`](rules/project-records.md#problem-class-tags) and [`decisions-list-premises`](rules/project-records.md#decisions-list-premises) are held by review alone; a check of which entries must carry a class, and which values it may take, guards an input space, so dev-method's Review asks for its design to be reviewed by the coordinator before any code. This entry writes that design and, once it is reviewed, the check. The design is default-deny: the value of a `**Class:**` line, or of the class marker in a ledger row's problem cell, is either a link to a class heading of [`docs/problem-classes.md`](problem-classes.md), read from its family sections only, or the marker `none (<reason>)`, and nothing else; every todo and every `open` or `proposed` row carries exactly one; and the entries present before the check merges are grandfathered by a literal list taken from `main` at that merge, pinned by its sha256 in the test, never re-read from the files it guards. Beside it, a record of `docs/records/` dated 2026-12-15 or later has a `## Premises` section. It is done when both checks run in `npm test` after the coordinator's review, and the two rules name them on their Check lines.
-
 ## refinement-counterexample-tie
 
 **Tie the counterexample of `M1` (iii), the relation it refutes and the domain it lies in to the refinement's universal, or state why they stay apart.**
@@ -675,3 +666,39 @@ An observer can record an item nested 1000 deep through the facade, which admits
 **Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
 
 `ROLES`, `RIGHTS`, `GATING`, `METHOD_KINDS` and `HANDLE_METHODS` in `src/rights.ts` are mutable, and the facade reads them when it builds a handle and on each call, so party code that shares the process ([CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 4) can widen a role: after `RIGHTS.retract.push("observer")` an observer's handle has `retract`. Item 2's "a capability handle that has exactly the methods of its roles" then overclaims. Found by the review of the design of the facade's plain-data entry, outside that design's scope. It is done when each of the five tables, and each array inside one, is frozen when the module loads, a test asserts `Object.isFrozen` on every one of them and that a push into a role list throws, and item 4 says that the kernel's own tables are frozen at load.
+
+## class-tags-list-growth
+
+**Hold the list of entries written before the class check to what was there when the rule came in.**
+
+**Next:** 2027-03-01
+**Class:** [gate-trusts-its-input](problem-classes.md#gate-trusts-its-input)
+
+`WRITTEN_BEFORE` of `scripts/class-tags.ts` is meant only to shrink, but for todos and ledger rows only the code owner and review hold that: a pull request that the code owner approves can add a slug and title or a key to it and re-pin it in the same change. The check refuses only a listed record dated on or after 2026-12-15, and the re-derivation from `8374f09` covered only the pull request that added the check. `docs/problem-classes.md` is not code-owned either, so a pull request can add a broad class and tag new entries with it. Done when a check run on each pull request refuses a list that gains an entry over the list at the pull request's base, and the register needs the code owner, or a record decides that the code owner and review alone hold both.
+
+## class-tags-mutation-time
+
+**Bound the time the class check's test adds to each mutant of the mutation run.**
+
+**Next:** 2027-03-01
+**Class:** none (not a defect: a budget for the mutation run)
+
+`scripts/mutation/run-tests.mjs` runs every test file for each Stryker mutant but those of `READS_SRC_TEXT`, so `test/class-tags.test.ts`, which imports nothing of `src/` and kills no Stryker mutant, adds its time, its fixture trees included, to each mutant that no earlier file kills. The pull request that added it named that time from the plan job's timing report. `run-tests.test.mjs` holds that `READS_SRC_TEXT` names exactly the files that read the text of `src/`, so leaving this test out needs a list of its own. Done when a threshold is written beside the runner's lists, with the measured time, and the test leaves the mutation run if it is above it.
+
+## records-folder-real
+
+**Hold `docs/records` as one real folder, so that no record sits beside it unread.**
+
+**Next:** 2027-03-01
+**Class:** [gate-trusts-its-input](problem-classes.md#gate-trusts-its-input)
+
+The class check of `scripts/class-tags.ts` reads `docs/records/` with `readdirSync`. A Linux tree can hold `docs/Records/2026-12-22-x.md` beside it: the check on Linux does not read it, the CODEOWNERS line `/docs/records/` does not match it, and a Windows checkout merges the two folders. A symlinked `docs/records` is followed. Done when the check holds by `lstat` that `docs/records` is a directory, and reports `record-name` for each entry of `docs/` whose name equals `records` in another case.
+
+## class-check-lines-after-blank
+
+**Make each todo's next-date line and each class's definition line follow a blank line, so that no line the class check reads is hidden on the page.**
+
+**Next:** 2027-03-01
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+The class check of `scripts/class-tags.ts` reads a todo's next-date and class lines, and a class's bold definition line in `docs/problem-classes.md`, by their text, but CommonMark lets the title or label of a link reference definition run across lines: a line `[h]: /u "` above them and a line `"` below hide them from the GitHub page, and the check passes them. The footnote form of the same hiding is closed, since the check refuses a line that starts a footnote definition. All 68 next-date lines and all 17 definition lines at `a0095fb` follow a blank line, which no title, label or lazy line crosses. Done when `todo-form` refuses a next-date line, and `register-form` a definition line, whose line above is not blank, and a test plants the title that runs across lines in each file.

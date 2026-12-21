@@ -1954,7 +1954,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const ITEM = /^([-*+]|[0-9]{1,9}[.)]) (?=\S)/;
 // A character a reader may not see: a control or format character other than a line end's, a line
 // or paragraph separator, and the replacement character of a byte that is not UTF-8.
-const HIDDEN = /(?!\r)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFFFD]/u;
+export const HIDDEN = /(?!\r)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFFFD]/u;
 
 interface Located {
   readonly at: string;

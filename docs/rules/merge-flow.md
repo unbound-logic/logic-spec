@@ -33,7 +33,7 @@ Merge by rebase only, which keeps the history of `main` linear; never squash, ne
 
 `.github/CODEOWNERS` assigns these groups to the maintainer, and lists their files with the reason for each group:
 
-- the gate files, which decide whether a change may merge and which a pull request could otherwise weaken in the same change that relies on them: the workflows, the mutation pipeline, the scheduled alarm, the decision whether a pull request changes only documents, the checks of the rules' Check lines and homes, the pin of dev-method, and what `npm run verify` runs and how strictly;
+- the gate files, which decide whether a change may merge and which a pull request could otherwise weaken in the same change that relies on them: the workflows, the mutation pipeline, the scheduled alarm, the decision whether a pull request changes only documents, the checks of the rules' Check lines and homes, the check of class tags and premises with its list of the entries written before it, the pin of dev-method, and what `npm run verify` runs and how strictly;
 - the Lean proofs of `formal/` and the scripts of `test/formal/`, whose checks decide what the `formal` check accepts and whose statements fix what a proof proves;
 - `AGENTS.md`, `CLAUDE.md` and `SECURITY.md`;
 - the citation metadata, `CITATION.cff`;
@@ -76,4 +76,4 @@ The flow of this repository extends to the organization's other repositories as 
 5. [`spec-underspecified`](../problem-classes.md#spec-underspecified): List each case that the kernel, the oracle or the Lean proofs decide in this change, and for each the sentence of `spec/` that decides it.
 6. [`over-blocking`](../problem-classes.md#over-blocking): List the ratified examples and lawful entailments that this change's guards were run against, and the test that runs them.
 7. [`no-authority-model`](../problem-classes.md#no-authority-model): Which inputs of a guard here does the party it constrains choose, and which legal transitions could that party take to reach the guarded effect another way?
-8. [`wrong-decision-premise`](../problem-classes.md#wrong-decision-premise): Which factual premises does a decision or a judgment here rest on, and how was each checked, by which command or which fresh reviewer, before the maintainer was asked?
+8. [`wrong-decision-premise`](../problem-classes.md#wrong-decision-premise): Which factual premises does a decision or a judgment here rest on, and how was each checked, by which command or which fresh reviewer, before the maintainer was asked? Where the decision approves a text the maintainer reviewed, which revision did the maintainer review, and what shows that nothing the review covers changed after it?
