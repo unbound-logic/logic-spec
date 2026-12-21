@@ -692,19 +692,32 @@ test("a line after the bullets that is no bullet is a premises-form", () => {
   assert.deepEqual(findings(changes), [at(changes, NEW, "Each premise holds.", `${P}premises-form`)]);
 });
 
-test("a heading inside the premises section is a premises-form", () => {
+test("a heading after the bullets is a premises-form, as any line that is no bullet", () => {
   const changes = edit(NEW, ["checked against its preamble.", "checked against its preamble.\n\n### Notes"]);
   assert.deepEqual(findings(changes), [at(changes, NEW, "### Notes", `${P}premises-form`)]);
 });
 
-test("a setext underline inside the premises section is a premises-form", () => {
+test("a lead line that is no sentence, as a setext underline, is a premises-form", () => {
   const changes = edit(NEW, ["## Premises\n", "## Premises\n\nNotes\n===\n"]);
   assert.deepEqual(findings(changes), [at(changes, NEW, "===", `${P}premises-form`)]);
 });
 
-test("a heading behind a quote marker inside the premises section is a premises-form", () => {
+test("a lead line behind a quote marker is a premises-form", () => {
   const changes = edit(NEW, ["## Premises\n", "## Premises\n\n> ### Notes\n"]);
   assert.deepEqual(findings(changes), [at(changes, NEW, "> ### Notes", `${P}premises-form`)]);
+});
+
+// The two tests above are refused as lead lines; these two reach the heading test of the bullets.
+test("a premise bullet that is a heading behind its list marker is a premises-form", () => {
+  const changes = edit(NEW, ["- The tree holds x: `npm test`.", "- ### The tree holds x: `npm test`."]);
+  assert.deepEqual(findings(changes), [at(changes, NEW, "- ### The tree", `${P}premises-form`)]);
+});
+
+test("a bare list marker that underlines the bullet above it is a premises-form", () => {
+  const changes = edit(NEW, ["- The tree holds x: `npm test`.", "- The tree holds x: `npm test`.\n- "]);
+  const line = (changes[NEW] ?? "").split(/\r?\n/).indexOf("- ") + 1;
+  assert.ok(line > 0);
+  assert.deepEqual(findings(changes), [`${NEW}:${line}: ${P}premises-form`]);
 });
 
 test("a bare ## line ends the premises section", () => {
