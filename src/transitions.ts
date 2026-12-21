@@ -24,6 +24,7 @@ export const TRANSITION_SOURCES = {
   "constrain-collapse": { item: 7, bold: "Constrain(A ⊥_B C)" },
   "witness-cover": { item: 7, bold: "WitnessCover({B_i} ▷ B)" },
   "close-domain": { item: 7, bold: "CloseDomain(D)" },
+  "close-slot": { item: 7, bold: "CloseSlot(D, u)" },
   "withdraw-incompatibility": { item: 7, bold: "Withdraw(c)" },
   "withdraw-collapse": { item: 7, bold: "Withdraw(c)" },
   "withdraw-cover": { item: 7, bold: "Withdraw(c)" },

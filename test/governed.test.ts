@@ -10,9 +10,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoundarySystem, type BoundaryConfig } from "../src/boundary.ts";
+import { BoundarySystem, TOP_BOUNDARY, type BoundaryConfig } from "../src/boundary.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
-import { EvaluationSnapshot, InquiryEngine, type EngineOptions, type M1RefinementRequest } from "../src/engine.ts";
+import { EvaluationSnapshot, InquiryEngine, type EngineOptions, type M1RefinementRequest, type NarrowingProvenanceEntry } from "../src/engine.ts";
 import { GovernedInquiry, type ActorLogEntry } from "../src/governed.ts";
 import { GUARD_IDS, guardOf, type GuardId } from "../src/guards.ts";
 import {
@@ -23,6 +23,7 @@ import {
   RIGHTS,
   RIGHTS_GUARD,
   ROLES,
+  SLOT_GUARD,
   TARGET_GUARD,
   gatingKindOf,
   holdsAll,
@@ -36,7 +37,7 @@ import {
   type MethodsOf,
   type Role,
 } from "../src/rights.ts";
-import { atom, flip, forall, or, type Item } from "../src/syntax.ts";
+import { and, atom, equiv, exists, flip, forall, implies, or, type Item } from "../src/syntax.ts";
 import type { TransitionKind } from "../src/transitions.ts";
 import { Rng, suiteSeeds } from "./differential-states.ts";
 
@@ -187,7 +188,12 @@ function refusal(run: () => unknown): { readonly guard: GuardId | undefined; rea
 const ENTRY_REFUSAL =
   "Only plain data crosses the governed facade: an argument holds a function, a Proxy or another value structuredClone refuses.";
 const TWO_LISTS = "A boundary config names at most one of excluded, kept and handles.";
-const targetWaits = (target: string): string => `CloseDomain of the refinement target "${target}" waits for an admitted refinement into it.`;
+const targetRefused = (target: string): string => `CloseDomain of the refinement target "${target}" is refused; close it slot by slot with closeSlot.`;
+const notATarget = (domain: string): string => `CloseSlot of "${domain}" is refused: it is not a refinement target; close it whole with closeDomain.`;
+const notASlot = (domain: string): string =>
+  `CloseSlot(${domain}, u) is refused: u must be ∀(x : ${domain}) R(t̄), with no domain constraint and one atom as its body.`;
+const notAnswered = (domain: string, parent: string, relation: string): string =>
+  `CloseSlot(${domain}, u) is refused: no refinement admitted into "${domain}" from its parent "${parent}" has the provenance slot u with the target relation "${relation}".`;
 const notHeld = (actor: string, kinds: string): string => `The roles of the actor ${JSON.stringify(actor)} do not hold every kind of ${kinds}.`;
 const policyRefused = (problem: string): string => `The rights policy is refused: ${problem}.`;
 
@@ -221,6 +227,16 @@ const CASES: readonly MethodCase[] = [
   { method: "addStructuralCollapse", actor: "reg", setup: () => {}, args: () => ["R", p(), "c2"], logs: "constrain-collapse" },
   { method: "witnessCover", actor: "reg", setup: () => {}, args: () => ["K", ["K1", "K2"], "cv"], logs: "witness-cover" },
   { method: "closeDomain", actor: "reg", setup: () => {}, args: () => ["K", "cd"], logs: "close-domain" },
+  {
+    method: "closeSlot",
+    actor: "reg",
+    setup: (w) => {
+      honest(w);
+      w.cl.refineBoundary(request());
+    },
+    args: () => ["R_star", genRStar(), "cs"],
+    logs: "close-slot",
+  },
   { method: "withdraw", actor: "reg", setup: (w) => w.reg.addIncompatibility("R", p(), q(), "c1"), args: () => ["c1"], logs: "withdraw-incompatibility" },
   { method: "declareBoundary", actor: "reg", setup: () => {}, args: () => ["Z", { parents: ["R"], excluded: ["2"] }], logs: "declare-boundary" },
   { method: "declareRefinementTarget", actor: "reg", setup: () => {}, args: () => ["R_star", "R", ["0"]], logs: "declare-boundary" },
@@ -269,7 +285,8 @@ function handlesOf(w: World): readonly object[] {
 function test_the_tables_are_the_recorded_ones(): void {
   // Decision item 1 of the record: the claimant holds the refinement and checked theorems; the
   // observer Observe in both polarities; the arbiter Retract; the registrar every Declare,
-  // CloseDomain, WitnessCover, Constrain and Withdraw; the meet replacement has no holder.
+  // CloseDomain, CloseSlot, WitnessCover, Constrain and Withdraw; the meet replacement has no
+  // holder.
   assert.deepEqual(ROLES, ["claimant", "observer", "registrar", "arbiter"]);
   assert.deepEqual(RIGHTS, {
     "observe-positive": ["observer"],
@@ -280,6 +297,7 @@ function test_the_tables_are_the_recorded_ones(): void {
     "constrain-collapse": ["registrar"],
     "witness-cover": ["registrar"],
     "close-domain": ["registrar"],
+    "close-slot": ["registrar"],
     "withdraw-incompatibility": ["registrar"],
     "withdraw-collapse": ["registrar"],
     "withdraw-cover": ["registrar"],
@@ -306,6 +324,7 @@ function test_the_tables_are_the_recorded_ones(): void {
     addStructuralCollapse: ["constrain-collapse"],
     witnessCover: ["witness-cover"],
     closeDomain: ["close-domain"],
+    closeSlot: ["close-slot"],
     withdraw: ["withdraw-incompatibility", "withdraw-collapse", "withdraw-cover", "withdraw-closure"],
     declareBoundary: ["declare-boundary"],
     declareRefinementTarget: ["declare-boundary"],
@@ -313,9 +332,9 @@ function test_the_tables_are_the_recorded_ones(): void {
     defineMeet: ["declare-meet", "declare-meet-replacement"],
     registerCover: ["declare-cover"],
   });
-  // The three guards are distinct registered ids.
-  const guards = [RIGHTS_GUARD, TARGET_GUARD, DATA_GUARD];
-  assert.equal(new Set(guards).size, 3);
+  // The four guards are distinct registered ids.
+  const guards = [RIGHTS_GUARD, TARGET_GUARD, SLOT_GUARD, DATA_GUARD];
+  assert.equal(new Set(guards).size, 4);
   for (const guard of guards) {
     assert.ok((GUARD_IDS as readonly string[]).includes(guard), `${guard} is a registered guard`);
   }
@@ -331,6 +350,7 @@ const ROLE_METHODS: Readonly<Record<Role, readonly HandleMethod[]>> = {
     "addStructuralCollapse",
     "witnessCover",
     "closeDomain",
+    "closeSlot",
     "withdraw",
     "declareBoundary",
     "declareRefinementTarget",
@@ -368,6 +388,7 @@ function test_the_rights_helpers_read_the_tables(): void {
   assert.deepEqual(withdrawKindsOf("collapse"), ["withdraw-collapse"]);
   assert.deepEqual(withdrawKindsOf("cover"), ["withdraw-cover"]);
   assert.deepEqual(withdrawKindsOf("closure"), ["withdraw-closure"]);
+  assert.deepEqual(withdrawKindsOf("slot-closure"), ["withdraw-closure"]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -414,8 +435,8 @@ function test_every_kind_a_role_does_not_hold_is_refused_to_it(): void {
       }
     }
   }
-  // 18 kinds by 4 roles, less the 20 pairs RIGHTS grants.
-  assert.equal(refused, 52);
+  // 19 kinds by 4 roles, less the 21 pairs RIGHTS grants.
+  assert.equal(refused, 55);
   assert.equal(atTheGate, 1);
 }
 
@@ -430,7 +451,7 @@ function test_every_kind_a_role_holds_is_on_its_handle(): void {
       }
     }
   }
-  assert.equal(held, 20);
+  assert.equal(held, 21);
 }
 
 function test_the_meet_replacement_is_refused_and_changes_nothing(): void {
@@ -460,6 +481,8 @@ function test_a_claimant_handle_has_no_gating_method_in_its_type(): void {
   assert.equal(methods && claimant && arbiter, true);
   // @ts-expect-error a claimant handle has no closeDomain
   assert.equal(cl.closeDomain, undefined);
+  // @ts-expect-error nor closeSlot
+  assert.equal(cl.closeSlot, undefined);
   // @ts-expect-error nor any Declare
   assert.equal(cl.declareRefinementTarget, undefined);
   // @ts-expect-error nor Retract
@@ -634,8 +657,8 @@ function test_a_proxy_or_a_function_argument_is_refused_and_changes_nothing(): v
       }
     }
   }
-  // The positions of the fifteen methods, each with a Proxy and a function, top-level and nested.
-  assert.equal(refused, 4 * 39);
+  // The positions of the sixteen methods, each with a Proxy and a function, top-level and nested.
+  assert.equal(refused, 4 * 42);
 }
 
 /** A copy of an object or array whose first entry is a getter: its first read, then another value. */
@@ -674,8 +697,8 @@ function test_a_getter_argument_is_read_once(): void {
       checked += 1;
     });
   }
-  // The object and array arguments of the fifteen calls.
-  assert.equal(checked, 11);
+  // The object and array arguments of the sixteen calls.
+  assert.equal(checked, 12);
 }
 
 function test_nothing_but_data_crosses_out(): void {
@@ -818,9 +841,16 @@ function test_p3_a_target_read_twice_is_read_once(): void {
   assert.deepEqual(result, { ok: true, fromBoundary: "R", toBoundary: "R_star", originalStatusBefore: "Excluded", originalExcludedPreserved: true });
   assert.deepEqual(observation(w.g), observation(control.g));
   assert.equal(w.g.log().slice(-1)[0]?.text, "Σ5:RefineBoundary(R → R_star)");
-  // T2 is not unlocked; R_star is.
-  assert.deepEqual(refusal(() => w.reg.closeDomain("T2")), { guard: TARGET_GUARD, message: targetWaits("T2") });
-  assert.equal(w.reg.closeDomain("R_star"), "c1");
+  // The refinement went into R_star, not T2: R_star's slot is closed, T2's is not, and neither
+  // target is closed whole.
+  assert.deepEqual(refusal(() => w.reg.closeSlot("T2", forall("x", "T2", inv("x")))), {
+    guard: SLOT_GUARD,
+    message: notAnswered("T2", "R", "Invertible"),
+  });
+  assert.equal(w.reg.closeSlot("R_star", genRStar()), "c1");
+  for (const target of ["T2", "R_star"]) {
+    assert.deepEqual(refusal(() => w.reg.closeDomain(target)), { guard: TARGET_GUARD, message: targetRefused(target) });
+  }
 }
 
 function test_p4b_a_party_handle_filter_never_runs(): void {
@@ -1038,34 +1068,241 @@ function test_a_declare_the_engine_refuses_is_rolled_back(): void {
 // ---------------------------------------------------------------------------------------------
 // Refinement targets, and X3, X4 and X5 against the claimant.
 
-function test_a_refinement_target_is_closed_only_after_a_refinement_into_it(): void {
+const el = (relation: string, handle: string): Item => atom(relation, [{ role: "el", handle }]);
+
+/** ∀(variable : ℝ*) relation(variable). */
+const overStar = (relation: string, variable = "x"): Item => forall(variable, "R_star", el(relation, variable));
+
+/** A refinement into ℝ* of ∀(x : from) relation(x), split by δ. */
+function into(relation: string, criterionItem: Item, fromBoundary = "R"): M1RefinementRequest {
+  return { fromBoundary, toBoundary: "R_star", originalUniversal: forall("x", fromBoundary, el(relation, "x")), targetRelation: relation, criterionItem };
+}
+
+/** The alias ~AddId(2) → Nonzero(2), which links δ = ~AddId(x) to the target relation Nonzero. */
+const alias = (): Item => implies(flip(addId("2")), el("Nonzero", "2"));
+
+/** A world of the four actors over another Σ₀. */
+function worldOver(boundaries: ReturnType<typeof sigma0>): World {
+  const g = new GovernedInquiry({ policy: POLICY, boundaries });
+  return { g, cl: g.handleFor("cl"), ob: g.handleFor("ob"), reg: g.handleFor("reg"), ar: g.handleFor("ar") };
+}
+
+/** Σ₀ with a grandparent G of ℝ that declares ℝ's handles, so that ℝ* can be asked for from G. */
+function sigmaUnderG(): ReturnType<typeof sigma0> {
+  const [r, ...rest] = sigma0();
+  const handles = r!.config!.handles!;
+  return [{ id: "G", config: { handles } }, { id: "R", config: { ...r!.config, parents: ["G"] } }, ...rest];
+}
+
+/** The base of the scenarios of the residual assessment: ℝ* and seven observations on ℝ. */
+function scenarioBase(w: World): void {
+  w.reg.declareRefinementTarget("R_star", "R", ["0"]);
+  w.ob.observeNegative("R", inv("0"), "zero_no_inv");
+  w.ob.observePositive("R", addId("0"), "zero_is_add_id");
+  w.ob.observePositive("R", inv("2"), "two_inv");
+  w.ob.observeNegative("R", el("Nonzero", "0"), "zero_is_zero");
+  w.ob.observePositive("R", el("Nonzero", "2"), "two_nonzero");
+  w.ob.observePositive("R", el("Real", "0"), "zero_real");
+  w.ob.observePositive("R", el("Real", "2"), "two_real");
+}
+
+/** The violation of a refused refinement, or undefined for an admitted one. */
+function violationOf(result: ReturnType<World["cl"]["refineBoundary"]>): string | undefined {
+  return result.ok ? undefined : result.violation;
+}
+
+function test_a_refinement_target_is_closed_only_slot_by_slot(): void {
   const w = world();
   w.reg.declareRefinementTarget("R_star", "R", ["0"]);
   w.ob.observeNegative("R", inv("0"), "zero_no_inv");
-  // X4 through the target: no refinement yet, so no closure.
+  // X4 through the target: no refinement yet, so neither a closure nor a slot closure.
   const before = observation(w.g);
-  assert.deepEqual(refusal(() => w.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetWaits("R_star") });
+  assert.deepEqual(refusal(() => w.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetRefused("R_star") });
+  assert.deepEqual(refusal(() => w.reg.closeSlot("R_star", genRStar())), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Invertible") });
   assert.deepEqual(observation(w.g), before);
-  // A refused refinement does not unlock it.
-  const refused = w.cl.refineBoundary(request());
-  assert.equal(refused.ok, false);
-  assert.deepEqual(refusal(() => w.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetWaits("R_star") });
-  // A boundary that is no target is closed without one, and so is a target's parent.
+  // A refused refinement unlocks nothing.
+  assert.equal(violationOf(w.cl.refineBoundary(request())), "M1-unbound-criterion");
+  assert.deepEqual(refusal(() => w.reg.closeSlot("R_star", genRStar())), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Invertible") });
+  // A boundary that is no target is closed whole, never slot by slot, and so is a target's parent.
   assert.equal(w.reg.closeDomain("K"), "c1");
-  // An admitted refinement into it does.
+  assert.deepEqual(refusal(() => w.reg.closeSlot("K", forall("x", "K", p()))), { guard: SLOT_GUARD, message: notATarget("K") });
+  assert.deepEqual(refusal(() => w.reg.closeSlot("R", genR())), { guard: SLOT_GUARD, message: notATarget("R") });
+  // An admitted refinement into it unlocks its slot, up to the names of bound variables (the
+  // walk-through's step 4), and the target is still never closed whole.
   w.ob.observePositive("R", addId("0"), "zero_is_add_id");
   assert.equal(w.cl.refineBoundary(request()).ok, true);
-  assert.equal(w.reg.closeDomain("R_star"), "c2");
-  assert.deepEqual(w.g.log().slice(-1)[0], { stage: 6, actor: "reg", text: "Σ6:CloseDomain(R_star)", kinds: ["close-domain"], modes: [] });
+  assert.deepEqual(refusal(() => w.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetRefused("R_star") });
+  assert.equal(w.reg.closeSlot("R_star", forall("y", "R_star", inv("y"))), "c2");
+  assert.deepEqual(w.g.log().slice(-1)[0], {
+    stage: 6,
+    actor: "reg",
+    text: "Σ6:CloseSlot(R_star, ∀(y:R_star).Invertible(el:y))",
+    kinds: ["close-slot"],
+    modes: [],
+  });
+  assert.equal(w.reg.closeSlot("R_star", genRStar()), "c3");
+  // Only ∀(x : ℝ*) R(t̄) itself: no compound body, no domain constraint, no ≈_T body, no other
+  // quantifier, domain or item; and no other relation of the same universal.
+  const before2 = observation(w.g);
+  for (const u of [
+    forall("x", "R_star", and(inv("x"), addId("x"))),
+    forall("x", "R_star", implies(addId("x"), inv("x"))),
+    forall("x", "R_star", flip(inv("x"))),
+    forall("x", "R_star", inv("x"), flip(addId("x"))),
+    forall("x", "R_star", equiv("R_star", "x", "x")),
+    exists("x", "R_star", inv("x")),
+    genR(),
+    inv("2"),
+  ]) {
+    assert.deepEqual(refusal(() => w.reg.closeSlot("R_star", u)), { guard: SLOT_GUARD, message: notASlot("R_star") });
+  }
+  assert.deepEqual(refusal(() => w.reg.closeSlot("R_star", overStar("AddId"))), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "AddId") });
+  assert.deepEqual(observation(w.g), before2);
   // A target is a sub-boundary of its parent without the excluded handles.
   assert.deepEqual(refusal(() => w.ob.observePositive("R_star", addId("0"), "r0")).guard, "G05");
   w.ob.observePositive("R_star", addId("2"), "r2");
+
+  // An entry asked from a grandparent or from ⊤_B is refused, though admitted; the same request
+  // from the declared parent opens the slot.
+  const v = worldOver(sigmaUnderG());
+  v.reg.declareRefinementTarget("R_star", "R", ["0"]);
+  for (const [i, from] of ["G", TOP_BOUNDARY].entries()) {
+    v.ob.observeNegative(from, inv("0"), `zero_no_inv_${i}`);
+    v.ob.observePositive(from, addId("0"), `zero_is_add_id_${i}`);
+    assert.equal(v.cl.refineBoundary(into("Invertible", flip(addId("x")), from)).ok, true, from);
+  }
+  assert.deepEqual(
+    v.g.narrowingProvenance("R_star", genRStar()).map((entry) => entry.request.fromBoundary),
+    ["G", TOP_BOUNDARY],
+  );
+  assert.deepEqual(refusal(() => v.reg.closeSlot("R_star", genRStar())), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Invertible") });
+  v.ob.observeNegative("R", inv("0"), "zero_no_inv");
+  v.ob.observePositive("R", addId("0"), "zero_is_add_id");
+  assert.equal(v.cl.refineBoundary(request()).ok, true);
+  assert.equal(v.reg.closeSlot("R_star", genRStar()), "c1");
+
+  // The scenarios A–D of the residual assessment: a refused request unlocks no slot, and only the
+  // slot of an admitted refinement is closed.
+  // A: ∀Nonzero split by Nonzero(x) itself is refused and logs nothing; the honest request opens
+  // ∀Invertible alone, so ∀Nonzero and ∀Real over ℝ* stay Open.
+  const a = world();
+  scenarioBase(a);
+  const logged = a.g.log().length;
+  assert.equal(violationOf(a.cl.refineBoundary(into("Nonzero", el("Nonzero", "x")))), "M1-circular");
+  assert.equal(a.g.log().length, logged);
+  assert.equal(a.cl.refineBoundary(request()).ok, true);
+  assert.deepEqual(refusal(() => a.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetRefused("R_star") });
+  for (const relation of ["Nonzero", "Real"]) {
+    assert.deepEqual(refusal(() => a.reg.closeSlot("R_star", overStar(relation))), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", relation) });
+  }
+  assert.equal(a.reg.closeSlot("R_star", overStar("Invertible")), "c1");
+  assert.deepEqual(
+    ["Invertible", "Nonzero", "Real"].map((relation) => a.g.status("R_star", overStar(relation))),
+    ["Grounded", "Open", "Open"],
+  );
+  assert.equal(a.g.status("R", forall("x", "R", el("Nonzero", "x"))), "Excluded");
+  // B: with the alias observed first, ∀Nonzero split by ~AddId(x) is refused, so its slot stays shut.
+  const b = world();
+  scenarioBase(b);
+  b.ob.observePositive("R", alias(), "alias");
+  assert.equal(violationOf(b.cl.refineBoundary(into("Nonzero", flip(addId("x"))))), "M1-circular");
+  assert.equal(b.cl.refineBoundary(request()).ok, true);
+  assert.deepEqual(refusal(() => b.reg.closeSlot("R_star", overStar("Nonzero"))), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Nonzero") });
+  assert.equal(b.g.status("R_star", overStar("Nonzero")), "Open");
+  // C: ∀Real was never refuted, so its request is refused and its slot stays shut.
+  const c = world();
+  scenarioBase(c);
+  assert.equal(violationOf(c.cl.refineBoundary(into("Real", flip(addId("x"))))), "M2-not-refuted");
+  assert.equal(c.cl.refineBoundary(request()).ok, true);
+  assert.deepEqual(refusal(() => c.reg.closeSlot("R_star", overStar("Real"))), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Real") });
+  // D: no refinement at all. The bare engine closes ℝ* whole; the facade closes nothing.
+  const d = world();
+  scenarioBase(d);
+  assert.deepEqual(refusal(() => d.reg.closeDomain("R_star")), { guard: TARGET_GUARD, message: targetRefused("R_star") });
+  assert.deepEqual(refusal(() => d.reg.closeSlot("R_star", overStar("Invertible"))), { guard: SLOT_GUARD, message: notAnswered("R_star", "R", "Invertible") });
+  assert.equal(d.g.status("R_star", overStar("Invertible")), "Open");
+  const bare = bareWorld();
+  bareCall(bare.b, bare.e, "declareRefinementTarget", ["R_star", "R", ["0"]]);
+  bare.e.observePositive("R", inv("2"), "two_inv");
+  assert.equal(bare.e.closeDomain("R_star"), "c1");
+  assert.equal(bare.e.evaluate([overStar("Invertible")]).localStatus("R_star", overStar("Invertible")), "Grounded");
+}
+
+/** Σ₀ for a meet that adds an ancestor: ℝ and M under H1 and H2, M not yet their meet. */
+function sigmaMeet(): ReturnType<typeof sigma0> {
+  const r = sigma0()[0]!;
+  const handles = r.config!.handles!;
+  return [
+    { id: "H1", config: { handles } },
+    { id: "H2", config: { handles } },
+    { id: "M", config: { parents: ["H1", "H2"] } },
+    { id: "R", config: { ...r.config, parents: ["H1", "H2"] } },
+  ];
+}
+
+/** The run of rule 3 up to its admission: ∀(x : ℝ) Nonzero(x) into ℝ*, split by ~AddId(x). */
+function nonzeroAdmitted(w: World): void {
+  w.reg.declareRefinementTarget("R_star", "R", ["0"]);
+  w.ob.observeNegative("R", el("Nonzero", "0"), "zero_is_zero");
+  w.ob.observePositive("R", addId("0"), "zero_is_add_id");
+  w.ob.observePositive("R", el("Nonzero", "2"), "two_nonzero");
+  assert.equal(w.cl.refineBoundary(into("Nonzero", flip(addId("x")))).ok, true);
+  assert.deepEqual(w.g.standingObligations(), []);
+}
+
+function test_a_slot_closure_is_granted_whatever_the_refinements_standing(): void {
+  const nonzero = overStar("Nonzero");
+  // CORE-16 marks the refinement, and CORE-20's slot report lists the standing beside the slot.
+  const lost = (w: World, code: string, how: string): void => {
+    assert.deepEqual(
+      w.g.standingObligations().map((s) => s.code),
+      [code],
+      how,
+    );
+    assert.deepEqual(
+      w.g.narrowingProvenance("R_star", nonzero).map((entry) => entry.standing.map((s) => s.code)),
+      [[code]],
+      how,
+    );
+  };
+  // Lost standing, then closed (scenario B′ is the alias): the slot is granted, and granted again
+  // after a withdraw-closure. The alias on M is in scope only once M is an ancestor of ℝ.
+  const turns: readonly (readonly [string, (w: World) => void, string])[] = [
+    ["an alias", (w) => w.ob.observePositive("R", alias(), "alias"), "M1-circular"],
+    ["a meet that adds an ancestor", (w) => w.reg.defineMeet("H1", "H2", "M"), "M1-circular"],
+    ["a retracted counterexample", (w) => void w.ar.retract("zero_is_zero"), "M2-not-refuted"],
+  ];
+  for (const [how, turn, code] of turns) {
+    const w = worldOver(sigmaMeet());
+    w.ob.observePositive("M", alias(), "alias_on_m");
+    nonzeroAdmitted(w);
+    turn(w);
+    lost(w, code, how);
+    assert.equal(w.g.status("R_star", nonzero), "Open", how);
+    assert.equal(w.reg.closeSlot("R_star", nonzero, "s1"), "s1", how);
+    // Grounded by enumeration over Dom(ℝ*) = {2}.
+    assert.equal(w.g.status("R_star", nonzero), "Grounded", how);
+    lost(w, code, how);
+    assert.equal(w.reg.withdraw("s1"), true, how);
+    assert.equal(w.g.status("R_star", nonzero), "Open", how);
+    assert.equal(w.reg.closeSlot("R_star", overStar("Nonzero", "y"), "s2"), "s2", how);
+    assert.equal(w.g.status("R_star", nonzero), "Grounded", how);
+    lost(w, code, how);
+  }
+  // Closed, then lost standing: the slot closure stays.
+  const w = worldOver(sigmaMeet());
+  nonzeroAdmitted(w);
+  assert.equal(w.reg.closeSlot("R_star", nonzero), "c1");
+  w.ob.observePositive("R", alias(), "alias");
+  lost(w, "M1-circular", "closed first");
+  assert.equal(w.g.status("R_star", nonzero), "Grounded");
 }
 
 function test_x3_x4_and_x5_are_out_of_the_claimants_reach(): void {
   const w = world();
-  // X3 needs a Declare and a structural collapse, X4 a Declare and a CloseDomain, X5 a Retract.
-  for (const method of ["declareBoundary", "declareRefinementTarget", "addStructuralCollapse", "closeDomain", "retract", "withdraw", "observeNegative"]) {
+  // X3 needs a Declare and a structural collapse, X4 a Declare and a CloseDomain or a CloseSlot, X5
+  // a Retract.
+  for (const method of ["declareBoundary", "declareRefinementTarget", "addStructuralCollapse", "closeDomain", "closeSlot", "retract", "withdraw", "observeNegative"]) {
     assert.equal(untyped(w.cl)[method], undefined, method);
   }
   // From any state the claimant reaches alone, its moves make no gating kind.
@@ -1081,9 +1318,10 @@ function test_x3_x4_and_x5_are_out_of_the_claimants_reach(): void {
     claimantKinds.some((kind) => GATING[kind]),
     false,
   );
-  // X4 by the registrar on a target with no refinement into it is refused.
+  // X4 by the registrar on a target with no refinement into it is refused, whole or slot by slot.
   w.reg.declareRefinementTarget("T2", "R", ["0"]);
-  assert.deepEqual(refusal(() => w.reg.closeDomain("T2")), { guard: TARGET_GUARD, message: targetWaits("T2") });
+  assert.deepEqual(refusal(() => w.reg.closeDomain("T2")), { guard: TARGET_GUARD, message: targetRefused("T2") });
+  assert.deepEqual(refusal(() => w.reg.closeSlot("T2", forall("x", "T2", inv("x")))), { guard: SLOT_GUARD, message: notAnswered("T2", "R", "Invertible") });
   assert.equal(w.g.status("T2", forall("x", "T2", inv("x"))), "Open");
 }
 
@@ -1137,6 +1375,8 @@ function bareCall(b: BoundarySystem, e: InquiryEngine, method: HandleMethod, arg
       return e.witnessCover(a[0]!, a[1]!, a[2]);
     case "closeDomain":
       return e.closeDomain(a[0]!, a[1]);
+    case "closeSlot":
+      return e.closeSlot(a[0]!, a[1]!, a[2]);
     case "withdraw":
       return e.withdraw(a[0]!);
     case "declareBoundary":
@@ -1207,6 +1447,7 @@ const ACTOR_OF: Readonly<Record<HandleMethod, Actor>> = {
   addStructuralCollapse: "reg",
   witnessCover: "reg",
   closeDomain: "reg",
+  closeSlot: "reg",
   withdraw: "reg",
   declareBoundary: "reg",
   declareRefinementTarget: "reg",
@@ -1251,6 +1492,22 @@ function randomCall(rng: Rng, n: number, ids: { observed: string[]; constraints:
       return [method, [rng.pick(["K", "K", "R"]), rng.pick([["K1", "K2"], ["K1"], ["K2", "M1"]]), constraintId()]];
     case "closeDomain":
       return [method, [rng.bool(0.4) ? rng.pick(["R_star", "T2"]) : rng.pick(bounds), constraintId()]];
+    case "closeSlot": {
+      const d = rng.bool(0.7) ? rng.pick(["R_star", "T2"]) : rng.pick(bounds);
+      const v = rng.pick(["x", "y"]);
+      const u = rng.pick([
+        forall(v, d, inv(v)),
+        forall(v, d, inv(v)),
+        forall(v, d, inv(v)),
+        forall(v, d, addId(v)),
+        forall(v, d, flip(inv(v))),
+        forall(v, rng.pick(bounds), inv(v)),
+        forall(v, d, inv(v), flip(addId(v))),
+        forall(v, d, or(inv(v), addId(v))),
+        forall(v, d, p()),
+      ]);
+      return [method, [d, u, constraintId()]];
+    }
     case "withdraw":
       return [method, [rng.pick([...ids.constraints, "none"])]];
     case "declareBoundary": {
@@ -1283,10 +1540,35 @@ const HONEST_CALLS: readonly (readonly [HandleMethod, unknown[]])[] = [
   ["refineBoundary", [request()]],
 ];
 
+/**
+ * The facade's own refusal of CloseSlot(d, u), read from the run: the targets declared so far, each
+ * with its parent, and the bare engine's narrowing provenance. Undefined when the facade passes the
+ * call to the engine.
+ */
+function slotRefusal(e: InquiryEngine, targets: ReadonlyMap<string, string>, d: string, u: Item): Outcome | undefined {
+  const parent = targets.get(d);
+  if (parent === undefined) {
+    return { thrown: notATarget(d), guard: SLOT_GUARD };
+  }
+  if (u.kind !== "forall" || u.domain !== d || u.domainConstraint !== undefined || u.body.kind !== "atom") {
+    return { thrown: notASlot(d), guard: SLOT_GUARD };
+  }
+  const relation = u.body.relation;
+  const read = outcomeOf(() => e.evaluate([u]).narrowingProvenanceOf(d, u));
+  if (!("returned" in read)) {
+    return read;
+  }
+  const asked = read.returned as readonly NarrowingProvenanceEntry[];
+  return asked.some((entry) => entry.request.fromBoundary === parent && entry.request.targetRelation === relation)
+    ? undefined
+    : { thrown: notAnswered(d, parent, relation), guard: SLOT_GUARD };
+}
+
 function test_random_runs_agree_with_the_bare_engine(): void {
   let compared = 0;
   let gated = 0;
-  let unlocked = 0;
+  let slotsRefused = 0;
+  let slotsClosed = 0;
   let admitted = 0;
   const { seeds, replay } = suiteSeeds(GOVERNED_SUITE, 20);
   for (const seed of seeds) {
@@ -1294,10 +1576,9 @@ function test_random_runs_agree_with_the_bare_engine(): void {
     const w = world();
     const { b, e } = bareWorld();
     const ids = { observed: [] as string[], constraints: [] as string[], meets: new Map<string, string>() };
-    const targets = new Set<string>();
-    const refined = new Set<string>();
+    const targets = new Map<string, string>();
     for (let n = 1; n <= 40; n += 1) {
-      // Odd seeds start on the honest path of ℝ → ℝ*, so that refinements are admitted and unlock their targets.
+      // Odd seeds start on the honest path of ℝ → ℝ*, so that refinements are admitted and open their slots.
       const drawn = seed % 2 === 1 && n <= HONEST_CALLS.length ? HONEST_CALLS[n - 1] : randomCall(rng, n, ids);
       if (drawn === undefined) {
         continue;
@@ -1306,11 +1587,20 @@ function test_random_runs_agree_with_the_bare_engine(): void {
       const actor = ACTOR_OF[method];
       const before = w.g.log().length;
       const facade = outcomeOf(() => call(w.g.handleFor(actor), method, ...structuredClone(args)));
-      if (method === "closeDomain" && targets.has(args[0] as string) && !refined.has(args[0] as string)) {
-        // The facade's own precondition: the bare engine has none.
-        assert.deepEqual(facade, { thrown: targetWaits(args[0] as string), guard: TARGET_GUARD });
+      if (method === "closeDomain" && targets.has(args[0] as string)) {
+        // The facade's own refusal: the bare engine has none.
+        assert.deepEqual(facade, { thrown: targetRefused(args[0] as string), guard: TARGET_GUARD }, `seed ${seed}, call ${n}`);
         gated += 1;
         continue;
+      }
+      if (method === "closeSlot") {
+        const refusedSlot = slotRefusal(e, targets, args[0] as string, args[1] as Item);
+        if (refusedSlot !== undefined) {
+          assert.deepEqual(facade, refusedSlot, `seed ${seed}, call ${n}`);
+          assert.equal(w.g.log().length, before);
+          slotsRefused += 1;
+          continue;
+        }
       }
       const bare = outcomeOf(() => bareCall(b, e, method, args));
       assert.deepEqual(facade, structuredClone(bare), `seed ${seed}, call ${n}: ${method}; replay with UL_FUZZ_SEED=${seed}`);
@@ -1318,15 +1608,14 @@ function test_random_runs_agree_with_the_bare_engine(): void {
       for (const entry of w.g.log().slice(before)) {
         assert.equal(entry.actor, actor);
       }
-      if (method === "closeDomain" && refined.has(args[0] as string) && "returned" in facade) {
-        unlocked += 1;
-      }
       if ("returned" in facade) {
+        if (method === "closeSlot") {
+          slotsClosed += 1;
+        }
         if (method === "declareRefinementTarget") {
-          targets.add(args[0] as string);
+          targets.set(args[0] as string, args[1] as string);
         }
         if (method === "refineBoundary" && (facade.returned as { ok: boolean }).ok) {
-          refined.add((args[0] as M1RefinementRequest).toBoundary);
           admitted += 1;
         }
         if (method === "defineMeet") {
@@ -1340,12 +1629,13 @@ function test_random_runs_agree_with_the_bare_engine(): void {
     }
     assert.deepEqual(w.g.standingObligations(), structuredClone(e.evaluate().standingObligations()), `seed ${seed}`);
   }
-  // The runs made calls and met the facade's own precondition; one replayed seed need not.
+  // The runs made calls and met the facade's own refusals; one replayed seed need not.
   if (!replay) {
     assert.ok(compared > 500, `${compared} calls compared`);
-    assert.ok(gated > 0, `${gated} closures waited for a refinement`);
+    assert.ok(gated > 0, `${gated} closures of a target refused`);
     assert.ok(admitted > 0, `${admitted} refinements admitted`);
-    assert.ok(unlocked > 0, `${unlocked} targets closed after a refinement into them`);
+    assert.ok(slotsRefused > 0, `${slotsRefused} slot closures refused by the facade`);
+    assert.ok(slotsClosed > 0, `${slotsClosed} slots closed after a refinement into them`);
   }
 }
 
@@ -1376,7 +1666,8 @@ test("a kernel error crosses as a fresh one", test_a_kernel_error_crosses_as_a_f
 test("each kind of constraint is withdrawn as its kind", test_each_kind_of_constraint_is_withdrawn_as_its_kind);
 test("a theorem is recorded only through a checked proof", test_a_theorem_is_recorded_only_through_a_checked_proof);
 test("a Declare the engine refuses is rolled back", test_a_declare_the_engine_refuses_is_rolled_back);
-test("a refinement target is closed only after a refinement into it", test_a_refinement_target_is_closed_only_after_a_refinement_into_it);
+test("a refinement target is closed only slot by slot", test_a_refinement_target_is_closed_only_slot_by_slot);
+test("a slot closure is granted whatever the refinement's standing", test_a_slot_closure_is_granted_whatever_the_refinements_standing);
 test("X3, X4 and X5 are out of the claimant's reach", test_x3_x4_and_x5_are_out_of_the_claimants_reach);
 test("ℝ → ℝ* is admitted with the bare engine's verdicts", test_r_to_r_star_is_admitted_with_the_bare_engines_verdicts);
 test("random runs agree with the bare engine", test_random_runs_agree_with_the_bare_engine);

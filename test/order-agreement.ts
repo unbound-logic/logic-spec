@@ -139,6 +139,7 @@ function explicit(s: RefineStep, world: RefineWorld): RefineStep {
     case "witness":
     case "collapse":
     case "close":
+    case "close-slot":
     case "withdraw":
     case "theorem":
     case "derive":
@@ -516,6 +517,7 @@ function introduces(s: RefineStep): Set<string> {
     case "witness":
     case "collapse":
     case "close":
+    case "close-slot":
     case "theorem":
     case "derive":
       return new Set([`id ${s.id}`]);
@@ -563,7 +565,7 @@ export function removalsAfter(steps: readonly RefineStep[], k: number): RefineSt
       live.delete(s.id);
     } else {
       const id =
-        s.kind === "incompatibility" || s.kind === "witness" || s.kind === "collapse" || s.kind === "close" ? s.id : s.kind === "declare" && s.edit.op === "cover" ? s.edit.id : undefined;
+        s.kind === "incompatibility" || s.kind === "witness" || s.kind === "collapse" || s.kind === "close" || s.kind === "close-slot" ? s.id : s.kind === "declare" && s.edit.op === "cover" ? s.edit.id : undefined;
       if (id !== undefined) {
         live.set(id, { kind: "withdraw", id });
       }
@@ -634,6 +636,7 @@ function stepId(s: RefineStep): string | undefined {
     case "request":
     case "collapse":
     case "close":
+    case "close-slot":
     case "withdraw":
       return undefined;
     default: {

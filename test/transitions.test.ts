@@ -65,6 +65,7 @@ const RUNS: Readonly<Record<TransitionKind, (f: { readonly b: BoundarySystem; re
   "constrain-collapse": ({ e }) => void e.addStructuralCollapse("S", N("c")),
   "witness-cover": ({ e }) => void e.witnessCover("S", ["S"]),
   "close-domain": ({ e }) => void e.closeDomain("S"),
+  "close-slot": ({ e }) => void e.closeSlot("S", forall("x", "S", W("x"))),
   "withdraw-incompatibility": ({ e }) => assert.equal(e.withdraw(e.addIncompatibility("S", W("b"), N("b"))), true),
   "withdraw-collapse": ({ e }) => assert.equal(e.withdraw(e.addStructuralCollapse("S", N("c"))), true),
   "withdraw-cover": ({ e }) => assert.equal(e.withdraw(e.witnessCover("S", ["S"])), true),

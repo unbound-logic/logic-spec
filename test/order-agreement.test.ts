@@ -35,7 +35,7 @@ const REMOVAL_PAIRS = 4;
 const RANDOM_PAIRS = 1;
 
 /** The kinds of step that can change the evidence a refinement was admitted on. */
-const EVIDENCE_KINDS: ReadonlySet<RefineStep["kind"]> = new Set(["observe", "retract", "withdraw", "declare", "collapse", "incompatibility", "close", "witness", "theorem", "derive"]);
+const EVIDENCE_KINDS: ReadonlySet<RefineStep["kind"]> = new Set(["observe", "retract", "withdraw", "declare", "collapse", "incompatibility", "close", "close-slot", "witness", "theorem", "derive"]);
 
 /** `count` distinct integers of [min, max], or all of them when there are fewer. */
 function distinct(rng: Rng, min: number, max: number, count: number): number[] {

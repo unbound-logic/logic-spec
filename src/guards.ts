@@ -75,8 +75,12 @@ export const GUARD_IDS = [
   "G62", // kernel-only: andAll and orAll need at least one item.
   "G63", // RefineBoundary names only boundaries of 𝔅(Σ): G01 on the refine chain, replayed with it (core:134, core:137).
   "G64", // the governed facade: the actor's roles hold every kind the call makes, the policy is well formed and names the actor (transition rights, docs/records/2026-12-19-transition-rights.md).
-  "G65", // the governed facade: CloseDomain of a refinement target waits for an admitted refinement into it (transition rights).
+  "G65", // the governed facade: CloseDomain of a refinement target is refused; it is closed slot by slot (slot closure).
   "G66", // the governed facade: only plain data crosses it, and a boundary config names at most one handle list (transition rights).
+  "G67", // CloseSlot names a declared D ≠ ⊥_B (core:155, core:134).
+  "G68", // CloseSlot's u is a ∀ whose domain is D by name (core:155).
+  "G69", // CloseSlot's u names only boundaries of 𝔅(Σ) (core:134).
+  "G70", // the governed facade: CloseSlot only of a refinement target's slot, admitted, asked from its declared parent, with an atomic body of its target relation (core:192, CORE-21 item 5).
 ] as const;
 
 export type GuardId = (typeof GUARD_IDS)[number];
