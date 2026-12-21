@@ -10,14 +10,15 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkForm, childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
+import { CERTIFIED_SPEC_GRAPH, checkForm, childEnv, resolveSpecGraph, runNode, SPEC_GRAPH_CONFIG, type Deps, type Run } from "../scripts/register-form.ts";
 import { checkOnMain, gitAt, runGate, type Git } from "../scripts/release-gate.ts";
+import { certifiedRoot, FAKE_VERSION, lockEntry, lockText } from "./spec-graph-fake.ts";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const REGISTER = "docs/design-review.md";
-/** The pinned spec-graph of this checkout, run as the gate runs it. */
+/** The certified spec-graph of this checkout, run as the gate runs it. */
 const REAL: Deps = { specGraph: () => resolveSpecGraph(REPO), runner: runNode };
-const PIN = resolveSpecGraph(REPO).pin;
+const PIN = CERTIFIED_SPEC_GRAPH.version;
 /** The arguments the gate gives spec-graph, by the rule. */
 const ARGV = (release: string): string[] => [
   "check",
@@ -278,13 +279,17 @@ test("each run of spec-graph that does not finish by itself with a report under 
     assert.match(text, /^release-gate: the agreement of the two readers is not checked: one of them read nothing$/m, name);
     assert.equal(err.at(-1), "release-gate: v0.7.0 is refused (exit 2)", name);
   }
-  // An installed spec-graph other than the pin of package-lock.json exits 2 before it runs.
+  // A spec-graph that spec-graph-certified refuses exits 2 before it runs ([[spec-graph-certified]]): here the lockfile pins
+  // another version than the certified one, a finding of one line after the gate's name.
   const fake = temporary("release-gate-pin-");
-  write(fake, "package-lock.json", JSON.stringify({ packages: { "node_modules/@spec-family/spec-graph": { version: PIN } } }));
-  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: "0.0.1", bin: { "spec-graph": "bin/spec-graph.js" } }));
-  const pinned = gate(["v0.7.0"], STUB_ROOT, { specGraph: () => resolveSpecGraph(fake), runner: () => assert.fail("spec-graph ran") });
+  const certified = certifiedRoot(fake);
+  write(fake, "package-lock.json", lockText(lockEntry("9.8.8")));
+  const pinned = gate(["v0.7.0"], STUB_ROOT, { specGraph: () => resolveSpecGraph(fake, certified), runner: () => assert.fail("spec-graph ran") });
   assert.equal(pinned.code, 2);
-  assert.match(pinned.err.join("\n"), /^release-gate: the installed spec-graph is "0\.0\.1", not .* as package-lock\.json pins it; run npm ci$/m);
+  assert.deepEqual(
+    pinned.err.filter((line) => line.includes("spec-graph-certified/")),
+    [`release-gate: package-lock.json:4: spec-graph-certified/pin: pins 9.8.8, not ${FAKE_VERSION}, the spec-graph whose contract a record re-certified; re-certify it (docs/rules/release-process.md#spec-graph-certified)`],
+  );
   // The control: the real spec-graph passes STUB_ROOT, as BASE's run shows, and the gate passes BASE, as A's test shows;
   // the decision table passes the real spec-graph's report through the gate at v0.6.9.
 });
