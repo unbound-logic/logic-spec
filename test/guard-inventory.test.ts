@@ -23,6 +23,7 @@ const LIBRARY_FILES: Record<string, string> = {
   "transitions.ts": "the transition alphabet and its tags; data only",
   "guards.ts": "the guard IDs and the tagging helpers; holds no refusal site",
   "rights.ts": "the roles, the rights tables and the policy check; data and pure checks, no refusal site",
+  "plain-data.ts": "the facade's entry walk: refuses anything but plain data under G66; called by governed.ts only",
 };
 
 /** The entry points of each transition kind; tsc holds the record total over TransitionKind. */
