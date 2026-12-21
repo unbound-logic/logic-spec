@@ -702,3 +702,30 @@ The class check of `scripts/class-tags.ts` reads `docs/records/` with `readdirSy
 **Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
 
 The class check of `scripts/class-tags.ts` reads a todo's next-date and class lines, and a class's bold definition line in `docs/problem-classes.md`, by their text, but CommonMark lets the title or label of a link reference definition run across lines: a line `[h]: /u "` above them and a line `"` below hide them from the GitHub page, and the check passes them. The footnote form of the same hiding is closed, since the check refuses a line that starts a footnote definition. All 68 next-date lines and all 17 definition lines at `a0095fb` follow a blank line, which no title, label or lazy line crosses. Done when `todo-form` refuses a next-date line, and `register-form` a definition line, whose line above is not blank, and a test plants the title that runs across lines in each file.
+
+## size-bound-short-form
+
+**Say the facade's size bound in CORE-21's unit wherever the short form stands.**
+
+**Next:** 2027-03-01
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+[CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 counts an argument's size in plain-object keys, array elements and UTF-16 code units (`7409a6c`), but the short form "objects, keys and characters" still stands in the fixed reason `TOO_LARGE` (`src/plain-data.ts:44`), in `ENTRY_REFUSAL` (`src/governed.ts:78–81`), in the texts that pin them (`R_SIZE` at `test/plain-data.test.ts:24`, and `test/governed-world.ts:165`), and in the todos `item-key-atom-quadratic` and `deep-item-evaluation-cost`. Read loosely it is a fair abbreviation, but it names neither array elements nor code units. Found in the verification round of #119. The record `2026-12-21-facade-plain-data-entry` uses the short form too, at its line 58; that line is ratified and stays as written, so this todo covers the code, the tests and `docs/todo.md` only. Done when those texts give the bound in CORE-21's unit, or name the item that does, and the tests pin the new texts.
+
+## undetectable-comment-addons
+
+**Name native addons in the equivalence comment of the plain-data walk's `undefined` case.**
+
+**Next:** 2027-03-01
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The comment at `src/plain-data.ts:79` marks a mutant of the walk's `case "undefined"` equivalent because the only value it differs on is an undetectable host object, "which Node makes only through V8's %GetUndetectable natives syntax". A native addon can make one too, with `ObjectTemplate::MarkAsUndetectable`. The equivalence still holds, since [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 4 excludes native addons, but the comment's reason leaves them out. Found in the verification round of #119. Done when the comment gives both, for example "Node itself makes one only through %GetUndetectable; a native addon, which CORE-21 item 4 excludes, can too."
+
+## governed-test-header-stale
+
+**Point the header of `test/governed.test.ts` at the file that now holds the per-method tests.**
+
+**Next:** 2027-03-01
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The header comment of `test/governed.test.ts` (lines 1–10) says that no getter runs, no trap of a Proxy runs and no argument or returned object stays shared with the kernel, "which the per-method tests below show against a control run". The per-method tests of getters and Proxies now live in `test/governed-entry.test.ts`, as the pointer comment at line 487 says; what stays in this file is `test_only_plain_data_crosses_in`, which covers the `NOT_PLAIN` reasons per member and per role. Found in the verification round of #119. The header is ratified text, so its fix goes to Norman as a Before/After and lands only as he ratifies it. Done when the header names where each of its claims is shown, in the text Norman ratified.
