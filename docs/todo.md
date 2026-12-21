@@ -377,7 +377,7 @@ Seven rows record a public entry that accepted an input outside its sort, or thr
 **Next:** 2027-01-26
 **Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
 
-[`2026-12-18-standing-admissibility`](records/2026-12-18-standing-admissibility.md) checks the sort of a refinement's universal ([CORE-15](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.5)) and leaves two findings of its audit open, a refutation outside `Dom(B)` in sort and a target relation other than the one refuted, as a todo of the change that implements it. `core.md` §2 item 7.3 does not say that the counterexample `w` lies in `Dom(B)`, that the narrowing excises `w`, or that the target is the relation the counterexample refutes. In sort, `∀(x : B) (A(x) ∧ A(d))` with a structural excision is admitted, and so is `∀(x : X) ((A(x) ∧ (R(x) ∨ A(d))) ∧ (Z ∨ A(x)))`; `∀(x : B) (Q(x) → A(x))` with target `Q` escapes the `M1-circular` that the same request with target `A` gets. A compound body escapes the same way: `∀(x : R) (Invertible(x) ∧ Nonzero(x))` with target `Invertible` is admitted while `Nonzero` is the relation the criterion reaches. The slot closure of the authority model ([`slot-closure`](#slot-closure)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences this case at the facade, which closes a slot only on a single atom of the checked relation; the kernel still admits it. The slot report ([CORE-20](../spec/core.md#5-evaluation-program.4)) inherits the gap: the reader's slot `(B', ∀(x : B') A(x))` can go `Grounded` with no entry, which the record accepts as the limit of the report. A domain-constrained universal was tried: `∀(x : B ⊓ [Q(x)]) A(x)` is the fourth row of the record's in-sort table, where the reader's slot goes `Grounded` with no entry while the provenance slot keeps its entry, and the probe-mutant run covered seven in-sort universals, with and without a domain constraint. It is done when item 7.3 ties the three together, with a test or a Lean theorem that fails on each example above, or the maintainer decides they stay apart and the reason is recorded.
+[`2026-12-18-standing-admissibility`](records/2026-12-18-standing-admissibility.md) checks the sort of a refinement's universal ([CORE-15](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.5)) and leaves two findings of its audit open, a refutation outside `Dom(B)` in sort and a target relation other than the one refuted, as a todo of the change that implements it. `core.md` §2 item 7.3 does not say that the counterexample `w` lies in `Dom(B)`, that the narrowing excises `w`, or that the target is the relation the counterexample refutes. In sort, `∀(x : B) (A(x) ∧ A(d))` with a structural excision is admitted, and so is `∀(x : X) ((A(x) ∧ (R(x) ∨ A(d))) ∧ (Z ∨ A(x)))`; `∀(x : B) (Q(x) → A(x))` with target `Q` escapes the `M1-circular` that the same request with target `A` gets. A compound body escapes the same way: `∀(x : R) (Invertible(x) ∧ Nonzero(x))` with target `Invertible` is admitted while `Nonzero` is the relation the criterion reaches. The slot closure of the authority model ([`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences this case at the facade, which closes a slot only on a single atom of the checked relation; the kernel still admits it. The slot report ([CORE-20](../spec/core.md#5-evaluation-program.4)) inherits the gap: the reader's slot `(B', ∀(x : B') A(x))` can go `Grounded` with no entry, which the record accepts as the limit of the report. A domain-constrained universal was tried: `∀(x : B ⊓ [Q(x)]) A(x)` is the fourth row of the record's in-sort table, where the reader's slot goes `Grounded` with no entry while the provenance slot keeps its entry, and the probe-mutant run covered seven in-sort universals, with and without a domain constraint. It is done when item 7.3 ties the three together, with a test or a Lean theorem that fails on each example above, or the maintainer decides they stay apart and the reason is recorded.
 
 ## m1-witness-body-carries-criterion
 
@@ -458,7 +458,7 @@ The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-1
 **Next:** 2027-01-19
 **Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
 
-`M1` (i) and CORE-16 look for a link from the criterion to the target relation only among the laws of the source boundary and the boundaries above it: `#indirectLink` in `src/engine.ts`, called from `refineBoundary`, keeps a conditional or an incompatibility only if `fromBoundary` refines its boundary. A link on the target boundary `T`, or on a boundary between `T` and the source, whether a law, an incompatibility or one step of a chain, is therefore not seen. A narrowing that `M1` (i) refuses when asked from the parent of `T` can be admitted when asked from a grandparent, and a law on `T` itself is never seen. A targeted probe of this gap moved three of five cases from admitted to `M1-circular` once the laws from `toBoundary` up were read. Widening the scope changes the statement of MT-7 in [`metatheory.md` §4](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization) and its Lean proof, so it is a later `M1` change of its own, with its own design and review: the maintainer decided on 2026-12-20 that it is not part of the change that introduced standing admissibility. The slot closure of the authority model ([`slot-closure`](#slot-closure)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences part of this gap at the facade and keeps the rest as a stated residual. It is done when `M1` (i) reads the laws from `toBoundary` up, MT-7 states that scope and its Lean proof holds, and a test asserts the refusal both from the parent and from a grandparent.
+`M1` (i) and CORE-16 look for a link from the criterion to the target relation only among the laws of the source boundary and the boundaries above it: `#indirectLink` in `src/engine.ts`, called from `refineBoundary`, keeps a conditional or an incompatibility only if `fromBoundary` refines its boundary. A link on the target boundary `T`, or on a boundary between `T` and the source, whether a law, an incompatibility or one step of a chain, is therefore not seen. A narrowing that `M1` (i) refuses when asked from the parent of `T` can be admitted when asked from a grandparent, and a law on `T` itself is never seen. A targeted probe of this gap moved three of five cases from admitted to `M1-circular` once the laws from `toBoundary` up were read. Widening the scope changes the statement of MT-7 in [`metatheory.md` §4](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization) and its Lean proof, so it is a later `M1` change of its own, with its own design and review: the maintainer decided on 2026-12-20 that it is not part of the change that introduced standing admissibility. The slot closure of the authority model ([`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences part of this gap at the facade and keeps the rest as a stated residual. It is done when `M1` (i) reads the laws from `toBoundary` up, MT-7 states that scope and its Lean proof holds, and a test asserts the refusal both from the parent and from a grandparent.
 
 ## standing-list-freeze
 
@@ -564,15 +564,6 @@ When the facade's entry copy of an argument throws, a refusal built from the thr
 
 The facade `GovernedInquiry` of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) checks that an argument is plain data, and not that it has the shape its type declares. The review of its pull request found, by a probe: `declareRefinementTarget("T3", "R", "0")` is accepted, since the list of excluded ids is read by iterating the string's characters, so `"01"` would leave out both `0` and `1`; `declareRefinementTarget("T4", "R", [5])` is accepted; `new GovernedInquiry({ boundaries: [{ id: 5 }] })` is accepted; `new GovernedInquiry({ boundaries: [null] })` throws a raw `TypeError` with no guard; and `refineBoundary(null)` throws a raw `Error` with no guard. The declares are the registrar's, a trusted role, and `refineBoundary(null)` changes no state, so the review rated it low. [`facade-entry-allowlist`](#facade-entry-allowlist) does not catch these, since a string and a number are primitives, and the reflection test of [`default-deny-entries`](#default-deny-entries) lists only the methods of `InquiryEngine` and `BoundarySystem`. It is done when the facade's handle methods and its constructor refuse each of these with a guard and a reason, for example by extending `default-deny-entries` to the facade, and a test asserts each refusal.
 
-## slot-closure
-
-**Close a refinement target slot by slot, so that its closure answers only admitted narrowings.**
-
-**Next:** when the facade `GovernedInquiry` of CORE-21 is on `main`
-**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
-
-Once any refinement into a refinement target of [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) is admitted, closing the target grounds every universal over it, including one whose own refinement `M1` refused. CORE-21 states this target residual as a limit. In its follow-ups to D5, [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md#options) chose to close the target slot by slot instead: a new kind `CloseSlot(D, u)` licenses the enumerative grounding of the one universal `u` only, replaces the closure precondition, and takes the alphabet from 18 kinds to 19. A target's closure then answers only admitted narrowings, and anything a slot closure does not name stays refused. It is done when the tests of the slot closure's design pass under the facade, and the pull request of the slot closure closes it.
-
 ## bottom-parent-order
 
 **Make the guard that refuses a definition under `⊥_B` and a boundary declared disjoint from it independent of the order of its parents.**
@@ -621,3 +612,48 @@ The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) l
 **Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
 
 [CORE-21](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics) item 2 says that each argument "is copied and frozen on entry", and [`facade-entry-allowlist`](#facade-entry-allowlist) repeats it. `entry` in `src/governed.ts` returns the `structuredClone` of each argument and does not freeze it; the module calls its bound `Object.freeze` on the handles only. The facade's copy reaches no party, so no state goes wrong: the sentence states more than the code does. It meets the class's test, since the corrected item, that each argument is copied on entry, is strictly weaker than "copied and frozen on entry". It is not part of `facade-entry-allowlist`, whose class, `out-of-sort-input`, fits a fix that refuses at the entry, and this fix refuses nothing. Found by the review of MT-11's statement against its Lean proof, outside that review's scope, and filed as a todo by the Manager's decision of 2026-12-20. It is done when either CORE-21 item 2 says only that each argument is copied on entry, or `entry` freezes its copy and a test asserts it; either way, the sentence of `facade-entry-allowlist` that has the facade copy and freeze each argument, and the module comment of `src/governed.ts` that says the kernel keeps its own frozen copies, then say no more than the code does.
+
+## generator-target-observations
+
+**Draw observations, laws and incompatibilities on refinement targets in the generators.**
+
+**Next:** 2027-02-23
+**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
+
+`test/random-refinements.ts` draws observations only on `B`, `⊤_B` and `C`, never on a refinement target, so neither the corpus nor the lean-pi differential exercises M1 (i)'s scope, the todo [`m1-law-scope-to-target`](#m1-law-scope-to-target) or the slot gate of [`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md). A kernel and Lean that diverge in M1 (i)'s scope or in the slot gate over a target are compared only once the generator observes on targets. Done when the generator draws observations, laws and incompatibilities on targets.
+
+## slot-report-test-name
+
+**Rename the order-agreement test whose name says "slot closure" for the closure of the slot report.**
+
+**Next:** 2027-02-23
+**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
+
+`test_named_cases_keep_the_order_agreement_the_replay_invariant_and_the_slot_closure`, bound at `spec/metatheory.md:352` and defined in `test/order-agreement.test.ts`, uses "slot closure" for the closure of CORE-20's slot report. Since [`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md), "slot closure" also names the transition `CloseSlot(D, u)`, so a bound name carries two meanings. Done when the test and its binding use a name that does not say "slot closure".
+
+## assert-count-symbol-prefix
+
+**Bind a Lean theorem by its whole name, never by a prefix of another's.**
+
+**Next:** 2027-02-23
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+`@assert-count` matches a substring, so a new name that extends a bound one (as `nonvacuous_premise_free_slot` extends `nonvacuous_premise_free`) makes the old binding vacuous without failing anything. Done when a check that `npm run verify` runs fails for any `@assert-count` on `formal/` whose symbol matches more than one declaration, or every such directive carries `word="true"`.
+
+## differential-slot-closure-lifecycle
+
+**Compare a withdrawn and an invalidated slot closure in the kernel–oracle differential.**
+
+**Next:** 2027-02-23
+**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
+
+`test/differential-states.ts` draws the slot closure last, so `npm test` never compares a slot closure that a later `Withdraw` removed or a `Declare` invalidated. Done when a profile draws slot closures before `declareLater` and withdrawal, and the generator tracks invalidation by `Dom(D)`'s handle set, as `RefineWorld.closedSlots()` does.
+
+## cite-line-numbers
+
+**Cite a line of `spec/` by an anchor, not by its number.**
+
+**Next:** 2027-02-23
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The guard comments of `src/guards.ts` cite `core:N`, and each insertion above shifts them. This PR moved core:192, :229, :250, :252, :254, :255, :287 and :343. Done when each citation names an anchor or a heading, or a check fails when the cited line's text changes.
