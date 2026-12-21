@@ -1045,6 +1045,11 @@ test("lock-entry: the entry of spec-graph holds no key outside SPEC_GRAPH_LOCK_K
     const expected = finding("package-lock.json:4", "lock-entry", `the entry of spec-graph holds "${key}", which spec-graph-certified does not admit`);
     assert.deepEqual(certificationFindings(root, certified), [expected], key);
   }
+  // A key is quoted and escaped once, so its \ prints as \u005c.
+  const odd = fresh();
+  write(odd.root, "package-lock.json", lockText({ ...lockEntry(), "a\\b": 1 }));
+  const expected = finding("package-lock.json:4", "lock-entry", 'the entry of spec-graph holds "a\\u005cb", which spec-graph-certified does not admit');
+  assert.deepEqual(certificationFindings(odd.root, odd.certified), [expected]);
 });
 
 test("installed: the installed package.json must be read and hold the certified version", () => {
