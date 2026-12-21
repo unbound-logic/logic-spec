@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +12,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   agree,
+  CERTIFIED_SPEC_GRAPH,
+  certificationFindings,
   checkConfig,
   checkForm,
   childEnv,
@@ -18,15 +21,20 @@ import {
   keyText,
   LITERAL,
   main,
+  manifest,
+  packageDigest,
   parseRegister,
+  refusedPath,
   resolveSpecGraph,
   runNode,
   SPEC_GRAPH_CONFIG,
+  SPEC_GRAPH_LOCK_KEYS,
   splitRow,
   statusWord,
   stoppedBy,
   validateReport,
   verify,
+  type CertifiedSpecGraph,
   type Deps,
   type Output,
   type RegisterRow,
@@ -34,12 +42,13 @@ import {
   type Run,
 } from "../scripts/register-form.ts";
 import { runGate } from "../scripts/release-gate.ts";
+import { certifiedRoot, certifiesLine, FAKE_VERSION, fakeFiles, lockEntry, lockText, oracleDigest, PACKAGE, recordText, type Fake } from "./spec-graph-fake.ts";
 
 const REPO = fileURLToPath(new URL("../", import.meta.url));
 const REGISTER = "docs/design-review.md";
-/** The pinned spec-graph of this checkout, run as the gate and verify run it. */
+/** The certified spec-graph of this checkout, run as the gate and verify run it. */
 const REAL: Deps = { specGraph: () => resolveSpecGraph(REPO), runner: runNode };
-const PIN = resolveSpecGraph(REPO).pin;
+const PIN = CERTIFIED_SPEC_GRAPH.version;
 
 const roots: string[] = [];
 after(() => {
@@ -942,13 +951,228 @@ test("verify's run of spec-graph exits 2 unless spec-graph finishes by itself wi
     assert.equal(verify(VERIFY_ROOT, io, stub(run)), 2, name);
     assert.match(err.join("\n"), message, name);
   }
-  // An installed spec-graph other than the pin exits 2 before it runs.
+  // A spec-graph that spec-graph-certified refuses exits 2 before it runs: here the lockfile pins another version.
   const fake = temporary("register-form-pin-");
-  write(fake, "package-lock.json", JSON.stringify({ packages: { "node_modules/@spec-family/spec-graph": { version: PIN } } }));
-  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: "0.0.1", bin: { "spec-graph": "bin/spec-graph.js" } }));
+  const certified = certifiedRoot(fake);
+  write(fake, "package-lock.json", lockText(lockEntry("9.8.8")));
   const { io, err } = capture();
-  assert.equal(verify(VERIFY_ROOT, io, { specGraph: () => resolveSpecGraph(fake), runner: () => assert.fail("spec-graph ran") }), 2);
-  assert.match(err.join("\n"), /the installed spec-graph is "0\.0\.1", not .* as package-lock\.json pins it; run npm ci/);
-  write(fake, "node_modules/@spec-family/spec-graph/package.json", JSON.stringify({ version: PIN, bin: { "spec-graph": "../../x.js" } }));
-  assert.throws(() => resolveSpecGraph(fake), /lies outside its package/);
+  assert.equal(verify(VERIFY_ROOT, io, { specGraph: () => resolveSpecGraph(fake, certified), runner: () => assert.fail("spec-graph ran") }), 2);
+  assert.deepEqual(err, [`register-form: package-lock.json:4: spec-graph-certified/pin: pins 9.8.8, not ${FAKE_VERSION}, the spec-graph whose contract a record re-certified; re-certify it (docs/rules/release-process.md#spec-graph-certified)`]);
+  const outside = temporary("register-form-bin-");
+  const bin = certifiedRoot(outside, { bin: "../../x.js" });
+  assert.throws(() => resolveSpecGraph(outside, bin), /lies outside its package/);
+});
+
+// spec-graph-certified ([[spec-graph-certified]]): the tree runs only the spec-graph whose installed files a record certifies.
+
+const PACKAGE_JSON = `${PACKAGE}/package.json`;
+/** A finding of spec-graph-certified, as certificationFindings writes it. */
+const finding = (where: string, check: string, text: string): string => `${where}: spec-graph-certified/${check}: ${text}`;
+const pinsOther = (found: string, certified: string): string =>
+  `pins ${found}, not ${certified}, the spec-graph whose contract a record re-certified; re-certify it (docs/rules/release-process.md#spec-graph-certified)`;
+const filesOther = (found: string, certified: string): string =>
+  `the installed files of spec-graph hash to ${found}, not the certified ${certified}; run npm ci, or re-certify`;
+
+/** A fresh root that certifies a fake spec-graph, with its identity and the folder of its package. */
+function fresh(fake: Fake = {}): { root: string; certified: CertifiedSpecGraph; pkg: string } {
+  const root = temporary("register-form-certified-");
+  return { root, certified: certifiedRoot(root, fake), pkg: path.join(root, PACKAGE) };
+}
+
+test("this repository runs the certified spec-graph, on every system it is checked on", () => {
+  assert.deepEqual(certificationFindings(REPO), []);
+  assert.equal(PIN, CERTIFIED_SPEC_GRAPH.version);
+});
+
+test("the digest is the sha256 of the manifest `<sha256> *<path>\\n` of every file, the paths in byte order", () => {
+  const dir = temporary("register-form-digest-");
+  write(dir, "a.js", "x");
+  write(dir, "a/b.js", "y");
+  write(dir, "bin/s.js", "z");
+  const hash = (text: string): string => createHash("sha256").update(text).digest("hex");
+  // a.js before a/b.js, since "." is below "/".
+  const literal = `${hash("x")} *a.js\n${hash("y")} *a/b.js\n${hash("z")} *bin/s.js\n`;
+  assert.equal(packageDigest(dir), hash(literal));
+  const entries = [
+    { path: "a/b.js", sha256: hash("y") },
+    { path: "bin/s.js", sha256: hash("z") },
+    { path: "a.js", sha256: hash("x") },
+  ];
+  assert.equal(manifest(entries), literal);
+});
+
+test("the keys the lockfile entry of spec-graph may hold name no dependency and no install script", () => {
+  const named = ["dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta", "bundleDependencies", "inBundle", "hasShrinkwrap", "hasInstallScript"];
+  for (const key of named) assert.ok(!SPEC_GRAPH_LOCK_KEYS.includes(key), key);
+});
+
+test("a root that certifies its spec-graph passes, and resolveSpecGraph gives its bin and the certified version", () => {
+  const { root, certified, pkg } = fresh();
+  assert.deepEqual(certificationFindings(root, certified), []);
+  assert.deepEqual(resolveSpecGraph(root, certified), { bin: path.join(pkg, "bin", "spec-graph.js"), pin: FAKE_VERSION });
+});
+
+test("pin: the lockfile must pin the certified version, under one key, and be read and parsed", () => {
+  const other = fresh();
+  write(other.root, "package-lock.json", lockText(lockEntry("9.8.8")));
+  assert.deepEqual(certificationFindings(other.root, other.certified), [finding("package-lock.json:4", "pin", pinsOther("9.8.8", FAKE_VERSION))]);
+  const none = fresh();
+  write(none.root, "package-lock.json", `${JSON.stringify({ lockfileVersion: 3, packages: {} }, null, 2)}\n`);
+  assert.deepEqual(certificationFindings(none.root, none.certified), [finding("package-lock.json:1", "pin", "pins no version of @spec-family/spec-graph")]);
+  // JSON.parse keeps the second, right, entry; the text holds the key twice, refused at the second.
+  const twice = fresh();
+  const key = `    "${PACKAGE}": {`;
+  write(twice.root, "package-lock.json", lockText(lockEntry()).replace(key, `    "${PACKAGE}": { "version": "0.0.1" },\r\n${key}`));
+  assert.deepEqual(certificationFindings(twice.root, twice.certified), [finding("package-lock.json:5", "pin", `holds the key "${PACKAGE}" on more than one line`)]);
+  // No fs or JSON error text, which would carry the fake root's path, is printed.
+  const missing = fresh();
+  fs.rmSync(path.join(missing.root, "package-lock.json"));
+  assert.deepEqual(certificationFindings(missing.root, missing.certified), [finding("package-lock.json:1", "pin", "cannot be read")]);
+  const garbled = fresh();
+  write(garbled.root, "package-lock.json", "{ not json\n");
+  assert.deepEqual(certificationFindings(garbled.root, garbled.certified), [finding("package-lock.json:1", "pin", "is not JSON")]);
+});
+
+test("lock-entry: the entry of spec-graph holds no key outside SPEC_GRAPH_LOCK_KEYS, a key no denylist would name included", () => {
+  const keys: [string, unknown][] = [
+    ["dependencies", { "left-pad": "1.3.0" }],
+    ["hasInstallScript", true],
+    ["os", ["linux"]],
+  ];
+  for (const [key, value] of keys) {
+    const { root, certified } = fresh();
+    write(root, "package-lock.json", lockText({ ...lockEntry(), [key]: value }));
+    const expected = finding("package-lock.json:4", "lock-entry", `the entry of spec-graph holds "${key}", which spec-graph-certified does not admit`);
+    assert.deepEqual(certificationFindings(root, certified), [expected], key);
+  }
+});
+
+test("installed: the installed package.json must be read and hold the certified version", () => {
+  // Every path a finding names is a POSIX literal. A path.join in a message would print \ on Windows and fail here, but on
+  // Linux it prints the same /, so only the run on Windows catches it.
+  const other = fresh();
+  const changed = fakeFiles("9.8.8");
+  write(other.root, PACKAGE_JSON, changed["package.json"]!);
+  assert.deepEqual(certificationFindings(other.root, other.certified), [
+    finding(`${PACKAGE_JSON}:1`, "installed", `the installed spec-graph is "9.8.8", not ${FAKE_VERSION}; run npm ci`),
+    finding("package-lock.json:4", "files", filesOther(oracleDigest(changed), other.certified.files)),
+  ]);
+  const missing = fresh();
+  fs.rmSync(path.join(missing.pkg, "package.json"));
+  const rest = Object.fromEntries(Object.entries(fakeFiles()).filter(([file]) => file !== "package.json"));
+  assert.deepEqual(certificationFindings(missing.root, missing.certified), [
+    finding(`${PACKAGE_JSON}:1`, "installed", "cannot be read; run npm ci"),
+    finding("package-lock.json:4", "files", filesOther(oracleDigest(rest), missing.certified.files)),
+  ]);
+});
+
+test("files: a byte changed, a file renamed with the same bytes, and a file added each change the digest", () => {
+  const bin = "bin/spec-graph.js";
+  const original = fakeFiles();
+  const changes: [string, (pkg: string) => void, Record<string, string>][] = [
+    ["a byte changed", (pkg) => write(pkg, bin, original[bin]!.replace("exit(0)", "exit(1)")), { ...original, [bin]: original[bin]!.replace("exit(0)", "exit(1)") }],
+    [
+      "a file renamed",
+      (pkg) => fs.renameSync(path.join(pkg, bin), path.join(pkg, "bin/spec-graph.mjs")),
+      { "package.json": original["package.json"]!, "bin/spec-graph.mjs": original[bin]! },
+    ],
+    ["a file added", (pkg) => write(pkg, "extra.js", "x"), { ...original, "extra.js": "x" }],
+  ];
+  for (const [name, change, files] of changes) {
+    const { root, certified, pkg } = fresh();
+    change(pkg);
+    assert.deepEqual(certificationFindings(root, certified), [finding("package-lock.json:4", "files", filesOther(oracleDigest(files), certified.files))], name);
+  }
+});
+
+test("entry: a link, the package folder a link, a path outside printable ASCII and an empty folder are refused, and no digest is taken", () => {
+  // A junction needs no privilege on Windows; on Linux the same call makes a symlink.
+  const link = fresh();
+  fs.symlinkSync(path.join(link.pkg, "bin"), path.join(link.pkg, "link"), "junction");
+  assert.deepEqual(certificationFindings(link.root, link.certified), [finding(`${PACKAGE}/link:1`, "entry", "is neither a file nor a folder")]);
+  const folder = fresh();
+  const real = temporary("register-form-real-");
+  for (const [file, text] of Object.entries(fakeFiles())) write(real, file, text);
+  fs.rmSync(folder.pkg, { recursive: true });
+  fs.symlinkSync(real, folder.pkg, "junction");
+  assert.deepEqual(certificationFindings(folder.root, folder.certified), [finding(`${PACKAGE}:1`, "entry", "is not a folder: a link, a junction or a file stands there")]);
+  const accent = fresh();
+  write(accent.pkg, "\u00e9.js", "x");
+  assert.deepEqual(certificationFindings(accent.root, accent.certified), [finding(`${PACKAGE}/\\u00e9.js:1`, "entry", "is a path outside printable ASCII or holding \\")]);
+  const empty = fresh();
+  fs.mkdirSync(path.join(empty.pkg, "empty"));
+  assert.deepEqual(certificationFindings(empty.root, empty.certified), [finding(`${PACKAGE}/empty:1`, "entry", "is a folder that holds no entry")]);
+  // Windows cannot create a file whose name holds "\", so the pure test is given the paths.
+  assert.equal(refusedPath("a\\b.js"), true);
+  assert.equal(refusedPath("\u00e9.js"), true);
+  assert.equal(refusedPath("dist/cli.js"), false);
+  assert.equal(refusedPath(" ~.js"), false);
+});
+
+test("record: its name must be a record of docs/records/ and carry the certified version, which must be three numbers", () => {
+  for (const record of ["../x.md", "sub/2026-12-21-x.md", "2026-12-21-x.md.bak"]) {
+    const { root, certified } = fresh();
+    const expected = finding(`docs/records/${record}:1`, "record", "is not the name of a record of docs/records/, <YYYY-MM-DD>-<slug>.md");
+    assert.deepEqual(certificationFindings(root, { ...certified, record }), [expected], record);
+  }
+  // The name tie: a record that holds the right line but is named for another version is refused.
+  for (const record of ["2026-12-21-spec-graph-0-29-0-x.md", "2026-12-21-spec-graph-0-30-01-x.md"]) {
+    const { root, certified } = fresh({ version: "0.30.0", record });
+    const expected = finding(`docs/records/${record}:1`, "record", "does not carry the certified version in its name, as -spec-graph-0-30-0- or a final -spec-graph-0-30-0.md");
+    assert.deepEqual(certificationFindings(root, certified), [expected], record);
+  }
+  const unnumbered: [string, string][] = [
+    ["0.31.0-rc.1", "2026-12-21-spec-graph-0-31-0-rc-1.md"],
+    ["1.0.0+b", "2026-12-21-spec-graph-1-0-0-b.md"],
+  ];
+  for (const [version, record] of unnumbered) {
+    const { root, certified } = fresh({ version, record });
+    const expected = finding(`docs/records/${record}:1`, "record", `the certified version ${version} is not three numbers X.Y.Z; a prerelease or a build is never certified`);
+    assert.deepEqual(certificationFindings(root, certified), [expected], version);
+  }
+  for (const record of ["2026-12-21-spec-graph-0-30-0-x.md", "2026-12-21-spec-graph-0-30-0.md"]) {
+    const { root, certified } = fresh({ version: "0.30.0", record });
+    assert.deepEqual(certificationFindings(root, certified), [], record);
+  }
+});
+
+test("record: it must be read and hold exactly one certifies line, the one built from the identity", () => {
+  const { certified } = fresh();
+  const at = `docs/records/${certified.record}`;
+  const line = certifiesLine(certified.version, certified.files);
+  const cases: [string, string | null, string[]][] = [
+    ["missing", null, [finding(`${at}:1`, "record", "cannot be read")]],
+    ["no line", recordText("No line here."), [finding(`${at}:1`, "record", `holds no line that certifies spec-graph; it must hold the one line ${line}`)]],
+    ["two lines, the right one first", recordText(line, line), [finding(`${at}:7`, "record", `holds a second line that certifies spec-graph; it must hold only the one line ${line}`)]],
+    ["trailing text", recordText(`${line} (checked)`), [finding(`${at}:5`, "record", `is not the line that certifies spec-graph ${FAKE_VERSION}, ${line}`)]],
+    ["a listed look-alike, its marker in lower case", recordText(line, `- ${line.replace("**Certifies:**", "**certifies:**")}`), [finding(`${at}:7`, "record", `holds a second line that certifies spec-graph; it must hold only the one line ${line}`)]],
+    ["a look-alike with a full-width colon", recordText(line, "__Certifies__\uff1a 9.8.7"), [finding(`${at}:7`, "record", `holds a second line that certifies spec-graph; it must hold only the one line ${line}`)]],
+    ["CRLF", recordText(line).replace(/\n/g, "\r\n"), []],
+    ["the words, not the marker", recordText(line, "The Decision names the line that certifies them."), []],
+  ];
+  for (const [name, text, expected] of cases) {
+    const { root, certified: own } = fresh();
+    const file = path.join(root, "docs", "records", own.record);
+    if (text === null) fs.rmSync(file);
+    else fs.writeFileSync(file, text);
+    assert.deepEqual(certificationFindings(root, own), expected, name);
+  }
+  // A record that is a folder cannot be read, and no fs error text is printed.
+  const folder = fresh();
+  const record = "2026-12-21-spec-graph-9-8-7-x.md";
+  fs.mkdirSync(path.join(folder.root, "docs", "records", record));
+  assert.deepEqual(certificationFindings(folder.root, { ...folder.certified, record }), [finding(`docs/records/${record}:1`, "record", "cannot be read")]);
+});
+
+test("each finding is a line of its own after the reader's name, and spec-graph does not run", () => {
+  // Another identity than the root certifies: the lockfile, the installed version and the record each refuse it.
+  const { root, certified } = fresh();
+  const other = { ...certified, version: "9.8.8", record: "2026-12-21-spec-graph-9-8-8-fake.md" };
+  const { io, err } = capture();
+  assert.equal(main([], VERIFY_ROOT, io, { specGraph: () => resolveSpecGraph(root, other), runner: () => assert.fail("spec-graph ran") }), 2);
+  assert.deepEqual(err, [
+    `register-form: ${finding("package-lock.json:4", "pin", pinsOther(FAKE_VERSION, "9.8.8"))}`,
+    `register-form: ${finding(`${PACKAGE_JSON}:1`, "installed", `the installed spec-graph is "${FAKE_VERSION}", not 9.8.8; run npm ci`)}`,
+    `register-form: ${finding("docs/records/2026-12-21-spec-graph-9-8-8-fake.md:1", "record", "cannot be read")}`,
+  ]);
 });

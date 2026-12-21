@@ -13,7 +13,9 @@
 // 2. B (scripts/register-form.ts): .spec-graph.json is the literal, and the register is canonical;
 // 3. A: the pinned spec-graph, the only child process but git, runs
 //    `check --release vX.Y.Z --rule unmet-release-target=error --rule malformed-release-target=error --format json`
-//    and decides the blockers ([[release-blockers-defined]]);
+//    and decides the blockers ([[release-blockers-defined]]), once it is the spec-graph that CERTIFIED_SPEC_GRAPH of
+//    scripts/register-form.ts certifies, by its version, its installed files and a record ([[spec-graph-certified]]);
+//    otherwise A gives 2 before spec-graph runs, with one line for each finding;
 // 4. B again: A's report holds the contract, and A reads the register as B does;
 // 5. C (scripts/release-frontmatter.ts): the frontmatter of spec/ holds X.Y.Z ([[release-frontmatter-set]]).
 //

@@ -26,6 +26,7 @@
 // 0 or 1, or any argument. The gate runs the same checks in process, on its own run of spec-graph.
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -680,35 +681,267 @@ export function childEnv(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)));
 }
 
-/** The pinned spec-graph: the absolute path of its bin, and the version package-lock.json pins. */
+/** The certified spec-graph: the absolute path of its bin, and the version CERTIFIED_SPEC_GRAPH certifies, which package-lock.json pins. */
 export interface SpecGraph {
   readonly bin: string;
   readonly pin: string;
 }
 
 /**
- * The spec-graph installed under `root`: the bin its package.json names, made absolute, and the version package-lock.json pins,
- * which the installed package.json must hold. Throws on anything else, so that no other spec-graph decides.
+ * The spec-graph the release gate's contract was last re-certified against ([[spec-graph-certified]]):
+ * its version, the digest of its installed files, and the record of docs/records/ that re-certified it.
+ * A bump of spec-graph changes this only together with a new record that certifies the same bytes
+ * and whose name carries the new version.
  */
-export function resolveSpecGraph(root: string): SpecGraph {
-  const lock: unknown = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
-  const packages = isRecord(lock) ? lock["packages"] : undefined;
-  const locked = isRecord(packages) ? packages["node_modules/@spec-family/spec-graph"] : undefined;
-  const pin = isRecord(locked) ? locked["version"] : undefined;
-  if (typeof pin !== "string" || pin === "") throw new Error("package-lock.json pins no version of @spec-family/spec-graph");
-  const dir = path.join(root, "node_modules", "@spec-family", "spec-graph");
-  const manifest: unknown = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-  const version = isRecord(manifest) ? manifest["version"] : undefined;
-  if (version !== pin) {
-    throw new Error(`the installed spec-graph is ${JSON.stringify(version)}, not ${pin} as package-lock.json pins it; run npm ci`);
+export const CERTIFIED_SPEC_GRAPH = {
+  version: "0.30.0",
+  files: "2430e919307a47f987866154a30084e2ba1eb407b72825ba48e25fe4d1b6a061",
+  record: "2026-12-22-spec-graph-0-30-0-certified-by-its-files.md",
+} as const;
+
+/** A spec-graph as certificationFindings holds the tree to it: CERTIFIED_SPEC_GRAPH, or a test's own. */
+export interface CertifiedSpecGraph {
+  readonly version: string;
+  readonly files: string;
+  readonly record: string;
+}
+
+/**
+ * The keys the entry of spec-graph in package-lock.json may hold, those of 0.30.0's entry ([[spec-graph-certified]]). Any other
+ * key is refused: a dependency of any kind, an install script, and a key npm comes to write. A re-certification may admit a key
+ * that is neither, deciding it in its record; test/register-form.test.ts holds that no dependency or install-script key is here.
+ */
+export const SPEC_GRAPH_LOCK_KEYS: readonly string[] = ["version", "resolved", "integrity", "dev", "license", "bin", "engines"];
+
+const LOCKFILE = "package-lock.json";
+const SPEC_GRAPH_PACKAGE = "node_modules/@spec-family/spec-graph";
+const SPEC_GRAPH_KEY_LINE = `"${SPEC_GRAPH_PACKAGE}":`;
+
+/** One finding of spec-graph-certified, at a fixed POSIX path, so that every system prints the same line. */
+function certification(at: string, line: number, check: string, text: string): string {
+  return `${at}:${line}: spec-graph-certified/${check}: ${text}`;
+}
+
+/** Whether a path of the package is refused: it holds a character outside printable ASCII (U+0020 to U+007E), or a `\`. */
+export function refusedPath(relative: string): boolean {
+  return /[^\x20-\x7e]|\\/.test(relative);
+}
+
+/** `text` with each character refusedPath refuses written as `\u` and four hex digits, so that a finding stays one printable line. */
+function escaped(text: string): string {
+  return text.replace(/[^\x20-\x7e]|\\/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+function sha256(bytes: string | Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/**
+ * The manifest the digest of a package is taken over: one line `<sha256> *<path>` for each file, in the default order of
+ * `Array.prototype.sort` over the paths, which for the paths refusedPath admits is the order of `LC_ALL=C sort`, and so what
+ * `sha256sum -b --` prints over them.
+ */
+export function manifest(files: readonly { readonly path: string; readonly sha256: string }[]): string {
+  const paths = files.map((file) => file.path).sort();
+  const byPath = new Map(files.map((file) => [file.path, file.sha256]));
+  return paths.map((relative) => `${byPath.get(relative) ?? ""} *${relative}\n`).join("");
+}
+
+/** The files of the package at `dir`, each with its sha256, and the `entry` findings of every entry that is refused. */
+function packageFiles(dir: string): { files: { path: string; sha256: string }[]; refused: string[] } {
+  const files: { path: string; sha256: string }[] = [];
+  const refused: string[] = [];
+  const at = (relative: string): string => (relative === "" ? SPEC_GRAPH_PACKAGE : `${SPEC_GRAPH_PACKAGE}/${escaped(relative)}`);
+  const refuse = (relative: string, text: string): void => {
+    refused.push(certification(at(relative), 1, "entry", text));
+  };
+  const walk = (relative: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(relative === "" ? dir : path.join(dir, relative), { withFileTypes: true });
+    } catch {
+      refuse(relative, "cannot be read");
+      return;
+    }
+    if (entries.length === 0) refuse(relative, "is a folder that holds no entry");
+    for (const entry of entries) {
+      const child = relative === "" ? entry.name : `${relative}/${entry.name}`;
+      if (refusedPath(child)) refuse(child, "is a path outside printable ASCII or holding \\");
+      else if (entry.isDirectory()) walk(child);
+      else if (!entry.isFile()) refuse(child, "is neither a file nor a folder");
+      else {
+        try {
+          files.push({ path: child, sha256: sha256(fs.readFileSync(path.join(dir, child))) });
+        } catch {
+          refuse(child, "cannot be read");
+        }
+      }
+    }
+  };
+  let folder: fs.Stats;
+  try {
+    folder = fs.lstatSync(dir);
+  } catch {
+    refuse("", "cannot be read");
+    return { files, refused };
   }
-  const bins = isRecord(manifest) ? manifest["bin"] : undefined;
+  if (!folder.isDirectory()) refuse("", "is not a folder: a link, a junction or a file stands there");
+  else walk("");
+  return { files, refused };
+}
+
+/**
+ * The digest of the package at `dir` ([[spec-graph-certified]]): the sha256, in lower-case hex, of its manifest as UTF-8.
+ * Throws the `entry` findings, one per line, when an entry is refused.
+ */
+export function packageDigest(dir: string): string {
+  const { files, refused } = packageFiles(dir);
+  if (refused.length > 0) throw new Error(refused.join("\n"));
+  return sha256(manifest(files));
+}
+
+/**
+ * Whether the tree at `root` runs the certified spec-graph ([[spec-graph-certified]]): its findings, one line each, in the order
+ * pin, lock-entry, installed, entry, files, record; none when the lockfile pins `certified.version` under an entry of
+ * SPEC_GRAPH_LOCK_KEYS only, the installed package holds that version and its files hash to `certified.files`, and the record
+ * `certified.record`, whose name carries the version, holds exactly one certifies line, the one built from `certified`.
+ * No message holds a system path or the text of an fs or JSON error.
+ */
+export function certificationFindings(root: string, certified: CertifiedSpecGraph = CERTIFIED_SPEC_GRAPH): string[] {
+  const findings: string[] = [];
+
+  // pin and lock-entry: package-lock.json, at the line of the key.
+  let keyLine = 1;
+  let lockText: string | undefined;
+  try {
+    lockText = fs.readFileSync(path.join(root, LOCKFILE), "utf8");
+  } catch {
+    findings.push(certification(LOCKFILE, 1, "pin", "cannot be read"));
+  }
+  if (lockText !== undefined) {
+    const keyLines = lockText
+      .split(/\r?\n/)
+      .flatMap((line, index) => (line.trimStart().startsWith(SPEC_GRAPH_KEY_LINE) ? [index + 1] : []));
+    keyLine = keyLines[0] ?? 1;
+    const second = keyLines[1];
+    if (second !== undefined) findings.push(certification(LOCKFILE, second, "pin", `holds the key ${JSON.stringify(SPEC_GRAPH_PACKAGE)} on more than one line`));
+    let lock: unknown;
+    let parsed = true;
+    try {
+      lock = JSON.parse(lockText);
+    } catch {
+      parsed = false;
+      findings.push(certification(LOCKFILE, 1, "pin", "is not JSON"));
+    }
+    if (parsed) {
+      const packages = isRecord(lock) ? lock["packages"] : undefined;
+      const entry = isRecord(packages) ? packages[SPEC_GRAPH_PACKAGE] : undefined;
+      const pin = isRecord(entry) ? entry["version"] : undefined;
+      if (typeof pin !== "string" || pin === "") findings.push(certification(LOCKFILE, keyLine, "pin", "pins no version of @spec-family/spec-graph"));
+      else if (pin !== certified.version) {
+        findings.push(
+          certification(
+            LOCKFILE,
+            keyLine,
+            "pin",
+            `pins ${escaped(pin)}, not ${escaped(certified.version)}, the spec-graph whose contract a record re-certified; re-certify it (docs/rules/release-process.md#spec-graph-certified)`,
+          ),
+        );
+      }
+      if (isRecord(entry)) {
+        for (const key of Object.keys(entry)) {
+          if (!SPEC_GRAPH_LOCK_KEYS.includes(key)) {
+            findings.push(certification(LOCKFILE, keyLine, "lock-entry", `the entry of spec-graph holds ${escaped(JSON.stringify(key))}, which spec-graph-certified does not admit`));
+          }
+        }
+      }
+    }
+  }
+
+  // installed: the version of the installed package.json.
+  const dir = path.join(root, "node_modules", "@spec-family", "spec-graph");
+  const installedAt = `${SPEC_GRAPH_PACKAGE}/package.json`;
+  let installedText: string | undefined;
+  try {
+    installedText = fs.readFileSync(path.join(dir, "package.json"), "utf8");
+  } catch {
+    findings.push(certification(installedAt, 1, "installed", "cannot be read; run npm ci"));
+  }
+  if (installedText !== undefined) {
+    let installed: unknown;
+    let parsed = true;
+    try {
+      installed = JSON.parse(installedText);
+    } catch {
+      parsed = false;
+      findings.push(certification(installedAt, 1, "installed", "is not JSON; run npm ci"));
+    }
+    const version = isRecord(installed) ? installed["version"] : undefined;
+    if (parsed && version !== certified.version) {
+      findings.push(certification(installedAt, 1, "installed", `the installed spec-graph is ${escaped(String(JSON.stringify(version)))}, not ${escaped(certified.version)}; run npm ci`));
+    }
+  }
+
+  // entry and files: the installed files and their digest.
+  const { files, refused } = packageFiles(dir);
+  findings.push(...refused);
+  if (refused.length === 0) {
+    const found = sha256(manifest(files));
+    if (found !== certified.files) {
+      findings.push(certification(LOCKFILE, keyLine, "files", `the installed files of spec-graph hash to ${found}, not the certified ${escaped(certified.files)}; run npm ci, or re-certify`));
+    }
+  }
+
+  // record: the record certified.record names, and its one certifies line.
+  findings.push(...recordFindings(root, certified));
+  return findings;
+}
+
+/** The `record` findings: at most one, at the record's path, since each step reads what the one before it admitted. */
+function recordFindings(root: string, certified: CertifiedSpecGraph): string[] {
+  const at = `docs/records/${escaped(certified.record)}`;
+  const finding = (line: number, text: string): string[] => [certification(at, line, "record", text)];
+  if (!/^\d+\.\d+\.\d+$/.test(certified.version)) {
+    return finding(1, `the certified version ${escaped(certified.version)} is not three numbers X.Y.Z; a prerelease or a build is never certified`);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/.test(certified.record)) return finding(1, "is not the name of a record of docs/records/, <YYYY-MM-DD>-<slug>.md");
+  const dashed = certified.version.replaceAll(".", "-");
+  if (!certified.record.includes(`-spec-graph-${dashed}-`) && !certified.record.endsWith(`-spec-graph-${dashed}.md`)) {
+    return finding(1, `does not carry the certified version in its name, as -spec-graph-${dashed}- or a final -spec-graph-${dashed}.md`);
+  }
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(root, "docs", "records", certified.record), "utf8");
+  } catch {
+    return finding(1, "cannot be read");
+  }
+  const expected = `**Certifies:** \`@spec-family/spec-graph\` \`${certified.version}\` \`${certified.files}\``;
+  const lines = text.split(/\r?\n/);
+  const certifying = lines.flatMap((line, index) => (/(?:\*\*|__)certifies/i.test(line) ? [index + 1] : []));
+  const [first, second] = certifying;
+  if (first === undefined) return finding(1, `holds no line that certifies spec-graph; it must hold the one line ${expected}`);
+  if (second !== undefined) return finding(second, `holds a second line that certifies spec-graph; it must hold only the one line ${expected}`);
+  if (lines[first - 1] !== expected) return finding(first, `is not the line that certifies spec-graph ${certified.version}, ${expected}`);
+  return [];
+}
+
+/**
+ * The spec-graph installed under `root`, once certificationFindings finds nothing against `certified`: the bin its package.json
+ * names, made absolute, and the certified version. Throws on anything else, the findings one per line, so that no other spec-graph
+ * decides ([[spec-graph-certified]]).
+ */
+export function resolveSpecGraph(root: string, certified: CertifiedSpecGraph = CERTIFIED_SPEC_GRAPH): SpecGraph {
+  const findings = certificationFindings(root, certified);
+  if (findings.length > 0) throw new Error(findings.join("\n"));
+  const dir = path.join(root, "node_modules", "@spec-family", "spec-graph");
+  const installed: unknown = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  const bins = isRecord(installed) ? installed["bin"] : undefined;
   const bin = isRecord(bins) ? bins["spec-graph"] : undefined;
   if (typeof bin !== "string" || bin === "") throw new Error("the installed spec-graph's package.json names no spec-graph bin");
   const absolute = path.resolve(dir, bin);
   const inside = path.relative(dir, absolute);
   if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) throw new Error(`the spec-graph bin ${bin} lies outside its package`);
-  return { bin: absolute, pin };
+  return { bin: absolute, pin: certified.version };
 }
 
 /** A finished child process, as spawnSync gives it. */
@@ -892,7 +1125,7 @@ export function validateReport(
   if (expect.release !== undefined && value["release"] !== expect.release) breach("$.release", `${JSON.stringify(value["release"])}, not ${expect.release}`);
   if (!isRecord(value["summary"])) breach("$.summary", `a ${kind(value["summary"])}, not an object`);
   if (!isStringArray(value["files"])) breach("$.files", "not an array of paths");
-  // spec-graph 0.30.0 reads no file over 20 MiB and lists it in skipped; a skipped file of the corpus could hide a blocker.
+  // the certified spec-graph (`CERTIFIED_SPEC_GRAPH`) reads no file over 20 MiB and lists it in skipped; a skipped file of the corpus could hide a blocker.
   const skipped = value["skipped"];
   if (!Array.isArray(skipped)) breach("$.skipped", `a ${kind(skipped)}, not an array`);
   else if (skipped.length > 0) breach("$.skipped", `not empty: spec-graph read no file of ${skipped.map((file: unknown) => JSON.stringify(file)).join(", ")}`);
@@ -918,7 +1151,7 @@ export function validateReport(
         if (typeof finding["message"] !== "string") breach(`${where}.message`, "not a string");
       }
     });
-    // spec-graph 0.30.0 writes ok as true exactly when nothing at error severity was found (the gate gives no baseline).
+    // the certified spec-graph (`CERTIFIED_SPEC_GRAPH`) writes ok as true exactly when nothing at error severity was found (the gate gives no baseline).
     const errors = findings.filter((finding: unknown) => isRecord(finding) && finding["severity"] === "error").length;
     if (typeof value["ok"] === "boolean" && value["ok"] !== (errors === 0)) {
       breach("$.ok", `${JSON.stringify(value["ok"])}, with ${errors === 0 ? "no finding" : errors === 1 ? "1 finding" : `${errors} findings`} of severity error`);
@@ -1055,7 +1288,7 @@ export function runSpecGraph(root: string, args: readonly string[], release: str
   try {
     specGraph = deps.specGraph();
   } catch (error) {
-    io.err(`${name}: ${message(error)}`);
+    for (const line of message(error).split("\n")) io.err(`${name}: ${line}`);
     return undefined;
   }
   const run = deps.runner(specGraph.bin, args, root);

@@ -43,6 +43,12 @@
 /test/register-form.test.ts @Dancraft3746
 /test/release-frontmatter.test.ts @Dancraft3746
 /test/release-gate.test.ts @Dancraft3746
+/test/spec-graph-fake.ts @Dancraft3746
+
+# The scan of what spec-graph imports ([[spec-graph-certified]]), whose output the record that certifies
+# a spec-graph explains line by line.
+/scripts/spec-graph-imports.ts @Dancraft3746
+/test/spec-graph-imports.test.ts @Dancraft3746
 
 # The test of the places rules live ([[history-rows-closed]] and [[instruction-load-within-budget]]):
 # its table fixes the rows of history as the move left them, and the budget of what every session loads.
