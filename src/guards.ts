@@ -80,7 +80,7 @@ export const GUARD_IDS = [
   "G67", // CloseSlot names a declared D ≠ ⊥_B (core:155, core:134).
   "G68", // CloseSlot's u is a ∀ whose domain is D by name (core:155).
   "G69", // CloseSlot's u names only boundaries of 𝔅(Σ) (core:134).
-  "G70", // the governed facade: CloseSlot only of a refinement target's slot, admitted, asked from its declared parent, with an atomic body of its target relation (core:192, CORE-21 item 5).
+  "G70", // the governed facade: CloseSlot only of a refinement target's slot, admitted, asked from its declared parent, with an atomic body of its target relation (core:196, CORE-21 items 3 and 5).
 ] as const;
 
 export type GuardId = (typeof GUARD_IDS)[number];
