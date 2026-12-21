@@ -217,6 +217,8 @@ Every normative item below carries one label from the claim status ladder of [`c
      <!-- @assert-count target="test/governed.test.ts" symbol="function test_x3_x4_and_x5_are_out_of_the_claimants_reach" min="1" reason="X3, X4 and X5 are refused to the claimant" -->
      <!-- @assert-count target="test/governed.test.ts" symbol="function test_a_refinement_target_is_closed_only_slot_by_slot" min="1" reason="CloseDomain of a refinement target is refused in every order, and CloseSlot only for an admitted slot asked from the declared parent with an atomic body of its target relation" -->
      <!-- @assert-count target="test/governed.test.ts" symbol="function test_a_slot_closure_is_granted_whatever_the_refinements_standing" min="1" reason="A slot closure is granted and kept whatever the refinement's current standing" -->
+     <!-- @assert-count target="test/governed.test.ts" symbol="function test_only_plain_data_crosses_in" min="1" reason="Only plain data crosses in, refused before the gate with one fixed message" -->
+     <!-- @assert-count target="test/plain-data.test.ts" symbol="function test_plain_data_is_copied_and_frozen" min="1" reason="The entry copy is plain and frozen at every node" -->
 
 ---
 

@@ -3,9 +3,13 @@
  * it builds the boundary system and the engine from Σ₀ as data, keeps both private, and gives each
  * actor of a fixed rights policy a capability handle that carries only the methods of its roles.
  *
- * - Every argument crosses in as a structuredClone made before the gate and before any check, so a
- *   Proxy or a function is refused (G66), a getter is read once, and a later change to the caller's
- *   object reaches nothing. The kernel then keeps its own frozen copies (snapshotItem and its kin).
+ * - Every argument crosses in through plainArguments (src/plain-data.ts), before the gate and before
+ *   any check: it reads own property descriptors only, so no getter or setter of an argument runs, and
+ *   no trap of a Proxy that is an argument or is nested in one (an object whose own properties its
+ *   host computes, such as a vm global made from a Proxy, still can; CORE-21 item 4 excludes it). It
+ *   refuses anything but plain data (G66, one fixed message) and passes on a frozen copy, so a later
+ *   change to the caller's object reaches nothing. The kernel then keeps its own frozen copies
+ *   (snapshotItem and its kin).
  * - Every value crosses out as a copy the facade makes, and a refusal crosses as a fresh error or a
  *   re-tagged copy with the same guard. No engine, registry, snapshot or stored object is returned.
  * - Every handle filter the facade passes is built here from handle ids, so no party function runs
@@ -27,6 +31,7 @@ import {
   type StandingRefinementObligation,
 } from "./engine.ts";
 import { GuardError, guardError, relayed, relayedError } from "./guards.ts";
+import { MAX_SIZE, plainArguments } from "./plain-data.ts";
 import {
   METHOD_KINDS,
   holdsAll,
@@ -69,12 +74,18 @@ const CREATE = Object.create;
 const IS_ARRAY = Array.isArray;
 const ENTRIES = Object.entries;
 
-/** The facade's own copy of an argument: plain data only, every getter read once. */
-function entry<T>(value: T): T {
+/** DATA_GUARD's one message: it holds nothing of the argument. */
+const ENTRY_REFUSAL =
+  "Only plain data crosses the governed facade: an argument holds something other than undefined, null, a boolean, a number, a string, or a plain object or dense array of these, or nests them more than 1024 deep, or the arguments together hold more than " +
+  MAX_SIZE +
+  " objects, keys and characters, counting a shared object again at each place it occurs.";
+
+/** The facade's own frozen copy of a call's arguments: plain data only, read by own descriptors (CORE-21 item 2). */
+function entry<const A extends readonly unknown[]>(args: A): A {
   try {
-    return CLONE(value);
+    return plainArguments(args) as unknown as A;
   } catch {
-    throw guardError("G66", "Only plain data crosses the governed facade: an argument holds a function, a Proxy or another value structuredClone refuses.");
+    throw guardError("G66", ENTRY_REFUSAL);
   }
 }
 
@@ -132,7 +143,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   readonly #targets: { [boundary: string]: string } = CREATE(null);
 
   constructor(spec: GovernedSpec<P>) {
-    const data: unknown = entry(spec);
+    const [data]: readonly [unknown] = entry([spec] as const);
     if (typeof data !== "object" || data === null) {
       throw guardError("G66", "The governed facade is built from a record of Σ₀.");
     }
@@ -156,10 +167,10 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
 
   /** The handle of an actor the policy names (G64 for any other). */
   handleFor<const A extends keyof P & string>(actor: A): RoleHandle<Extract<P[A][number], Role>> {
-    const named = entry(actor);
+    const [named] = entry([actor] as const);
     const handle = typeof named === "string" ? this.#handles[named] : undefined;
     if (handle === undefined) {
-      throw guardError("G64", `The rights policy names no actor ${JSON.stringify(named)}.`);
+      throw guardError("G64", typeof named === "string" ? `The rights policy names no actor ${JSON.stringify(named)}.` : "The rights policy names no such actor.");
     }
     return handle as RoleHandle<Extract<P[A][number], Role>>;
   }
@@ -204,11 +215,11 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
         this.#perform(actor, held, METHOD_KINDS.observeNegative, () => this.#engine.observeNegative(b, it, id, auth));
       },
       retract: (baseId) => {
-        const id = entry(baseId);
+        const [id] = entry([baseId] as const);
         return this.#perform(actor, held, METHOD_KINDS.retract, () => this.#engine.retract(id));
       },
       refineBoundary: (request) => {
-        const req = entry(request);
+        const [req] = entry([request] as const);
         const result = this.#perform(actor, held, METHOD_KINDS.refineBoundary, () => this.#engine.refineBoundary(req));
         if (!result.ok) {
           return relayed(result, CLONE(result));
@@ -270,7 +281,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
         });
       },
       withdraw: (constraintId) => {
-        const id = entry(constraintId);
+        const [id] = entry([constraintId] as const);
         // mutation-equivalent next-line ArrowFunction `() => this.#engine.constraintKind(id)` -> `() => undefined`: RIGHTS gives every withdraw kind to the registrar alone, so a handle that carries withdraw holds all four and passes the gate for all four as for one; and the registry is synced between calls, so constraintKind's sync never throws and withdraw runs it again.
         const kind = crossed(() => this.#engine.constraintKind(id));
         return this.#perform(actor, held, withdrawKindsOf(kind), () => this.#engine.withdraw(id));
