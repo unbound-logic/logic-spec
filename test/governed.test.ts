@@ -3,18 +3,22 @@
 // generated from them: a method of a kind the actor's roles do not hold is absent from its handle,
 // and a call that would make such a kind is refused at the gate. The handle binds its actor in a
 // closure, so no `this`, wrapper or `actor` property changes who acts. Only plain data crosses the
-// facade: a Proxy or a function is refused before the gate, a getter is read once, and no argument
-// or returned object stays shared with the kernel, which the per-method tests below show against a
-// control run and the walk over every returned value. A random differential runs the same calls
-// through the handles and through the bare engine and compares every answer, refusal and stage.
+// facade: anything but plain data is refused before the gate, and no getter runs, and no trap of a
+// Proxy that is an argument or is nested in one, and no argument or returned object stays shared
+// with the kernel, which the per-method tests below show against a control run and the walk over
+// every returned value. A random differential runs the same calls through the handles and through
+// the bare engine and compares every answer, refusal and stage.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { types } from "node:util";
+import vm from "node:vm";
 import { BoundarySystem, TOP_BOUNDARY, type BoundaryConfig } from "../src/boundary.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { EvaluationSnapshot, InquiryEngine, type EngineOptions, type M1RefinementRequest, type NarrowingProvenanceEntry } from "../src/engine.ts";
 import { GovernedInquiry, type ActorLogEntry } from "../src/governed.ts";
 import { GUARD_IDS, guardOf, type GuardId } from "../src/guards.ts";
+import { MAX_SIZE } from "../src/plain-data.ts";
 import {
   DATA_GUARD,
   GATING,
@@ -185,8 +189,61 @@ function refusal(run: () => unknown): { readonly guard: GuardId | undefined; rea
   assert.fail("the call was expected to throw");
 }
 
+/** A Proxy whose handler is itself a Proxy, so every trap looked up on it is counted. */
+function recording(): { readonly proxy: object; readonly traps: () => number } {
+  let traps = 0;
+  const handler = new Proxy({}, {
+    get: () => {
+      traps += 1;
+      return undefined;
+    },
+  });
+  return { proxy: new Proxy({}, handler), traps: () => traps };
+}
+
+/** An object whose own accessor counts its calls, then calls run. */
+function getter(run: () => unknown): { readonly value: object; readonly calls: () => number } {
+  let calls = 0;
+  const value = {
+    get x() {
+      calls += 1;
+      return run();
+    },
+  };
+  return { value, calls: () => calls };
+}
+
+/** `s_0 = 0` and `s_k = { a: s_(k-1), b: s_(k-1) }`: k objects whose expanded tree counts 5(2^k - 1) units. */
+function dag(k: number): unknown {
+  let s: unknown = 0;
+  for (let i = 0; i < k; i += 1) {
+    s = { a: s, b: s };
+  }
+  return s;
+}
+
+/** Plain objects nested `depth` deep. */
+function chain(depth: number): unknown {
+  let v: unknown = { x: 0 };
+  for (let i = 1; i < depth; i += 1) {
+    v = { x: v };
+  }
+  return v;
+}
+
+/** The argument replaced by a value, or with the value added inside it. */
+function withValue(plain: unknown, value: unknown, nested: boolean): unknown {
+  return !nested
+    ? value
+    : Array.isArray(plain)
+      ? [...(plain as unknown[]), value]
+      : typeof plain === "object" && plain !== null
+        ? { ...plain, extra: value }
+        : [plain, value];
+}
+
 const ENTRY_REFUSAL =
-  "Only plain data crosses the governed facade: an argument holds a function, a Proxy or another value structuredClone refuses.";
+  "Only plain data crosses the governed facade: an argument holds something other than undefined, null, a boolean, a number, a string, or a plain object or dense array of these, or nests them more than 1024 deep, or the arguments together hold more than 1048576 objects, keys and characters, counting a shared object again at each place it occurs.";
 const TWO_LISTS = "A boundary config names at most one of excluded, kept and handles.";
 const targetRefused = (target: string): string => `CloseDomain of the refinement target "${target}" is refused; close it slot by slot with closeSlot.`;
 const notATarget = (domain: string): string => `CloseSlot of "${domain}" is refused: it is not a refinement target; close it whole with closeDomain.`;
@@ -244,6 +301,32 @@ const CASES: readonly MethodCase[] = [
   { method: "defineMeet", actor: "reg", setup: () => {}, args: () => ["A", "B", "M1"], logs: "declare-meet" },
   { method: "registerCover", actor: "reg", setup: () => {}, args: () => ["K", ["K1", "K2"], "rc"], logs: "declare-cover" },
 ];
+
+/**
+ * Every member of GovernedInquiry with its number of parameters: `satisfies` fails typecheck for a
+ * public member that is missing or extra. A facade member takes no default and no rest parameter,
+ * since `.length` stops counting at the first of either; a member that needs one changes this table
+ * and this comment in the same commit.
+ */
+const FACADE_ENTRIES = {
+  constructor: 1, handleFor: 1, log: 0, status: 2, standingObligations: 0, narrowingProvenance: 2,
+} as const satisfies { readonly [K in keyof GovernedInquiry | "constructor"]: number };
+type FacadeEntry = keyof typeof FACADE_ENTRIES;
+
+/** Fresh valid arguments of each facade member. */
+const FACADE_ARGS: { readonly [K in FacadeEntry]: () => unknown[] } = {
+  constructor: () => [{ policy: POLICY, boundaries: sigma0() }],
+  handleFor: () => ["cl"],
+  log: () => [],
+  status: () => ["R", addId("0")],
+  standingObligations: () => [],
+  narrowingProvenance: () => ["R", genR()],
+};
+
+/** Call a member of the facade, or its constructor, with these arguments. */
+function member(g: GovernedInquiry<typeof POLICY>, name: FacadeEntry, args: readonly unknown[]): unknown {
+  return name === "constructor" ? Reflect.construct(GovernedInquiry, args) : Reflect.apply(g[name], g, args);
+}
 
 /** A world with the case's setup done. */
 function prepared(c: MethodCase): World {
@@ -534,7 +617,7 @@ function test_an_actor_the_policy_does_not_name_has_no_handle(): void {
   for (const actor of ["z", "__proto__", "constructor", "toString", "hasOwnProperty", 1, undefined]) {
     assert.deepEqual(refusal(() => g.handleFor(actor as never)), {
       guard: RIGHTS_GUARD,
-      message: `The rights policy names no actor ${JSON.stringify(actor)}.`,
+      message: typeof actor === "string" ? `The rights policy names no actor ${JSON.stringify(actor)}.` : "The rights policy names no such actor.",
     });
   }
   // The id is the string "1"; the number 1 is not read as its name.
@@ -661,44 +744,142 @@ function test_a_proxy_or_a_function_argument_is_refused_and_changes_nothing(): v
   assert.equal(refused, 4 * 42);
 }
 
-/** A copy of an object or array whose first entry is a getter: its first read, then another value. */
-function withGetter(value: object, reads: { count: number }): object {
-  const copy = (Array.isArray(value) ? [...value] : { ...value }) as Record<string | number, unknown>;
-  const key = Object.keys(copy)[0]!;
-  const first = copy[key];
-  const later = typeof first === "string" ? "WRONG" : Array.isArray(first) ? [] : {};
-  Object.defineProperty(copy, key, {
-    enumerable: true,
-    get: () => {
-      reads.count += 1;
-      return reads.count === 1 ? first : later;
+/** One value of each reason the walk refuses, made fresh at each call. */
+const NOT_PLAIN: readonly (readonly [string, () => unknown])[] = [
+  ["a bigint", () => 10n],
+  ["a Proxy", () => recording().proxy],
+  ["a Map", () => new Map()],
+  ["a symbol key", () => ({ [Symbol("s")]: 1 })],
+  ["a getter", () => getter(() => 1).value],
+  ["an array with a hole", () => [, 1]],
+  [
+    "a cycle",
+    () => {
+      const cycle: Record<string, unknown> = {};
+      cycle["self"] = cycle;
+      return cycle;
     },
-  });
-  return copy;
+  ],
+  ["nesting 1025 deep", () => chain(1025)],
+  ["more than MAX_SIZE units", () => new Array<number>(MAX_SIZE).fill(0)],
+];
+
+/** One handle method of each role, with an object at the position given. */
+const ROLE_ROWS: readonly { readonly actor: Actor; readonly method: HandleMethod; readonly args: () => unknown[]; readonly position: number }[] = [
+  { actor: "cl", method: "refineBoundary", args: () => [request()], position: 0 },
+  { actor: "ob", method: "observePositive", args: () => ["R", addId("0"), "zero_is_add_id"], position: 1 },
+  { actor: "reg", method: "declareBoundary", args: () => ["Z", { parents: ["R"], excluded: ["2"] }], position: 1 },
+  { actor: "ar", method: "recordTheorem", args: () => [orIntro(), "t1"], position: 0 },
+];
+
+function test_only_plain_data_crosses_in(): void {
+  let refused = 0;
+  const refuses = (run: (w: World) => unknown, label: string): void => {
+    const w = world();
+    const before = observation(w.g);
+    assert.deepEqual(refusal(() => run(w)), { guard: DATA_GUARD, message: ENTRY_REFUSAL }, label);
+    assert.deepEqual(observation(w.g), before, label);
+    refused += 1;
+  };
+  for (const name of Object.keys(FACADE_ENTRIES) as FacadeEntry[]) {
+    // The plain call is not refused under DATA_GUARD, so each refusal below is the value's.
+    assert.notEqual(outcomeOf(() => member(world().g, name, FACADE_ARGS[name]())).guard, DATA_GUARD, name);
+    for (let position = 0; position < FACADE_ENTRIES[name]; position += 1) {
+      for (const [label, bad] of NOT_PLAIN) {
+        for (const nested of [false, true]) {
+          const args = FACADE_ARGS[name]();
+          args[position] = withValue(args[position], bad(), nested);
+          refuses((w) => member(w.g, name, args), `${name} ${position} ${label} ${nested}`);
+        }
+      }
+    }
+  }
+  for (const row of ROLE_ROWS) {
+    for (const [label, bad] of NOT_PLAIN) {
+      for (const nested of [false, true]) {
+        const args = row.args();
+        args[row.position] = withValue(args[row.position], bad(), nested);
+        refuses((w) => call(w.g.handleFor(row.actor), row.method, ...args), `${row.method} ${label} ${nested}`);
+      }
+    }
+  }
+  // Six positions of the facade's members and one of a method of each role, each with a value of
+  // each reason, top level and nested.
+  assert.equal(refused, (6 + 4) * NOT_PLAIN.length * 2);
+  // A Date in Σ₀'s config, and a field beside the policy and Σ₀.
+  refuses(() => new GovernedInquiry({ policy: POLICY, boundaries: [{ id: "R", config: { kept: new Date(0) } as unknown as DataBoundaryConfig }] }), "a Date in a config");
+  refuses(() => new GovernedInquiry({ policy: POLICY, boundaries: sigma0(), extra: 10n } as never), "a bigint beside Σ₀");
+  // A name 17 levels of shared objects deep is plain data and names no actor, in a fixed text that
+  // holds nothing of it; 26 levels are more than MAX_SIZE units once each sharing is counted.
+  const w = world();
+  const before = observation(w.g);
+  assert.deepEqual(refusal(() => member(w.g, "handleFor", [dag(17)])), { guard: RIGHTS_GUARD, message: "The rights policy names no such actor." });
+  assert.deepEqual(refusal(() => member(w.g, "handleFor", [dag(26)])), { guard: DATA_GUARD, message: ENTRY_REFUSAL });
+  assert.deepEqual(observation(w.g), before);
 }
 
-function test_a_getter_argument_is_read_once(): void {
+function test_a_getter_that_calls_another_handle_never_runs(): void {
   let checked = 0;
   for (const c of CASES) {
     c.args().forEach((plain, position) => {
       if (typeof plain !== "object" || plain === null) {
         return;
       }
-      const control = prepared(c);
-      const controlResult = call(control.g.handleFor(c.actor), c.method, ...c.args());
       const w = prepared(c);
-      const reads = { count: 0 };
+      const before = observation(w.g);
+      // The getter calls a handle of a role other than the case's own.
+      const reentry = getter(() =>
+        c.actor === "reg" ? w.ob.observePositive("R", addId("0"), "zero_is_add_id") : w.reg.declareBoundary("Z9", { parents: ["R"] }),
+      );
       const args = c.args();
-      args[position] = withGetter(args[position] as object, reads);
-      const result = call(w.g.handleFor(c.actor), c.method, ...args);
-      assert.equal(reads.count, 1, c.method);
-      assert.deepEqual(result, controlResult, c.method);
-      assert.deepEqual(observation(w.g), observation(control.g), c.method);
+      args[position] = reentry.value;
+      assert.deepEqual(refusal(() => call(w.g.handleFor(c.actor), c.method, ...args)), { guard: DATA_GUARD, message: ENTRY_REFUSAL }, c.method);
+      assert.equal(reentry.calls(), 0, c.method);
+      assert.deepEqual(observation(w.g), before, c.method);
       checked += 1;
     });
   }
   // The object and array arguments of the sixteen calls.
   assert.equal(checked, 12);
+}
+
+function test_a_vm_global_that_calls_another_handle_equals_the_two_calls(): void {
+  // The global of a vm context made from a Proxy is the one object whose own keys its host computes:
+  // its ownKeys trap runs during the walk, so it can call another handle before the gate.
+  const w1 = world();
+  const w2 = world();
+  const declared = { stage: 1, actor: "reg", text: "Σ1:Declare(boundaries)", kinds: ["declare-boundary"], modes: [] };
+  let armed = false;
+  let traps = 0;
+  const sandbox = new Proxy(
+    {},
+    {
+      ownKeys(target) {
+        if (armed) {
+          traps += 1;
+          if (traps === 1) {
+            w1.reg.declareBoundary("Z9", { parents: ["R"] });
+          }
+        }
+        return Reflect.ownKeys(target);
+      },
+    },
+  );
+  const context = vm.createContext(sandbox);
+  const global = vm.runInContext("this", context) as object;
+  Object.setPrototypeOf(global, Object.prototype);
+  armed = true;
+  assert.equal(types.isProxy(global), false);
+  assert.equal(Object.getPrototypeOf(global), Object.prototype);
+  assert.deepEqual(w1.g.log(), []);
+  assert.deepEqual(refusal(() => w1.ob.observePositive("R", global as Item, "g")), { guard: DATA_GUARD, message: ENTRY_REFUSAL });
+  // The trap ran and its call was made, so this test is not green by default.
+  assert.ok(traps > 0);
+  assert.deepEqual(w1.g.log(), [declared]);
+  // The same two calls, made one after the other.
+  w2.reg.declareBoundary("Z9", { parents: ["R"] });
+  assert.deepEqual(refusal(() => w2.ob.observePositive("R", 10n as unknown as Item, "g")), { guard: DATA_GUARD, message: ENTRY_REFUSAL });
+  assert.deepEqual(observation(w1.g), observation(w2.g));
 }
 
 function test_nothing_but_data_crosses_out(): void {
@@ -819,15 +1000,13 @@ function test_a_refinement_result_crosses_out_as_a_fresh_copy(): void {
   assert.deepEqual(admitted.value, admitted.returned[0]);
 }
 
-function test_p3_a_target_read_twice_is_read_once(): void {
-  const control = world();
-  honest(control);
-  control.reg.declareRefinementTarget("T2", "R", ["0"]);
-  assert.equal(control.cl.refineBoundary(request()).ok, true);
-
+function test_p3_a_target_behind_a_getter_is_refused(): void {
+  // P3 was a race between two reads of the target. No getter of an argument runs, so a target
+  // behind one is refused before it is read at all.
   const w = world();
   honest(w);
   w.reg.declareRefinementTarget("T2", "R", ["0"]);
+  const before = observation(w.g);
   let reads = 0;
   const req = {
     ...request(),
@@ -836,21 +1015,9 @@ function test_p3_a_target_read_twice_is_read_once(): void {
       return reads === 1 ? "R_star" : "T2";
     },
   };
-  const result = w.cl.refineBoundary(req);
-  assert.equal(reads, 1);
-  assert.deepEqual(result, { ok: true, fromBoundary: "R", toBoundary: "R_star", originalStatusBefore: "Excluded", originalExcludedPreserved: true });
-  assert.deepEqual(observation(w.g), observation(control.g));
-  assert.equal(w.g.log().slice(-1)[0]?.text, "Σ5:RefineBoundary(R → R_star)");
-  // The refinement went into R_star, not T2: R_star's slot is closed, T2's is not, and neither
-  // target is closed whole.
-  assert.deepEqual(refusal(() => w.reg.closeSlot("T2", forall("x", "T2", inv("x")))), {
-    guard: SLOT_GUARD,
-    message: notAnswered("T2", "R", "Invertible"),
-  });
-  assert.equal(w.reg.closeSlot("R_star", genRStar()), "c1");
-  for (const target of ["T2", "R_star"]) {
-    assert.deepEqual(refusal(() => w.reg.closeDomain(target)), { guard: TARGET_GUARD, message: targetRefused(target) });
-  }
+  assert.deepEqual(refusal(() => w.cl.refineBoundary(req)), { guard: DATA_GUARD, message: ENTRY_REFUSAL });
+  assert.equal(reads, 0);
+  assert.deepEqual(observation(w.g), before);
 }
 
 function test_p4b_a_party_handle_filter_never_runs(): void {
@@ -1652,13 +1819,15 @@ test("neither this nor a wrapper nor an actor property changes who acts", test_n
 test("each method logs one stage as its actor", test_each_method_logs_one_stage_as_its_actor);
 test("changing arguments and results after a call changes nothing", test_changing_arguments_and_results_after_a_call_changes_nothing);
 test("a proxy or a function argument is refused and changes nothing", test_a_proxy_or_a_function_argument_is_refused_and_changes_nothing);
-test("a getter argument is read once", test_a_getter_argument_is_read_once);
+test("only plain data crosses in", test_only_plain_data_crosses_in);
+test("a getter that calls another handle never runs", test_a_getter_that_calls_another_handle_never_runs);
+test("a vm global that calls another handle equals the two calls", test_a_vm_global_that_calls_another_handle_equals_the_two_calls);
 test("nothing but data crosses out", test_nothing_but_data_crosses_out);
 test("P1: a returned theorem rewritten grounds nothing", test_p1_a_returned_theorem_rewritten_grounds_nothing);
 test("P2: a request rewritten after its refinement changes nothing", test_p2_a_request_rewritten_after_its_refinement_changes_nothing);
 test("a standing obligation and a provenance cross out as copies", test_a_standing_obligation_and_a_provenance_cross_out_as_copies);
 test("a refinement result crosses out as a fresh copy", test_a_refinement_result_crosses_out_as_a_fresh_copy);
-test("P3: a target read twice is read once", test_p3_a_target_read_twice_is_read_once);
+test("P3: a target behind a getter is refused", test_p3_a_target_behind_a_getter_is_refused);
 test("P4b: a party handle filter never runs", test_p4b_a_party_handle_filter_never_runs);
 test("a data config keeps or leaves out inherited handles by id", test_a_data_config_keeps_or_leaves_out_inherited_handles_by_id);
 test("Σ₀ is a record of data", test_sigma0_is_a_record_of_data);
