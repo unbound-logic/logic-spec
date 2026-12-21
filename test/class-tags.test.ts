@@ -454,6 +454,18 @@ test("a footnote definition in a todo's body is a todo-form", () => {
   assert.deepEqual(findings(changes), [at(changes, TODO, "[^1]", `${T}todo-form`)]);
 });
 
+// A line of list markers, each followed by two spaces, has two ways to split each pair of spaces between
+// a marker and the blanks after it: a pattern that allows both backtracks through every split, which with
+// forty markers runs for hours. Each reader takes such a line, which holds nothing it refuses, at once.
+const MARKERS = `*${"  *".repeat(40)}x`;
+
+test("a long run of list markers and spaces is read at once in a todo, the register and a record", () => {
+  const changes = edit(TODO, ["Body of the listed todo.", `Body of the listed todo.\n\n${MARKERS}`]);
+  Object.assign(changes, edit(REG, ["- **Member if:** a foo.", `- **Member if:** a foo.\n\n${MARKERS}`]));
+  Object.assign(changes, edit(NEW, ["The decision.\n", `The decision.\n\n${MARKERS}\n`]));
+  assert.deepEqual(findings(changes), []);
+});
+
 // The ledger rows.
 
 const LAST_ROW = "(problem-classes.md#baz-qux) | r | open |\n";

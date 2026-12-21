@@ -49,9 +49,12 @@ export const HTML = /^[ \t>]*<h[1-6](?:[\s>]|$)/i;
 /**
  * A line that, after a run of spaces, `>` and list markers each followed by a space or the end, opens a
  * fence, starts with `<` or opens a footnote definition with `[^`, or that holds `<!--` anywhere, a code
- * span included: each can hide a heading or an entry, or fake one.
+ * span included: each can hide a heading or an entry, or fake one. A marker takes the one blank after
+ * it and the first alternative any blanks that follow, so that a line splits into these parts in one
+ * way only: a marker that took a run of blanks would leave two ways to split each run, and a line of
+ * many markers would backtrack through all of them.
  */
-const UNMODELLED = /^(?:[ \t>]|(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]+|$))*(?:```|~~~|<|\[\^)|<!--/;
+const UNMODELLED = /^(?:[ \t>]|(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$))*(?:```|~~~|<|\[\^)|<!--/;
 /** The family sections of the register, where a class may live. A new family is a change of this check. */
 const FAMILIES: readonly string[] = ["Spec semantics", "Kernel against spec", "Evidence and text", "Process and governance"];
 /** The register's other `## ` section, which holds no class. */
