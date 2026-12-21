@@ -1019,6 +1019,9 @@ test("pin: the lockfile must pin the certified version, under one key, and be re
   const none = fresh();
   write(none.root, "package-lock.json", `${JSON.stringify({ lockfileVersion: 3, packages: {} }, null, 2)}\n`);
   assert.deepEqual(certificationFindings(none.root, none.certified), [finding("package-lock.json:1", "pin", "pins no version of @spec-family/spec-graph")]);
+  const empty = fresh();
+  write(empty.root, "package-lock.json", lockText(lockEntry("")));
+  assert.deepEqual(certificationFindings(empty.root, empty.certified), [finding("package-lock.json:4", "pin", "pins no version of @spec-family/spec-graph")]);
   // JSON.parse keeps the second, right, entry; the text holds the key twice, refused at the second.
   const twice = fresh();
   const key = `    "${PACKAGE}": {`;
@@ -1069,6 +1072,13 @@ test("installed: the installed package.json must be read and hold the certified 
     finding(`${PACKAGE_JSON}:1`, "installed", "cannot be read; run npm ci"),
     finding("package-lock.json:4", "files", filesOther(oracleDigest(rest), missing.certified.files)),
   ]);
+  // A package.json that is not JSON is refused by a fixed message, with no JSON error text, and no second installed finding.
+  const garbled = fresh();
+  write(garbled.root, PACKAGE_JSON, "{ not json\n");
+  assert.deepEqual(certificationFindings(garbled.root, garbled.certified), [
+    finding(`${PACKAGE_JSON}:1`, "installed", "is not JSON; run npm ci"),
+    finding("package-lock.json:4", "files", filesOther(oracleDigest({ ...fakeFiles(), "package.json": "{ not json\n" }), garbled.certified.files)),
+  ]);
 });
 
 test("files: a byte changed, a file renamed with the same bytes, and a file added each change the digest", () => {
@@ -1115,7 +1125,7 @@ test("entry: a link, the package folder a link, a path outside printable ASCII a
 });
 
 test("record: its name must be a record of docs/records/ and carry the certified version, which must be three numbers", () => {
-  for (const record of ["../x.md", "sub/2026-12-21-x.md", "2026-12-21-x.md.bak"]) {
+  for (const record of ["../x.md", "sub/2026-12-21-x.md", "2026-12-21-x.md.bak", "spec-graph-9-8-7.md"]) {
     const { root, certified } = fresh();
     const expected = finding(`docs/records/${record}:1`, "record", "is not the name of a record of docs/records/, <YYYY-MM-DD>-<slug>.md");
     assert.deepEqual(certificationFindings(root, { ...certified, record }), [expected], record);
