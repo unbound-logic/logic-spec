@@ -112,14 +112,14 @@ The maintainer ruled on every reading after the differential comparison with the
 - Status: amended by item 14.
 - Text (before `7b36043`): `Live` premises "for every `w ∈ Dom(D)`: `(B, -, δ(w))`, or `(B, +, A(w))` with `(B, +, δ(w))` if constrained", side condition "`CloseDomain(D)` in `C_B`".
 - Original reading (superseded in its last sentence): without a constraint the alternative `(B, -, δ(w))` does not exist, so every handle needs a `Live` `(B, +, A(w))`; with a constraint, each handle needs a `Live` `(B, -, δ(w))` or both a `Live` `(B, +, A(w))` and a `Live` `(B, +, δ(w))`. On a closed empty `Dom(D)` the rule fires with no premises (vacuous truth grounded by the closure alone), and likewise the `∃` exclusion. Item 14 sets no condition `D ≠ ⊥_B`, which `audit-universal-existential-import` states for vacuous truth, so a closure listed for `⊥_B` also yields vacuous results.
-- Amended reading (item 14): `∀` generic and the `∃` exclusion require "`CloseDomain(D)` in `C_B`, `D ≠ ⊥_B`", and the alternative `(B, -, δ(w))` is marked "(constrained only)". A closure listed for `⊥_B` therefore grounds nothing, while a closed empty `Dom(D)` of a boundary `D ≠ ⊥_B` still yields vacuous truth grounded by the closure alone. Tested in `test_oracle_vacuous_grounding_requires_non_bottom_domain`.
+- Amended reading (item 14): `∀` generic and the `∃` exclusion require "`CloseDomain(D)` in `C_B`, `D ≠ ⊥_B`", and the alternative `(B, -, δ(w))` is marked "(constrained only)". A closure listed for `⊥_B` therefore grounds nothing, while a closed empty `Dom(D)` of a boundary `D ≠ ⊥_B` still yields vacuous truth grounded by the closure alone. Tested in `test_oracle_vacuous_grounding_requires_non_bottom_domain`. A slot closure of `∀(x : D) A(x)` over an empty `Dom(D)`, `D ≠ ⊥_B`, grounds that universal vacuously, and no other item.
 
 ### reading-closures-currently-valid
 
 **Closures are taken as currently valid.** `[Decided]`
 - Status: ratified.
 - Text: "`CloseDomain(D)` is the closure of `audit-universal-existential-import`".
-- Reading: the oracle receives the set of domains whose closure is witnessed and treats each as valid for the current `Dom(D)`. The anchoring rule of that decision (a closure becomes invalid when `Dom(D)` changes) concerns state transitions, which the oracle does not model. A closure applies only to the exact domain named, never to sub-boundaries `D' ⊑ D`, matching rule (2) of the decision.
+- Reading: the oracle receives the set of domains whose closure is witnessed and treats each as valid for the current `Dom(D)`. The anchoring rule of that decision (a closure becomes invalid when `Dom(D)` changes) concerns state transitions, which the oracle does not model. A closure applies only to the exact domain named, never to sub-boundaries `D' ⊑ D`, matching rule (2) of the decision. Slot closures arrive the same way, as `closedSlots`, the keys of the valid ones, each up to the names of bound variables; a slot closure applies only to its own universal.
 
 ### reading-no-theorem-reflection-values
 
@@ -190,10 +190,10 @@ The maintainer ruled on every reading after the differential comparison with the
 
 ### reading-bottom-closure-ignored
 
-**A closure listed for `⊥_B` is ignored, not rejected.** `[Decided]`
+**A closure or a slot closure listed for `⊥_B` is ignored, not rejected.** `[Decided]`
 - Text: item 7, "`CloseDomain(D)`: Register in `C_B`, for a boundary `D ≠ ⊥_B`, …"; item 14, `∀` generic and the `∃` exclusion require "`CloseDomain(D)` in `C_B`, `D ≠ ⊥_B`".
 - Ambiguity: item 7 now makes `CloseDomain(⊥_B)` unregistrable, so a state listing it is not reachable; [`reading-invalid-states-rejected`](AMBIGUITIES.md#reading-invalid-states-rejected) rejects other unreachable states.
-- Reading: the oracle still accepts `⊥_B` in `closedDomains` and lets item 14's side condition `D ≠ ⊥_B` make it ground nothing ([`reading-forall-generic-empty-domains`](AMBIGUITIES.md#reading-forall-generic-empty-domains), tested in `test_oracle_vacuous_grounding_requires_non_bottom_domain`). This keeps the oracle's result defined on any state the differential test generates.
+- Reading: the oracle still accepts `⊥_B` in `closedDomains` and lets item 14's side condition `D ≠ ⊥_B` make it ground nothing ([`reading-forall-generic-empty-domains`](AMBIGUITIES.md#reading-forall-generic-empty-domains), tested in `test_oracle_vacuous_grounding_requires_non_bottom_domain`). This keeps the oracle's result defined on any state the differential test generates. The same holds of a slot listed for `⊥_B`: the side condition `D ≠ ⊥_B` of item 14 guards both disjuncts of the `∀` gate (tested in `test_oracle_slot_closure_on_bottom_grounds_nothing`).
 - Alternative: reject such a state, as [`reading-invalid-states-rejected`](AMBIGUITIES.md#reading-invalid-states-rejected) does for `+⊥` and undeclared boundaries.
 
 ### reading-domain-from-boundary-system
@@ -357,7 +357,7 @@ The maintainer ruled on every reading after the differential comparison with the
 - Status: the maintainer ruled on 2026-11-28 (`audit-top-domain-quantifiers` in [`docs/design-review.md`](../../docs/design-review.md)), and items 6 and 7 state the ruling; the reading below follows that text.
 - Text: item 6, "`⊤_B` keeps no handle registry: `Dom(⊤_B)` is the union of the domains of the declared boundaries, for quantifiers over `⊤_B` as for observations on it"; item 7, `CloseDomain(D)`, "The closure anchors the handle set it witnessed and becomes invalid if `Dom(D)` changes, which only `Dom(⊤_B)` can (item 6); an invalid closure gates nothing and stays a constraint that `Withdraw` can name".
 - Ambiguity: the oracle reads `Dom(D)` from `handlesOf` ([`reading-domain-from-boundary-system`](AMBIGUITIES.md#reading-domain-from-boundary-system)) and takes the closures it receives as valid for the current `Dom(D)`, leaving the anchoring rule to state transitions ([`reading-closures-currently-valid`](AMBIGUITIES.md#reading-closures-currently-valid)); its state description lists closed domains, not the handle sets their closures witnessed ([`reading-withdrawn-constraints`](AMBIGUITIES.md#reading-withdrawn-constraints)).
-- Reading: `handlesOf(⊤_B)` returns the union of the declared domains, so the oracle's enumeration over `⊤_B` follows item 6 with no code change. `PiState.closedDomains` lists the closures in force: the caller leaves out a closure whose domain no longer has the handle set it witnessed, as it leaves out a withdrawn one ([`reading-withdrawn-constraints`](AMBIGUITIES.md#reading-withdrawn-constraints)), so [`reading-closures-currently-valid`](AMBIGUITIES.md#reading-closures-currently-valid) holds of every closure it passes. The differential comparison declares every boundary before the inquiry starts, so every closure it passes is in force.
+- Reading: `handlesOf(⊤_B)` returns the union of the declared domains, so the oracle's enumeration over `⊤_B` follows item 6 with no code change. `PiState.closedDomains` lists the closures in force and `PiState.closedSlots` the slot closures in force: the caller leaves out a closure or a slot closure whose domain no longer has the handle set it witnessed, as it leaves out a withdrawn one ([`reading-withdrawn-constraints`](AMBIGUITIES.md#reading-withdrawn-constraints)), so [`reading-closures-currently-valid`](AMBIGUITIES.md#reading-closures-currently-valid) holds of every closure and slot closure it passes. The differential comparison declares every boundary before the inquiry starts, so every closure it passes is in force.
 - Alternative: a closure record that carries its witnessed handle set, from which the oracle would judge the closure itself.
 
 ## Readings of item 2 as amended for audit-alpha-equivalent-items
