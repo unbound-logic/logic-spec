@@ -17,8 +17,8 @@ import { BoundarySystem, TOP_BOUNDARY, type BoundaryConfig } from "../src/bounda
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { EvaluationSnapshot, InquiryEngine, type EngineOptions, type M1RefinementRequest, type NarrowingProvenanceEntry } from "../src/engine.ts";
 import { GovernedInquiry, type ActorLogEntry } from "../src/governed.ts";
-import { GUARD_IDS, guardOf, type GuardId } from "../src/guards.ts";
-import { MAX_SIZE } from "../src/plain-data.ts";
+import { GUARD_IDS, GuardError, guardOf, type GuardId } from "../src/guards.ts";
+import { MAX_SIZE, plainArguments } from "../src/plain-data.ts";
 import {
   DATA_GUARD,
   GATING,
@@ -720,12 +720,15 @@ function test_a_proxy_or_a_function_argument_is_refused_and_changes_nothing(): v
   for (const c of CASES) {
     const arity = Math.max(c.args().length, untyped(world().g.handleFor(c.actor))[c.method]!.length);
     for (let position = 0; position < arity; position += 1) {
-      for (const bad of [() => new Proxy({}, {}), () => () => "x"]) {
+      for (const kind of ["a Proxy", "a function"] as const) {
         for (const nested of [false, true]) {
           const w = prepared(c);
           const before = observation(w.g);
           const args = c.args();
           const plain = args[position];
+          // The Proxy counts every trap it runs; the refusal runs none.
+          const recorded = recording();
+          const bad = (): unknown => (kind === "a Proxy" ? recorded.proxy : () => "x");
           args[position] = !nested
             ? bad()
             : Array.isArray(plain)
@@ -735,6 +738,7 @@ function test_a_proxy_or_a_function_argument_is_refused_and_changes_nothing(): v
                 : [plain, bad()];
           assert.deepEqual(refusal(() => call(w.g.handleFor(c.actor), c.method, ...args)), { guard: DATA_GUARD, message: ENTRY_REFUSAL }, c.method);
           assert.deepEqual(observation(w.g), before, c.method);
+          assert.equal(recorded.traps(), 0, `${c.method} ${kind}`);
           refused += 1;
         }
       }
@@ -882,21 +886,127 @@ function test_a_vm_global_that_calls_another_handle_equals_the_two_calls(): void
   assert.deepEqual(observation(w1.g), observation(w2.g));
 }
 
+/** What a member's call gives, in a form two worlds compare: a new facade by what it observes, a handle by its methods. */
+function memberOutcome(w: World, name: FacadeEntry, args: readonly unknown[]): unknown {
+  const outcome = outcomeOf(() => member(w.g, name, args));
+  if ("thrown" in outcome) {
+    return outcome;
+  }
+  if (outcome.returned instanceof GovernedInquiry) {
+    return { built: observation(outcome.returned as GovernedInquiry<typeof POLICY>) };
+  }
+  return name === "handleFor" ? { methods: Object.keys(outcome.returned as object) } : outcome;
+}
+
+function test_every_facade_entry_is_listed(): void {
+  const names = Object.keys(FACADE_ENTRIES) as FacadeEntry[];
+  // keyof sees no static, no symbol-keyed or inherited member and no accessor; reflection does.
+  assert.deepEqual(Object.getOwnPropertyNames(GovernedInquiry.prototype).sort(), [...names].sort());
+  assert.deepEqual(Object.getOwnPropertySymbols(GovernedInquiry.prototype), []);
+  for (const name of names) {
+    const descriptor = Object.getOwnPropertyDescriptor(GovernedInquiry.prototype, name)!;
+    assert.equal(typeof descriptor.value, "function", name);
+    assert.equal(descriptor.get, undefined, name);
+    assert.equal(descriptor.set, undefined, name);
+  }
+  assert.deepEqual(Reflect.ownKeys(GovernedInquiry).map(String).sort(), ["length", "name", "prototype"]);
+  assert.equal(Object.getPrototypeOf(GovernedInquiry.prototype), Object.prototype);
+  assert.equal(Object.getPrototypeOf(GovernedInquiry), Function.prototype);
+  // Each count is the member's own, and a member reads no argument past its count: one more, a
+  // Proxy that counts its traps, runs none and changes nothing the call gives or leaves.
+  for (const name of names) {
+    const length = name === "constructor" ? GovernedInquiry.length : GovernedInquiry.prototype[name].length;
+    assert.equal(FACADE_ENTRIES[name], length, name);
+    const control = world();
+    const expected = memberOutcome(control, name, FACADE_ARGS[name]());
+    const w = world();
+    const recorded = recording();
+    const args = FACADE_ARGS[name]();
+    assert.equal(args.length, FACADE_ENTRIES[name], name);
+    assert.deepEqual(memberOutcome(w, name, [...args, recorded.proxy]), expected, name);
+    assert.deepEqual(observation(w.g), observation(control.g), name);
+    assert.equal(recorded.traps(), 0, name);
+  }
+}
+
+/** The value a call threw. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  assert.fail("the call was expected to throw");
+}
+
+function test_a_refusal_reads_nothing_a_party_threw(): void {
+  let refused = 0;
+  // A getter that would throw a recording Proxy, and the recording Proxy itself: the refusal is a
+  // fresh error under DATA_GUARD with the fixed text, the getter never runs and the Proxy runs no trap.
+  const refuses = (run: (value: unknown) => unknown, label: string): void => {
+    for (const behind of [true, false]) {
+      const recorded = recording();
+      const thrower = getter(() => {
+        throw recorded.proxy;
+      });
+      const error = thrownBy(() => run(behind ? thrower.value : recorded.proxy));
+      assert.equal(Object.getPrototypeOf(error), GuardError.prototype, label);
+      assert.equal(guardOf(error), DATA_GUARD, label);
+      assert.equal((error as Error).message, ENTRY_REFUSAL, label);
+      assert.equal(recorded.traps(), 0, label);
+      assert.equal(thrower.calls(), 0, label);
+      refused += 1;
+    }
+  };
+  for (const c of CASES) {
+    const arity = Math.max(c.args().length, untyped(world().g.handleFor(c.actor))[c.method]!.length);
+    for (let position = 0; position < arity; position += 1) {
+      for (const nested of [false, true]) {
+        refuses((value) => {
+          const w = prepared(c);
+          const args = c.args();
+          args[position] = withValue(args[position], value, nested);
+          return call(w.g.handleFor(c.actor), c.method, ...args);
+        }, `${c.method} ${position} ${nested}`);
+      }
+    }
+  }
+  for (const name of Object.keys(FACADE_ENTRIES) as FacadeEntry[]) {
+    for (let position = 0; position < FACADE_ENTRIES[name]; position += 1) {
+      for (const nested of [false, true]) {
+        refuses((value) => {
+          const args = FACADE_ARGS[name]();
+          args[position] = withValue(args[position], value, nested);
+          return member(world().g, name, args);
+        }, `${name} ${position} ${nested}`);
+      }
+    }
+  }
+  // The positions of the sixteen methods and the six of the facade's members, top level and
+  // nested, each with both values.
+  assert.equal(refused, (42 + 6) * 2 * 2);
+}
+
 function test_nothing_but_data_crosses_out(): void {
+  // What crosses out is checked by the walk below and by the grammar of what may cross in.
+  const out = (value: unknown, w: World): void => {
+    walk(value, handlesOf(w));
+    assert.doesNotThrow(() => plainArguments([value]));
+  };
   for (const c of CASES) {
     const w = prepared(c);
-    walk(call(w.g.handleFor(c.actor), c.method, ...c.args()), handlesOf(w));
-    walk(observation(w.g), handlesOf(w));
+    out(call(w.g.handleFor(c.actor), c.method, ...c.args()), w);
+    out(observation(w.g), w);
   }
   // A refused result is data as well, and keeps its guard.
   const w = world();
   w.reg.declareRefinementTarget("R_star", "R", ["0"]);
   w.ob.observeNegative("R", inv("0"), "zero_no_inv");
   const refused = w.cl.refineBoundary(request());
-  walk(refused, handlesOf(w));
+  out(refused, w);
   assert.equal(refused.ok, false);
   const theorem = w.cl.recordTheorem(orIntro(), "t1");
-  walk(theorem, handlesOf(w));
+  out(theorem, w);
   assert.equal(theorem.ok, false);
   // The walk itself refuses what it is for.
   const b = new BoundarySystem();
@@ -1822,6 +1932,8 @@ test("a proxy or a function argument is refused and changes nothing", test_a_pro
 test("only plain data crosses in", test_only_plain_data_crosses_in);
 test("a getter that calls another handle never runs", test_a_getter_that_calls_another_handle_never_runs);
 test("a vm global that calls another handle equals the two calls", test_a_vm_global_that_calls_another_handle_equals_the_two_calls);
+test("every facade entry is listed", test_every_facade_entry_is_listed);
+test("a refusal reads nothing a party threw", test_a_refusal_reads_nothing_a_party_threw);
 test("nothing but data crosses out", test_nothing_but_data_crosses_out);
 test("P1: a returned theorem rewritten grounds nothing", test_p1_a_returned_theorem_rewritten_grounds_nothing);
 test("P2: a request rewritten after its refinement changes nothing", test_p2_a_request_rewritten_after_its_refinement_changes_nothing);
