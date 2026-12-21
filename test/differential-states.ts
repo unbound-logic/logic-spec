@@ -11,8 +11,8 @@
  * disjoint, settled by a registered common sub-boundary, or left unknown, and a nested D1 ⊑ B1.
  * States carry monotone random handle sets, positive and negative observations (some later
  * retracted), conditionals, incompatibilities, congruences, structural collapses, covers that
- * the topology may leave valid, unverified or invalid (core.md §2 item 5), domain closures, and
- * a Withdraw of some constraint (item 7), with queries built from atoms, `∧`, `∨`, `~`, `→` and
+ * the topology may leave valid, unverified or invalid (core.md §2 item 5), domain closures, slot
+ * closures, and a Withdraw of some constraint (item 7), with queries built from atoms, `∧`, `∨`, `~`, `→` and
  * quantifiers over closed and unclosed domains. The states of UNDETERMINED_SUITE also plant
  * negation cycles, so that most of their well-founded models are three-valued.
  *
@@ -151,11 +151,18 @@ export type Profile = {
    * `B`. It is drawn after everything else, so a state that draws none is the state drawn without it.
    */
   readonly declares?: number;
+  /**
+   * The probability that a state closes one slot (core.md §2 item 7): a universal of its queries or
+   * observations, respelled when the profile draws variables, or `∀(x : D) P(x)` over a random
+   * boundary when it has none. It is drawn after everything else, so a state that draws none is the
+   * state drawn without it.
+   */
+  readonly slotClosure?: number;
 };
 
 export const GENERAL: Profile = { conditional: 0.3, incompatibilities: [0, 2], closure: 0.4, quantifier: 0.3, sweep: 0.2, retraction: 0.4, withdrawal: 0.35 };
 export const CONFLICTS: Profile = { conditional: 0.5, incompatibilities: [1, 3], closure: 0.3, quantifier: 0.15, sweep: 0.1, retraction: 0.4, withdrawal: 0.25 };
-export const QUANTIFIERS: Profile = { conditional: 0.2, incompatibilities: [0, 1], closure: 0.6, quantifier: 0.7, sweep: 0.6, retraction: 0.3, withdrawal: 0.35 };
+export const QUANTIFIERS: Profile = { conditional: 0.2, incompatibilities: [0, 1], closure: 0.6, quantifier: 0.7, sweep: 0.6, retraction: 0.3, withdrawal: 0.35, slotClosure: 0.5 };
 /** QUANTIFIERS with variables drawn from x and y, so states hold spellings of one item. */
 export const ALPHA_VARIANTS: Profile = { ...QUANTIFIERS, variables: ["x", "y"] };
 /**
@@ -173,6 +180,8 @@ export type RandomState = {
   readonly incompatibilities: PiIncompatibility[];
   readonly collapses: PiCollapse[];
   readonly closedDomains: string[];
+  /** The universals of the slot closures in force, each over its own domain. */
+  readonly closedSlots: Item[];
   readonly queries: Item[];
   /** Items of past transitions no longer in force: retracted observations, withdrawn constraints. */
   readonly historyItems: Item[];
@@ -644,6 +653,16 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
   if (profile.declares !== undefined && rng.bool(profile.declares)) {
     declareLater(rng, bs, engine, topology, domB12);
   }
+  const closedSlots: Item[] = [];
+  if (profile.slotClosure !== undefined && rng.bool(profile.slotClosure)) {
+    const universals = [...queries, ...observations.map((o) => o.item)].filter((u) => u.kind === "forall");
+    const base = universals.length > 0 && rng.bool(0.85) ? rng.pick(universals) : forall("x", boundary(), unary("P", "x"));
+    const slot = profile.variables !== undefined && rng.bool(0.5) ? respelled(base, profile.variables, rng) : base;
+    if (slot.kind === "forall") {
+      engine.closeSlot(slot.domain, slot);
+      closedSlots.push(slot);
+    }
+  }
 
   return {
     boundaries: bs,
@@ -652,6 +671,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     incompatibilities,
     collapses,
     closedDomains,
+    closedSlots,
     queries,
     historyItems,
     withdrawn,

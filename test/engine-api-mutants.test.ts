@@ -156,9 +156,14 @@ function test_every_transition_stages_a_pending_declare_first(): void {
   assert.deepEqual(log().slice(14), ["Σ15:Declare(boundaries)", "Σ16:Withdraw(c1)"]);
 
   b.defineBoundary("D9");
-  assert.equal(e.evaluateAtStage(17).localStatus("B", P), "Grounded");
-  assert.equal(e.stage, 17);
-  assert.equal(log().length, 17);
+  const slot = forall("x", "B", P);
+  assert.equal(e.closeSlot("B", slot), "c5");
+  assert.deepEqual(log().slice(16), ["Σ17:Declare(boundaries)", `Σ18:CloseSlot(B, ${itemKey(slot)})`]);
+
+  b.defineBoundary("D10");
+  assert.equal(e.evaluateAtStage(19).localStatus("B", P), "Grounded");
+  assert.equal(e.stage, 19);
+  assert.equal(log().length, 19);
 }
 
 function test_failed_retract_leaves_the_stage(): void {

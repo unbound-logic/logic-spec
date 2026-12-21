@@ -115,8 +115,14 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   // pair's registered meet): once a pair has a meet, every other meet for it is a replacement, which
   // no role holds, so it is refused in either order.
   G64: unaffected("refusedInEitherOrder"),
-  G65: unaffected("monotone"), // the record of admitted refinements, which only grows.
+  G65: unaffected("monotone"), // the target mark, set when the target is declared and never cleared.
   G66: unaffected("readsRequestOnly"), // the arguments alone, before any state is read.
+  G67: unaffected("monotone"), // D ≠ ⊥_B reads the request; 𝔅(Σ) only grows.
+  G68: unaffected("readsRequestOnly"), // the shape of u against the D named.
+  G69: unaffected("monotone"), // as G01.
+  // The target mark and its parent are fixed at declaration, and the record of admitted refinements
+  // only grows; the guard reads no entry's standing (slot closure, rule 3).
+  G70: unaffected("monotone"),
 };
 
 /**

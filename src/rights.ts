@@ -21,8 +21,8 @@ export type Role = (typeof ROLES)[number];
 /**
  * The roles that may make each kind. A kind with no role is made by nobody. The claimant holds only
  * the refinement and the recording of a checked theorem; the observer Observe in both polarities;
- * the arbiter Retract; the registrar every Declare, Constrain, WitnessCover, CloseDomain and
- * Withdraw. A meet replacement has no holder until kernel-meet-replacement is decided.
+ * the arbiter Retract; the registrar every Declare, Constrain, WitnessCover, CloseDomain, CloseSlot
+ * and Withdraw. A meet replacement has no holder until kernel-meet-replacement is decided.
  */
 export const RIGHTS = {
   "observe-positive": ["observer"],
@@ -33,6 +33,7 @@ export const RIGHTS = {
   "constrain-collapse": ["registrar"],
   "witness-cover": ["registrar"],
   "close-domain": ["registrar"],
+  "close-slot": ["registrar"],
   "withdraw-incompatibility": ["registrar"],
   "withdraw-collapse": ["registrar"],
   "withdraw-cover": ["registrar"],
@@ -46,8 +47,9 @@ export const RIGHTS = {
 } as const satisfies Record<TransitionKind, readonly Role[]>;
 
 /**
- * Whether a kind is gating: its Lean counterpart is Retract, Withdraw, Constrain, CloseDomain or
- * Declare, which MT-11 (a) and (b) exclude from the claimant's moves, or Observe, which (c) excludes.
+ * Whether a kind is gating: its Lean counterpart is Retract, Withdraw, Constrain, CloseDomain,
+ * CloseSlot or Declare, which MT-11 (a) and (b) exclude from the claimant's moves, or Observe, which
+ * (c) excludes.
  * The meet replacement has no counterpart and is gating.
  */
 export const GATING = {
@@ -59,6 +61,7 @@ export const GATING = {
   "constrain-collapse": true,
   "witness-cover": true,
   "close-domain": true,
+  "close-slot": true,
   "withdraw-incompatibility": true,
   "withdraw-collapse": true,
   "withdraw-cover": true,
@@ -73,8 +76,13 @@ export const GATING = {
 
 /** The guard of a refused right, a refused policy and an actor the policy does not name. */
 export const RIGHTS_GUARD = "G64" as const satisfies GuardId;
-/** The guard of the refinement-target precondition of CloseDomain. */
+/** The guard that refuses CloseDomain of a refinement target. */
 export const TARGET_GUARD = "G65" as const satisfies GuardId;
+/**
+ * The guard of the facade's policy for CloseSlot: a refinement target, a slot of a refinement
+ * admitted into it, asked from its declared parent, whose body is one atom of its target relation.
+ */
+export const SLOT_GUARD = "G70" as const satisfies GuardId;
 /** The guard of an argument that is not plain data, and of a boundary config that names two handle lists. */
 export const DATA_GUARD = "G66" as const satisfies GuardId;
 
@@ -99,6 +107,7 @@ export type HandleMethods = {
   readonly addStructuralCollapse: (boundary: string, collapsed: Item, constraintId?: string) => string;
   readonly witnessCover: (target: string, cells: readonly string[], constraintId?: string) => string;
   readonly closeDomain: (domain: string, constraintId?: string) => string;
+  readonly closeSlot: (domain: string, universal: Item, constraintId?: string) => string;
   readonly withdraw: (constraintId: string) => boolean;
   readonly declareBoundary: (id: string, config?: DataBoundaryConfig) => void;
   readonly declareRefinementTarget: (id: string, parent: string, excluded: readonly string[]) => void;
@@ -123,6 +132,7 @@ export const METHOD_KINDS = {
   addStructuralCollapse: ["constrain-collapse"],
   witnessCover: ["witness-cover"],
   closeDomain: ["close-domain"],
+  closeSlot: ["close-slot"],
   withdraw: ["withdraw-incompatibility", "withdraw-collapse", "withdraw-cover", "withdraw-closure"],
   declareBoundary: ["declare-boundary"],
   declareRefinementTarget: ["declare-boundary"],

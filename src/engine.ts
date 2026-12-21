@@ -1,6 +1,6 @@
 /**
  * Dual-polarity semantics, Inference Quarantine, Scoped Cut, vertical inquiry
- * transitions (Observe/Retract/RefineBoundary/Constrain/WitnessCover/CloseDomain),
+ * transitions (Observe/Retract/RefineBoundary/Constrain/WitnessCover/CloseDomain/CloseSlot),
  * and M1/M2 anti-immunization laws for UL-Core.
  *
  * Implements spec/core.md §2 item 7 and §3 items 8-12 as a projection of the
@@ -180,7 +180,7 @@ export type OverlapObligation = {
 };
 
 /** The kinds of constraint in C_B that Withdraw removes (core.md §2 item 7). */
-export type ConstraintKind = "incompatibility" | "collapse" | "cover" | "closure";
+export type ConstraintKind = "incompatibility" | "collapse" | "cover" | "closure" | "slot-closure";
 
 /**
  * A revision obligation against a registered cover that is not valid (core.md §2 item 5): invalid
@@ -675,6 +675,8 @@ type StageRecord = {
   readonly incompatibilities: readonly IncompatibilityConstraint[];
   readonly structuralCollapses: readonly StructuralCollapse[];
   readonly closedDomains: ReadonlySet<string>;
+  /** The alphaKeys of the universals of the slot closures in force. */
+  readonly closedSlots: ReadonlySet<string>;
   readonly refinements: readonly RecordedRefinement[];
   /** The items tracked by Σ: ⊥ and every item named by a transition so far, retracted ones included. */
   readonly trackedItems: ReadonlyMap<string, Item>;
@@ -691,6 +693,7 @@ export const WITHDRAW_KIND: Readonly<Record<ConstraintKind, TransitionKind>> = {
   collapse: "withdraw-collapse",
   cover: "withdraw-cover",
   closure: "withdraw-closure",
+  "slot-closure": "withdraw-closure",
 };
 
 export class InquiryEngine {
@@ -705,6 +708,13 @@ export class InquiryEngine {
    * the closure witnessed. A closure gates enumeration only while Dom(D) equals that set.
    */
   readonly #closures = new Map<string, { readonly domain: string; readonly handles: string }>();
+  /**
+   * CloseSlot slot closures in C_B: constraint identifier to the domain, the universal, its alphaKey
+   * and the handle set of Dom(D) the slot closure witnessed. A slot closure gates the enumeration of
+   * its own universal alone, and only while Dom(D) equals that set. It is kept apart from #closures,
+   * so that no reader of the closed domains takes it for a closure of the whole domain.
+   */
+  readonly #slotClosures = new Map<string, { readonly domain: string; readonly item: Item; readonly key: string; readonly handles: string }>();
   /** Every constraint of C_B in force, by identifier. */
   readonly #constraintKinds = new Map<string, ConstraintKind>();
   /** Identifiers ever given to a constraint; Withdraw does not free them for reuse. */
@@ -809,8 +819,9 @@ export class InquiryEngine {
   /**
    * The first constraint of C_B that the boundary edits since the current stage revoke, or
    * undefined (audit-declare-monotone-revocation): a registered cover they withdraw, a cover
-   * witnessed at the current stage that they leave unwitnessed, or a closure they invalidate by
-   * changing the domain it witnessed. A new Collision revokes nothing; No-Gluts governs it.
+   * witnessed at the current stage that they leave unwitnessed, or a closure or a slot closure they
+   * invalidate by changing the domain it witnessed. A new Collision revokes nothing; No-Gluts
+   * governs it.
    */
   #revocation(): string | undefined {
     // mutation-equivalent next-line OptionalChaining `this.#stageArchive.get(this.#stage)?.boundarySnapshot` -> `this.#stageArchive.get(this.#stage).boundarySnapshot`: the stage archive always holds the current stage, so the chain never short-circuits.
@@ -853,6 +864,13 @@ export class InquiryEngine {
       const witnessedBefore = closure.handles === handleSignature(before, closure.domain);
       if (witnessedBefore && closure.handles !== handleSignature(now, closure.domain)) {
         return `change Dom("${closure.domain}"), which invalidates the closure "${id}"`;
+      }
+    }
+    for (const [id, slot] of this.#slotClosures) {
+      // mutation-equivalent next-line ConditionalExpression `slot.handles === handleSignature(before, slot.domain)` -> `true`: #revocation runs only under monotoneOnly, where a Declare that would invalidate a slot closure is refused, so every slot closure still witnesses its domain at the current stage.
+      const witnessedBefore = slot.handles === handleSignature(before, slot.domain);
+      if (witnessedBefore && slot.handles !== handleSignature(now, slot.domain)) {
+        return `change Dom("${slot.domain}"), which invalidates the slot closure "${id}"`;
       }
     }
     return undefined;
@@ -1228,8 +1246,9 @@ export class InquiryEngine {
 
   /**
    * CloseDomain(D) (spec/core.md §2 item 7): register in C_B, for a boundary D ≠ ⊥_B, that the
-   * handles of Dom(D) exhaust D. Only a closed domain licenses the enumerative rules `∀`
-   * generic and `∃` exclusion of item 14; the closure applies to D itself, never to its
+   * handles of Dom(D) exhaust D. A closed domain licenses the enumerative rules `∀`
+   * generic and `∃` exclusion of item 14 for every quantifier over it, and a slot closure `∀`
+   * generic for its own universal alone; the closure applies to D itself, never to its
    * sub-boundaries.
    */
   closeDomain(domain: string, constraintId?: string): string {
@@ -1242,6 +1261,38 @@ export class InquiryEngine {
     this.#closures.set(id, { domain, handles });
     this.#stage += 1;
     this.#log(`CloseDomain(${domain})`, ["close-domain"]);
+    this.#captureStage();
+    return id;
+  }
+
+  /**
+   * CloseSlot(D, u) (spec/core.md §2 item 7): register in C_B, for a declared boundary D ≠ ⊥_B and
+   * a universal u = ∀(x : D) A(x), with its domain constraint if any, that the handles of Dom(D)
+   * exhaust D for u alone, under `constraintId` (a fresh one when omitted), and return the
+   * identifier. It licenses the enumerative rule `∀` generic of item 14 for u, up to the names of
+   * bound variables, and for no other item: not `∃` exclusion, not another universal over D, not a
+   * sub-boundary of D. It gates only while Dom(D) keeps the handle set it witnessed, and u is the key
+   * of its gate, not an item Σ tracks. Every refusal comes before the identifier is spent.
+   */
+  closeSlot(domain: string, universal: Item, constraintId?: string): string {
+    // The kernel's own copy, read once: the slot checked is the slot stored.
+    const item = snapshotItem(universal);
+    this.#syncBoundaries();
+    if (!this.boundaries.nonEmptyBoundaries().includes(domain)) {
+      throw guardError("G67", `CloseSlot requires a declared boundary D ≠ "${BOT_BOUNDARY}"; "${domain}" is not one (core.md §2 item 7).`);
+    }
+    if (item.kind !== "forall" || item.domain !== domain) {
+      throw guardError("G68", `CloseSlot(${domain}, u) requires u to be a ∀ over "${domain}"; ${itemKey(item)} is not (core.md §2 item 7).`);
+    }
+    const undeclared = this.#undeclaredBoundary([item]);
+    if (undeclared !== undefined) {
+      throw guardError("G69", `CloseSlot names the boundary "${undeclared.boundary}" in ${itemKey(item)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`);
+    }
+    const handles = handleSignature(this.boundaries, domain);
+    const id = this.#claimConstraintId(constraintId, "slot-closure");
+    this.#slotClosures.set(id, { domain, item, key: alphaKey(item), handles });
+    this.#stage += 1;
+    this.#log(`CloseSlot(${domain}, ${itemKey(item)})`, ["close-slot"]);
     this.#captureStage();
     return id;
   }
@@ -1261,6 +1312,15 @@ export class InquiryEngine {
       [...this.#closures.values()]
         .filter((c) => c.handles === handleSignature(bounds, c.domain))
         .map((c) => c.domain),
+    );
+  }
+
+  /** The alphaKeys of the universals whose slot closure in C_B witnesses its domain's current handle set in `bounds`. */
+  #closedSlots(bounds: BoundarySystem): Set<string> {
+    return new Set(
+      [...this.#slotClosures.values()]
+        .filter((s) => s.handles === handleSignature(bounds, s.domain))
+        .map((s) => s.key),
     );
   }
 
@@ -1284,7 +1344,7 @@ export class InquiryEngine {
 
   /**
    * Withdraw(c) (Pure Cancellation, core.md §2 item 7): remove the constraint `constraintId` (an
-   * incompatibility, structural collapse, cover or closure) from C_B without adding anything to
+   * incompatibility, structural collapse, cover, closure or slot closure) from C_B without adding anything to
    * Σ. The items it named stay tracked. Returns false when no such constraint is in force.
    */
   withdraw(constraintId: string): boolean {
@@ -1309,6 +1369,9 @@ export class InquiryEngine {
       }
       case "closure":
         this.#closures.delete(constraintId);
+        break;
+      case "slot-closure":
+        this.#slotClosures.delete(constraintId);
         break;
       case "cover":
         this.boundaries.withdrawCover(constraintId);
@@ -1842,6 +1905,7 @@ export class InquiryEngine {
       incompatibilities: record.incompatibilities,
       collapses: record.structuralCollapses,
       closedDomains: record.closedDomains,
+      closedSlots: record.closedSlots,
       reflectionValues,
     });
     const probe = new EvaluationSnapshot(report);
@@ -2074,6 +2138,7 @@ export class InquiryEngine {
       incompatibilities: [...this.#incompatibilities],
       structuralCollapses: [...this.#structuralCollapses],
       closedDomains: this.#closedDomains(this.boundaries),
+      closedSlots: this.#closedSlots(this.boundaries),
       refinements: [...this.#refinements],
       trackedItems: new Map(this.#trackedItems),
       boundarySnapshot: this.boundaries.clone(),
@@ -2244,6 +2309,8 @@ type PiInput = {
   readonly incompatibilities: readonly IncompatibilityConstraint[];
   readonly collapses: readonly StructuralCollapse[];
   readonly closedDomains: ReadonlySet<string>;
+  /** The alphaKeys of the universals of the slot closures in force. */
+  readonly closedSlots: ReadonlySet<string>;
   readonly reflectionValues: readonly { readonly item: Item; readonly polarity: Polarity }[];
 };
 
@@ -2750,10 +2817,13 @@ function evaluatePi(input: PiInput): PiReport {
               ? idx(substituteHandle(constraint, item.variable, h.id))
               : undefined,
         }));
-        // Enumeration needs CloseDomain(D) in C_B and D ≠ ⊥_B; an empty closed Dom(D) is vacuous.
-        // mutation-equivalent next-line ConditionalExpression `item.domain !== BOT_BOUNDARY` -> `true`: closeDomain refuses ⊥_B, so ⊥_B is never among the closed domains.
+        // Enumeration needs D ≠ ⊥_B and CloseDomain(D) in C_B, or for +∀ a CloseSlot(D, u) whose u is this item up to bound names; an empty closed Dom(D) is vacuous.
+        // mutation-equivalent next-line ConditionalExpression `item.domain !== BOT_BOUNDARY` -> `true`: closeDomain refuses ⊥_B (G22, test_close_domain_gates_enumerative_quantifiers) and closeSlot refuses it (G67, test_close_slot_refuses_ill_formed_input_at_entry), so ⊥_B is never among the closed domains or slots.
         const closed = item.domain !== BOT_BOUNDARY && input.closedDomains.has(item.domain);
-        const closureTag = `@closure:${item.domain}`;
+        // mutation-equivalent next-line ConditionalExpression `item.domain !== BOT_BOUNDARY` -> `true`: as above, ⊥_B is never among the closed domains or slots.
+        const closedAll = item.domain !== BOT_BOUNDARY && (input.closedDomains.has(item.domain) || input.closedSlots.has(alphaKey(item)));
+        // The provenance names the closure of the domain when there is one, else the slot closure of this universal.
+        const closureTag = closed ? `@closure:${item.domain}` : `@slot-closure:${alphaKey(item)}`;
         for (const b of allB) {
           const plusDelta = (delta: number | undefined): (Prem | undefined)[] =>
             constraint !== undefined ? [lv(b, "+", delta)] : [];
@@ -2769,7 +2839,7 @@ function evaluatePi(input: PiInput): PiReport {
                 { rule: "forall-counter" },
               );
             }
-            if (closed) {
+            if (closedAll) {
               emit(b, "+", a, [], {
                 rule: "forall-generic",
                 tag: closureTag,

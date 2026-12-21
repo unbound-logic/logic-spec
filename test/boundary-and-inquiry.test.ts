@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
 import { InquiryEngine, type M1RefinementRequest } from "../src/engine.ts";
-import { and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
+import { guardOf } from "../src/guards.ts";
+import { evaluateClassicalSpecialization } from "../src/specializations.ts";
+import { alphaKey, and, atom, bottom, equiv, exists, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 
 function test_boundary_meet_semilattice_and_non_witnessing_bottom(): void {
   const b = new BoundarySystem();
@@ -1426,6 +1428,181 @@ function test_close_domain_gates_enumerative_quantifiers(): void {
   assert.equal(e.evaluate([allBot]).localStatus("D", allBot), "Open");
 }
 
+function test_close_slot_gates_the_enumeration_of_its_universal_alone(): void {
+  const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const b = new BoundarySystem();
+  b.defineBoundary("D", { nativeRelations: ["P", "Q", "R"], handles: [h("t1"), h("t2")] });
+  b.defineBoundary("D_sub", { parents: ["D"], handles: [h("t1")] });
+  b.defineBoundary("Empty", { handles: [] });
+  const p = (x: string) => atom("P", [{ role: "arg", handle: x }]);
+  const q = (x: string) => atom("Q", [{ role: "arg", handle: x }]);
+  const r = (x: string) => atom("R", [{ role: "arg", handle: x }]);
+  const allP = forall("x", "D", p("x"));
+
+  const e = new InquiryEngine(b);
+  e.observePositive("D", p("t1"), "w_p1");
+  e.observePositive("D", p("t2"), "w_p2");
+  e.observeNegative("D", q("t1"), "w_nq1");
+  e.observeNegative("D", q("t2"), "w_nq2");
+  const tracked = () => e.evaluate().universe().map(itemKey);
+  const before = tracked();
+  const stageOpen = e.stage;
+  assert.equal(e.evaluate([allP]).localStatus("D", allP), "Open");
+
+  // CloseSlot(D, u) is a stage-archived transition of the kind close-slot, a constraint of C_B.
+  const slot = e.closeSlot("D", allP);
+  assert.equal(e.stage, stageOpen + 1);
+  assert.equal(e.transitionLog.at(-1), `Σ${e.stage}:CloseSlot(D, ${itemKey(allP)})`);
+  assert.equal(e.constraintKind(slot), "slot-closure");
+  assert.equal(e.isDomainClosed("D"), false);
+  // Its universal is the key of its gate, not a tracked item (C17).
+  assert.deepEqual(tracked(), before);
+
+  // It licenses +∀ generic for its universal, up to the names of bound variables.
+  for (const u of [allP, forall("y", "D", p("y"))]) {
+    const snap = e.evaluate([u]);
+    assert.equal(snap.localStatus("D", u), "Grounded", itemKey(u));
+    assert.equal(snap.isLive("D", "+", u), true);
+    assert.ok(
+      snap
+        .liveGrounds("D", "+", u)
+        .some((g) => g.provenance.kind === "derived" && g.provenance.baseLeaves.includes(`@slot-closure:${alphaKey(allP)}`)),
+      itemKey(u),
+    );
+  }
+  assert.equal(e.evaluateAtStage(stageOpen, [allP]).localStatus("D", allP), "Open");
+
+  // Nothing else: a universal it implies, one that implies it, a domain-constraint variant, the
+  // exclusion of an ∃ over D (its dual -∃(x : D) ¬P(x) included), and a universal over a
+  // sub-boundary of D.
+  for (const other of [
+    forall("x", "D", or(p("x"), r("x"))),
+    forall("x", "D", and(p("x"), r("x"))),
+    forall("x", "D", p("x"), r("x")),
+    exists("x", "D", flip(p("x"))),
+    exists("x", "D", q("x")),
+    forall("x", "D_sub", p("x")),
+  ]) {
+    assert.equal(e.evaluate([other]).localStatus("D", other), "Open", itemKey(other));
+  }
+
+  // An empty Dom(D), D ≠ ⊥_B: the slot's universal holds vacuously, and no other item over D does.
+  const allEmpty = forall("x", "Empty", p("x"));
+  const othersEmpty = [forall("x", "Empty", q("x")), exists("x", "Empty", p("x"))];
+  e.closeSlot("Empty", allEmpty);
+  const snap = e.evaluate([allEmpty, ...othersEmpty]);
+  assert.equal(snap.localStatus("D", allEmpty), "Grounded");
+  assert.equal(snap.isLive("D", "+", allEmpty), true);
+  for (const other of othersEmpty) {
+    assert.equal(snap.localStatus("D", other), "Open", itemKey(other));
+  }
+}
+
+function test_close_slot_refuses_ill_formed_input_at_entry(): void {
+  const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const b = new BoundarySystem();
+  b.defineBoundary("D", { handles: [h("t1")] });
+  b.defineBoundary("E", { handles: [h("t1")] });
+  const p = (x: string) => atom("P", [{ role: "arg", handle: x }]);
+  const e = new InquiryEngine(b);
+  const stage = e.stage;
+  const notDeclared = (d: string) => `CloseSlot requires a declared boundary D ≠ "${BOT_BOUNDARY}"; "${d}" is not one (core.md §2 item 7).`;
+  const notAUniversal = (d: string, u: Item) => `CloseSlot(${d}, u) requires u to be a ∀ over "${d}"; ${itemKey(u)} is not (core.md §2 item 7).`;
+  const inner = forall("x", "D", and(p("x"), exists("y", "Nowhere", p("y"))));
+  const refusals: readonly (readonly [string, string, Item, string])[] = [
+    // G67: D is ⊥_B or undeclared.
+    ["G67", BOT_BOUNDARY, forall("x", BOT_BOUNDARY, p("x")), notDeclared(BOT_BOUNDARY)],
+    ["G67", "Nowhere", forall("x", "Nowhere", p("x")), notDeclared("Nowhere")],
+    // G68: u is not a ∀ over D.
+    ["G68", "D", exists("x", "D", p("x")), notAUniversal("D", exists("x", "D", p("x")))],
+    ["G68", "D", forall("x", "E", p("x")), notAUniversal("D", forall("x", "E", p("x")))],
+    ["G68", "D", p("t1"), notAUniversal("D", p("t1"))],
+    // G69: u names a boundary 𝔅(Σ) does not declare.
+    ["G69", "D", inner, `CloseSlot names the boundary "Nowhere" in ${itemKey(inner)}, which 𝔅(Σ) does not declare (core.md §2 item 7).`],
+  ];
+  for (const [guard, domain, u, message] of refusals) {
+    let thrown: unknown;
+    try {
+      e.closeSlot(domain, u, "s1");
+    } catch (error) {
+      thrown = error;
+    }
+    assert.equal(guardOf(thrown), guard, `${domain}, ${itemKey(u)}`);
+    assert.equal((thrown as Error).message, message);
+  }
+  // Every refusal comes before the identifier is spent and before the stage moves.
+  assert.equal(e.stage, stage);
+  assert.equal(e.constraintKind("s1"), undefined);
+  assert.equal(e.closeSlot("D", forall("x", "D", p("x")), "s1"), "s1");
+  assert.equal(e.constraintKind("s1"), "slot-closure");
+}
+
+function test_a_slot_closure_is_invalidated_withdrawn_and_revocation_checked(): void {
+  const h = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const Q = (x: string) => atom("Q", [{ role: "of", handle: x }]);
+  const all = forall("x", TOP_BOUNDARY, Q("x"));
+  const b = new BoundarySystem();
+  b.defineBoundary("D", { handles: [h("h1")] });
+  b.defineBoundary("E", { handles: [h("h2")] });
+  const e = new InquiryEngine(b);
+  e.observePositive(TOP_BOUNDARY, Q("h1"), "q1");
+  e.observePositive(TOP_BOUNDARY, Q("h2"), "q2");
+  const status = () => e.evaluate([all]).localStatus(TOP_BOUNDARY, all);
+  assert.equal(status(), "Open");
+  const slot = e.closeSlot(TOP_BOUNDARY, all);
+  assert.equal(status(), "Grounded");
+  // A Declare that widens Dom(⊤_B) invalidates the slot closure, which stays a constraint of C_B.
+  b.defineBoundary("F", { handles: [h("h3")] });
+  assert.equal(status(), "Open");
+  assert.equal(e.constraintKind(slot), "slot-closure");
+  e.observePositive(TOP_BOUNDARY, Q("h3"), "q3");
+  assert.equal(status(), "Open"); // the slot closure witnessed {h1, h2}, not {h1, h2, h3}
+  // T3: Withdraw removes it once; a second Withdraw of the same id names nothing.
+  assert.equal(e.withdraw(slot), true);
+  assert.equal(e.transitionLog.at(-1), `Σ${e.stage}:Withdraw(${slot})`);
+  assert.equal(e.withdraw(slot), false);
+  // A slot closure in force stops grounding once withdrawn.
+  const again = e.closeSlot(TOP_BOUNDARY, forall("y", TOP_BOUNDARY, Q("y")));
+  assert.equal(status(), "Grounded");
+  assert.equal(e.withdraw(again), true);
+  assert.equal(status(), "Open");
+  assert.equal(e.withdraw(again), false);
+
+  // Under monotoneOnly a Declare that would invalidate a slot closure is refused at the next read.
+  const d = new BoundarySystem();
+  d.defineBoundary("D", { handles: [h("h1")] });
+  const m = new InquiryEngine(d, { monotoneOnly: true });
+  const kept = m.closeSlot(TOP_BOUNDARY, all);
+  d.defineBoundary("D_sub", { parents: ["D"] }); // adds no handle
+  assert.equal(m.evaluate([all]).localStatus(TOP_BOUNDARY, all), "Open");
+  d.defineBoundary("F", { handles: [h("h3")] });
+  let widened: unknown;
+  try {
+    m.evaluate([all]);
+  } catch (error) {
+    widened = error;
+  }
+  assert.equal(guardOf(widened), "G30");
+  assert.match((widened as Error).message, new RegExp(`invalidates the slot closure "${kept}"`));
+
+  // UL-Classical (C3) reads CloseDomain(D) alone: a slot closure does not stand in for it.
+  const c = new BoundarySystem();
+  c.defineBoundary("B_star", { nativeRelations: ["P"], handles: [h("a"), h("b")] });
+  const p = (x: string) => atom("P", [{ role: "arg", handle: x }]);
+  const allP = forall("x", "B_star", p("x"));
+  const ce = new InquiryEngine(c, { monotoneOnly: true });
+  ce.observePositive("B_star", p("a"), "pa");
+  ce.observePositive("B_star", p("b"), "pb");
+  ce.closeSlot("B_star", allP);
+  assert.equal(ce.evaluate([allP]).localStatus("B_star", allP), "Grounded");
+  const slotOnly = evaluateClassicalSpecialization(ce, "B_star", [p("a"), p("b")], [allP]);
+  assert.equal(slotOnly.ok, false);
+  assert.equal(guardOf(slotOnly), "G44e");
+  assert.match(slotOnly.ok ? "" : slotOnly.reason, /requires a witnessed CloseDomain\("B_star"\)/);
+  ce.closeDomain("B_star");
+  assert.equal(evaluateClassicalSpecialization(ce, "B_star", [p("a"), p("b")], [allP]).ok, true);
+}
+
 function test_m1_binding_rejects_criteria_not_shown_to_exclude_excised_handles(): void {
   const b = new BoundarySystem();
   b.defineBoundary("Swan", {
@@ -2277,6 +2454,9 @@ test("congruence laws on native relations", test_congruence_laws_on_native_relat
 test("engine forall-elim, domain constraint and Live exists-intro", test_engine_forall_elim_domain_constraint_and_live_exists_intro);
 test("domain monotonicity rejects sub-boundary handles", test_domain_monotonicity_rejects_sub_boundary_handles);
 test("CloseDomain gates enumerative quantifiers", test_close_domain_gates_enumerative_quantifiers);
+test("CloseSlot gates the enumeration of its universal alone", test_close_slot_gates_the_enumeration_of_its_universal_alone);
+test("CloseSlot refuses ill-formed input at entry", test_close_slot_refuses_ill_formed_input_at_entry);
+test("a slot closure is invalidated, withdrawn and revocation-checked", test_a_slot_closure_is_invalidated_withdrawn_and_revocation_checked);
 test("M1 binding rejects criteria not shown to exclude excised handles", test_m1_binding_rejects_criteria_not_shown_to_exclude_excised_handles);
 test("M1 indirect reference through registered links", test_m1_indirect_reference_through_registered_links);
 test("M1(ii) names only non-contingent handles of the refined boundary", test_m1_ii_names_only_non_contingent_handles_of_the_refined_boundary);

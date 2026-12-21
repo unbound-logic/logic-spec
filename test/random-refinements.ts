@@ -172,6 +172,8 @@ export type RefineStep =
   | { readonly kind: "witness"; readonly target: string; readonly cells: readonly string[]; readonly id: string }
   | { readonly kind: "collapse"; readonly boundary: string; readonly item: Item; readonly id: string }
   | { readonly kind: "close"; readonly domain: string; readonly id: string }
+  /** CloseSlot(domain, item): a slot closure of one universal over `domain`. */
+  | { readonly kind: "close-slot"; readonly domain: string; readonly item: Item; readonly id: string }
   | { readonly kind: "withdraw"; readonly id: string }
   /** A theorem recorded as given (`recordTheorem`), on the base observations it names by identifier. */
   | {
@@ -343,6 +345,9 @@ export class RefineWorld {
         return { verdict: ADMITTED };
       case "close":
         this.engine.closeDomain(step.domain, step.id);
+        return { verdict: ADMITTED };
+      case "close-slot":
+        this.engine.closeSlot(step.domain, step.item, step.id);
         return { verdict: ADMITTED };
       case "withdraw": {
         if (!this.engine.withdraw(step.id)) {
@@ -986,6 +991,22 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
       steps.push({ kind: "derive", proof: { kind: "weaken-boundary", toBoundary: to, proof }, id });
     }
   };
+  /**
+   * A slot closure: the case's universal (a ∀ over `B` when the case's is an ∃) re-domained to a
+   * refinement target, now and then to another declared boundary; sometimes with its bound variable
+   * renamed, and sometimes with a domain constraint added.
+   */
+  const slotStep = (): void => {
+    const id = freshId("ls");
+    withdrawable.push(id);
+    const domain = rng.bool(0.8) ? rng.pick(["B1", "B2"]) : rng.pick([...parents.keys()]);
+    const base = u.item.kind === "forall" ? u.item : forall("x", "B", P("x"));
+    const variable = rng.bool(0.3) ? "z" : u.variable;
+    const rename = (part: Item): Item => (variable === u.variable ? part : substituteHandle(part, u.variable, variable));
+    const constraint = base.kind === "forall" && base.domainConstraint !== undefined ? rename(base.domainConstraint) : rng.bool(0.15) ? un("S", variable) : undefined;
+    const body = base.kind === "forall" ? rename(base.body) : P(variable);
+    steps.push({ kind: "close-slot", domain, item: forall(variable, domain, body, constraint), id });
+  };
   const laterStep = (): void => {
     const k = rng.next();
     if (k < 0.3) {
@@ -998,10 +1019,12 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
       const id = freshId("lc");
       withdrawable.push(id);
       steps.push({ kind: "collapse", boundary: onB(), item: rng.bool(0.7) ? sideAtom(rng.pick(domB)) : P(rng.pick(domB)), id });
-    } else if (k < 0.52) {
+    } else if (k < 0.485) {
       const id = freshId("ld");
       withdrawable.push(id);
       steps.push({ kind: "close", domain: rng.pick([...parents.keys()]), id });
+    } else if (k < 0.52) {
+      slotStep();
     } else if (k < 0.62 && withdrawable.length > 0) {
       steps.push({ kind: "withdraw", id: rng.pick(withdrawable) });
     } else if (k < 0.78 && drawn.length > 0) {

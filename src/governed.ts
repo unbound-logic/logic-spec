@@ -125,10 +125,11 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   readonly #handles: { [actor: string]: object } = CREATE(null);
   /** The actor whose call made each stage: #actors[i] made stage i + 1. */
   readonly #actors: string[] = [];
-  /** The refinement targets declared through declareRefinementTarget. */
-  readonly #targets: { [boundary: string]: true } = CREATE(null);
-  /** The boundaries an admitted refinement leads into. */
-  readonly #refined: { [boundary: string]: true } = CREATE(null);
+  /**
+   * The refinement targets declared through declareRefinementTarget, each with the parent it was
+   * declared with. A target is marked when it is declared, and the mark is never cleared.
+   */
+  readonly #targets: { [boundary: string]: string } = CREATE(null);
 
   constructor(spec: GovernedSpec<P>) {
     const data: unknown = entry(spec);
@@ -212,7 +213,6 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
         if (!result.ok) {
           return relayed(result, CLONE(result));
         }
-        this.#refined[result.toBoundary] = true;
         return CLONE(result);
       },
       recordTheorem: (proof, theoremId, mode) => {
@@ -235,10 +235,38 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
       closeDomain: (domain, constraintId) => {
         const [d, id] = entry([domain, constraintId] as const);
         return this.#perform(actor, held, METHOD_KINDS.closeDomain, () => {
-          if (this.#targets[d] === true && this.#refined[d] !== true) {
-            throw guardError("G65", `CloseDomain of the refinement target "${d}" waits for an admitted refinement into it.`);
+          if (this.#targets[d] !== undefined) {
+            throw guardError("G65", `CloseDomain of the refinement target "${d}" is refused; close it slot by slot with closeSlot.`);
           }
           return this.#engine.closeDomain(d, id);
+        });
+      },
+      closeSlot: (domain, universal, constraintId) => {
+        const [d, u, id] = entry([domain, universal, constraintId] as const);
+        return this.#perform(actor, held, METHOD_KINDS.closeSlot, () => {
+          // Default-deny: only a refinement target is closed slot by slot.
+          const parent = this.#targets[d];
+          if (parent === undefined) {
+            throw guardError("G70", `CloseSlot of "${d}" is refused: it is not a refinement target; close it whole with closeDomain.`);
+          }
+          // One shape only, checked on the input before any evaluation: ∀(x : T) R(t̄), with no domain
+          // constraint and one atom as its body, so the slot closed is the relation M1 (i) judged.
+          if (u.kind !== "forall" || u.domain !== d || u.domainConstraint !== undefined || u.body.kind !== "atom") {
+            throw guardError("G70", `CloseSlot(${d}, u) is refused: u must be ∀(x : ${d}) R(t̄), with no domain constraint and one atom as its body.`);
+          }
+          const relation = u.body.relation;
+          // One admitted refinement into the target whose provenance slot is (d, u), asked from the
+          // declared parent, with the body's relation as its target relation. It reads each entry's
+          // request, never its standing, so the verdict is the same whatever the standing is now.
+          // mutation-equivalent next-line ArrayDeclaration `[u]` -> `[]`: narrowingProvenanceOf reads the record of refinements, not the query, and evaluate refuses a query only for a boundary 𝔅(Σ) does not declare, while u names only d, which declareRefinementTarget marks only once the registry declares it, and no facade call removes a boundary.
+          const answered = crossed(() => this.#engine.evaluate([u]).narrowingProvenanceOf(d, u)).some(
+            // mutation-equivalent next-line ConditionalExpression `e.request.targetRelation === relation` -> `true`: an entry of the slot (d, u) has as universal u up to bound names and the domain, whose only relation is the body's, and refineBoundary admits only a request whose target relation occurs in its universal by nameKey, which is injective (G09, M1-target-absent), so the target relation of every entry is relation.
+            (e) => e.request.fromBoundary === parent && e.request.targetRelation === relation,
+          );
+          if (!answered) {
+            throw guardError("G70", `CloseSlot(${d}, u) is refused: no refinement admitted into "${d}" from its parent "${parent}" has the provenance slot u with the target relation "${relation}".`);
+          }
+          return this.#engine.closeSlot(d, u, id);
         });
       },
       withdraw: (constraintId) => {
@@ -256,7 +284,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
         const [i, p, ex] = entry([id, parent, excluded] as const);
         const declared = configOf({ parents: [p], excluded: ex });
         this.#declare(actor, held, (bounds) => bounds.defineBoundary(i, declared));
-        this.#targets[i] = true;
+        this.#targets[i] = p;
       },
       declareDisjoint: (a, b) => {
         const [x, y] = entry([a, b] as const);

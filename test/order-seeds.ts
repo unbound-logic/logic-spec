@@ -28,6 +28,7 @@ const contingent = (id: string, criterion = `I(${id})`): HandleSpec => ({ id, cr
 const observe = (boundary: string, polarity: Polarity, item: Item, id: string): RefineStep => ({ kind: "observe", boundary, polarity, item, id });
 const retract = (id: string): RefineStep => ({ kind: "retract", observation: id });
 const close = (domain: string, id: string): RefineStep => ({ kind: "close", domain, id });
+const closeSlot = (domain: string, item: Item, id: string): RefineStep => ({ kind: "close-slot", domain, item, id });
 const withdraw = (id: string): RefineStep => ({ kind: "withdraw", id });
 const ask = (fromBoundary: string, toBoundary: string, originalUniversal: Item, targetRelation: string, criterionItem: Item): RefineStep => ({
   kind: "request",
@@ -83,6 +84,7 @@ function fieldLaw(): OrderSeed {
       retract("zero_is_add_id"),
       observe("R", "+", el("Invertible", "2"), "two_inv"),
       close("R_star", "close_r_star"),
+      closeSlot("R_star", forall("y", "R_star", el("Invertible", "y")), "slot_r_star"),
     ],
   };
 }
@@ -96,6 +98,7 @@ function aliasObserved(): OrderSeed {
       refineMarked,
       observe("B", "+", alias, "alias"),
       close("B_star", "close_star"),
+      closeSlot("B_star", forall("x", "B_star", el("A", "x")), "slot_star"),
       observe("B", "+", el("A", "h"), "h_A"),
       retract("h_marked"),
     ],

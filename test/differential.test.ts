@@ -72,6 +72,8 @@ type Coverage = {
   quarantined: number;
   collisions: number;
   closedUniversalGrounded: number;
+  /** ∀ rows whose slot, and not whose domain, is closed, and that are Grounded. */
+  slotClosedUniversalGrounded: number;
   closedExistentialExcluded: number;
   overlapObligations: number;
   invalidCovers: number;
@@ -134,6 +136,7 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
       incompatibilities: state.incompatibilities,
       collapses: state.collapses,
       closedDomains: state.closedDomains,
+      closedSlots: state.closedSlots,
       queries: state.queries,
       historyItems: state.historyItems,
     }),
@@ -189,6 +192,7 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
   assert.deepEqual(kernelUniverse, oracleUniverse, `${ctx} U(Σ, Q)`);
 
   const queried = new Set(state.queries.map(itemKey));
+  const slotKeys = new Set(state.closedSlots.map(alphaKey));
   let undeterminedHere = false;
   for (const row of model.rows) {
     const atoms = [row.rec["+"], row.rec["-"], row.live["+"], row.live["-"], row.coll, row.obs];
@@ -233,6 +237,9 @@ function compareState(state: RandomState, ctx: string, coverage: Coverage): void
       state.closedDomains.includes(row.item.domain);
     if (closed && row.item.kind === "forall" && row.localStatus === "Grounded") {
       coverage.closedUniversalGrounded += 1;
+    }
+    if (!closed && slotKeys.has(alphaKey(row.item)) && row.localStatus === "Grounded") {
+      coverage.slotClosedUniversalGrounded += 1;
     }
     if (closed && row.item.kind === "exists" && row.localStatus === "Excluded") {
       coverage.closedExistentialExcluded += 1;
@@ -329,6 +336,7 @@ function emptyCoverage(): Coverage {
     quarantined: 0,
     collisions: 0,
     closedUniversalGrounded: 0,
+    slotClosedUniversalGrounded: 0,
     closedExistentialExcluded: 0,
     overlapObligations: 0,
     invalidCovers: 0,
@@ -388,6 +396,7 @@ function test_differential_quantifiers_over_closed_and_unclosed_domains(): void 
   const coverage = runSuite(SUITES.quantifiers);
   if (coverage.states > 1) {
     assert.ok(coverage.closedUniversalGrounded > 0, "[suite=quantifiers] some closed ∀ is Grounded");
+    assert.ok(coverage.slotClosedUniversalGrounded > 0, "[suite=quantifiers] some ∀ closed slot by slot is Grounded");
     assert.ok(coverage.closedExistentialExcluded > 0, "[suite=quantifiers] some closed ∃ is Excluded");
   }
 }
@@ -472,6 +481,7 @@ function test_differential_undeclared_boundary_queries(): void {
                 incompatibilities: state.incompatibilities,
                 collapses: state.collapses,
                 closedDomains: state.closedDomains,
+                closedSlots: state.closedSlots,
                 queries,
                 historyItems: state.historyItems,
               }),

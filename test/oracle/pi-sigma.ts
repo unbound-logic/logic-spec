@@ -112,6 +112,11 @@ export type PiState = {
   readonly collapses?: readonly PiCollapse[];
   /** Quantifier domains D whose closure CloseDomain(D) is witnessed in C_B and not withdrawn. */
   readonly closedDomains?: readonly string[];
+  /**
+   * The universals u of the slot closures CloseSlot(D, u) witnessed in C_B and not withdrawn, D being
+   * u's own domain. They are items, not keys: the oracle keys them itself, through alphaKey.
+   */
+  readonly closedSlots?: readonly Item[];
   /** The queried items Q. */
   readonly queries?: readonly Item[];
   /**
@@ -451,6 +456,7 @@ export function evaluatePi(state: PiState): PiModel {
   const collapses = state.collapses ?? [];
   const queries = state.queries ?? [];
   const closedDomains = new Set(state.closedDomains ?? []);
+  const closedSlots = state.closedSlots ?? [];
 
   // ---------------------------------------------------------------- 𝔅(Σ) (reading-top-in-boundary-set)
   const boundaries = [...bs.nonEmptyBoundaries()];
@@ -488,6 +494,15 @@ export function evaluatePi(state: PiState): PiModel {
     // reading-closures-currently-valid: a listed closure is taken as valid for the current Dom(D).
     bs.handlesOf(d); // throws on an undeclared boundary
   }
+  for (const u of closedSlots) {
+    if (u.kind !== "forall") {
+      throw new Error("Π(Σ) oracle: a slot closure CloseSlot(D, u) needs u to be a ∀ (core.md §2 item 7).");
+    }
+    // reading-closures-currently-valid: a listed slot closure is taken as valid for the current Dom(D).
+    bs.handlesOf(u.domain); // throws on an undeclared boundary
+  }
+  // reading-alpha-equivalent-items: a slot closes its universal up to the names of bound variables.
+  const closedSlotKeys = new Set(closedSlots.map(alphaKey));
 
   // ---------------------------------------------------------------- U(Σ, Q) (reading-tracked-items, reading-polarity-flips-in-universe, reading-direct-sub-items and reading-universe-congruence-rewrites)
   const tracked: Item[] = [
@@ -1131,6 +1146,9 @@ export function evaluatePi(state: PiState): PiModel {
         // reading-forall-generic-empty-domains as amended: enumeration needs CloseDomain(D) and D ≠ ⊥_B; a closure listed for
         // ⊥_B is accepted and grounds nothing (reading-bottom-closure-ignored).
         const closed = closedDomains.has(item.domain) && item.domain !== BOT_BOUNDARY;
+        // ∀ generic also takes a slot closure CloseSlot(D, u) of this universal; D ≠ ⊥_B guards both disjuncts, so a slot
+        // listed for ⊥_B grounds nothing either (reading-bottom-closure-ignored as amended). ∃ exclusion reads `closed` alone.
+        const closedAll = item.domain !== BOT_BOUNDARY && (closedDomains.has(item.domain) || closedSlotKeys.has(alphaKey(item)));
         for (const b of allB) {
           const plusDelta = (delta: number | undefined): Prem[] =>
             constraint !== undefined ? [L(b, "+", delta)] : [];
@@ -1141,8 +1159,8 @@ export function evaluatePi(state: PiState): PiModel {
               // ∀ counterexample
               emit(b, "-", a, each(R(b, "-", body), ...plusDelta(delta)));
             }
-            // ∀ generic (reading-forall-generic-empty-domains): vacuous on an empty Dom(D) of a closed D ≠ ⊥_B.
-            if (closed) {
+            // ∀ generic (reading-forall-generic-empty-domains): vacuous on an empty Dom(D) of a closed D ≠ ⊥_B, or of a closed slot.
+            if (closedAll) {
               emit(
                 b,
                 "+",

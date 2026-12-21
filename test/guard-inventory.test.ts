@@ -35,6 +35,7 @@ const TRANSITION_ENTRIES: Record<TransitionKind, readonly string[]> = {
   "constrain-collapse": ["InquiryEngine.addStructuralCollapse"],
   "witness-cover": ["InquiryEngine.witnessCover"],
   "close-domain": ["InquiryEngine.closeDomain"],
+  "close-slot": ["InquiryEngine.closeSlot"],
   "withdraw-incompatibility": ["InquiryEngine.withdraw"],
   "withdraw-collapse": ["InquiryEngine.withdraw"],
   "withdraw-cover": ["InquiryEngine.withdraw", "BoundarySystem.withdrawCover"],

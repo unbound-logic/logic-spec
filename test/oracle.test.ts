@@ -748,6 +748,39 @@ test(
   test_oracle_vacuous_grounding_requires_non_bottom_domain,
 );
 
+function test_oracle_slot_closure_on_bottom_grounds_nothing(): void {
+  // reading-bottom-closure-ignored as amended by CloseSlot: ∀ generic takes CloseDomain(D) or a slot closure
+  // CloseSlot(D, u) of its universal, D ≠ ⊥_B guarding both; the ∃ exclusion reads CloseDomain(D) alone.
+  const bs = new BoundarySystem();
+  bs.defineBoundary("E0", { handles: [] });
+  const emptyUniversal = forall("x", "E0", unary("P", "x"));
+  const emptyVariant = forall("y", "E0", unary("P", "y"));
+  const otherUniversal = forall("x", "E0", unary("Q", "x"));
+  const emptyExistential = exists("x", "E0", unary("P", "x"));
+  const bottomUniversal = forall("x", BOT_BOUNDARY, unary("P", "x"));
+  const m = evaluatePi({
+    boundaries: bs,
+    observations: [],
+    closedSlots: [emptyUniversal, bottomUniversal],
+    queries: [emptyUniversal, emptyVariant, otherUniversal, emptyExistential, bottomUniversal],
+  });
+
+  for (const b of [TOP_BOUNDARY, "E0"]) {
+    // A slot of an empty, non-bottom domain: its universal is grounded vacuously, up to bound names.
+    expectRow(m, b, emptyUniversal, GROUNDED_LIVE);
+    expectRow(m, b, emptyVariant, GROUNDED_LIVE);
+    // It grounds no other universal over D, and no ∃ exclusion: that needs CloseDomain(D).
+    expectRow(m, b, otherUniversal, OPEN);
+    expectRow(m, b, emptyExistential, OPEN);
+    // A slot listed for ⊥_B grounds nothing.
+    expectRow(m, b, bottomUniversal, OPEN);
+  }
+}
+test(
+  "test_oracle_slot_closure_on_bottom_grounds_nothing",
+  test_oracle_slot_closure_on_bottom_grounds_nothing,
+);
+
 function test_oracle_retracted_observation_keeps_its_item(): void {
   // reading-past-transition-items: the observation +(P ∧ R) on B was retracted; its item is passed as a history item.
   // It stays tracked, so it and its sub-items belong to U(Σ, Q), but it supplies no record.
