@@ -51,11 +51,20 @@ export function plainArguments(args: readonly unknown[]): readonly PlainData[] {
   return FREEZE(copy);
 }
 
-/** A data descriptor with no prototype, so nothing inherited is read by DEFINE. */
+/**
+ * A data descriptor with no prototype, so nothing inherited is read by DEFINE. The field is writable
+ * and configurable while its copy is built, so that an array copy keeps fast elements (a read-only
+ * field turns them into a dictionary, about 15 times slower to read); the FREEZE that ends each copy
+ * makes every field read-only before anything reads it.
+ */
 function field(value: PlainData): PropertyDescriptor {
   const d: PropertyDescriptor = CREATE(null);            // a `{ __proto__: null, ... }` literal fails tsc (TS2353)
   d.value = value;
   d.enumerable = true;
+  // mutation-equivalent next-line BooleanLiteral `true` -> `false`: every copy is frozen before it is returned or read, so each field ends non-writable either way; only how fast the copy's elements read differs.
+  d.writable = true;
+  // mutation-equivalent next-line BooleanLiteral `true` -> `false`: every copy is frozen before it is returned or read, so each field ends non-configurable either way; only how fast the copy's elements read differs.
+  d.configurable = true;
   return d;
 }
 
@@ -67,7 +76,9 @@ function count(walk: Walk, units: number): void {
 
 function plain(value: unknown, depth: number, walk: Walk): { copy: PlainData; height: number } {
   switch (typeof value) {
+    // mutation-equivalent next-line ConditionalExpression `case "undefined": return {…};` -> `case "undefined":`: falling through to the number case passes value on, which is undefined itself for every value JavaScript can make; it differs only on an undetectable host object (typeof "undefined"), which Node makes only through V8's %GetUndetectable natives syntax.
     case "undefined":
+      // mutation-equivalent next-line ObjectLiteral `{ copy: undefined, height: 0 }` -> `{}`: the copy reads undefined either way, and a missing height adds nothing, since `undefined + 1 > height` is false as `0 + 1 > height` is for every height of at least 1.
       return { copy: undefined, height: 0 };            // a literal: an undetectable object is never passed on
     case "boolean": case "number":
       return { copy: value, height: 0 };

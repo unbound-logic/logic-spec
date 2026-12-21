@@ -69,6 +69,10 @@ function wrap(k: number, v: unknown): unknown {
 }
 
 function test_plain_data_is_copied_and_frozen(): void {
+  // No argument: a fresh frozen empty array.
+  const none = plainArguments([]);
+  assert.deepEqual(none, []);
+  assert.ok(Object.isFrozen(none));
   const resetMap = new Map([[1, 2]]);
   Object.setPrototypeOf(resetMap, Object.prototype);
   const resetBytes = new Uint8Array([7, 8]);
@@ -196,17 +200,25 @@ function test_depth_is_counted_on_every_path(): void {
   refused([wrap(1001, v), v], R_DEEP, "deep first");
 }
 
+// Each path is filled to MAX_SIZE units exactly, which passes, and to one unit more, which is
+// refused. A string counts its length without a walk, so a long one fills the bound in O(1) and the
+// walks stay short.
 function test_size_is_counted_on_every_path(): void {
   assert.equal(MAX_SIZE, 1048576);
-  assert.equal(plainArguments([new Array<number>(MAX_SIZE - 1).fill(0)]).length, 1);
-  refused([new Array<number>(MAX_SIZE).fill(0)], R_SIZE, "an array of MAX_SIZE zeros");
+  // An array of n elements counts 1 + n, before any element.
+  const zeros = new Array<number>(1000).fill(0);
+  assert.equal(plainArguments([zeros, "x".repeat(MAX_SIZE - 1001)]).length, 2);
+  refused([zeros, "x".repeat(MAX_SIZE - 1000)], R_SIZE, "an array of 1000 zeros beside a string");
+  // A long array is refused before its keys are listed: its holes are never reached.
+  refused([new Array<number>(MAX_SIZE)], R_SIZE, "an array of MAX_SIZE holes");
   assert.equal(plainArguments(["x".repeat(MAX_SIZE)]).length, 1);
   refused(["x".repeat(MAX_SIZE + 1)], R_SIZE, "a string of MAX_SIZE + 1 characters");
   assert.equal(plainArguments([{ ["k".repeat(MAX_SIZE - 2)]: 0 }]).length, 1);
   refused([{ ["k".repeat(MAX_SIZE - 1)]: 0 }], R_SIZE, "a key of MAX_SIZE - 1 characters");
-  const half = new Array<number>(MAX_SIZE / 2 - 1).fill(0);
-  assert.equal(plainArguments([half, half]).length, 2);
-  refused([half, half, "x"], R_SIZE, "a shared value counts at each use, across arguments");
+  // A shared array of 3 counts its 4 units at each use, its size taken from where its walk began.
+  const shared = [0, 0, 0];
+  assert.equal(plainArguments(["x".repeat(MAX_SIZE - 8), shared, shared]).length, 3);
+  refused(["x".repeat(MAX_SIZE - 7), shared, shared], R_SIZE, "a shared value counts at each use, across arguments");
   const d17 = plainArguments([dag(17)])[0] as { a: unknown; b: unknown };
   assert.equal(d17.a, d17.b);
   refused([dag(18)], R_SIZE, "dag(18)");
