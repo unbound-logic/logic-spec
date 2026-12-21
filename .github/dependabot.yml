@@ -1,9 +1,9 @@
 # Dependabot version updates: the actions of .github/workflows/, pinned by commit SHA with their
 # version in a comment, which Dependabot moves together, and the npm devDependencies of
-# package.json. Each ecosystem is checked weekly and its updates come as one pull request, which
-# passes the required checks and, since these files are gate files (.github/CODEOWNERS), the
-# maintainer's review. Dependabot's alerts and security updates are repository settings, apart
-# from this file.
+# package.json. Each ecosystem is checked weekly and its updates come as one pull request, but
+# spec-graph's, which comes alone (the group npm below); each passes the required checks and,
+# since these files are gate files (.github/CODEOWNERS), the maintainer's review. Dependabot's
+# alerts and security updates are repository settings, apart from this file.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -32,6 +32,18 @@ updates:
       npm:
         patterns:
           - "*"
+        # spec-graph comes in a pull request of its own, which stays red until a record re-certifies
+        # the release gate's contract against it ([[spec-graph-certified]]), so that it holds no other
+        # update of the npm packages back.
+        exclude-patterns:
+          - "@spec-family/spec-graph"
+    # @spec-family packages need no release-age wait (the maintainer, 2026-11-01); a spec-graph release
+    # stays red until certified ([[spec-graph-certified]]), so a wait adds nothing. Every other npm
+    # package keeps Dependabot's 3 days, written out here.
+    cooldown:
+      default-days: 3
+      exclude:
+        - "@spec-family/*"
     ignore:
       # Hold TypeScript below 7 until Stryker supports TypeScript 7, then lift this. Stryker
       # 10.1.1 calls ts.parseConfigFileTextToJson, which TypeScript 7 removed, so once d63fdf8
