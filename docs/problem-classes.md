@@ -77,7 +77,7 @@ The rule or statement of `spec/` is itself wrong or missing. The kernel, the ora
 
 ## Kernel against spec
 
-The implementation departs from a specification that is right.
+The implementation departs from a specification that is right; for a check of `scripts/`, the rule it holds stands for the specification.
 
 ### guard-bypass-by-route
 
@@ -126,7 +126,7 @@ The implementation departs from a specification that is right.
 
 ### unbounded-input-cost
 
-**A public entry accepts an input whose processing cost has no bound that the specification states.**
+**A public entry, or a check that reads the tree, accepts an input whose processing cost has no bound that the specification, or the rule the check holds, states.**
 
 - **Member if:** the fix bounds the input at the entry, or bounds the work done on it, or states that no bound holds.
 - **Not a member if:** the input is outside its sort (`out-of-sort-input`).
