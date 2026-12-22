@@ -1,6 +1,6 @@
 # Keep decision records from linking a todo's entry
 
-**Decided:** 2026-12-22 by Norman, whose answers the manager session relayed. On the three older links he chose 「改這三個連結一次 (Recommended)」 ("edit these three links once"), on a question that said that dev-method does not allow a merged record to be edited, that only he can agree to it, and that his answer covers these three links only. He ratified the rule, this record's Decision and Reopen if, the register class, the todos and the code-owner lines word for word with 「照檔案逐字核准 (Recommended)」 ("ratify word for word, as the file has it"), and the dates of the two new todos with 「照建議的日期 (Recommended)」 ("the dates as proposed").
+**Decided:** 2026-12-22 by Norman, whose answers the manager session relayed. On the three older links he chose 「改這三個連結一次 (Recommended)」 ("edit these three links once"), on a question that said that dev-method does not allow a merged record to be edited, that only he can agree to it, and that his answer covers these three links only. He ratified the rule, this record's Decision and Reopen if, the register class, the todos and the code-owner lines word for word with 「照檔案逐字核准 (Recommended)」 ("ratify word for word, as the file has it"), and the dates of the two new todos with 「照建議的日期 (Recommended)」 ("the dates as proposed"). Later that day he ratified the words that name the check among the gate files of [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval), and the line on that rule under Rules changed, with 「照這兩段逐字核准 (Recommended)」 ("ratify these two passages word for word").
 
 ## Context
 
@@ -81,3 +81,4 @@ What stays open is held by review, as the Check line of `records-outlive-todos` 
 ## Rules changed
 
 - [`records-outlive-todos`](../rules/project-records.md#records-outlive-todos), new and active: a decision record links an entry of the todo list only at a commit.
+- [`code-owner-approval`](../rules/merge-flow.md#code-owner-approval): the gate files include the check.
