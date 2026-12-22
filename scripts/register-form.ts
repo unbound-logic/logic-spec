@@ -694,9 +694,9 @@ export interface SpecGraph {
  * and whose name carries the new version.
  */
 export const CERTIFIED_SPEC_GRAPH = {
-  version: "0.30.0",
-  files: "2430e919307a47f987866154a30084e2ba1eb407b72825ba48e25fe4d1b6a061",
-  record: "2026-12-22-spec-graph-0-30-0-certified-by-its-files.md",
+  version: "0.31.0",
+  files: "6f91ff4dd876954b6c5b180c25d6f35491f9bbab0a60b23abbc6bbf9dd321740",
+  record: "2026-12-22-spec-graph-0-31-0-re-certified.md",
 } as const;
 
 /** A spec-graph as certificationFindings holds the tree to it: CERTIFIED_SPEC_GRAPH, or a test's own. */
