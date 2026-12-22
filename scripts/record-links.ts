@@ -37,8 +37,8 @@ export const format = (f: Finding): string => `${f.path}:${f.line}: ${RULE}/${f.
 /**
  * The file's name, all that an address may put between it and its anchor, and the anchor, unless it is
  * the title's; or the name and then a text fragment, which needs no anchor. A blank ends the query, since
- * it ends an address. %23 is no anchor's # but part of the address, or the # of an address within another,
- * so both readings are tried.
+ * it ends an address but for one in angle brackets, which the rule leaves to review. %23 is no anchor's #
+ * but part of the address, or the # of an address within another, so both readings are tried.
  */
 const NAMED = /(?<![\w-])todo\.md(?:(?:[?/][^# \t]*?)?(?:#|%23)(?!todo(?![\w:-]))[\w:-]+(?:~:text)?|[?/#].*?:~:)/gi;
 /** The one form of name and anchor that an address at a commit admits. */
