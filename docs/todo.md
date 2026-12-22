@@ -757,3 +757,12 @@ The test "a long run of list markers and spaces is read at once in a todo, the r
 **Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
 
 The register reader of `scripts/class-tags.ts` ends the family above a refused `#` or `##` heading but not above a refused heading of three to six marks (line 584), since on GitHub a `###` heading stays under its family. No test holds the second half: with line 584 made to end the family after every refused heading, all 112 tests of `test/class-tags.test.ts` still pass on 2026-12-21. That change fails closed, adding a finding on each valid class that follows a refused `###` heading in its family, but the reason the comment above line 584 gives is not tested. Found in the second code review of #120. Done when a test puts `### Bad_Slug` and then a valid class in one family, and finds the first heading refused and the second accepted.
+
+## spec-graph-installed-message-test
+
+**Hold by tests how the `installed` finding of `spec-graph-certified` names an installed version that is not the certified one.**
+
+**Next:** 2027-03-01
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+Since #122, the `installed` finding of `certificationFindings` in `scripts/register-form.ts` (lines 881–883) names a version that is a string quoted and escaped once, and any other value by its JSON, or as `undefined` when the installed `package.json` holds no `version`. Every version the tests of `test/register-form.test.ts` install is a string of digits and dots, `"9.8.8"` or `"9.8.7"`, which prints the same by either branch, so three mutants of line 882 pass that file and `test/release-gate.test.ts` on 2026-12-22: the string branch put back to `escaped(String(JSON.stringify(version)))`; the other branch replaced by `` `"${escaped(String(version))}"` ``, which names a missing version `"undefined"`; and `escaped` dropped from the string branch. The last matters most: `escaped` alone now keeps a version that holds a newline on the finding's one line, where before the commit `chore: name a lockfile key and an installed version escaped once` of #122 `JSON.stringify` kept it there as well. Such a finding still refuses, since `runSpecGraph` prints each of its lines, but its second line carries no `<path>:<line>:` of its own. Found in the verification round of the code review of #122. Done when tests install a version that holds `\` and a newline, a `package.json` with no `version`, and a version that is a number, and hold each finding whole.
