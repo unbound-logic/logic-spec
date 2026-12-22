@@ -31,25 +31,6 @@ A link that names a numbered item of a section moves with the numbers too, and n
 
 Code, tests, Lean comments and workflows cite about 730 slugs bare, such as `reading-bottom-always-tracked`, and nothing checks that each still names something. dev-method 1.10.0, which logic-spec follows, reads the slugs a project declares as anchor sources in one namespace with its own, and its `[[slug]]` form can cite them: `dev-method.json` declares the oracle's readings, the audit reproductions, the rows of the ledger's tables and the rows of the table of open tensions. The `reading-`, `repro-` and `tension-` prefixes are reserved, so a check can refuse any such token that names no anchor; ledger rows have no common prefix, so only the list of rows can hold them. The check builds on the declared anchor sources, reading the anchors as the method reads them rather than a second list. Its design is reviewed before any of it is written, the choice between `[[slug]]` citations that the method checks and a check of logic-spec's own that reads the bare slugs among them. Code that cites a rule of `docs/rules/` already writes it as `[[slug]]` since the move of the rules, so `slugs-resolve` checks those; a comment that cites a decision by its ledger row stays bare.
 
-## check-core-unsure-sentences
-
-**Check the sentences of `spec/core.md`, `docs/glossary.md` and `spec/worked-examples.md` that the core wording sync left unsure, and restate each that fails; and stop the kernel's refinement result from claiming `M2` for every admitted refinement.**
-
-**Next:** 2026-12-22
-
-The sweep of 2026-12-09 and the reviews of the core wording sync ([record](records/2026-12-13-core-summary-wording.md)) left these sentences unchecked, or held by no test:
-
-- CORE-10's "while `Y` remains `Live` if it possesses an independent well-founded DAG `π'_Y` whose nodes are all `Live`", and the last clause of the glossary's **Well-Founded Provenance** entry, "quarantined intermediates suspend only conclusions lacking an independent uncollided path". Read across the transition, they are MT-4 (3), which needs premises neither states: the node condition, no prior `Collision`, items already in `U(Σ₀, ∅)`, the cover condition and the reflection premise. `upstream_counterexample` and `ancestor_counterexample₀`/`₁` refute the unconditioned form.
-- CORE-11's Non-Monotonicity, "non-monotonic whenever they introduce a new `Collision` or `Retract` a base leaf". Read as "only when", it fails: `queriedAll_refutes` loses a query-level answer with neither, and a first reflection value can quarantine a ground. Read as "if", it says little.
-- CORE-12's `⟺` rules. Read as equivalences over records, they fail for observed compounds: a base `-(A ∧ C)` gives neither `-A` nor `-C`, and a non-`Live` base `+(A ∧ C)` gives no `+A`. CORE-14 says that where items 8–12 disagree with it, it governs.
-- CORE-14's "A provenance DAG of a `Live` record is any finite derivation of it by rule instances whose premises are `Live`" presumes that every `Live` record has one. No Lean theorem states it: `pi_mt3_non_explosion` gives derivations by `recordRules`, whose nodes need not be `Live`.
-- WE-1's heading of stage `Σ₂`, "Discharge via `Retract` + `RefineBoundary`", reads against CORE-10: the `Retract`s end the collisions, and the refinement discharges nothing.
-- The glossary's **Well-Founded Provenance** entry lists "recorded theorems that require no ground" among the premise-free sources, without CORE-8's "in force" and "that name no base observation". Its set contains CORE-8's, so the anchoring claim stays true.
-
-The claim sweep of the core wording sync found the refinement claim in the kernel's code. `refineBoundary` returns `originalExcludedPreserved: true` for every admitted refinement (`src/engine.ts:93`, `:1374`), and its doc comment says it "verifies that M2 preserves Excluded (-)" (`src/engine.ts:1153`). It verifies nothing, and a refinement can erase a refutation by a derived counterexample (`test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample`). Three assertions check only the constant: `test/property-fuzz.test.ts:2035`, `:2055` and `test/engine-refinement-mutants.test.ts:68`. The fix computes the field from the status of the universal after the refinement, or removes it with its doc clause, and makes those assertions check the status.
-
-Each sentence that fails is restated, and each restated clause gets a test or a Lean theorem that fails if it is false, bound by `@assert-count`. The kernel fix gets a test that fails while the field says `true` after a refinement that erases the refutation, and the mutation runs of `docs/rules/mutation-runs.md`.
-
 ## records-link-renamed-headings
 
 **Decide what happens to a decision record's link when the rule or the ledger key it names is renamed.**
@@ -807,3 +788,21 @@ dev-method says that a decision record is "never edited or renamed afterwards" (
 - `0fc55f0` and `e5977c0` (#114) added Norman's later answers on the review of MT-11's Lean theorems, with the premises of those answers, and changed the scope and the lead of the premises to fit.
 
 The method, that rule and the [record on links to a todo's entry](records/2026-12-22-records-link-no-todo-entry.md) say never. It is undecided whether one of these reasons becomes an exception, which would depart from the method's text, or whether such edits stop, and where a later answer, or a SHA that only the rebase merge gives, is then written. The answer also settles one of the three choices of [records-link-renamed-headings](#records-link-renamed-headings), the edit of a record's destination, so this entry comes first. The check compares the records with those of the base, which the `verify` job has, since it fetches the whole history. It also holds a part of [`spec-graph-certified`](rules/release-process.md#spec-graph-certified) that is review only today, that the record it names was not edited or renamed from an older one. It is done when a rule of `docs/rules/project-records.md` says which edits of a merged record are allowed, if any, and a step of `verify` fails on a pull request that edits a record of its base in any other way, renames it or deletes it, with a test of each case.
+
+## property-fuzz-nul-separators
+
+**Write the two NUL characters of `test/property-fuzz.test.ts` as escapes, so that spec-guard can count the tests of the file.**
+
+**Next:** 2027-01-26
+**Class:** none (not a defect: no check passes wrongly, one kind of binding is unavailable)
+
+Two template strings of `test/property-fuzz.test.ts` hold a raw NUL character as a separator. spec-guard reads such a file as binary and counts no symbol in it, so no claim of `spec/` can bind a test of the file: [the record of the core wording](records/2026-12-13-core-summary-wording.md) left out a binding of CORE-10 for this. `\u0000` in the source gives the same string. Done when the file holds no NUL character, and each test of the file that checks a claim no other bound test checks is bound under it.
+
+## m2-constrained-universal
+
+**State in item 7 and in the glossary that M2 guarantees nothing for a constrained universal, or decide that it should.**
+
+**Next:** 2027-01-26
+**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
+
+M2 (`spec/core.md` §2 item 7) keeps a refutation by a base counterexample of `∀(x : B) A(x)`. CORE-15 also admits a constrained universal `∀(x : B ⊓ [δ]) A(x)`, whose refutation needs a `Live` `+δ(w)` as well, and a refinement can take that away: `test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample` shows it. Neither the text of item 7 nor the glossary's entry of M2 says that this universal is outside the guarantee. The remedy depends on the row [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure), whose question names derived counterexamples only. Done when both texts say which universals M2 covers, and a bound test holds it.
