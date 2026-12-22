@@ -33,7 +33,7 @@ Merge by rebase only, which keeps the history of `main` linear; never squash, ne
 
 `.github/CODEOWNERS` assigns these groups to the maintainer, and lists their files with the reason for each group:
 
-- the gate files, which decide whether a change may merge and which a pull request could otherwise weaken in the same change that relies on them: the workflows, the mutation pipeline, the scheduled alarm, the decision whether a pull request changes only documents, the checks of the rules' Check lines and homes, the check of class tags and premises with its list of the entries written before it, the pin of dev-method, and what `npm run verify` runs and how strictly;
+- the gate files, which decide whether a change may merge and which a pull request could otherwise weaken in the same change that relies on them: the workflows, the mutation pipeline, the scheduled alarm, the decision whether a pull request changes only documents, the checks of the rules' Check lines and homes, the check of class tags and premises with its list of the entries written before it, the check of the links of decision records, the pin of dev-method, and what `npm run verify` runs and how strictly;
 - the Lean proofs of `formal/` and the scripts of `test/formal/`, whose checks decide what the `formal` check accepts and whose statements fix what a proof proves;
 - `AGENTS.md`, `CLAUDE.md` and `SECURITY.md`;
 - the citation metadata, `CITATION.cff`;
