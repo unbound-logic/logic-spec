@@ -197,8 +197,8 @@ test("the real tree has no finding", () => {
 });
 
 test("the list of the entries written before the check is pinned by a literal sha256", () => {
-  assert.equal(sha256(JSON.stringify(WRITTEN_BEFORE)), "fafc8eda5b702e8cb71e09afab05ed6ae017793f1c59d0d4a1bd01c82c8a57d9");
-  assert.deepEqual([WRITTEN_BEFORE.todos.length, WRITTEN_BEFORE.rows.length, WRITTEN_BEFORE.records.length], [32, 89, 9]);
+  assert.equal(sha256(JSON.stringify(WRITTEN_BEFORE)), "a39438bccd3021fa11ccabb30434ce0a544cd9ba4854152873b0c279932bbb08");
+  assert.deepEqual([WRITTEN_BEFORE.todos.length, WRITTEN_BEFORE.rows.length, WRITTEN_BEFORE.records.length], [31, 89, 9]);
 });
 
 // The base tree.

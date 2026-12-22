@@ -138,7 +138,6 @@ export const WRITTEN_BEFORE = {
     ["check-agents-orientation", "ba6eb4083af48b5b255c86d7fb1bd179b2e4bfb82d864d3e0234af1f1a707c6f"],
     ["check-bare-slug-citations", "4ff9ad42c4c95f46d06e86882d8b5cf5fcab3fdb48381ad6028a7d10d3d11123"],
     ["check-commit-titles", "bf033d76b1b3f7e0f039833ccf2842b4c50f2ff974348f0bbbc4bd51b89451f1"],
-    ["check-core-unsure-sentences", "062148e117a8704ffd563319829f34bc4c36c1eddfb5012893913eef4c0c898c"],
     ["check-license-field", "33f13e06ee8c999aac9e4f6fe94362bde6ec498429972151b2031d9a3f3ae4f5"],
     ["check-workflow-hardening", "9094d653afaa6a73caf6831868665099c0d72fd343bdd0f903bb8182c1d0e6bc"],
     ["cite-sections-by-heading", "bddf4be0dd17038102228d39ac432847e9df6940898af7e46606ddbfb96dee1c"],
