@@ -69,6 +69,7 @@ node test/formal/lean-wfs.ts formal/.lake/build/bin/wfs
 | `ULFormal/Pi/Examples.lean` | States whose programs and models `decide` computes, a rule of a concrete program for each shape lemma with a premise, and a state that meets the premise of each MT-1 reading (`nonvacuous_*`). |
 | `ULFormal/Pi/Flow.lean` | Boundary flow: where the premises of a rule of `Π(Σ)` lie relative to its head (below). |
 | `ULFormal/Pi/MT3.lean` | MT-3 read for `Π(Σ)`, and lemmas on true atoms of a well-founded model (below). |
+| `ULFormal/Pi/LiveDerivation.lean` | CORE-14's provenance DAG: a record is `Live` in a well-founded model of `Π(Σ)` exactly when a finite derivation of it has only `Live` nodes on unobstructed slots, stated for the tree the DAG unfolds to; a state where the condition holds, and one where a record has no such derivation. |
 | `ULFormal/Pi/Members.lean` | U(Σ, Q), `Π(Σ)` and the well-founded model depend only on members, not on the order of the lists that hold them (below). |
 | `ULFormal/Pi/MT4.lean` | The laws of items 4 and 5 that MT-4 uses, and MT-4 read for `Π(Σ)` (below). |
 | `ULFormal/Pi/ExamplesMT34.lean` | States that meet the premises of the MT-3 and MT-4 readings (`nonvacuous_*`), an algebra whose laws `decide` checks, and the two states that refute MT-4 (3) as first stated. |
