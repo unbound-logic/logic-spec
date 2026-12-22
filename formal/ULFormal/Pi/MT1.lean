@@ -28,9 +28,8 @@ observation for each value and the strata are not those of `σ.addObs extra`
   `Π(Σ)`. The facts are the rules with no positive premise; `ULFormal.Pi.Facts` proves which
   instances of item 14's table they come from (`piOn_premise_free`): under item 5's Non-Vacuity
   each is a base observation, a structural axiom, a recorded theorem in force that requires nothing,
-  or the closure of an empty domain (`piOn_premise_free_of_nonVacuous`). So part 2 is MT-1 (2) in
-  the wording the maintainer adopted on 2026-11-29, which adds "the closure of an empty domain" to
-  the claim's list.
+  or the closure of an empty domain or a slot closure of the universal over one
+  (`piOn_premise_free_of_nonVacuous`). So part 2 is MT-1 (2) as stated.
 * **Part 3** — `pi_mt1_collision_free` (`piOn₂_mt1_collision_free`): if every `coll` atom is false
   in the well-founded model,
   the model is two-valued, every `obs` atom is false, and the model is the least model of

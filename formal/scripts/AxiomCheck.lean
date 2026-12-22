@@ -164,6 +164,11 @@ open ULFormal.Pi in
   pi_record_of_live IsWFM.tru_iff_derivable IsWFM.derivable_of_not_fls piOn₂_record_of_live
   derivable_recordRules piOn₂_live_no_opposite piOn₂_mt3_bot_not_live piOn₂_mt3_non_explosion
 
+open ULFormal.Pi in
+-- CORE-14: a record is Live exactly when it has a finite derivation from Live premises.
+#check_axioms LiveDerivation.live piOn₂_liveDerivation_of_derivable piOn₂_live_iff_derivation
+  pi_live_iff_derivation nonvacuous_pi_live_iff_derivation inherited_no_liveDerivation
+
 open ULFormal ULFormal.Pi in
 -- U(Σ, Q), Π(Σ) and the well-founded model depend only on members.
 #check_axioms SameMem.memB_eq TP_congr Unfounded_congr GUS_congr W_congr isWFM_congr
