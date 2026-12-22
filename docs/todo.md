@@ -50,13 +50,14 @@ The claim sweep of the core wording sync found the refinement claim in the kerne
 
 Each sentence that fails is restated, and each restated clause gets a test or a Lean theorem that fails if it is false, bound by `@assert-count`. The kernel fix gets a test that fails while the field says `true` after a refinement that erases the refutation, and the mutation runs of `docs/rules/mutation-runs.md`.
 
-## records-link-no-todo-anchor
+## records-link-renamed-headings
 
-**Keep a decision record from linking the anchor of a todo, which breaks `links-resolve` once the todo is deleted.**
+**Decide what happens to a decision record's link when the rule or the ledger key it names is renamed.**
 
-**Next:** 2026-12-22
+**Next:** 2027-01-19
+**Class:** [stale-text](problem-classes.md#stale-text)
 
-The pull request that does a todo's work deletes its entry, and `links-resolve` of dev-method reads every `docs/**/*.md`, decision records included, and fails on an anchor that no longer renders. A record is not edited once merged, so a record that links `../todo.md#<slug>` blocks the pull request that closes that todo. `docs/records/2026-12-13-core-summary-wording.md` links `../todo.md#check-core-unsure-sentences`, whose **Next** is 2026-12-22. It is done when a check fails on a decision record that links the anchor of a todo, or a rule of `docs/rules/project-records.md` says how such a link stays resolved, for example by a heading kept in place of the deleted entry, and the link of `2026-12-13-core-summary-wording` resolves after `check-core-unsure-sentences` is closed.
+A decision record is not edited once merged, but the anchors it links can be renamed. At `88af0b7` the 18 records of `docs/records/` link 144 times to a rule of `docs/rules/` and 40 times to a row of the [design review ledger](design-review.md), whose key [`decision-home`](rules/project-records.md#decision-home) lets be renamed "together with every citation of it". `links-resolve` of dev-method fails when such an anchor goes, so the first rename after a merge has to edit a merged record or keep the old anchor, and no rule says which. For the classes the question is answered: [`docs/problem-classes.md`](problem-classes.md) says that a class slug the tree links is never renamed. One link is broken for a reader already: `docs/records/2026-12-20-disjoint-pairs-read-unordered.md` links item 1 of section 2 of `spec/core.md` by an anchor that no forge renders, which `npm run spec-graph` refuses once [cite-sections-by-heading](#cite-sections-by-heading) sets `"anchors": "rendered"`, so this entry is decided before that one is done. It is done when a rule of `docs/rules/project-records.md` says whether such a name is never changed, keeps its old anchor, or has the record's destination edited, a check fails on a rename that does not do what the rule says, and that one link resolves by rendered anchors.
 
 ## evaluate-boundary-system-model
 
@@ -679,12 +680,12 @@ An observer can record an item nested 1000 deep through the facade, which admits
 
 ## class-tags-mutation-time
 
-**Bound the time the class check's test adds to each mutant of the mutation run.**
+**Bound the time the tests of the class check and of the record-link check add to each mutant of the mutation run.**
 
 **Next:** 2027-03-01
 **Class:** none (not a defect: a budget for the mutation run)
 
-`scripts/mutation/run-tests.mjs` runs every test file for each Stryker mutant but those of `READS_SRC_TEXT`, so `test/class-tags.test.ts`, which imports nothing of `src/` and kills no Stryker mutant, adds its time, its fixture trees included, to each mutant that no earlier file kills. The pull request that added it named that time from the plan job's timing report. `run-tests.test.mjs` holds that `READS_SRC_TEXT` names exactly the files that read the text of `src/`, so leaving this test out needs a list of its own. Done when a threshold is written beside the runner's lists, with the measured time, and the test leaves the mutation run if it is above it.
+`scripts/mutation/run-tests.mjs` runs every test file for each Stryker mutant but those of `READS_SRC_TEXT`, so `test/class-tags.test.ts` and `test/record-links.test.ts`, which import nothing of `src/` and kill no Stryker mutant, add their time, their fixture trees included, to each mutant that no earlier file kills. The pull request that added the first of them named its time from the plan job's timing report. `run-tests.test.mjs` holds that `READS_SRC_TEXT` names exactly the files that read the text of `src/`, so leaving these tests out needs a list of their own. Done when a threshold is written beside the runner's lists, with the measured time of each, and each test that is above it leaves the mutation run.
 
 ## records-folder-real
 
@@ -766,3 +767,12 @@ The register reader of `scripts/class-tags.ts` ends the family above a refused `
 **Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
 
 Since #122, the `installed` finding of `certificationFindings` in `scripts/register-form.ts` (lines 881–883) names a version that is a string quoted and escaped once, and any other value by its JSON, escaped, or as `undefined` when the installed `package.json` holds no `version`. Every installed version that reaches line 882 in `test/register-form.test.ts` is `"9.8.8"` or `"9.8.7"`, which prints the same by either branch, and `test/release-gate.test.ts` reaches it with none; the other versions the tests install equal the certified one and never reach it. So five mutants of line 882 pass both files on 2026-12-22: the string branch put back to `escaped(String(JSON.stringify(version)))`; the other branch replaced by `` `"${escaped(String(version))}"` ``, which names a missing version `"undefined"`; `escaped` dropped from the string branch; and `escaped`, or `JSON.stringify`, dropped from the other branch. Dropping `escaped` from the string branch matters most: `escaped` alone now keeps a version that holds a newline on the finding's one line, where before the commit `chore: name a lockfile key and an installed version escaped once` of #122 `JSON.stringify` kept it there as well. Such a finding still refuses, since `resolveSpecGraph` throws on any finding, but `runSpecGraph` prints each of its lines apart, and the second carries no `<path>:<line>:` of its own. Found in the verification round of the code review of #122. Done when tests install a version that holds `\` and a newline, a `package.json` with no `version`, and a version that is not a string but holds a `\`, such as the array `["a\\b"]`, named `["a\u005c\u005cb"]`, and hold each finding whole.
+
+## refused-spec-graph-fails-by-name
+
+**Make a refused spec-graph fail the tests that need it, not whole test files, and decide whether `verify` then runs its later steps.**
+
+**Next:** 2027-03-01
+**Class:** none (not a defect: the refusal is right and stays red, only its report is poor)
+
+`test/register-form.test.ts` and `test/release-gate.test.ts` each build a fixture `BASE` while the file loads, and it calls `resolveSpecGraph`. When the installed spec-graph is not the certified one ([`spec-graph-certified`](rules/release-process.md#spec-graph-certified)), that call throws and the whole file fails: on Dependabot's pull request for spec-graph 0.31.0 (#124), `npm test` reported two failures, the two files, with the reason only inside their load errors, and no result of the tests in them that need no spec-graph. `npm test` then stops `verify:docs`, whose steps are joined by `&&`, so the pull request did not show what else the new release changes. Building `BASE` inside the tests that use it gives every other test its own result. It does not let the later steps run, since a test that the repository runs the certified spec-graph is meant to fail. It is done when a refused spec-graph fails only tests that name it, and the maintainer has decided whether `verify` runs its later steps after a failed one.

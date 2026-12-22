@@ -160,8 +160,8 @@ A check, a label or a description says more than it exercises.
 **A description, a glossary entry, frontmatter or a citation lags the specification it describes.**
 
 - **Member if:** the fix changes only prose or a link.
-- **Instances:** [`audit-terminology-drift`](design-review.md#audit-terminology-drift); [`audit-stale-descriptions`](design-review.md#audit-stale-descriptions); [`audit-stale-texts-at-v1`](design-review.md#audit-stale-texts-at-v1); [`governance-release-frontmatter`](design-review.md#governance-release-frontmatter); the todos `glossary-conflict-kinds`, `formal-readme-conflict-kind`, `cite-sections-by-heading`, `check-bare-slug-citations`, `records-link-no-todo-anchor` and `link-text-backtick-rule`.
-- **Covered now:** catches some. dev-method `links-resolve` and `slugs-resolve`, `npm run spec-graph`, and the frontmatter check of `test/release-frontmatter.test.ts`.
+- **Instances:** [`audit-terminology-drift`](design-review.md#audit-terminology-drift); [`audit-stale-descriptions`](design-review.md#audit-stale-descriptions); [`audit-stale-texts-at-v1`](design-review.md#audit-stale-texts-at-v1); [`governance-release-frontmatter`](design-review.md#governance-release-frontmatter); the todos `glossary-conflict-kinds`, `formal-readme-conflict-kind`, `cite-sections-by-heading`, `check-bare-slug-citations` and `link-text-backtick-rule`.
+- **Covered now:** catches some. dev-method `links-resolve` and `slugs-resolve`, `npm run spec-graph`, the frontmatter check of `test/release-frontmatter.test.ts`, and `test/record-links.test.ts`, which keeps a record from linking a todo's entry but at a commit ([`records-outlive-todos`](rules/project-records.md#records-outlive-todos)).
 - **Planned:** the todos listed.
 
 ## Process and governance
