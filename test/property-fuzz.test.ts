@@ -2037,7 +2037,7 @@ function test_fuzz_m1_m2_anti_immunization_refine_boundary(): void {
     });
     assert.equal(structOk.ok, true, `${ctx} structural singularity refinement should succeed`);
     if (structOk.ok) {
-      assert.equal(structOk.originalExcludedPreserved, true, ctx);
+      assert.equal(eStruct.evaluate([gen]).localStatus("B", gen), structOk.originalStatusBefore, ctx);
       assert.equal(eStruct.retract("w_gen"), true, ctx);
       assert.equal(eStruct.evaluate([gen]).localStatus("B", gen), "Excluded", `${ctx} M2 non-erasure`);
     }
@@ -2057,7 +2057,7 @@ function test_fuzz_m1_m2_anti_immunization_refine_boundary(): void {
     });
     assert.equal(goodRes.ok, true, `${ctx} admissible contingent refinement failed`);
     if (goodRes.ok) {
-      assert.equal(goodRes.originalExcludedPreserved, true, ctx);
+      assert.equal(eGood.evaluate([gen]).localStatus("B", gen), goodRes.originalStatusBefore, ctx);
       assert.equal(eGood.retract("w_gen"), true, ctx);
       assert.equal(
         eGood.evaluate([gen]).localStatus("B", gen),

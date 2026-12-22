@@ -122,8 +122,8 @@ export type M1Result =
       readonly ok: true;
       readonly fromBoundary: string;
       readonly toBoundary: string;
+      /** The status of the universal on `fromBoundary` that M2 read, before the refinement; it can differ after. */
       readonly originalStatusBefore: LocalStatus;
-      readonly originalExcludedPreserved: boolean;
     }
   | Refused<{
       readonly ok: false;
@@ -1464,7 +1464,9 @@ export class InquiryEngine {
   /**
    * Attempt RefineBoundary(fromBoundary -> toBoundary) obeying M1 + M2.
    * Rejects circular predicates (M1(i)) and bare contingent handle excisions (M1(ii)),
-   * and verifies that M2 preserves Excluded (-) on (fromBoundary, originalUniversal).
+   * and refuses a universal that is neither Excluded nor in Collision on fromBoundary (M2). It reads
+   * no status after the refinement, which can erase a refutation by a derived counterexample or of a
+   * constrained universal (core.md §2 item 7, M2).
    * The checks are those of #refusalOf, read on the current Σ. A refusal by a pre-check that finds
    * the request ill-formed is thrown, and so is an error an evaluation of the chain throws, as before
    * the guard was split out; any other refusal is returned.
@@ -1505,7 +1507,6 @@ export class InquiryEngine {
       fromBoundary: request.fromBoundary,
       toBoundary: request.toBoundary,
       originalStatusBefore: verdict.statusBefore,
-      originalExcludedPreserved: true,
     };
   }
 
