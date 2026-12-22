@@ -81,7 +81,7 @@ for (const text of [
 }
 
 // What a record may not hold, by the line it is on: the name of the list and then an anchor, wherever it
-// stands. GitHub links the entry in each text down to the mark; spec-graph reads no link in many of them.
+// stands. GitHub links the entry in most texts down to the mark; spec-graph reads no link in many of them.
 
 const U = "../todo.md#open-todo";
 const REFUSED: readonly (readonly [text: string, ...subs: string[]])[] = [
@@ -106,6 +106,7 @@ const REFUSED: readonly (readonly [text: string, ...subs: string[]])[] = [
   ["[t](<../todo.md?a b#open-todo>)", "3: link"],
   [`[t](${FORGE}/${"a-branch-of-40-letters".padEnd(40, "x")}/docs/todo.md#open-todo)`, "3: link"],
   [`[t](${FORGE}/${COMMIT}/docs/todo.md#.) and [u](../todo.md#:~:text=open)`, "3: link"],
+  [`[t](${FORGE}/${COMMIT}/docs/todo.md#todo) and [u](../todo.md#:~:text=open)`, "3: link"],
   [`[t](${U}) and [u](${U})\n[v](${U})`, "3: link", "4: link"],
   ["&amp; is a reference,\n\n`../todo.md#open-todo` a name", "3: hidden", "5: link"],
   ["[t](../to&#100;o.md#open-todo)", "3: hidden"],

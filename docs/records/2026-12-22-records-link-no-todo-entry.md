@@ -12,13 +12,17 @@ For the three older links:
 
 **Edit their destinations once (chosen).** Each names the same entry at a commit. It is finished in one commit, leaves nothing of a closed todo in the list, and leaves the check without an exception for older text. It changes two merged records, which the method's text does not allow, so only Norman could approve it. What "never edited" protects is what a record says, and an address at a fixed commit changes neither its decision nor its reasons.
 
-*Keep the links, and keep a row for each of the two todos once closed.* It is rejected: it edits no record, and a reader of the link would see that the todo is closed and where its result is. But the row is a permanent entry for finished work in a list whose entries the method deletes, and it needs a table, a list of exceptions, about fifty more lines of code and a paragraph of the rule for ever. It is also the one way a leftover link could hide, since `links-resolve` accepts a link to the row.
+*Keep the links, and keep a row for each of the two todos once closed.* It is rejected: it edits no record, and a reader of the link would see that the todo is closed and where its result is. But the row is a permanent entry for finished work in a list whose entries the method deletes, and it needs a table, a list of exceptions, about fifty more lines of code and a paragraph of the rule for ever. It would also hide a leftover link of another file, since `links-resolve` accepts a link to the row.
 
 *Point the three links to the `main` of today.* It is rejected: the entry `check-core-unsure-sentences` has changed since, so the reader would see a text that the record's author did not link.
 
 *Keep a heading or a bare anchor in place of the entry.* It is rejected: dev-method reads each second-level heading of the list as an open todo and asks for its next date, and the class check refuses a heading of another level and a line that opens with a tag, either of which could hide an entry or fake one.
 
 *An exception in `dev-method.json`.* It is rejected: it would switch a check off for more than these three links.
+
+*Declare the list in the `anchorSources` of `dev-method.json`.* It is rejected: dev-method refuses the declaration, since the slugs of that file are its own already.
+
+*Keep the closed todos in a second file.* It is rejected: the three links name the list itself, and an anchor in another file does not serve them.
 
 For new records:
 
@@ -33,6 +37,8 @@ For new records:
 *Refuse only the slugs the list holds today.* It is rejected: it misses a link to a todo that is already closed, and one by an anchor that is no slug.
 
 *Render each record through GitHub's API.* It is rejected: it puts the network and a token into `npm test`.
+
+*Allow the link, and keep a row for every closed todo.* It is rejected: the list would grow for ever, and each leftover link of another file would resolve silently.
 
 *The rule's text alone, held by review.* It is rejected: three links passed review.
 
@@ -54,6 +60,7 @@ Each premise was checked on 2026-12-22 before Norman was asked, and again that d
 - Three links of the 18 records led to an entry of the list, on lines 123 and 141 of `2026-12-13-core-summary-wording` and on line 33 of `2026-12-13-dev-method-1-9-0-and-ledger-anchors`, and no record held anything else that the check refuses: checked by `node --test test/record-links.test.ts`, which, over the two records as they stand at `88af0b7`, fails only in the test of the real tree and names these three lines, and which passes once the three destinations are edited.
 - Deleting the entry `check-core-unsure-sentences` breaks both links to it: checked by deleting it in a scratch clone and running `npm run dev-method`, which names lines 123 and 141 of the record and line 131 of `docs/design-review.md`, a file its own pull request may edit; with the changes of this pull request made first, it names line 131 alone.
 - `links-resolve` runs spec-graph over every Markdown file at the root and under `docs/`, by the anchors that GitHub renders: checked by `sed -n 9,11p .dev-method/1.10.0/checks/links-resolve.md` and `grep -n linkAnchors dev-method.json`, which prints `"linkAnchors": "rendered"`.
+- spec-graph's library, which the test calls, reads a reference to an entry as `links-resolve` does: checked by deleting the entry `check-core-unsure-sentences` in a scratch clone, where the references to it that `analyseSources` finds dangling over `docs/`, by rendered anchors, and the errors of `npm run dev-method` name the same three places.
 - The method's text does not allow a merged record to be edited, since it says that a record is "never edited or renamed afterwards": checked by `sed -n 9,10p .dev-method/1.10.0/checks/decision-records.md`.
 - A merged record's link has been repointed before, when the todo it named closed, with Norman's approval: checked by `git show c865119`, whose message says so.
 - `e84e3f756891b77905dc87c5108e7a5793c7dd19` and `abdf8acc1d2cf09650c00004907e35863630361e` are the last commits of the pull requests that added the two records, 98 and 97, and the list holds the linked entry at each: checked by GitHub's API, whose `repos/unbound-logic/logic-spec/commits/<commit>/pulls` gives each as the `merge_commit_sha` of its pull request and whose `pulls/<number>/files` lists the record as added, by `git merge-base --is-ancestor <commit> origin/main`, and by `git show <commit>:docs/todo.md`, which holds the entry's heading.
@@ -65,11 +72,11 @@ Each premise was checked on 2026-12-22 before Norman was asked, and again that d
 
 ## Consequences
 
-It permits a record to name a todo by its slug, to link the whole list, and to link an entry at a commit. It excludes, in a record, the file's name followed by an anchor in any other place, a code span included, and with it a character reference and an HTML attribute that takes an address, since either could hide that name.
+It permits a record to name a todo by its slug, to link the whole list, and to link an entry at a commit. It excludes, in a record, the file's name followed by any anchor but the title's, wherever it stands outside an address at a commit, a code span included; each reference that spec-graph resolves only while the entry exists, such as a wikilink that names the file without its ending; and a character reference and the HTML attributes that hold the address of a link or of an image, since any of these could hide the name.
 
-- The pull request that closes a todo deletes the entry and rewrites the links of other files, as before, and no record can block it. A leftover link of a root document or of `docs/` fails `links-resolve`, and one of `spec/` fails `npm run spec-graph`; no check reads the links of `formal/README.md` and `test/oracle/AMBIGUITIES.md`, as [`decision-home`](../rules/project-records.md#decision-home) says.
+- The pull request that closes a todo deletes the entry and rewrites the links of other files, as before, and no record can block it. A leftover relative link that spec-graph reads fails `links-resolve` in a root document or in `docs/`, and `npm run spec-graph` in `spec/`. No check follows a full address to the list on a branch, and none reads the links of `formal/README.md` and `test/oracle/AMBIGUITIES.md`, as [`decision-home`](../rules/project-records.md#decision-home) says.
 - `check-core-unsure-sentences` can close in a later pull request of its own.
-- Each of the three links now shows an entry that looks open, with the next date it had. Its address carries the commit, and the record that closes a todo names it by its slug, so a search of `docs/records/` finds the result.
+- Each of the three links now shows an entry that looks open, with the `**Next:**` line it had. Its address carries the commit. No rule asks that a record of the closing name the todo, so a reader who finds none in `docs/records/` finds the closing with `git log -S'## <slug>' -- docs/todo.md`.
 - The check reads lines and not Markdown, so it refuses some texts that link nothing, such as the name with an anchor in a code span. Its message says what to write instead.
 - `test/record-links.test.ts` loads the installed spec-graph as a library, so a pull request that bumps spec-graph runs the new release's code in `npm test` before a record certifies it, as it runs the code of any other development dependency.
 - What becomes of a record's link when the rule or the ledger key it names is renamed is not decided here; the todo `records-link-renamed-headings` asks it.
