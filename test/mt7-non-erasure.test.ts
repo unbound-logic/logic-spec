@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BoundarySystem } from "../src/boundary.ts";
 import { InquiryEngine, type LocalStatus } from "../src/engine.ts";
-import { alphaKey, and, atom, flip, forall, itemKey, or, type Item } from "../src/syntax.ts";
+import { alphaKey, and, atom, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 import { Rng, suiteSeeds } from "./differential-states.ts";
 import { baseCounterexample, namedRefineCases, randomRefineCase, runRefineCase, type RefineCase } from "./random-refinements.ts";
 
@@ -100,9 +100,10 @@ function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample():
   const S = rel("S");
   const Z = forall("y", "X", flip(P("y")), flip(Q("y")));
   const all = forall("x", "X", A("x"));
+  const constrained = forall("x", "X", A("x"), S("x"));
   const allWithZ = forall("x", "X", and(A("x"), or(Z, A("x"))));
   const withZ = and(R("x"), or(Z, R("x")));
-  type Counterexample = "derived" | "derived twice" | "base";
+  type Counterexample = "derived" | "derived twice" | "base" | "base, derived constraint" | "base, observed constraint";
   const sigma = (counterexample: Counterexample): InquiryEngine => {
     const b = new BoundarySystem();
     b.defineBoundary("X", {
@@ -123,6 +124,11 @@ function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample():
     e.closeDomain("X");
     if (counterexample === "base") {
       e.observeNegative("X", A("w"), "cw");
+    } else if (counterexample === "base, derived constraint") {
+      e.observeNegative("X", A("w"), "cw");
+      e.observePositive("X", implies(P("b"), S("w")), "ps");
+    } else if (counterexample === "base, observed constraint") {
+      e.observeNegative("X", A("b"), "cb");
     } else {
       e.addIncompatibility("X", P("b"), A("w"), "inc");
     }
@@ -138,7 +144,8 @@ function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample():
     const e = sigma(counterexample);
     const before = e.evaluate([universal]);
     const answer = e.refineBoundary({ fromBoundary: "X", toBoundary: "X1", originalUniversal: universal, targetRelation: "A", criterionItem: criterion });
-    assert.equal(answer.ok, true, `the ${label} refinement is admitted`);
+    // The answer reports what M2 read before; it claims nothing of the status after.
+    assert.deepEqual(answer, { ok: true, fromBoundary: "X", toBoundary: "X1", originalStatusBefore: "Excluded" }, `the ${label} refinement is admitted`);
     return { before, after: e.evaluate() };
   };
 
@@ -187,6 +194,25 @@ function test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample():
   assert.equal(base.after.localStatus("X", all), "Excluded");
   assert.equal(base.after.isLive("X", "-", all), true);
   assert.equal(base.after.localStatus("X", P("b")), "Collision");
+
+  // A constrained universal also needs Live +S(w): where that is derived, the refinement erases a
+  // refutation by a base counterexample, which stays Live itself.
+  const chosen = run("constrained", "base, derived constraint", withZ, constrained);
+  assert.equal(chosen.before.localStatus("X", constrained), "Excluded");
+  assert.equal(chosen.after.localStatus("X", constrained), "Open");
+  assert.equal(chosen.after.hasRecord("X", "-", constrained), false);
+  assert.equal(chosen.after.isLive("X", "-", A("w")), true);
+  assert.equal(chosen.after.hasRecord("X", "+", S("w")), false);
+  const kept = run("constrained, plain", "base, derived constraint", R("x"), constrained);
+  assert.equal(kept.after.localStatus("X", constrained), "Excluded");
+
+  // So does one whose +P(b) is an observation: the closed conflict leaves it Undetermined.
+  const onP = forall("x", "X", A("x"), P("x"));
+  const watched = run("constrained, observed", "base, observed constraint", withZ, onP);
+  assert.equal(watched.before.localStatus("X", onP), "Excluded");
+  assert.equal(watched.after.localStatus("X", onP), "Open");
+  assert.equal(watched.after.isLive("X", "-", A("b")), true);
+  assert.equal(watched.after.authorityOf("X", "+", P("b")), "Undetermined");
 
   // No refinement: an observation that tracks Z erases the same refutation.
   const observed = sigma("derived");

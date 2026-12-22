@@ -66,7 +66,6 @@ function test_refinement_admits_and_records_the_transition(): void {
     fromBoundary: "S",
     toBoundary: "S_sub",
     originalStatusBefore: "Excluded",
-    originalExcludedPreserved: true,
   });
   assert.equal(e.stage, stage + 1);
   assert.equal(e.transitionLog.at(-1), `Σ${stage + 1}:RefineBoundary(S → S_sub)`);
