@@ -34,6 +34,11 @@
 /scripts/class-tags.ts @Dancraft3746
 /test/class-tags.test.ts @Dancraft3746
 
+# The check of the links of decision records and its tests (records-outlive-todos in
+# docs/rules/project-records.md): what it lets pass decides whether closing a todo breaks a merged record.
+/scripts/record-links.ts @Dancraft3746
+/test/record-links.test.ts @Dancraft3746
+
 # The release gate and its tests ([[release-blockers-strict]]): the gate, the form and configuration
 # check with the contract it reads spec-graph's report by, and the frontmatter check, all of which
 # decide whether a commit may be tagged.
