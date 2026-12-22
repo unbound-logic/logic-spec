@@ -44,7 +44,7 @@ This document exercises [spec/core.md](core.md) end to end on four benchmark sce
        - Therefore `π₁ = MP(w₃, Down(B_all→B_1atm, w₁))` loses `Live` authority (you may no longer rely on the falsified universal law at `1 atm`).
        - However, `π₂ = w_emp` and `MP(π₂, Down(w₂))` contain no un-`Live` nodes, so `B_1atm ⊩⁺ Boils [w_emp]` and `B_1atm ⊩⁺ Cook [MP(π₂, Down(w₂))]` **remain `Live`** without global Explosion.
      - Simultaneously, `w = 2atm ∈ Dom(B_all)` with `w₅_all` and `w₆_all` yields `B_all ⊩⁻ (HeatedAt(2atm) → BoilsAt(2atm))`, hence `B_all ⊩⁻ Gen_all` by §3 item 12, colliding with `w₄` and recording `Rev(B_all, Gen_all) ∈ O_rev`.
-   - **Stage `Σ₂` (Discharge via `Retract` + `RefineBoundary` Obeying `M1` & `M2`)**:
+   - **Stage `Σ₂` (the `Retract`s Discharge `O_rev`; `RefineBoundary` Obeys `M1` & `M2`)**:
      ```text
      Retract(w₁)
      Retract(w₄)
