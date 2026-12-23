@@ -37,8 +37,9 @@ name: mutation
 # kills not rerun stay Unconfirmed, a problem of the run, so a small scale needs a small scope.
 #
 # The plan job lists the mutants with Stryker's own instrumenter, times the tests without a mutant
-# as a shard runs them, four at once, starts Stryker once in a dry run that runs no mutant, so that
-# a run of any scope, an empty one included, fails when Stryker itself cannot start, and deals the
+# as a shard runs them, four at once, runs each test file that a mutant leaves out as running no code
+# of src/ once over a copy that shows whether it does, starts Stryker once in a dry run that runs no
+# mutant, so that a run of any scope, an empty one included, fails when Stryker itself cannot start, and deals the
 # mutants to as many shards as that time needs at 30 minutes each, at most 16, so that each shard's
 # count of mutants stays near the mean (scripts/mutation/plan.mjs). Each shard runs exactly its share; the report job merges the shards
 # and checks them against the plan (scripts/mutation/report.mjs).
@@ -111,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The diff scope reads the history and the tags.
+          # The diff scope reads the history and the tags, and so do tests that the marks check runs.
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -161,6 +162,15 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ $((2 * file_slow)) -gt "$file_ms" ]; then echo "::warning::the slowest test file took $file_slow ms with $CONCURRENCY at once, more than half the $file_ms ms bound"; fi
           if [ $((2 * test_slow)) -gt "$test_ms" ]; then echo "::warning::the slowest test took $test_slow ms with $CONCURRENCY at once, more than half the $test_ms ms bound"; fi
+      - name: Run the test files a mutant leaves out as running no code of src/, over a copy that shows it
+        # REACHES_NO_SRC of scripts/mutation/run-tests.mjs. A test holds that list to the files'
+        # imports, which do not show what a process that a file starts runs. In the copy, outside the
+        # checkout, every module of src/ leaves a mark when it is evaluated: the step fails when a
+        # listed file fails or leaves one, or when a file that does run src/ leaves none. Core dumps
+        # are off, as the note before the jobs says.
+        run: |
+          ulimit -c 0
+          node scripts/mutation/src-marks.mjs "$RUNNER_TEMP/marked"
       - name: Start Stryker once, running no mutant
         id: stryker
         # A dry run instruments src/, builds Stryker's sandbox and runs the tests in it once, as a
@@ -237,8 +247,6 @@ jobs:
           echo "MUTATION_SHARD_STARTED_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tests run spec-graph, which reads the history and the commits design-review.md cites.
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

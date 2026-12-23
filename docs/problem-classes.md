@@ -144,7 +144,7 @@ A check, a label or a description says more than it exercises.
 - **Member if:** mutating the claimed behaviour leaves the check green.
 - **Instances:** [`audit-evidence-label-integrity`](design-review.md#audit-evidence-label-integrity); [`audit-closure-pass-bound`](design-review.md#audit-closure-pass-bound); [`audit-definition-min-level`](design-review.md#audit-definition-min-level); [`audit-lean-anonymous-examples`](design-review.md#audit-lean-anonymous-examples); [`audit-lean-theorem-values`](design-review.md#audit-lean-theorem-values); the refinement result's `originalExcludedPreserved`, the constant `true`, removed by [the record of the one-way rules](records/2026-12-22-core-rules-one-way.md); the todos `verify-release-step-pinned`, `main-guard-through-link`, `test-gate-spawn-timeouts` and `evaluate-boundary-system-model`.
 - **Covered now:** catches some. Stryker on `src/` and the mutation gate of [`mutation-diff-gate`](rules/mutation-runs.md#mutation-diff-gate); `@assert-count`. Anonymous Lean examples close by construction. The scripts and the assumptions of the Lean proofs are not mutated.
-- **Planned:** the todos listed, and `scripts-tests-out-of-mutation`.
+- **Planned:** the todos listed.
 
 ### example-not-executed
 

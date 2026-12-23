@@ -1,8 +1,7 @@
-// The test command of a mutation run (stryker.config.json): every test file but those that read the
-// text of src/ (READS_SRC_TEXT, below), one after another, the slowest last, stopping at the first
+// The test command of a mutation run (stryker.config.json): every test file but those that can
+// kill no mutant (LEFT_OUT, below), one after another, the slowest last, stopping at the first
 // that fails. A mutant some test catches stops there rather than waiting for the slowest files; one
-// that no test catches runs every file it runs, as `npm test` does. A new test file joins the run by
-// itself.
+// that no test catches runs every one of them. A new test file joins the run by itself.
 //
 // A mutant that makes a test loop without end fails that test rather than waiting out Stryker's
 // timeout, so that its stop names a test or file:
@@ -60,9 +59,9 @@
 //
 // With --times=FILE, it writes each file's time to FILE; with --limits, it prints the floors of the
 // two bounds, the factor, and the timeout settings Stryker is to be given at the scale
-// (timeout_factor, timeout_ms), which the deadline assumes; with --left-out, it prints the test
-// files it leaves out, one a line. MUTATION_BOUND_SCALE, a number above 0
-// and at most 100, multiplies the bounds and those settings.
+// (timeout_factor, timeout_ms), which the deadline assumes; with --left-out, it prints the two lists
+// of the test files it leaves out, as JSON. MUTATION_BOUND_SCALE, a number above 0 and at most 100,
+// multiplies the bounds and those settings.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -120,13 +119,37 @@ import {
 // others together, and property-fuzz is the next slowest.
 const LAST = ["test/property-fuzz.test.ts", "test/differential.test.ts"];
 
-// The test files that read the text of src/, by a TypeScript program built over it, instead of
-// running it; this command leaves them out, and `npm test` and CI run them as any other. In
-// Stryker's sandbox that text is the instrumented copy, the same for every mutant, so they can kill
-// no mutant, and what they check of it is the instrumentation, not the kernel: on it their checks
-// fail, which fails the dry run (rule mutation-test-bounds). run-tests.test.mjs checks that the list
-// names exactly the test files that build such a program. --left-out prints it.
+// The test files that check the text of src/, by a TypeScript program built over it; this command
+// leaves them out, and `npm test` and CI run them as any other. In Stryker's sandbox that text is
+// the instrumented copy, the same for every mutant, so they can kill no mutant, and what they check
+// of it is the instrumentation, not the kernel: on it their checks fail, which fails the dry run
+// (rule mutation-test-bounds). run-tests.test.mjs checks that the list names exactly the test files
+// whose text holds a call of createProgram.
 const READS_SRC_TEXT = ["test/guard-inventory.test.ts", "test/refusal-brand.test.ts"];
+
+// The test files that run no code of src/: their imports, followed through every module of the
+// repository, reach none of it. They can kill no mutant, and every mutant that no test catches would
+// pay their whole time. run-tests.test.mjs follows the imports and checks that the list names exactly
+// these files, but for those it names itself, which run src/ by another route than an import and stay
+// in. The plan job runs each file of the list over a copy of the repository that shows whether any
+// process of it runs src/ (src-marks.mjs).
+const REACHES_NO_SRC = [
+  "test/check-lines.test.ts",
+  "test/citation.test.ts",
+  "test/class-tags.test.ts",
+  "test/docs-only.test.ts",
+  "test/record-links.test.ts",
+  "test/register-form.test.ts",
+  "test/register-headings.test.ts",
+  "test/release-frontmatter.test.ts",
+  "test/release-gate.test.ts",
+  "test/rule-homes.test.ts",
+  "test/scheduled-alarm.test.ts",
+  "test/spec-graph-imports.test.ts",
+];
+
+/** What this command leaves out. A run with --times, the plan job's, prints it in its log. */
+const LEFT_OUT = [...READS_SRC_TEXT, ...REACHES_NO_SRC];
 
 /** The milliseconds since `start`, a process.hrtime.bigint() reading. */
 const since = (start) => Number(process.hrtime.bigint() - start) / 1e6;
@@ -204,7 +227,7 @@ function main() {
   }
   const stryker = strykerTimeouts(timeouts, scale);
   if (process.argv.includes("--left-out")) {
-    console.log(READS_SRC_TEXT.join("\n"));
+    console.log(JSON.stringify({ READS_SRC_TEXT, REACHES_NO_SRC }, undefined, 2));
     return;
   }
   if (process.argv.includes("--limits")) {
@@ -221,7 +244,7 @@ function main() {
     .readdirSync("test")
     .filter((f) => f.endsWith(".test.ts"))
     .map((f) => `test/${f}`)
-    .filter((f) => !READS_SRC_TEXT.includes(f))
+    .filter((f) => !LEFT_OUT.includes(f))
     .sort();
   const order = [...files.filter((f) => !LAST.includes(f)), ...LAST.filter((f) => files.includes(f))];
   const unstated = order.filter((f) => !STOP_FILE.test(f));
@@ -288,7 +311,11 @@ function main() {
   }
 
   const times = process.argv.find((a) => a.startsWith("--times="))?.slice("--times=".length);
-  if (times) fs.writeFileSync(times, "");
+  if (times) {
+    fs.writeFileSync(times, "");
+    console.log(`run-tests leaves out, as they read the text of src/: ${READS_SRC_TEXT.join(", ")}`);
+    console.log(`run-tests leaves out, as they run no code of src/: ${REACHES_NO_SRC.join(", ")}`);
+  }
 
   // `npm test` gives each test file's process NODE_TEST_CONTEXT, and a `node --test` that inherits
   // it reports to a parent runner in V8's binary form and ignores the reporters given below.

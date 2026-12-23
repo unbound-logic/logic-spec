@@ -563,6 +563,7 @@ test("every run step of every workflow turns core dumps off first, a limit every
   // Steps the reader must find, so that a reader that finds none fails.
   for (const step of [
     "mutation.yml: Run the tests without a mutant, and time them as a shard runs them",
+    "mutation.yml: Run the test files a mutant leaves out as running no code of src/, over a copy that shows it",
     "mutation.yml: Start Stryker once, running no mutant",
     "mutation.yml: Stamp the shard's start",
     "mutation.yml: Mutate this shard's share",
@@ -614,6 +615,15 @@ test("the shard job stamps its start first, both Stryker steps take the deadline
     const r = spawnSync("bash", ["-c", script], { env: { ...process.env, MUTATION_SHARD_STARTED_MS: stamp, SHARD_MINUTES: minutes, R_MINUTES: reserve }, encoding: "utf8" });
     assert.equal(r.status, 1, `stamp ${JSON.stringify(stamp)}: ${r.stdout}`);
   }
+});
+
+test("the plan job runs the marks check in every run, in a step whose failure fails the job", () => {
+  const job = readWorkflow("mutation.yml", WORKFLOW).entries.get("jobs").value.entries.get("plan").value;
+  const checks = job.entries.get("steps").value.items.filter((item) => (item.value.entries.get("run")?.value.lines ?? []).some((l) => l.includes("src-marks")));
+  assert.equal(checks.length, 1);
+  assert.deepEqual([...checks[0].value.entries.keys()], ["name", "run"], "no if:, no continue-on-error:");
+  assert.deepEqual(checks[0].value.entries.get("run").value.lines, ["ulimit -c 0", 'node scripts/mutation/src-marks.mjs "$RUNNER_TEMP/marked"']);
+  assert.deepEqual([...job.entries.keys()].filter((key) => ["if", "continue-on-error"].includes(key)), []);
 });
 
 test("a shard deadline reads as a whole number of milliseconds at most 360 minutes ahead, and a run fits it only when its own deadline plus the margin ends by it", () => {
