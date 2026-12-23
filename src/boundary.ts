@@ -400,10 +400,6 @@ export class BoundarySystem {
     }
     if (meetId === BOT_BOUNDARY) {
       this.#assertCanBeDisjoint(a, b);
-      // mutation-equivalent next-line ConditionalExpression `a !== BOT_BOUNDARY && b !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies, and declareDisjoint records such pairs anyway.
-      // mutation-equivalent next-line ConditionalExpression `a !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
-      // mutation-equivalent next-line ConditionalExpression `b !== BOT_BOUNDARY` -> `true`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
-      // mutation-equivalent next-line LogicalOperator `a !== BOT_BOUNDARY && b !== BOT_BOUNDARY` -> `a !== BOT_BOUNDARY || b !== BOT_BOUNDARY`: a disjoint pair holding ⊥_B is never read: disjointPairs is only asked about members of up-sets, where ⊥_B never lies.
       if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(a, b);
       }

@@ -244,6 +244,16 @@ function test_a_disjoint_pair_of_top_and_bottom_blocks_no_meet(): void {
   assert.deepEqual(b.meetStatus("a", "c"), { kind: "overlap", meet: "m" });
 }
 
+function test_a_bottom_meet_with_bottom_stores_no_disjoint_pair(): void {
+  // A stored pair of a and ⊥_B would refuse the definition as one under disjoint parents.
+  for (const [x, y] of [["a", BOT_BOUNDARY], [BOT_BOUNDARY, "a"]] as const) {
+    const b = new BoundarySystem();
+    b.defineBoundary("a");
+    b.defineMeet(x, y, BOT_BOUNDARY);
+    assert.throws(() => b.defineBoundary("W", { parents: ["a", BOT_BOUNDARY] }), /as a parent/);
+  }
+}
+
 function test_meets_infer_refinement_through_chained_meets(): void {
   // N = M ⊓ C is registered before M = A ⊓ B, so placing X below N needs M first.
   const b = new BoundarySystem();
@@ -488,6 +498,7 @@ test("inferred refinement below disjoint boundaries is refused", test_inferred_r
 test("a meet that would put a declared member below its own partner is refused in either name order", test_a_meet_that_would_put_a_declared_member_below_its_own_partner_is_refused_in_either_name_order);
 test("a definition under both members of a declared pair is refused in either name order", test_a_definition_under_both_members_of_a_declared_pair_is_refused_in_either_name_order);
 test("a disjoint pair of top and bottom blocks no meet", test_a_disjoint_pair_of_top_and_bottom_blocks_no_meet);
+test("a ⊥_B meet with ⊥_B stores no disjoint pair", test_a_bottom_meet_with_bottom_stores_no_disjoint_pair);
 test("meets infer refinement through chained meets", test_meets_infer_refinement_through_chained_meets);
 test("a boundary with no parents still refines top", test_a_boundary_with_no_parents_still_refines_top);
 test("bottom has no sub-boundaries and one empty cover", test_bottom_has_no_sub_boundaries_and_one_empty_cover);
