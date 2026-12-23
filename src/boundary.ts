@@ -652,7 +652,6 @@ export class BoundarySystem {
     let coverId = id;
     if (coverId === undefined) {
       do {
-        // mutation-equivalent next-line AssignmentOperator `this.#coverCounter += 1` -> `this.#coverCounter -= 1`: counting down only spells the generated identifier differently (cover-1 for cover1); the API promises a fresh identifier, which the loop ensures either way, and nothing reads its spelling.
         this.#coverCounter += 1;
         coverId = `cover${this.#coverCounter}`;
       } while (this.#registeredCovers.has(coverId));

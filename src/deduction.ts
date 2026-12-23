@@ -1407,7 +1407,6 @@ function verifyRoot(
 }
 
 function collectLiveGroundItems(node: ProofNode): readonly Item[] {
-  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a non-item seeded into the extra items to evaluate gives no ground to any item a proof cites.
   const out: Item[] = [];
   const visit = (n: ProofNode): void => {
     switch (n.kind) {

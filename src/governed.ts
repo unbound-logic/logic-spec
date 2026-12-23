@@ -221,6 +221,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
       refineBoundary: (request) => {
         const [req] = entry([request] as const);
         const result = this.#perform(actor, held, METHOD_KINDS.refineBoundary, () => this.#engine.refineBoundary(req));
+        // mutation-equivalent next-line ConditionalExpression `!result.ok` -> `true`: relayed returns the copy it is given, and tags it only with a guard its source carries; the engine builds an admitted refinement's result as a new object that refused() never tags, so both branches return an untagged copy of it.
         if (!result.ok) {
           return relayed(result, CLONE(result));
         }
