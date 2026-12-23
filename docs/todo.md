@@ -807,3 +807,30 @@ Two template strings of `test/property-fuzz.test.ts` hold a raw NUL character as
 **Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
 
 M2 (`spec/core.md` §2 item 7) keeps a refutation by a base counterexample of `∀(x : B) A(x)`. CORE-15 also admits a constrained universal `∀(x : B ⊓ [δ]) A(x)`, whose refutation needs a `Live` `+δ(w)` as well, and a refinement can take that away: `test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample` shows it. Neither the text of item 7 nor the glossary's entry of M2 says that this universal is outside the guarantee. The remedy depends on the row [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure), whose question names derived counterexamples only. Done when both texts say which universals M2 covers, and a bound test holds it.
+
+## blockers-compared-with-own-reader
+
+**Compare spec-graph's blocking rows with those our own reader finds.**
+
+**Next:** 2027-03-01
+**Class:** none (not a defect: a second reading of a list that one reader gives today)
+
+Since 0.32.0 the report of a release run lists the blocking rows in `account.blocking`. `scripts/register-form.ts` reads the same rows, with their targets, and compares them with `registers[].open`, but nothing compares either with `account.blocking`. A report that lists an open row at or below the release and no blocker passes the gate. It is done when a release run compares the two lists in both directions, or when a decision record says why not.
+
+## spec-graph-run-environment
+
+**Keep code that the environment names out of the release gate and its run of spec-graph.**
+
+**Next:** 2027-03-01
+**Class:** [gate-trusts-its-input](problem-classes.md#gate-trusts-its-input)
+
+[`spec-graph-certified`](rules/release-process.md#spec-graph-certified) holds the release gate to the files of a certified spec-graph, but not to what Node loads beside them. `childEnv` in `scripts/register-form.ts` takes the `GIT_*` variables out of the environment of each process the gate starts and leaves the others, so spec-graph inherits `NODE_OPTIONS`, whose `--import` and `--require` load code before the program, and `NODE_PATH`. The gate's own process reads both too, before its first line runs. Setting them takes control of the machine that runs the gate, and no workflow of the repository sets either. It is done when the gate and `register-form` exit 2 while either is set, with a test for each, or when a decision record says why not.
+
+## spec-graph-strict-register-form
+
+**Decide whether spec-graph's strict register form runs beside the form check of `scripts/register-form.ts`.**
+
+**Next:** 2027-03-01
+**Class:** none (not a defect: a further check of a form that one check already holds)
+
+Since 0.32.0, spec-graph can hold a register to a form of its own, by `"form": "strict"` in `registers` of `.spec-graph.json`; the gate's contract refuses a report made with it, which adds `unformed` to the account and `form` to each entry of `registers`. It cannot replace `parseRegister`: the gate compares two readings of the register, and both readers of the strict form are spec-graph's. Beside ours it could name a line that ours misses. On 2026-12-22, at `5717dc4`, nine characters kept the ledger from passing it, each a `&`, on lines 11, 20, 28, 36, 43, 51, 55, 57 and 74 of `docs/design-review.md`; it names one line at a time. Line 11 is the heading "Status & Entry Rules", which `test/register-headings.test.ts` and a rule of `docs/rules/project-records.md` quote. The strict form took no longer than the plain one. It is done when the strict form is on, with the ledger, those two places, `SPEC_GRAPH_CONFIG` and the contract changed to fit it, or when a decision record says why it stays off.
