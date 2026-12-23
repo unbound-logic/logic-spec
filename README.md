@@ -6,6 +6,7 @@ Living specification for an end-to-end logic system (`UL-Core`) designed from fi
 
 ## Reading Map
 
+- **[docs/overview.md](docs/overview.md)** — Start here: what `UL-Core` is for, the two questions it answers about a claim, how a refuted claim is narrowed, and what it does not claim (non-normative).
 - **[`unbound-logic` charter](https://github.com/unbound-logic/.github/blob/main/CHARTER.md)** — Organization-wide design principles, each with the ratified decisions it rests on.
 - **[AGENTS.md](AGENTS.md)** — Orientation for agents and contributors: the two topic documents every session reads first, where rules, decisions and todos are written, and a reading map of the rules.
 - **`docs/rules/`** — The rules in force, one topic document each (inquiry guardrails, claim status, agents' conduct, merge flow, CI checks, release process, mutation runs, Lean proofs, project records), each rule with a Check line that names the checks holding it.
@@ -15,6 +16,7 @@ Living specification for an end-to-end logic system (`UL-Core`) designed from fi
 - **[formal/README.md](formal/README.md)** — Lean 4 proofs of the metatheory beside the TypeScript kernel and oracle (`formal/`): MT-1 for every finite ground normal program and read for `Π(Σ)`, translated from item 14, with an executable well-founded semantics; CI runs the `wfs` executable on the oracle's ground program of every seeded differential state, and the `pieval` executable, which builds `Π(Σ)` from Σ itself, on every such state, and compares both with the oracle and kernel. Lean core only; CI fails on any declaration that depends on an axiom beyond `propext` and `Quot.sound`. A model of the proof checker of `src/deduction.ts` is compared with `verifyDerivation` and `admitVerifiedDerivation` the same way. MT-1, MT-2, MT-3, MT-4, MT-5, MT-6, MT-7, MT-8a, MT-8b, MT-9b, MT-10 and MT-11 cite them by `Proof:` and are `Proved`; no other claim does.
 - **[docs/design-review.md](docs/design-review.md)** — Decision ledger recording every foundational design choice, rejected alternatives, and falsifiable `Reopen if:` conditions.
 - **[docs/glossary.md](docs/glossary.md)** — Terminology registry separating quarantined classical terms from defined local primitives.
+- **[docs/related-work.md](docs/related-work.md)** — Where the ideas of `UL-Core` appear in the literature, how it differs from each neighbour, and which postulates of those fields it meets and fails (non-normative).
 - **[docs/problem-classes.md](docs/problem-classes.md)** — Register of the classes of defect the project has met, each with its definition, its instances and the checks that cover it, and the questions that fresh and outside reviews answer for each class of spec semantics and for wrong premises.
 
 ## Reference Kernel & Adversarial Test Suite
