@@ -163,7 +163,6 @@ export const WRITTEN_BEFORE = {
     ["test-gate-spawn-timeouts", "fe093bbb3306490027de660a073db266ceb70591cb2d84c54f9cfb5a26890b9a"],
     ["tighten-forge-data", "a3b96e4dc341c49c4c130c978573df38d6f62d2fd34cd2e2b9f6377fa16d1d9f"],
     ["verify-release-step-pinned", "80f0baf8099ba3fccb40434509ade789c0db8ba8e3dd05f44f60e5bc2d8367bb"],
-    ["write-overview", "ed332956580916db8cb60ad6b5041cf4dde5999dddaea8c66f5fe4c6d98dd818"],
   ],
   rows: [
     "audit-admission-throws",
