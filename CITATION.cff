@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this specification, please cite it using the metadata from this file."
 title: "logic-spec: the UL-Core specification"
-abstract: "Living specification of UL-Core, an inquiry-driven logic system: the normative spec, its metatheory proved in Lean 4, a reference TypeScript kernel and a clean-room oracle."
+abstract: "Living specification of UL-Core, an inquiry-driven logic system: the normative spec, its metatheory proved in Lean 4 except for one written proof (MT-9), a reference TypeScript kernel, and an oracle written from the spec, which the tests compare with the kernel."
 authors:
   - family-names: Hsu
     given-names: Ching-Chih
