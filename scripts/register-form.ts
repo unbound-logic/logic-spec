@@ -2,8 +2,8 @@
 // ([[release-blockers-defined]], [[release-blockers-strict]]).
 //
 // spec-graph decides which register rows block a release: scripts/release-gate.ts runs
-// `spec-graph check --release V` with both release rules forced to error. This script holds what that
-// decision rests on, in three checks.
+// `spec-graph check --release V` with the rules unmet-release-target and malformed-release-target forced
+// to error. This script holds what that decision rests on, in three checks.
 //
 // - The configuration. .spec-graph.json must equal SPEC_GRAPH_CONFIG as JSON: the same type at every
 //   node, the same keys, arrays in order. It is read as UTF-8 with no byte order mark. So no key can
@@ -15,8 +15,9 @@
 //   a `(before` that is no row's target and is not quoted in a code span of another cell or in a fence,
 //   is a warning naming its line.
 // - The agreement. spec-graph's JSON report must hold the contract it was written against, and its
-//   reading of each register (the count of each status, the open rows with their targets, the rows by
-//   target and the untargeted rows) must equal this script's reading, row for row and field for field.
+//   reading of each register (the count of its rows and of each status, the open rows with their targets,
+//   the rows by target and the untargeted rows) must equal this script's reading, row for row and field
+//   for field. Its account of the registers must leave no register unread and no line of a table uncounted.
 //
 //   node scripts/register-form.ts   runs `spec-graph check --format json` itself and checks all three
 //
@@ -694,9 +695,9 @@ export interface SpecGraph {
  * and whose name carries the new version.
  */
 export const CERTIFIED_SPEC_GRAPH = {
-  version: "0.31.0",
-  files: "6f91ff4dd876954b6c5b180c25d6f35491f9bbab0a60b23abbc6bbf9dd321740",
-  record: "2026-12-22-spec-graph-0-31-0-re-certified.md",
+  version: "0.32.0",
+  files: "18b70410f519243b5255a66af63475cdf635ac1abbca022d906d538198a2f5fe",
+  record: "2026-12-23-spec-graph-0-32-0-re-certified.md",
 } as const;
 
 /** A spec-graph as certificationFindings holds the tree to it: CERTIFIED_SPEC_GRAPH, or a test's own. */
@@ -962,7 +963,7 @@ export type Runner = (bin: string, args: readonly string[], cwd: string) => Run;
 export const MAX_BUFFER = 64 * 1024 * 1024;
 
 /** The longest a git or spec-graph process of register-form and the release gate may run; one that runs longer is stopped. */
-export const TIMEOUT_MS = 300_000;
+export const TIMEOUT_MS = 900_000;
 
 /**
  * Why a process did not finish by itself: it ran past TIMEOUT_MS (spawnSync then gives ETIMEDOUT, and the signal that stopped
@@ -999,6 +1000,7 @@ export interface OpenRow {
 /** A register file, as spec-graph's report summarises it. */
 export interface ReportRegister {
   readonly file: string;
+  readonly rows: number;
   readonly statuses: Readonly<Record<string, number>>;
   readonly open: readonly OpenRow[];
   readonly targets: readonly { readonly version: string; readonly open: readonly string[] }[];
@@ -1022,8 +1024,10 @@ export interface Report {
 }
 
 /** The keys of the report of a plain run; a release run adds `release`. */
-const ENVELOPE = ["tool", "toolVersion", "schemaVersion", "command", "ok", "strict", "summary", "files", "skipped", "registers", "suppressed", "findings", "problems"];
-const REGISTER_ENTRY = ["file", "statuses", "open", "targets", "untargeted"];
+const ENVELOPE = ["tool", "toolVersion", "schemaVersion", "command", "ok", "strict", "summary", "files", "skipped", "registers", "account", "suppressed", "findings", "problems"];
+/** The keys of the account of the registers; `unformed`, which spec-graph adds under registers.form "strict", is none of them. */
+const ACCOUNT = ["unread", "uncounted", "malformed", "blocking", "waived", "passed"];
+const REGISTER_ENTRY = ["file", "rows", "statuses", "open", "targets", "untargeted"];
 /** A version as spec-graph writes one in its report: three numbers with no leading zero, no `v`. */
 const VERSION_TEXT = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SEVERITY_WORDS: ReadonlySet<string> = new Set(["error", "warning", "note"]);
@@ -1046,6 +1050,8 @@ function registerBreaches(entry: unknown, file: string, at: string, breach: (at:
   }
   exactKeys(entry, REGISTER_ENTRY, at, breach);
   if (entry["file"] !== file) breach(`${at}.file`, `${JSON.stringify(entry["file"])}, not the configured ${JSON.stringify(file)}`);
+  const rows = entry["rows"];
+  if (typeof rows !== "number" || !Number.isSafeInteger(rows) || rows < 0) breach(`${at}.rows`, `${JSON.stringify(rows)}, not a count`);
   const statuses = entry["statuses"];
   if (!isRecord(statuses)) breach(`${at}.statuses`, `a ${kind(statuses)}, not an object`);
   else {
@@ -1096,11 +1102,66 @@ function registerBreaches(entry: unknown, file: string, at: string, breach: (at:
   if (!isStringArray(entry["untargeted"])) breach(`${at}.untargeted`, "not an array of keys");
 }
 
+/** An entry of a list of the account that must be empty, as a breach names it. */
+function accountEntry(entry: unknown): string {
+  return isRecord(entry) && typeof entry["file"] === "string" ? `${entry["file"]}:${String(entry["line"])} (${String(entry["role"])}, ${String(entry["cause"])})` : JSON.stringify(entry);
+}
+
+/**
+ * The breaches of the report's `account`, what spec-graph read of the registers: every register read, every table line counted
+ * and no rule waived, so `unread`, `uncounted` and `waived` are empty; `malformed` and `blocking` hold rows of the register
+ * files, `blocking` none in a plain run; and `passed` is true exactly when `unread`, `uncounted`, `malformed` and
+ * `blocking` are all empty, whatever `waived` holds.
+ */
+function accountBreaches(account: unknown, release: string | undefined, breach: (at: string, what: string) => void): void {
+  if (!isRecord(account)) {
+    breach("$.account", `a ${kind(account)}, not an object`);
+    return;
+  }
+  exactKeys(account, ACCOUNT, "$.account", breach);
+  const empty = (key: string, what: string): void => {
+    const list = account[key];
+    if (!Array.isArray(list)) breach(`$.account.${key}`, `a ${kind(list)}, not an array`);
+    else if (list.length > 0) breach(`$.account.${key}`, `not empty: ${what} ${list.map(accountEntry).join(", ")}`);
+  };
+  empty("unread", "spec-graph did not read");
+  empty("uncounted", "spec-graph counted no row for");
+  empty("waived", "a rule that decides the release is waived:");
+  const listed = (key: string, keys: readonly string[]): void => {
+    const list = account[key];
+    if (!Array.isArray(list)) {
+      breach(`$.account.${key}`, `a ${kind(list)}, not an array`);
+      return;
+    }
+    list.forEach((row: unknown, i) => {
+      const where = `$.account.${key}[${i}]`;
+      if (!isRecord(row)) {
+        breach(where, `a ${kind(row)}, not an object`);
+        return;
+      }
+      exactKeys(row, keys, where, breach);
+      if (!LITERAL.files.some((file) => file === row["file"])) breach(`${where}.file`, `${JSON.stringify(row["file"])}, not a register file`);
+      const line = row["line"];
+      if (typeof line !== "number" || !Number.isSafeInteger(line) || line < 1) breach(`${where}.line`, `${JSON.stringify(line)}, not a line`);
+      if (typeof row["key"] !== "string" || row["key"] === "") breach(`${where}.key`, `${JSON.stringify(row["key"])}, not a key`);
+      const target = row["target"];
+      if (keys.includes("target") && target !== null && (typeof target !== "string" || !VERSION_TEXT.test(target))) breach(`${where}.target`, `${JSON.stringify(target)}, not a version X.Y.Z or null`);
+    });
+  };
+  listed("malformed", ["file", "line", "key"]);
+  listed("blocking", ["file", "line", "key", "target"]);
+  if (release === undefined && Array.isArray(account["blocking"]) && account["blocking"].length > 0) breach("$.account.blocking", "not empty in a run that asks for no release");
+  const lists = ["unread", "uncounted", "malformed", "blocking"].map((key) => account[key]);
+  const nothing = lists.every((list) => Array.isArray(list) && list.length === 0);
+  if (account["passed"] !== nothing) breach("$.account.passed", `${JSON.stringify(account["passed"])}, with ${nothing ? "no entry" : "an entry"} in its lists`);
+}
+
 /**
  * Reads spec-graph's JSON report under its contract: the envelope's keys exactly, `ok` equal to `status === 0` and true
- * exactly when no finding is of severity error, the pinned version, `release` in a release run only, no parse problem, no
- * suppressed finding, no skipped file, and one register summary of the contract's shape for each register file of the
- * literal, in its order. The report, or every breach, each naming its path.
+ * exactly when no finding is of severity error, and never true with an account that does not pass, the pinned version,
+ * `release` in a release run only, no parse problem, no suppressed finding, no skipped file, the account of the registers as
+ * `accountBreaches` holds it, and one register summary of the contract's shape for each register file of the literal, in its
+ * order. The report, or every breach, each naming its path.
  */
 export function validateReport(
   stdout: string,
@@ -1153,12 +1214,16 @@ export function validateReport(
         if (typeof finding["message"] !== "string") breach(`${where}.message`, "not a string");
       }
     });
-    // the certified spec-graph (`CERTIFIED_SPEC_GRAPH`) writes ok as true exactly when nothing at error severity was found (the gate gives no baseline).
+    // the certified spec-graph (`CERTIFIED_SPEC_GRAPH`) writes ok as true exactly when nothing at error severity was found (the gate gives no baseline) and, in a release run, the account passes. A plain run it decides by its findings alone.
     const errors = findings.filter((finding: unknown) => isRecord(finding) && finding["severity"] === "error").length;
     if (typeof value["ok"] === "boolean" && value["ok"] !== (errors === 0)) {
       breach("$.ok", `${JSON.stringify(value["ok"])}, with ${errors === 0 ? "no finding" : errors === 1 ? "1 finding" : `${errors} findings`} of severity error`);
     }
   }
+  const account = value["account"];
+  accountBreaches(account, expect.release, breach);
+  // ok is no more than the account allows; with ok held to the findings above, an account that does not pass has a finding that says why.
+  if (value["ok"] === true && isRecord(account) && account["passed"] !== true) breach("$.ok", "true, with an account of the registers that does not pass");
   const registers = value["registers"];
   if (!Array.isArray(registers)) breach("$.registers", `a ${kind(registers)}, not an array`);
   else {
@@ -1206,6 +1271,8 @@ export function agree(rows: readonly RegisterRow[], register: ReportRegister, co
   const differ = (what: string): void => {
     differences.push(`${file}: ${what}`);
   };
+  // rows: the count of the rows spec-graph counted.
+  if (register.rows !== rows.length) differ(`rows: spec-graph counts ${register.rows}, register-form counts ${rows.length}`);
   // statuses: the count of each word, over the words of both sides; this script starts from the configured words, as spec-graph does.
   const counts = new Map<string, number>([...config.words].map((word) => [word, 0]));
   for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);

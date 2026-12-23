@@ -6,7 +6,8 @@
 // other step. The tree, at the parent of this script's directory, must be clean, by
 // `git status --porcelain=v1 --untracked-files=all`, with no tracked file that `git ls-files -v` tags
 // lowercase (assume-unchanged) or S (skip-worktree), whose changes git status does not show; the gate
-// prints the commit it reads, HEAD. Then every part runs, so that one run lists everything:
+// prints the commit it reads, HEAD. Then every part runs, so that one run lists every refusal
+// and, when spec-graph ends with a report the contract accepts, every blocker:
 //
 // 1. main: HEAD is reachable from refs/remotes/origin/main, read as that exact ref, by a merge-base that no
 //    replace ref, graft or commit-graph file can fool ([[confirm-each-tag]]);
@@ -22,7 +23,7 @@
 // The tree must still be clean, at the same HEAD, after the parts. On a pass the last line is
 // `release-gate: <HEAD> is on main at <main>; it may be tagged vX.Y.Z`. The gate exits 2 if any step gave
 // 2, otherwise 1 if any part gave 1, otherwise 0; an unexpected error exits 2. Every git and spec-graph
-// process runs for at most TIMEOUT_MS, 300 s, and one that times out, is stopped by a signal or does not
+// process runs for at most TIMEOUT_MS, 900 s, and one that times out, is stopped by a signal or does not
 // start makes its step give 2.
 
 import { spawnSync } from "node:child_process";
