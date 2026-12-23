@@ -100,14 +100,6 @@ The sweep of 2026-12-09 found these, each held by tests and by no Lean theorem:
 
 Each proof gets an `@assert-count` binding in `spec/core.md`.
 
-## write-overview
-
-**Write a short non-normative overview of `UL-Core` for readers new to it.**
-
-**Next:** after [check-bare-slug-citations](#check-bare-slug-citations)
-
-A document `docs/overview.md`, linked first from the reading map of `README.md`, that says what `UL-Core` is for; the two axes of CORE-14 in the specification's own terms, a local status read from `rec` and `coll` and an authority read from `live`; why a `Collision` is reported where the well-founded model leaves a conflict undefined ([`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report)); how evaluation and the proof checker meet only at the admission of a theorem; and what `UL-Core` does not claim: the completeness withdrawn in MT-8b, the finite-structure scope of MT-9 under Trakhtenbrot's theorem, and MT-7's Remark. It cites the specification by links to headings and by claim identifiers, restates no rule, and labels nothing above `Tested`.
-
 ## check-workflow-hardening
 
 **Hold the workflows to the supply-chain rule by checks, each by allowlist.**
