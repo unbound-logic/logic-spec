@@ -208,9 +208,12 @@ jobs:
     # GitHub runs no job of an empty matrix: a plan of no mutant skips the shards.
     if: needs.plan.outputs.count != '0'
     runs-on: ubuntu-latest
-    # The plan sizes each shard to 30 minutes of mutants if no test caught any. SHARD_MINUTES
-    # repeats this limit, which scripts/mutation/bounds.test.mjs holds equal.
-    timeout-minutes: 120
+    # The plan sizes each shard to 30 minutes of mutants if no test caught any, but at 16 shards a
+    # full run gives each more, and after its first pass a shard starts a rerun only if the rerun's
+    # whole deadline, 40 times the dry run's time plus 160 s, still fits. At 120 minutes that left
+    # reruns of eight shards unstarted in full run 51215395624. SHARD_MINUTES repeats this limit,
+    # which scripts/mutation/bounds.test.mjs holds equal.
+    timeout-minutes: 240
     env:
       # The shard deadline (scripts/mutation/lib.mjs, "shard deadline"): each mutant run of either
       # pass starts only when its own deadline plus a margin, a lower bound of Stryker's timeout for
@@ -218,7 +221,7 @@ jobs:
       # setup, which comes before the stamp below, for the excess of Stryker's timeout over that
       # bound, and for what follows the last mutant run: Stryker writing its report, the rerun's
       # selection, start and dry run, the keep step and the upload.
-      SHARD_MINUTES: 120
+      SHARD_MINUTES: 240
       R_MINUTES: 15
     strategy:
       fail-fast: false
