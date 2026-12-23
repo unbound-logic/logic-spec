@@ -104,9 +104,9 @@ test("a git that does not finish by itself, for any document, exits 2", () => {
   const root = temporary();
   document(root, "a.md", "1.0.0", "2026-12-10");
   document(root, "b.md", "1.0.0", "2026-12-10");
-  const stopped = run(root, "1.0.0", (file) => (file === "spec/b.md" ? { stopped: "git log did not finish within 300 s" } : "2026-12-01"));
+  const stopped = run(root, "1.0.0", (file) => (file === "spec/b.md" ? { stopped: "git log did not finish within 900 s" } : "2026-12-01"));
   assert.equal(stopped.code, 2);
-  assert.deepEqual([stopped.out, stopped.err], [[], ["release-frontmatter: the last change of spec/b.md is not known: git log did not finish within 300 s"]]);
+  assert.deepEqual([stopped.out, stopped.err], [[], ["release-frontmatter: the last change of spec/b.md is not known: git log did not finish within 900 s"]]);
   assert.equal(run(root, "1.0.0", () => "2026-12-01").code, 0);
 });
 

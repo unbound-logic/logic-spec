@@ -741,6 +741,11 @@ function changed(change: (report: Json, register: Json) => void): string {
   return JSON.stringify(report);
 }
 
+/** The account of a report: what spec-graph read of the registers. */
+const accountOf = (report: Json): Json => report["account"] as Json;
+/** A row of the account, on the register's first row. */
+const ACCOUNTED = { file: REGISTER, line: 5, key: "k-open" };
+
 /** A runner that runs nothing and gives `run`. */
 function stub(run: Partial<Run>): Deps {
   return {
@@ -794,7 +799,7 @@ test("a process that runs past its timeout, as spawnSync stops it, did not finis
   // spawnSync gives a process stopped at its timeout an ETIMEDOUT error and the signal that stopped it; every git and
   // spec-graph of register-form and the gate runs with TIMEOUT_MS, and a process that did not finish by itself exits 2.
   const late = spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { encoding: "utf8", timeout: 200 });
-  assert.equal(stoppedBy(late), "did not finish within 300 s");
+  assert.equal(stoppedBy(late), "did not finish within 900 s");
   assert.equal(stoppedBy({ signal: "SIGKILL" }), "was stopped by SIGKILL");
   assert.equal(stoppedBy({ error: new Error("spawn ENOENT"), signal: null }), "did not run: spawn ENOENT");
   assert.equal(stoppedBy(spawnSync(process.execPath, ["-e", "process.exit(3)"], { encoding: "utf8", timeout: 30000 })), undefined);
@@ -846,6 +851,40 @@ test("each breach of the contract of spec-graph's report exits 2 and names its p
     ["a finding's rule not a string", changed((r) => (r["findings"] = [{ rule: 1, severity: "note", message: "m" }])), /\$\.findings\[0\]\.rule: not a string/],
     ["a finding's message not a string", changed((r) => (r["findings"] = [{ rule: "x", severity: "note", message: null }])), /\$\.findings\[0\]\.message: not a string/],
     ["registers not a list", changed((r) => (r["registers"] = {})), /\$\.registers: a object, not an array/],
+    ["a missing count of rows", changed((_, g) => delete g["rows"]), /\$\.registers\[0\]\.rows: missing/],
+    ["a negative count of rows", changed((_, g) => (g["rows"] = -1)), /\$\.registers\[0\]\.rows: -1, not a count/],
+    ["a count of rows that is no integer", changed((_, g) => (g["rows"] = 2.5)), /\$\.registers\[0\]\.rows: 2\.5, not a count/],
+    ["a count of rows that is a string", changed((_, g) => (g["rows"] = "3")), /\$\.registers\[0\]\.rows: "3", not a count/],
+    ["a missing account", changed((r) => delete r["account"]), /\$\.account: missing/],
+    ["an account that is no object", changed((r) => (r["account"] = null)), /\$\.account: a null, not an object/],
+    ["an extra key on the account", changed((r) => (accountOf(r)["unformed"] = [])), /\$\.account\.unformed: a key the contract does not hold/],
+    ["a missing key of the account", changed((r) => delete accountOf(r)["waived"]), /\$\.account\.waived: missing/],
+    ["an unread register", changed((r) => (accountOf(r)["unread"] = [{ reason: "no-table", path: REGISTER }])), /\$\.account\.unread: not empty: spec-graph did not read \{"reason":"no-table","path":"docs\/design-review\.md"\}/],
+    ["an uncounted line", changed((r) => (accountOf(r)["uncounted"] = [{ file: REGISTER, line: 9, role: "body", cause: "not-counted" }])), /\$\.account\.uncounted: not empty: spec-graph counted no row for docs\/design-review\.md:9 \(body, not-counted\)/],
+    ["a waived rule", changed((r) => (accountOf(r)["waived"] = ["unread-register"])), /\$\.account\.waived: not empty: .*"unread-register"/],
+    ...["unread", "uncounted", "malformed", "blocking", "waived"].map((key): [string, string, RegExp] => [`${key} not a list`, changed((r) => (accountOf(r)[key] = {})), new RegExp(`\\$\\.account\\.${key}: a object, not an array`)]),
+    ["a malformed row that is no object", changed((r) => (accountOf(r)["malformed"] = ["k-open"])), /\$\.account\.malformed\[0\]: a string, not an object/],
+    ["an extra key on a malformed row", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, target: null }])), /\$\.account\.malformed\[0\]\.target: a key the contract does not hold/],
+    ["a malformed row of another file", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, file: "docs/other.md" }])), /\$\.account\.malformed\[0\]\.file: "docs\/other\.md", not a register file/],
+    ["a malformed row on line 0", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, line: 0 }])), /\$\.account\.malformed\[0\]\.line: 0, not a line/],
+    ["a malformed row with no key", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, key: "" }])), /\$\.account\.malformed\[0\]\.key: "", not a key/],
+    ["a blocking row with no target", changed((r) => (accountOf(r)["blocking"] = [ACCOUNTED])), /\$\.account\.blocking\[0\]\.target: missing/],
+    ["a blocking row with a target that is no version", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: "v0.7.0" }])), /\$\.account\.blocking\[0\]\.target: "v0\.7\.0", not a version X\.Y\.Z or null/],
+    ["a blocking row in a plain run", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: null }])), /\$\.account\.blocking: not empty in a run that asks for no release/],
+    ["an account that is an array", changed((r) => (r["account"] = [])), /\$\.account: a array, not an object/],
+    ["a malformed row on a line that is no integer", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, line: 1.5 }])), /\$\.account\.malformed\[0\]\.line: 1\.5, not a line/],
+    ["a malformed row on a line that is a string", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, line: "5" }])), /\$\.account\.malformed\[0\]\.line: "5", not a line/],
+    ["a malformed row whose key is a number", changed((r) => (accountOf(r)["malformed"] = [{ ...ACCOUNTED, key: 5 }])), /\$\.account\.malformed\[0\]\.key: 5, not a key/],
+    ["a second malformed row that is broken", changed((r) => (accountOf(r)["malformed"] = [ACCOUNTED, { ...ACCOUNTED, line: 0 }])), /\$\.account\.malformed\[1\]\.line: 0, not a line/],
+    ["a blocking row of another file", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: null, file: "docs/other.md" }])), /\$\.account\.blocking\[0\]\.file: "docs\/other\.md", not a register file/],
+    ["a blocking row on line 0", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: null, line: 0 }])), /\$\.account\.blocking\[0\]\.line: 0, not a line/],
+    ["a blocking row with no key", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: null, key: "" }])), /\$\.account\.blocking\[0\]\.key: "", not a key/],
+    ["a blocking row with a target that is a number", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: 7 }])), /\$\.account\.blocking\[0\]\.target: 7, not a version X\.Y\.Z or null/],
+    ["a blocking row with a leading zero in its target", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: "0.07.0" }])), /\$\.account\.blocking\[0\]\.target: "0\.07\.0", not a version X\.Y\.Z or null/],
+    ["a blocking row with more than a version in its target", changed((r) => (accountOf(r)["blocking"] = [{ ...ACCOUNTED, target: "0.7.0-rc.1" }])), /\$\.account\.blocking\[0\]\.target: "0\.7\.0-rc\.1", not a version X\.Y\.Z or null/],
+    ["passed false with nothing listed", changed((r) => (accountOf(r)["passed"] = false)), /\$\.account\.passed: false, with no entry in its lists/],
+    ["passed true with a row listed", changed((r) => (accountOf(r)["malformed"] = [ACCOUNTED])), /\$\.account\.passed: true, with an entry in its lists/],
+    ["passed that is a string", changed((r) => (accountOf(r)["passed"] = "true")), /\$\.account\.passed: "true", with no entry in its lists/],
     ["no JSON", "not json", /\$: the output is not one JSON value/],
     ["empty output", "", /\$: the output is not one JSON value \(it is empty\)/],
     ["foreign JSON", "[1]", /\$: a array, not an object/],
@@ -854,6 +893,10 @@ test("each breach of the contract of spec-graph's report exits 2 and names its p
     const { io, err } = capture();
     assert.equal(verify(VERIFY_ROOT, io, stub({ stdout })), 2, name);
     assert.match(err.join("\n"), message, name);
+    // The run that decides a release is a release run: the account and rows are held there too.
+    if (!/account|rows/.test(message.source) || name === "a blocking row in a plain run") continue;
+    const asked = JSON.stringify({ ...(JSON.parse(stdout) as Json), release: "0.7.0" });
+    assert.match(validateReport(asked, { pin: PIN, release: "0.7.0", status: 0 }).breaches.join("\n"), message, `${name}, in a release run`);
   }
   // ok false at status 1 with no finding of severity error: the exit status agrees, the findings do not.
   const silent = changed((r) => {
@@ -863,6 +906,56 @@ test("each breach of the contract of spec-graph's report exits 2 and names its p
   const quiet = capture();
   assert.equal(verify(VERIFY_ROOT, quiet.io, stub({ status: 1, stdout: silent })), 2);
   assert.match(quiet.err.join("\n"), /\$\.ok: false, with no finding of severity error/);
+  // An account that does not pass: with an error finding that says why, the contract holds; with ok true, it does not.
+  const failing = (list: string, entry: unknown, release?: string): string =>
+    changed((r) => {
+      Object.assign(accountOf(r), { [list]: [entry], passed: false });
+      r["ok"] = false;
+      r["findings"] = [{ rule: "x", severity: "error", message: "m" }];
+      if (release !== undefined) r["release"] = release;
+    });
+  const claimed = (report: string): string => JSON.stringify({ ...(JSON.parse(report) as Json), ok: true, findings: [] });
+  const cases: [string, string, string | undefined][] = [
+    ["a malformed row in a plain run", failing("malformed", ACCOUNTED), undefined],
+    ["a malformed row in a release run", failing("malformed", ACCOUNTED, "0.7.0"), "0.7.0"],
+    ["a blocking row with a target", failing("blocking", { ...ACCOUNTED, target: "0.7.0" }, "0.7.0"), "0.7.0"],
+    ["a blocking row with none", failing("blocking", { ...ACCOUNTED, target: null }, "1.0.0"), "1.0.0"],
+  ];
+  for (const [name, report, asked] of cases) {
+    assert.deepEqual(validateReport(report, { pin: PIN, release: asked, status: 1 }).breaches, [], name);
+    assert.deepEqual(validateReport(claimed(report), { pin: PIN, release: asked, status: 0 }).breaches, ["$.ok: true, with an account of the registers that does not pass"], name);
+  }
+  // A register left unread and a line left uncounted, for every reason, role and cause that the certified spec-graph writes, in a
+  // plain run and in a release run: one breach each, for the list alone.
+  const unread = [
+    { reason: "no-file", pattern: REGISTER, config: ".spec-graph.json" },
+    { reason: "left-out", path: REGISTER, directories: ["docs"] },
+    { reason: "size", path: REGISTER, limit: 1 },
+    { reason: "unreadable", path: REGISTER },
+    { reason: "unreadable", path: "docs", listing: true },
+    { reason: "no-document", path: REGISTER },
+    { reason: "no-table", path: REGISTER },
+  ];
+  const causes = ["empty", "anchor-only", "placeholder", "punctuation", "left-out", "not-a-register-table", "after-unclosed-comment", "heading-or-fence", "looks-blank", "not-counted"];
+  const uncounted = ["header", "delimiter", "body"].flatMap((role) => causes.map((cause) => ({ file: REGISTER, line: 9, role, cause })));
+  const entries: [string, unknown][] = [...unread.map((entry): [string, unknown] => ["unread", entry]), ...uncounted.map((entry): [string, unknown] => ["uncounted", entry])];
+  for (const [list, entry] of entries) {
+    for (const asked of [undefined, "0.7.0"]) {
+      const { breaches: found } = validateReport(failing(list, entry, asked), { pin: PIN, release: asked, status: 1 });
+      assert.equal(found.length, 1, found.join("\n"));
+      assert.ok(found[0]!.startsWith("$.account." + list + ": not empty"), found[0]);
+    }
+  }
+  // A waived rule, in either run: one breach, since passed is tied to the four other lists.
+  for (const asked of [undefined, "0.7.0"]) {
+    const waived = changed((r) => {
+      accountOf(r)["waived"] = ["unread-register"];
+      if (asked !== undefined) r["release"] = asked;
+    });
+    const { breaches: found } = validateReport(waived, { pin: PIN, release: asked, status: 0 });
+    assert.equal(found.length, 1, found.join("\n"));
+    assert.ok(found[0]!.startsWith("$.account.waived: not empty"), found[0]);
+  }
   // A run with a release holds release, as X.Y.Z, and only then.
   const release = changed((r) => (r["release"] = "0.7.0"));
   assert.deepEqual(validateReport(release, { pin: PIN, release: "0.7.0", status: 0 }).breaches, []);
@@ -879,6 +972,30 @@ test("a Markdown problem spec-graph meets in a file that is no register fails ve
   assert.match(err.join("\n"), /\$\.problems: .*docs\/other\.md:\d+: /);
 });
 
+test("a line in a fence of a register that spec-graph reads as a delimiter row fails verify, which names each line left uncounted, and a row alone in one passes", () => {
+  const root = scratchRoot();
+  commit(root, `${OPEN_LEDGER}\n\`\`\`\n| a | b |\n|---|---|\n| c | d |\n\`\`\`\n`);
+  const whole = capture();
+  assert.equal(verify(root, whole.io, REAL), 2, whole.err.join("\n"));
+  assert.match(whole.err.join("\n"), /\$\.account\.uncounted: not empty: spec-graph counted no row for docs\/design-review\.md:10 \(header, [a-z-]+\), docs\/design-review\.md:11 \(delimiter, /);
+  commit(root, `${OPEN_LEDGER}\n\`\`\`\n| c | d |\n\`\`\`\n`);
+  const alone = capture();
+  assert.equal(verify(root, alone.io, REAL), 0, alone.err.join("\n"));
+  // With no row at all, the line that opens the fence is the header of the delimiter row.
+  commit(root, OPEN_LEDGER + ["", "```", "|---|---|", "```", ""].join("\n"));
+  const delimiter = capture();
+  assert.equal(verify(root, delimiter.io, REAL), 2, delimiter.err.join("\n"));
+  assert.match(delimiter.err.join("\n"), /\$\.account\.uncounted: not empty: spec-graph counted no row for docs\/design-review\.md:9 \(header, [a-z-]+\), docs\/design-review\.md:10 \(delimiter, /);
+});
+
+test("a malformed target that @spec-history keeps out of a plain run's findings still breaks the contract of the report", () => {
+  const root = scratchRoot();
+  commit(root, "<!-- @spec-history -->\n\n" + OPEN_LEDGER.replace("(before v0.7.0)", "(before v0.7)"));
+  const { io, err } = capture();
+  assert.equal(verify(root, io, REAL), 2, err.join("\n"));
+  assert.match(err.join("\n"), /\$\.ok: true, with an account of the registers that does not pass/);
+});
+
 test("each field on which the readers differ, in either direction, is a difference that names the file, the row and the field", () => {
   const rows = parseRegister(OPEN_LEDGER, REGISTER).rows;
   const report = JSON.parse(BASE) as { registers: ReportRegister[] };
@@ -891,6 +1008,8 @@ test("each field on which the readers differ, in either direction, is a differen
   };
   const open = (register: Json): Json[] => register["open"] as Json[];
   const cases: [string, readonly RegisterRow[], ReportRegister, RegExp][] = [
+    ["a row only register-form counts", rows, theirs((g) => (g["rows"] = 2)), /rows: spec-graph counts 2, register-form counts 3/],
+    ["a row only spec-graph counts", rows, theirs((g) => (g["rows"] = 4)), /rows: spec-graph counts 4, register-form counts 3/],
     ["a count spec-graph gives", rows, theirs((g) => ((g["statuses"] as Json)["open"] = 2)), /statuses "open": spec-graph counts 2, register-form counts 1/],
     ["a word only spec-graph counts", rows, theirs((g) => ((g["statuses"] as Json)["pending"] = 0)), /statuses "pending": spec-graph counts 0, register-form counts none/],
     ["a word only register-form counts", rows.map((r, i) => (i === 0 ? { ...r, status: "pending" } : r)), base, /statuses "pending": spec-graph counts none, register-form counts 1/],
@@ -943,7 +1062,7 @@ test("verify's run of spec-graph exits 2 unless spec-graph finishes by itself wi
   const runs: [string, Partial<Run>, RegExp][] = [
     ["a signal", { status: null, signal: "SIGTERM" }, /was stopped by SIGTERM/],
     ["a spawn error", { status: null, error: new Error("spawn EACCES") }, /did not run: spawn EACCES/],
-    ["a timeout", { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) }, /did not finish within 300 s/],
+    ["a timeout", { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) }, /did not finish within 900 s/],
     ["no status", { status: null }, /exited null/],
   ];
   for (const [name, run, message] of runs) {

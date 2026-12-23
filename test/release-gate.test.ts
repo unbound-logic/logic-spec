@@ -258,7 +258,7 @@ test("each run of spec-graph that does not finish by itself with a report under 
     [
       "a timeout",
       { status: null, signal: "SIGTERM", error: Object.assign(new Error("spawnSync node ETIMEDOUT"), { code: "ETIMEDOUT" }) },
-      /spec-graph check --release v0\.7\.0 .* did not finish within 300 s/,
+      /spec-graph check --release v0\.7\.0 .* did not finish within 900 s/,
     ],
     ["status 3", { status: 3, stdout: BASE }, /exited 3/],
     ["status 2", { status: 2, stdout: BASE, stderr: "spec-graph: an unknown rule" }, /exited 2: a usage or configuration error, or git failed\nspec-graph: an unknown rule/],
@@ -412,7 +412,7 @@ test("the part main reads its ref and the ancestry by exit status, and anything 
     ["status 1 with no stderr", { status: 1, stdout: `${MAIN_SHA}\n` }, "git exited 1"],
     ["a signal", { status: null, signal: "SIGKILL" }, "git was stopped by SIGKILL"],
     ["a signal after a full answer", { status: 0, signal: "SIGTERM", stdout: `${MAIN_SHA}\n` }, "git was stopped by SIGTERM"],
-    ["a timeout", TIMEOUT, "git did not finish within 300 s"],
+    ["a timeout", TIMEOUT, "git did not finish within 900 s"],
     ["a spawn error", { status: null, error: new Error("spawnSync git ENOENT") }, "git did not run: spawnSync git ENOENT"],
     ["a name that is no object name", { stdout: "main\n" }, 'not an object name: "main"'],
     ["39 hex digits", { stdout: `${"b".repeat(39)}\n` }, `not an object name: "${"b".repeat(39)}"`],
@@ -437,7 +437,7 @@ test("the part main reads its ref and the ancestry by exit status, and anything 
     ["status 1", { status: 1 }, `release-gate: ${HEAD_SHA} is not on main: not an ancestor of refs/remotes/origin/main at ${MAIN_SHA}`],
     ["status 128", { status: 128, stderr: "fatal: Not a valid commit name x\n" }, "release-gate: git merge-base failed (status 128): fatal: Not a valid commit name x"],
     ["a signal", { status: null, signal: "SIGKILL" }, "release-gate: git merge-base was stopped by SIGKILL"],
-    ["a timeout", TIMEOUT, "release-gate: git merge-base did not finish within 300 s"],
+    ["a timeout", TIMEOUT, "release-gate: git merge-base did not finish within 900 s"],
     ["status 0 with a spawn error", { status: 0, error: new Error("spawnSync git ENOBUFS") }, "release-gate: git merge-base did not run: spawnSync git ENOBUFS"],
   ];
   for (const [name, answer, line] of refused) {
@@ -605,17 +605,34 @@ function findingsOf(lines: readonly string[]): string[] {
 test("the decision table: one register of every status and target, with the real spec-graph, at eleven releases", () => {
   const root = scratchRoot(DECISION_LEDGER, "0.6.9");
   const blocked = new Set<number>();
+  let stdout = "";
+  const kept: Deps = {
+    ...REAL,
+    runner: (...run) => {
+      const ended = REAL.runner(...run);
+      stdout = ended.stdout;
+      return ended;
+    },
+  };
   for (const [release, targets] of Object.entries(BLOCKING)) {
     setVersion(root, release.slice(1));
     commitAll(root, `chore: set the frontmatter to ${release}`);
     const lines = [0, 1, 2].flatMap((s) => targets.map((t) => 5 + 6 * s + TARGETS.indexOf(t))).sort((a, b) => a - b);
-    const { code, out, err, ran } = gate([release], root);
+    const { code, out, err, ran } = gate([release], root, kept);
     const all = [...out, ...err];
     assert.equal(code, lines.length === 0 ? 0 : 1, `${release}:\n${all.join("\n")}`);
     assert.deepEqual(ran, STEPS, release);
     assert.deepEqual(findingsOf(all), lines.map((line) => `unmet-release-target:${line}`), release);
     assert.ok(!all.some((line) => line.startsWith("register-form:")), `${release}: B passes the register:\n${all.join("\n")}`);
     assert.ok(!all.some((line) => line.startsWith("release-frontmatter:")), `${release}: the frontmatter holds the release`);
+    // The account lists the same rows as the findings, each with its key and target.
+    const { account } = JSON.parse(stdout) as { account: { blocking: unknown; passed: unknown } };
+    const rows = lines.map((line) => {
+      const [status, target] = [STATUSES[Math.floor((line - 5) / 6)]!, TARGETS[(line - 5) % 6]!];
+      return { file: REGISTER, line, key: keyOf(status, target), target: target === "" ? null : target.slice(1) };
+    });
+    assert.deepEqual(account.blocking, rows, release);
+    assert.equal(account.passed, lines.length === 0, release);
     for (const line of lines) blocked.add(line);
   }
   // Each of the 18 rows of an open status (lines 5 to 22) blocks some release, and no closed row blocks one.
@@ -676,6 +693,8 @@ test("the edge cases spec-graph alone passes or reads apart: B refuses them, or 
   const cases: [string, string, number, RegExp][] = [
     // spec-graph lists no register for a table whose one row has no key, so its report breaks the contract too.
     ["an anchor-only key cell", one(`| <a id="k-anchor"></a> | p | r | open (before v0.7.0) |`), 2, /^register-form: warning: docs\/design-review\.md:5 [^]*\$\.registers: 0 entries/m],
+    // Both readers take a fence for no row, so only spec-graph's account names the table that hides a due row in one.
+    ["a due row in a whole table in a fence", `${OPEN_LEDGER}\n\`\`\`\n${H}\n| ${A("k-hidden")} | p | r | open (before v0.6.0) |\n\`\`\`\n`, 2, /\$\.account\.uncounted: not empty: spec-graph counted no row for docs\/design-review\.md:9 /m],
     // Two targets in one cell on line 5, and a leading zero on line 6: A makes each malformed target an error.
     [
       "two targets in one cell, and a leading zero",
