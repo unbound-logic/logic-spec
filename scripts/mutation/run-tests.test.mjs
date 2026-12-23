@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { DEADLINE_MARGIN_MS, HEAP_CAP_MB, HEAP_OVERHEAD_MB, MEASURED_NODE_MAJORS, commandDeadline, formatDryRun, parseDryRun, parseStopVerdict, readTimeouts, readVerdictRecord, strykerTimeouts } from "./lib.mjs";
 
 const RUN_TESTS = fileURLToPath(new URL("./run-tests.mjs", import.meta.url));
@@ -400,35 +401,157 @@ test("a mutant run starts its files only when its own deadline plus the margin e
   ]);
 });
 
-// The test files that read the text of src/ rather than run it, which run-tests leaves out
-// (READS_SRC_TEXT): in Stryker's sandbox that text is the instrumented copy, the same for every
-// mutant, so they can kill no mutant, and their checks fail on it.
+// The test files run-tests leaves out, since they can kill no mutant: those that check the text of
+// src/ (READS_SRC_TEXT), which in Stryker's sandbox is the instrumented copy, the same for every
+// mutant, and on which their checks fail; and those that run no code of src/ (REACHES_NO_SRC).
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const leftOut = () => {
   const r = spawnSync(process.execPath, [RUN_TESTS, "--left-out"], { cwd: REPO, encoding: "utf8", env: { ...process.env, MUTATION_BOUND_SCALE: "1" } });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout.split("\n").filter((line) => line !== "");
+  return JSON.parse(r.stdout);
 };
 
-test("run-tests leaves out exactly the test files that build a TypeScript program, which read the text of src/", () => {
-  const listed = leftOut();
-  assert.ok(listed.length > 0);
-  assert.equal(new Set(listed).size, listed.length, "no file is listed twice");
-  for (const file of listed) assert.ok(fs.statSync(path.join(REPO, file), { throwIfNoEntry: false })?.isFile(), `${file} exists`);
-  // By what each file does, never by its name: every test file that builds a TypeScript program
-  // reads src/ through it, and no other test file reads the text of src/.
-  const reading = fs
+/**
+ * Test files that stay in the run although their imports do not show that they run code of src/, each
+ * with the route by which they do: a process or a worker of its own, node:vm, or a loader that is not
+ * an import. No file is one today.
+ */
+const RUNS_SRC_OTHERWISE = new Map([]);
+
+/** The modules outside the repository that a test file may import and still be apart from src/: none of them imports it. */
+const APART_FROM_SRC = new Set([
+  "@spec-family/spec-graph",
+  "node:assert/strict",
+  "node:child_process",
+  "node:crypto",
+  "node:fs",
+  "node:os",
+  "node:path",
+  "node:test",
+  "node:url",
+  "node:util",
+  "node:vm",
+  "typescript",
+]);
+
+/**
+ * Where a module's imports lead, followed through every module of the repository: "src" when one
+ * leads to a module of src/, "apart" when all are followed and none does, and "unknown" otherwise.
+ * `read` gives a file's text by its path from the root, or undefined. Only a .ts module it can read,
+ * a .json file and a module of APART_FROM_SRC are followed: a computed import(), an import equals,
+ * node:module, a .cjs helper, an address of another scheme and a package not listed are not. What a
+ * file runs by another route than an import it does not see; src-marks.mjs, which the plan job runs,
+ * looks for that.
+ */
+function importsLeadTo(file, read) {
+  const seen = new Set();
+  const todo = [file];
+  let answer = "apart";
+  for (let at; (at = todo.pop()) !== undefined; ) {
+    if (seen.has(at)) continue;
+    seen.add(at);
+    if (at.startsWith("src/")) return "src";
+    if (at.endsWith(".json")) continue;
+    const text = at.endsWith(".ts") ? read(at) : undefined;
+    if (text === undefined) {
+      answer = "unknown";
+      continue;
+    }
+    const follow = (specifier) => {
+      if (!specifier || !ts.isStringLiteralLike(specifier)) answer = "unknown";
+      else if (/^\.\.?\//.test(specifier.text)) todo.push(path.posix.join(path.posix.dirname(at), specifier.text));
+      else if (!APART_FROM_SRC.has(specifier.text)) answer = "unknown";
+    };
+    const visit = (node) => {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) follow(node.moduleSpecifier);
+      else if (ts.isImportEqualsDeclaration(node)) answer = "unknown";
+      else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) follow(node.arguments[0]);
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(at, text, ts.ScriptTarget.Latest));
+  }
+  return answer;
+}
+
+test("a test file's imports lead to src/ through any module, and one that cannot be followed is unknown, never apart", () => {
+  const files = {
+    "src/a.ts": "",
+    "test/helper.ts": 'export * from "./deeper.ts";',
+    "test/deeper.ts": 'import type { A } from "../src/a.ts";',
+    "test/loop.ts": 'import "./loop.ts"; import "node:fs"; import ts from "typescript"; import x from "./x.json" with { type: "json" };',
+    "test/x.json": "{}",
+    "test/plain.cjs": "",
+  };
+  const lead = (text) => importsLeadTo("test/t.test.ts", (f) => (f === "test/t.test.ts" ? text : files[f]));
+  for (const text of [
+    'import { a } from "../src/a.ts";',
+    'import "./helper.ts";',
+    'export { a } from "./helper.ts";',
+    'const load = () => import("./helper.ts");',
+    'import "a-package-not-listed"; import "./helper.ts"; import "./gone.ts";',
+  ])
+    assert.equal(lead(text), "src", text);
+  for (const text of [
+    "const load = (m) => import(m);",
+    'import "./gone.ts";',
+    'import { createRequire } from "node:module";',
+    'import module from "module";',
+    'import x = require("./x.cjs");',
+    'import "#src/a.ts";',
+    'import "file:///src/a.ts";',
+    'import "data:text/javascript,0";',
+    'import "/src/a.ts";',
+    'import "./plain.cjs";',
+    'import { Worker } from "node:worker_threads";',
+    'import "fs";',
+    'import "a-package-not-listed"; import "./loop.ts";',
+  ])
+    assert.equal(lead(text), "unknown", text);
+  for (const text of ["", 'import "./loop.ts";', 'const s = `import "../src/a.ts"`; // import "../src/a.ts"', 'import "../scripts/../test/loop.ts";']) assert.equal(lead(text), "apart", text);
+});
+
+test("run-tests leaves out exactly the test files that build a TypeScript program, which read the text of src/, and those that run no code of src/", () => {
+  const { READS_SRC_TEXT, REACHES_NO_SRC, ...rest } = leftOut();
+  assert.deepEqual(rest, {});
+  // By each file's text, never by its name: every test file whose text holds a call of createProgram
+  // checks the text of src/ through that program, and every other one whose imports are apart from
+  // src/ runs none of it, unless RUNS_SRC_OTHERWISE names it.
+  const read = (file) => {
+    try {
+      return fs.readFileSync(path.join(REPO, file), "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+  const all = fs
     .readdirSync(path.join(REPO, "test"))
     .filter((f) => f.endsWith(".test.ts"))
-    .filter((f) => /\bcreateProgram\s*\(/.test(fs.readFileSync(path.join(REPO, "test", f), "utf8")))
-    .map((f) => `test/${f}`);
-  assert.deepEqual([...listed].sort(), reading.sort());
+    .map((f) => `test/${f}`)
+    .sort();
+  const reading = all.filter((f) => /\bcreateProgram\s*\(/.test(read(f)));
+  const others = all.filter((f) => !reading.includes(f));
+  const lead = (answer) => others.filter((f) => importsLeadTo(f, read) === answer);
+  const apart = lead("apart");
+  const unknown = lead("unknown");
+  assert.ok(reading.length > 0 && apart.length > 0);
+  assert.deepEqual(READS_SRC_TEXT, reading, "READS_SRC_TEXT of run-tests.mjs names the test files whose text holds a call of createProgram, in order");
+  for (const file of RUNS_SRC_OTHERWISE.keys()) assert.ok(apart.includes(file) || unknown.includes(file), `${file} is in RUNS_SRC_OTHERWISE, but its imports lead to src/, or it is gone`);
+  assert.deepEqual(
+    unknown.filter((f) => !RUNS_SRC_OTHERWISE.has(f)),
+    [],
+    "a test file imports what this test cannot follow and nothing that leads to src/: write the import so that it can be followed (a .ts module, by a literal), add a module from outside the repository to APART_FROM_SRC if it imports nothing of src/, or, if the file runs code of src/ by it, add the file to RUNS_SRC_OTHERWISE with that route",
+  );
+  assert.deepEqual(
+    REACHES_NO_SRC,
+    apart.filter((f) => !RUNS_SRC_OTHERWISE.has(f)),
+    "a test file whose imports are apart from src/ goes on one list, in order: on REACHES_NO_SRC of run-tests.mjs if it runs no code of src/ in any way, a process it starts included, or, if it does so by another route than an import, on RUNS_SRC_OTHERWISE of this file with that route; no other file is on either",
+  );
 });
 
 test("run-tests runs every other test file, in its dry run and in a mutant run, and records only those", { skip }, async () => {
-  const listed = leftOut();
+  const listed = Object.values(leftOut()).flat();
   const files = { "a.test.ts": 'test("passes", () => {});', "z.test.ts": 'test("passes too", () => {});' };
-  for (const file of listed) files[path.posix.basename(file)] = 'test("is left out", () => { assert.fail("a file that reads src/ ran"); });';
+  for (const file of listed) files[path.posix.basename(file)] = 'test("is left out", () => { assert.fail("a file left out ran"); });';
   const dry = await run(files, { capture: true });
   assert.equal(dry.status, 0, `${dry.stdout}\n${dry.stderr}`);
   assert.doesNotMatch(dry.stdout, /is left out/);

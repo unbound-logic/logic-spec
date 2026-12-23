@@ -198,14 +198,6 @@ The fix closes the class by construction, not one case at a time: either each co
 
 [`release-blockers-strict`](rules/release-process.md#release-blockers-strict) says the gate exits 2 on a git or spec-graph process that does not finish within 900 s. Each of the three calls that start one passes `timeout: TIMEOUT_MS`: `runNode` in `scripts/register-form.ts`, which runs spec-graph, `runGit` in `scripts/release-gate.ts`, and `gitLastChange` in `scripts/release-frontmatter.ts`. The tests hold what `stoppedBy` makes of a timeout, and that a stopped spec-graph or `git log` gives 2, but the verification of code review r1 found that removing `timeout: TIMEOUT_MS` from any of the three calls survives them: a process that never ends would then hold the gate until the job's own limit. It is done when each call takes its options from one place that a test reads, or starts through a seam a test can stub, so that a test fails when any of the three loses its timeout, without a test that waits that long.
 
-## scripts-tests-out-of-mutation
-
-**Leave out of each mutant's run the test files that reach no module of `src/`.**
-
-**Next:** 2027-01-10
-
-Stryker mutates only `src/`, but `scripts/mutation/run-tests.mjs` runs every `test/*.test.ts` for each mutant, until one fails. A test file that reaches no module of `src/` cannot kill a mutant, so every mutant that survives pays for it in full. In the plan of the head that switched the release gate to spec-graph, `test/register-form.test.ts` took 6.4 s and `test/release-gate.test.ts` 3.7 s, run one at a time. Today seven test files import from `scripts/` and not from `src/`: `check-lines`, `docs-only`, `register-form`, `release-frontmatter`, `release-gate`, `rule-homes` and `scheduled-alarm`, and none of those scripts imports from `src/`; `citation` and `register-headings` import only node's modules. `theorem-chained` imports from neither directly, but reaches `src/` through `test/differential-states.ts` and `test/random-derivations.ts`, so the set must come from each file's imports, followed through every module, not from a list kept by hand, or a test of `src/` could fall out of the runs. It is done when the plan prints the files it leaves out, a test of the runner fails if a file that reaches `src/` is among them, and [`mutation-runs`](rules/mutation-runs.md) says which files a mutant runs.
-
 ## delimiter-row-reasons-open
 
 **Make the comment on `GFM_DELIMITER_ROW` give its reasons as examples, not as a closed list.**
@@ -276,7 +268,7 @@ The release step of `.github/workflows/verify.yml` runs when `steps.scope.output
 
 **Next:** 2027-01-15
 
-The `scratchRoot()` helpers of `test/register-form.test.ts` and `test/release-gate.test.ts` make a git root that borrows this checkout's objects through git's alternates, with its HEAD on this checkout's HEAD, and run spec-graph there, which reads every commit HEAD reaches. In a shallow checkout git cannot read HEAD's parents, and both fail with git's own `Failed to traverse parents of commit`, which names neither the cause nor the fix; every mutation shard failed so until its checkout set `fetch-depth: 0`. The comments on the two checkouts of `.github/workflows/mutation.yml` also say less than why: the plan job's says only that the diff scope reads the history and the tags, though its baseline test run needs the whole history in every scope, `full` and `list` included, and the `mutate` job's names only the commits `docs/design-review.md` cites, though the release-gate test needs it for the commit its fixture register cites. It is done when each `scratchRoot()` refuses a shallow checkout with a message that names `fetch-depth: 0`, in place of git's error, and both comments say that the tests need the whole history: the register-form test for the commits `docs/design-review.md` cites, and the release-gate test for its fixture register.
+The `scratchRoot()` helpers of `test/register-form.test.ts` and `test/release-gate.test.ts` make a git root that borrows this checkout's objects through git's alternates, with its HEAD on this checkout's HEAD, and run spec-graph there, which reads every commit HEAD reaches. In a shallow checkout git cannot read HEAD's parents, and both fail with git's own `Failed to traverse parents of commit`, which names neither the cause nor the fix. No mutation shard runs either test, since `REACHES_NO_SRC` leaves both out, but the plan job of `.github/workflows/mutation.yml` runs both in its check of that list, so it needs the whole history in every scope, `full` and `list` included. The comment on its checkout says only that the diff scope and tests that this check runs read the history, and names neither test. It is done when each `scratchRoot()` refuses a shallow checkout with a message that names `fetch-depth: 0`, in place of git's error, and that comment names both tests and why each needs the whole history: the register-form test for the commits `docs/design-review.md` cites, and the release-gate test for its fixture register.
 
 ## case-2a-grounding-steps
 
@@ -660,15 +652,6 @@ An observer can record an item nested 1000 deep through the facade, which admits
 
 `WRITTEN_BEFORE` of `scripts/class-tags.ts` is meant only to shrink, but for todos and ledger rows only the code owner and review hold that: a pull request that the code owner approves can add a slug and title or a key to it and re-pin it in the same change. The check refuses only a listed record dated on or after 2026-12-15, and the re-derivation from `8374f09` covered only the pull request that added the check. `docs/problem-classes.md` is not code-owned either, so a pull request can add a broad class and tag new entries with it. Done when a check run on each pull request refuses a list that gains an entry over the list at the pull request's base, and the register needs the code owner, or a record decides that the code owner and review alone hold both.
 
-## class-tags-mutation-time
-
-**Bound the time the tests of the class check and of the record-link check add to each mutant of the mutation run.**
-
-**Next:** 2027-03-01
-**Class:** none (not a defect: a budget for the mutation run)
-
-`scripts/mutation/run-tests.mjs` runs every test file for each Stryker mutant but those of `READS_SRC_TEXT`, so `test/class-tags.test.ts` and `test/record-links.test.ts`, which import nothing of `src/` and kill no Stryker mutant, add their time, their fixture trees included, to each mutant that no earlier file kills. The pull request that added the first of them named its time from the plan job's timing report. `run-tests.test.mjs` holds that `READS_SRC_TEXT` names exactly the files that read the text of `src/`, so leaving these tests out needs a list of their own. Done when a threshold is written beside the runner's lists, with the measured time of each, and each test that is above it leaves the mutation run.
-
 ## records-folder-real
 
 **Hold `docs/records` as one real folder, so that no record sits beside it unread.**
@@ -834,3 +817,30 @@ Since 0.32.0 the report of a release run lists the blocking rows in `account.blo
 **Class:** none (not a defect: a further check of a form that one check already holds)
 
 Since 0.32.0, spec-graph can hold a register to a form of its own, by `"form": "strict"` in `registers` of `.spec-graph.json`; the gate's contract refuses a report made with it, which adds `unformed` to the account and `form` to each entry of `registers`. It cannot replace `parseRegister`: the gate compares two readings of the register, and both readers of the strict form are spec-graph's. Beside ours it could name a line that ours misses. On 2026-12-22, at `5717dc4`, nine characters kept the ledger from passing it, each a `&`, on lines 11, 20, 28, 36, 43, 51, 55, 57 and 74 of `docs/design-review.md`; it names one line at a time. Line 11 is the heading "Status & Entry Rules", which `test/register-headings.test.ts` and a rule of `docs/rules/project-records.md` quote. The strict form took no longer than the plain one. It is done when the strict form is on, with the ledger, those two places, `SPEC_GRAPH_CONFIG` and the contract changed to fit it, or when a decision record says why it stays off.
+
+## shard-rerun-room-warning
+
+**Warn when a shard's first pass leaves less than twice the time that a rerun needs.**
+
+**Next:** 2027-02-01
+**Class:** none (not a defect: a budget for the mutation run)
+
+A kill that rests on time needs a rerun, and a rerun starts only if its whole deadline, 40 times the test command's dry-run time plus 160 s, ends before the shard's ([`shard-deadlines`](rules/mutation-runs.md#shard-deadlines)). In full run 51215395624, when a shard had 120 minutes, eight of sixteen shards had less than that left, so 46 kills stayed unconfirmed and the run did not stand. The weekly run before it had already left three reruns of one shard unstarted. A shard has 240 minutes since, so by a model today's heaviest shard, on the slowest runner seen, can about double before a rerun starves. Neither run gave today's warning, which compares only the time left at a shard's end with half of its reserve. It is done when the run warns of each shard whose first pass ended with less than twice that need before its deadline, and a test of `scripts/mutation/` holds the warning on both sides of the bound.
+
+## named-mutants-in-the-gate
+
+**Decide whether the pull-request gate also runs every mutant that a precise equivalence comment names.**
+
+**Next:** 2027-03-01
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+The gate of [`mutation-diff-gate`](rules/mutation-runs.md#mutation-diff-gate) runs only the mutants on the lines that a pull request changes in `src/`. A pull request that adds a test, or changes other lines, can refute a comment elsewhere, and only the next full run says so: `deec700` and `7d05c93` each refuted one on 2026-12-20, and full run 50683862068, later that day, was the first to say so. By an estimate from full run 51215395624, all named mutants together would take about 12 minutes on sixteen runners. It is done when the gate runs them on each pull request that changes `src/` or `test/`, with the time it took, or a record says why the weekly full run is enough.
+
+## src-text-list-by-syntax
+
+**Find the test files that build a TypeScript program by their syntax, not by a word in their text.**
+
+**Next:** 2027-03-01
+**Class:** [gate-trusts-its-input](problem-classes.md#gate-trusts-its-input)
+
+The test of the lists in `scripts/mutation/run-tests.test.mjs` asks `READS_SRC_TEXT` to name every test file whose text holds a call of `createProgram`, which it finds by a pattern, before it reads the file's imports ([`mutation-test-bounds`](rules/mutation-runs.md#mutation-test-bounds)). A comment counts as well: with `// a note on createProgram(` added to `test/item-key.test.ts`, which runs `src/`, the test fails and asks for that file on the list. An author who obeys takes it out of the mutation run, and the mutants that only it kills survive, unseen where a precise equivalence comment names them. Found by the review of the design of the change that added `REACHES_NO_SRC`. It is done when the test finds the call in the parsed file, as it reads the imports, and a test holds that a comment or a string with that word does not count and that a call does.
