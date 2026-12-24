@@ -6,15 +6,18 @@ import ULFormal.Pi.MT5
 
 `spec/metatheory.md` MT-7, for the transitions model of `ULFormal.Pi.Refine`.
 
+* **(1) The transition** (`pi_refine`). An admitted `RefineBoundary` tracks nothing, so `Π(Σ)` is the
+  same program after it, for every query: it changes no status and erases no refutation.
 * **(1) Non-Erasure** (`pi_mt7_non_erasure`). A base counterexample observation `Observe⁻(B₀, A(w))`
   on `B` or a boundary `B₀` above it, with `w ∈ Dom(D)`, refutes `(B, ∀(x : D) A(x))` once the
-  universal is tracked: the Base record, downward heredity and the `∀` counterexample rule give
-  `rec(B, -, ∀(x : D) A(x))` by rules with no negative premise, so the atom is true in the
-  well-founded model of `Π(Σ)` for every query, and the slot is `Excluded` or in `Collision`
-  (`pi_refuted_iff`). An admitted `RefineBoundary` tracks the universal, and every later transition
-  keeps it tracked, keeps `B` and `B₀` in `𝔅(Σ)`, `B ⊑ B₀` and `w ∈ Dom(D)` (`Reach.tracked_sub`,
-  `Reach.grows`); so the slot stays refuted in every downstream state in which the observation is
-  still in force, and only a `Retract` of its position takes it out (`Step.keeps_observation`).
+  universal is tracked or queried: the Base record, downward heredity and the `∀` counterexample
+  rule give `rec(B, -, ∀(x : D) A(x))` by rules with no negative premise, so the atom is true in
+  the well-founded model of `Π(Σ)` for every such query, and the slot is `Excluded` or in
+  `Collision` (`pi_refuted_iff`). Every transition keeps what `σ` tracks, `B` and `B₀` in `𝔅(Σ)`,
+  `B ⊑ B₀` and `w ∈ Dom(D)` (`Reach.tracked_sub`, `Reach.grows`); so the slot stays refuted in every
+  downstream state in which the observation is still in force, for every query that holds the universal, and
+  for every query at all when the state tracks it; only a `Retract` of the observation's position
+  takes it out (`Step.keeps_observation`).
   The proof does not use the admission check: non-erasure is a property of the transitions and of
   the counterexample rule.
 * **(2)–(5) by construction** (`m1m2_sound`). Every condition that `m1m2` checks holds, as a
@@ -24,7 +27,7 @@ import ULFormal.Pi.MT5
   `test/formal/lean-pi.ts`, not proved.
 * **Obligations** (`refinementObligations_iff`, `Reach.refinements_sub`). An admitted refinement
   stays in every downstream state, and `(r, v)` is an obligation there exactly when `v ∈ Dom(B')`
-  carries `Live -δ(v)` on `B`.
+  carries `Live -δ(v)` on `B`, with the universal and every `δ(h)` queried.
 -/
 
 namespace ULFormal.Pi
@@ -46,19 +49,16 @@ theorem trans {A A' A'' : BoundaryAlgebra N} (h₁ : A.Grows A') (h₂ : A'.Grow
 
 end BoundaryAlgebra.Grows
 
-/-- A state whose observations, constraints, past items, recorded theorems and admitted
-refinements include those of `σ`, over domains that include those of `σ`, tracks every item `σ`
-tracks. -/
-theorem State.tracked_sub [Ord N] {σ σ' : State N}
+/-- A state whose observations, constraints, past items and recorded theorems include those of `σ`
+tracks every item `σ` tracks. -/
+theorem State.tracked_sub {σ σ' : State N}
     (ho : ∀ o ∈ σ.observations, o ∈ σ'.observations)
     (hi : ∀ c ∈ σ.incompatibilities, c ∈ σ'.incompatibilities)
     (hc : ∀ c ∈ σ.collapses, c ∈ σ'.collapses) (hh : ∀ x ∈ σ.history, x ∈ σ'.history)
-    (ht : ∀ t ∈ σ.theorems, t ∈ σ'.theorems)
-    (hr : ∀ r ∈ σ.refinements, r ∈ σ'.refinements)
-    (hA : ∀ b, ∀ h ∈ σ.alg.handles b, h ∈ σ'.alg.handles b) : ∀ x ∈ σ.tracked, x ∈ σ'.tracked := by
+    (ht : ∀ t ∈ σ.theorems, t ∈ σ'.theorems) : ∀ x ∈ σ.tracked, x ∈ σ'.tracked := by
   intro x hx
   rw [State.mem_tracked] at hx ⊢
-  rcases hx with h | h | h | h | h | h | h
+  rcases hx with h | h | h | h | h | h
   · obtain ⟨o, ho', rfl⟩ := List.mem_map.mp h
     exact Or.inl (List.mem_map.mpr ⟨o, ho o ho', rfl⟩)
   · obtain ⟨c, hc', hx⟩ := List.mem_flatMap.mp h
@@ -68,15 +68,7 @@ theorem State.tracked_sub [Ord N] {σ σ' : State N}
   · exact Or.inr (Or.inr (Or.inr (Or.inl (hh x h))))
   · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
   · obtain ⟨t, ht', hx⟩ := List.mem_flatMap.mp h
-    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (List.mem_flatMap.mpr ⟨t, ht t ht', hx⟩))))))
-  · obtain ⟨r, hr', hx⟩ := List.mem_flatMap.mp h
-    refine Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
-      (List.mem_flatMap.mpr ⟨r, hr r hr', ?_⟩))))))
-    unfold Refinement.tracks at hx ⊢
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact List.mem_cons_self ..
-    · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hx
-      exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨v, hA _ v hv, rfl⟩)
+    exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (List.mem_flatMap.mpr ⟨t, ht t ht', hx⟩)))))
 
 section Steps
 
@@ -94,27 +86,19 @@ theorem Step.tracked_sub {σ σ' : State N} (h : Step σ σ') : ∀ x ∈ σ.tra
   cases h with
   | observe o =>
     exact State.tracked_sub (fun _ h => List.mem_append_left _ h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
+      (fun _ h => h) (fun _ h => h)
   | retract i => exact fun x hx => ((retract_shrinks _ i).tracked x).mpr hx
   | withdraw c => exact fun x hx => ((withdraw_shrinks _ c).tracked x).mpr hx
-  | refine r _ =>
-    exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => List.mem_append_left _ h) (fun _ _ h => h)
   | constrain c =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => List.mem_append_left _ h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
+      (fun _ h => h) (fun _ h => h)
   | collapse c =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => List.mem_append_left _ h)
-      (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ _ h => h)
-  | close d => exact fun _ h => h
-  | closeSlot d u => exact fun _ h => h
-  | declare A' hg =>
-    exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => h) (fun _ h => h) hg.handles
+      (fun _ h => h) (fun _ h => h)
   | recordTheorem t =>
     exact State.tracked_sub (fun _ h => h) (fun _ h => h) (fun _ h => h) (fun _ h => h)
-      (fun _ h => List.mem_append_left _ h) (fun _ h => h) (fun _ _ h => h)
-  | reflect vs => exact fun _ h => h
+      (fun _ h => List.mem_append_left _ h)
+  | _ => exact fun _ h => h
 
 /-- **Only a `Retract` removes an observation**, and only the `Retract` of a position that holds
 it. -/
@@ -157,11 +141,10 @@ theorem Reach.refinements_sub {σ σ' : State N} (h : Reach σ σ') :
   | refl => exact fun _ h => h
   | tail _ hs ih => exact fun r hr => hs.refinements_sub r (ih r hr)
 
-omit [DecidableEq N] in
-/-- `RefineBoundary` tracks the universal. -/
-theorem State.refine_tracks (σ : State N) (r : Refinement N) : r.universal ∈ (σ.refine r).tracked :=
-  State.mem_tracked.mpr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (List.mem_flatMap.mpr
-    ⟨r, List.mem_append_right _ (List.mem_singleton_self _), List.mem_cons_self ..⟩)))))))
+/-- **MT-7 (1), the transition leaves `Π(Σ)` as it was.** `RefineBoundary` tracks nothing, so the
+program after it is the program before it, for every query: no status and no authority changes. -/
+theorem pi_refine (σ : State N) (r : Refinement N) (Q : List (Item N)) :
+    pi (σ.refine r) Q = pi σ Q := rfl
 
 omit [DecidableEq N] [Ord N] in
 /-- `RefineBoundary` records the refinement. -/
@@ -235,14 +218,14 @@ theorem canon_mem_univ {σ : State N} {x : Item N} (Q : List (Item N)) (hx : x �
     x.canon ∈ univ σ Q :=
   roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_left _ hx, rfl⟩)
 
-/-- **A base counterexample refutes a tracked universal** (the state-local part of (1)). If
-`Observe⁻(B₀, A')` is in force, `B ⊑ B₀`, the universal `∀(x : D) A(x)` is tracked and `A'` is the
-instance `A(w)` of some `w ∈ Dom(D)`, then `rec(B, -, ∀(x : D) A(x))` is true in the well-founded
-model of `Π(Σ)` for every query: the Base record, downward heredity and the `∀` counterexample rule
-derive it with no negative premise. -/
+/-- **A base counterexample refutes a universal queried or tracked** (the state-local part of (1)).
+If `Observe⁻(B₀, A')` is in force, `B ⊑ B₀`, the query `Q` holds the universal `∀(x : D) A(x)` or `σ`
+tracks it, and `A'` is the instance `A(w)` of some `w ∈ Dom(D)`, then `rec(B, -, ∀(x : D) A(x))` is
+true in the well-founded model of `Π(Σ)` for `Q`: the Base record, downward heredity and the `∀`
+counterexample rule derive it with no negative premise. -/
 theorem pi_counterexample_refutes {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) {o : Observation N} {B d w : N} {body : Item N}
-    (hu : Item.quant .all d body ∈ σ.tracked) (ho : o ∈ σ.observations) (hop : o.p = .neg)
+    (hu : Item.quant .all d body ∈ Q ++ σ.tracked) (ho : o ∈ σ.observations) (hop : o.p = .neg)
     (hB : B ∈ σ.alg.bounds) (hob : o.b ∈ σ.alg.bounds) (href : σ.alg.refines B o.b = true)
     (hw : w ∈ σ.alg.handles d) (hinst : (body.canon.open w).canon = o.item.canon) :
     M.tru (.record B .neg (Item.quant .all d body).canon) := by
@@ -273,7 +256,8 @@ theorem pi_counterexample_refutes {σ : State N} {Q : List (Item N)} {M : Interp
       exact hM.tru_of_rule hr (fun y hy => by rw [List.mem_singleton.mp hy]; exact hbase)
         (fun _ h => absurd h List.not_mem_nil)
   -- The `∀` counterexample rule on `B`.
-  have ha : (Item.quant .all d body).canon ∈ univ σ Q := canon_mem_univ Q hu
+  have ha : (Item.quant .all d body).canon ∈ univ σ Q :=
+    roots_sub_univ σ Q (mem_roots.mpr ⟨_, List.mem_append.mpr (List.mem_append.mp hu).symm, rfl⟩)
   have hi : (⟨B, .neg, (Item.quant .all d body).canon, each [R B .neg o.item.canon]⟩ : Inst N) ∈
       instances σ (univ σ Q) := by
     apply mem_instances_of_shape ha
@@ -298,20 +282,21 @@ theorem pi_counterexample_refutes {σ : State N} {Q : List (Item N)} {M : Interp
 the base observation `o = Observe⁻(B₀, A(w))` be a counterexample on `B` or a boundary above it in
 `σ`: `B ⊑ B₀`, both in `𝔅(Σ)`, `w ∈ Dom(D)`. In every state `σ'` downstream of `RefineBoundary` in
 `σ`, if `o` is still in force (no `Retract` has removed it, `Step.keeps_observation`), then
-`(B, ∀(x : D) A(x))` keeps its `−` record and so is `Excluded` or in `Collision`, for every query.
+`(B, ∀(x : D) A(x))` keeps its `−` record and so is `Excluded` or in `Collision`, for every query
+that holds the universal, and for every query at all when `σ'` tracks it.
 The admission check plays no part; it is not assumed. -/
 theorem pi_mt7_non_erasure {σ σ' : State N} {r : Refinement N} {o : Observation N} {B d w : N}
     {body : Item N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hu : r.universal = .quant .all d body) (hop : o.p = .neg)
     (hB : B ∈ σ.alg.bounds) (hob : o.b ∈ σ.alg.bounds) (href : σ.alg.refines B o.b = true)
     (hw : w ∈ σ.alg.handles d) (hinst : (body.canon.open w).canon = o.item.canon)
-    (hreach : Reach (σ.refine r) σ') (hkeep : o ∈ σ'.observations) (hM : IsWFM (pi σ' Q) M) :
+    (hreach : Reach (σ.refine r) σ') (hkeep : o ∈ σ'.observations)
+    (hq : r.universal ∈ Q ++ σ'.tracked) (hM : IsWFM (pi σ' Q) M) :
     M.tru (.record B .neg r.universal.canon) ∧
       (statusOf (wfs (pi σ' Q)) B r.universal.canon).refuted = true := by
   have hg : σ.alg.Grows σ'.alg := hreach.grows
-  have ht := hreach.tracked_sub _ (State.refine_tracks σ r)
-  rw [hu] at ht ⊢
-  have h := pi_counterexample_refutes hM ht hkeep hop (hg.bounds _ hB) (hg.bounds _ hob)
+  rw [hu] at hq ⊢
+  have h := pi_counterexample_refutes hM hq hkeep hop (hg.bounds _ hB) (hg.bounds _ hob)
     (hg.refines _ _ href) (hg.handles _ _ hw) hinst
   exact ⟨h, (pi_refuted_iff hM).mpr (Or.inr h)⟩
 
@@ -325,26 +310,35 @@ variable [DecidableEq N] [Ord N]
 
 /-- **The revision obligations** (item 7, M1(iv)): `(r, v)` is an obligation exactly when `r` is
 an admitted refinement, `v ∈ Dom(B')` and `δ(v)` is `Live -` on `B` in the well-founded model of
-`Π(Σ)`. With `Reach.refinements_sub`, an admitted refinement is checked in every downstream
-state. -/
-theorem refinementObligations_iff {σ : State N} {P : Program (PiAtom N)} (hP : evalPi σ [] = .ok P)
-    {M : Interp (PiAtom N)} (hM : IsWFM (pi σ []) M) {r : Refinement N} {v : N} :
+`Π(Σ)` for the query set of M1(iv) (`Refinement.bindQuery`). With `Reach.refinements_sub`, an
+admitted refinement is checked in every downstream state. -/
+theorem refinementObligations_iff {σ : State N} {r : Refinement N} {P : Program (PiAtom N)}
+    (hP : evalPi σ (r.bindQuery σ.alg) = .ok P) {M : Interp (PiAtom N)}
+    (hM : IsWFM (pi σ (r.bindQuery σ.alg)) M) {v : N} :
     (r, v) ∈ refinementObligations σ ↔
       r ∈ σ.refinements ∧ v ∈ σ.alg.handles r.dst ∧ M.tru (.live r.src .neg (r.inst v)) := by
   obtain rfl := evalPi_ok hP
   obtain rfl := hM.eq_wfsInterp
   unfold refinementObligations
-  rw [hP]
-  dsimp only
   rw [List.mem_flatMap]
   constructor
   · rintro ⟨r', hr', hm⟩
-    obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
-    cases he
-    obtain ⟨hv, hl⟩ := List.mem_filter.mp hv'
-    exact ⟨hr', hv, memB_iff.mp hl⟩
+    cases hP' : evalPi σ (r'.bindQuery σ.alg) with
+    | error _ => rw [hP'] at hm; exact nomatch hm
+    | ok P' =>
+      rw [hP'] at hm
+      dsimp only at hm
+      obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
+      cases he
+      rw [hP] at hP'
+      cases hP'
+      obtain ⟨hv, hl⟩ := List.mem_filter.mp hv'
+      exact ⟨hr', hv, memB_iff.mp hl⟩
   · rintro ⟨hr, hv, hl⟩
-    exact ⟨r, hr, List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hv, memB_iff.mpr hl⟩, rfl⟩⟩
+    refine ⟨r, hr, ?_⟩
+    rw [hP]
+    dsimp only
+    exact List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hv, memB_iff.mpr hl⟩, rfl⟩
 
 end Obligations
 

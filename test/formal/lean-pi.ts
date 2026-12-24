@@ -125,15 +125,15 @@
  * runs two cases of this script (`ownRefineCases`): one where a Declare grows Dom(⊤_B) under an
  * admitted refinement and one that admits a request in two spellings of its bound variable.
  * Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted so far,
- * the kinds of handles (`BoundaryAlgebra.contingent`) and the request; its past items hold none that
- * a refinement tracks, since Lean derives those from the records over the current Dom(B). Then
+ * the kinds of handles (`BoundaryAlgebra.contingent`) and the request; it carries no tracked item for
+ * a refinement, as in Lean, where a refinement tracks nothing. Then
  *
  * - Lean's verdict is the kernel's; a criterion that names both a handle outside Dom(B) and a
  *   contingent one may read either, since the kernel reports the first it collects, and Lean's
  *   default-deny `linkNotClosed` must never occur;
  * - past the checks before M2, the status of the universal that M2 reads is the kernel's;
  * - after an admitted request, `State.refine` gives the kernel's U(Σ', ∅) as α-classes and the
- *   kernel's status of the universal;
+ *   kernel's status of the universal when it is queried, which is the status before the request;
  * - the revision obligations against refinements (`refinementObligations`) are the kernel's before
  *   each request, after each admission, after each admitted later transition, after every other
  *   step of a named case, and in the last state; the state an admitted later transition leaves is
@@ -151,8 +151,9 @@
  * variables: the kernel by a key of α-normal items, Lean by the locally nameless record. They still
  * differ on an atom's roles, which the kernel takes in any order and Lean in the order given. A state
  * with two records that the kernel counts as one request and Lean as two is kept out of the standing
- * and provenance comparisons, and counted (`requestIdentityGap`); which reading CORE-16 means for
- * role order is an open point (todo `request-identity-role-order`).
+ * and provenance comparisons, and counted (`requestIdentityGap`). No verdict depends on it, since no
+ * check reads a recorded refinement (CORE-18); which reading CORE-16 means for role order is an open
+ * point (todo `request-identity-role-order`).
  *
  * No edit of a boundary system removes a refinement, so a recorded theorem stays chained on its
  * boundaries (`isChained`) under every later step. The script checks this after every admitted later
@@ -1224,8 +1225,8 @@ type RefineTally = {
   /** States whose revision obligations against refinements were compared, and the obligations among them. */
   obligationStates: number;
   obligations: number;
-  statusKept: number;
-  statusChanged: number;
+  /** Admitted requests, after each of which the universal has the status it had before. */
+  admitted: number;
   /** States whose standing obligations and provenance were compared, and the standing obligations among them by Lean's reason. */
   standingStates: number;
   standing: Map<string, number>;
@@ -1268,8 +1269,8 @@ const requestJson = (r: M1RefinementRequest, variable: string) => ({
  * Σ of a refinement world for `pieval`, in refinement mode, with the request when given: the
  * boundary system as the Declares left it (its boundaries, disjointness, meets and covers, registered
  * or witnessed), the observations, incompatibilities, collapses and closures in force, the recorded
- * theorems, the past items, and the admitted refinements. `history` holds no item that a refinement
- * tracks: Lean derives those from the records (`Refinement.tracks`), over the current Dom(B).
+ * theorems, the past items, and the admitted refinements, which track nothing: `history` holds no
+ * item for a refinement, as in Lean.
  */
 function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | undefined): string {
   const bs = world.boundaries;
@@ -1593,14 +1594,11 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     assert.ok(after !== undefined, `${ctx} Lean gives the state after the admitted request`);
     const snap = world.engine.evaluate([]);
     assert.deepEqual([...new Set(after.universe.map(lnKey))].sort(), [...new Set(snap.universe().map(alphaKey))].sort(), `${ctx} U(Σ', ∅) as α-classes: Lean's State.refine and the kernel`);
-    const statusAfter = snap.localStatus(r.fromBoundary, r.originalUniversal);
+    const statusAfter = world.engine.evaluate([r.originalUniversal]).localStatus(r.fromBoundary, r.originalUniversal);
     assert.equal(after.status, statusAfter, `${ctx} the status of the universal after RefineBoundary: Lean and the kernel`);
+    assert.equal(statusAfter, answer.statusBefore, `${ctx} the status of the universal: after RefineBoundary and before it`);
     compareObligations(world, snap, after.obligations, `${ctx} after RefineBoundary`, tally);
-    if (statusAfter === answer.statusBefore) {
-      tally.statusKept += 1;
-    } else {
-      tally.statusChanged += 1;
-    }
+    tally.admitted += 1;
     if (answer.statusBefore === "Collision") {
       tally.admittedCollision += 1;
     }
@@ -1626,10 +1624,10 @@ const unary = (rel: string, h: string): Item => atom(rel, [{ role: "subject", ha
  *
  * - A Declare grows Dom(⊤_B) under an admitted refinement. `⊤_B → B1` is admitted on `B`'s handles;
  *   then `F`, a boundary of its own with the handle `f1`, is declared, so Dom(⊤_B) gains `f1` and the
- *   record's derived tracking gains δ(f1) with no transition naming it. The record's standing refusal
- *   becomes M1's binding violation, since `f1` is excised with no Live exclusion of δ(f1); `B → B1`,
- *   admitted next, has U(Σ', ∅) compared with δ(f1) in it, and the first request made again is
- *   refused for the same reason. An observation restores the binding, and the first request, made a
+ *   check's query gains δ(f1) with no transition naming it. The record's standing refusal becomes
+ *   M1's binding violation, since `f1` is excised with no Live exclusion of δ(f1); `B → B1`, admitted
+ *   next, has U(Σ', ∅) compared with no δ(f1) in it, and the first request made again is refused for
+ *   the same reason. An observation restores the binding, and the first request, made a
  *   third time, adds a second record of one request, so two records share one provenance slot.
  * - One request admitted twice, its bound variable spelled `x` and then `y`, and the exclusion it rests
  *   on retracted: two records of one request to the kernel and to Lean, so `Σ ∖ r` erases both, and
@@ -1745,8 +1743,7 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     linkByIncompatibility: 0,
     obligationStates: 0,
     obligations: 0,
-    statusKept: 0,
-    statusChanged: 0,
+    admitted: 0,
     standingStates: 0,
     standing: new Map(),
     slots: 0,
@@ -2706,7 +2703,7 @@ function main(): void {
     `lean-pi: refinements: ${rf.requests} requests of ${rf.cases} cases get the kernel's verdict from the M1 + M2 check (${reasons.join(", ")}), ` +
       `${rf.bothKinds} naming both kinds of handle; ${rf.admittedContingent} admitted past M1(iii), ${rf.admittedCollision} in Collision; ` +
       `${rf.linkByConditional} M1(i) paths through conditionals alone, ${rf.linkByIncompatibility} through incompatibilities alone; ` +
-      `after RefineBoundary the status is kept ${rf.statusKept} times, changed ${rf.statusChanged}; ` +
+      `after each of ${rf.admitted} admissions the universal has the status it had before; ` +
       `${rf.obligations} revision obligations in ${rf.obligationStates} states agree`,
   );
   const standing = [...rf.standing].sort(([a], [b]) => (a < b ? -1 : 1)).map(([reason, k]) => `${k} ${reason}`);

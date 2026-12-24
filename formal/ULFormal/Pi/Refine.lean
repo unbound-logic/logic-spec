@@ -9,11 +9,10 @@ refinement, and the transitions that reach a downstream state.
 
 * **The transition.** As in the kernel (`refineBoundary` in `src/engine.ts`), `B'` is a boundary
   that a `Declare` has declared before; `RefineBoundary` does not change the boundary algebra.
-  `State.refine` keeps the request (`State.refinements`) and tracks the universal and the criterion
-  instance `δ(h)` of every `h ∈ Dom(B)`, which join `history`; it adds no observation and no
-  constraint. That `B'` is `B ⊓ [δ]` is what the check verifies: `B' ⊑ B` and `B' ≠ ⊥_B`, a strict
-  excision, and `Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}` (M1(iv)), the last under the domain
-  monotonicity of item 6.
+  `State.refine` keeps the request (`State.refinements`) and tracks nothing (CORE-18); it adds no
+  observation and no constraint. That `B'` is `B ⊓ [δ]` is what the check verifies: `B' ⊑ B` and
+  `B' ≠ ⊥_B`, a strict excision, and `Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}` (M1(iv)), the last under
+  the domain monotonicity of item 6.
 * **The check.** `m1m2Refusal σ r` gives the first reason, in the kernel's order, why the request
   `r` is refused, and `none` only after its last condition (default-deny); `m1m2 σ r` admits when it
   gives none. Every `Live`, `Collision` and status it reads comes from the well-founded model of
@@ -26,7 +25,7 @@ refinement, and the transitions that reach a downstream state.
   has closed (`linkNotClosed`), so that no fuel can cut a path short. M1(ii) reads the free handles of
   `δ` (`Item.handles`) against `Dom(B)` and the algebra's judgment `contingent B`.
 * **Obligations.** `refinementObligations σ` lists `(r, v)` for every admitted refinement `r` and
-  every `v ∈ Dom(B')` with `Live -δ(v)` on `B`.
+  every `v ∈ Dom(B')` with `Live -δ(v)` on `B`, each `r` read with the query set of M1(iv).
 * **Downstream.** `Step` has one constructor per transition of item 7 (`Observe±`, `Retract`,
   `Withdraw`, an admitted `RefineBoundary`, `Constrain` of an incompatibility or a collapse,
   `CloseDomain`, and `Declare` with `WitnessCover`, which change the algebra behind its interface),
@@ -249,7 +248,9 @@ def Refinement.survivors (A : BoundaryAlgebra N) (r : Refinement N) : List N :=
 def Refinement.probes (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N) :=
   r.universal :: (r.survivors A).flatMap fun h => r.inst h :: r.targetInst h
 
-/-- The query set of M1(iv): the universal and `δ(h)` of every `h ∈ Dom(B)`. -/
+/-- The query set of M1(iv), and of the revision obligations of an admitted refinement: the
+universal and `δ(h)` of every `h ∈ Dom(B)`, for the algebra `A` read. The refinement tracks none of
+them. -/
 def Refinement.bindQuery (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N) :=
   r.universal :: (A.handles r.src).map r.inst
 
@@ -371,20 +372,19 @@ def m1m2Verdict (σ : State N) (r : Refinement N) : Verdict :=
   | some e => e.verdict
 
 /-- `RefineBoundary(B → B')` for `r`: the request joins the admitted refinements; nothing else
-changes. The universal and `δ(h)` of every `h ∈ Dom(B)` are tracked through the record
-(`Refinement.tracks`), so the step reads no part of the algebra. -/
+changes, and no item becomes tracked. -/
 def State.refine (σ : State N) (r : Refinement N) : State N :=
   { σ with refinements := σ.refinements ++ [r] }
 
 /-- The revision obligations against the admitted refinements (item 7, M1(iv)): `(r, v)` for every
-`v ∈ Dom(B')` whose `δ(v)` is `Live -` on `B`. `δ(v)` is tracked, so it lies in `U(Σ, ∅)` and the
-evaluation needs no query. -/
+`v ∈ Dom(B')` whose `δ(v)` is `Live -` on `B`. A refinement tracks nothing, so each `r` is read with
+its universal and every `δ(h)` queried (`Refinement.bindQuery`). -/
 def refinementObligations (σ : State N) : List (Refinement N × N) :=
-  match evalPi σ [] with
-  | .error _ => []
-  | .ok P =>
-    let w := wfs P
-    σ.refinements.flatMap fun r =>
+  σ.refinements.flatMap fun r =>
+    match evalPi σ (r.bindQuery σ.alg) with
+    | .error _ => []
+    | .ok P =>
+      let w := wfs P
       ((σ.alg.handles r.dst).filter fun v => liveIn w r.src .neg (r.inst v)).map fun v => (r, v)
 
 /-! ## Standing admissibility -/
@@ -396,13 +396,14 @@ the key is equality of records. Lean cannot tell α-variants apart, which the ke
 This is the one definition that a key up to α-renaming would change. -/
 def Refinement.sameRequest (r r' : Refinement N) : Bool := decide (r = r')
 
-/-- `Σ ∖ r`: `σ` with every record of `r`'s request erased, and with them the items they track. -/
+/-- `Σ ∖ r`: `σ` with every record of `r`'s request erased. -/
 def State.unrefine (σ : State N) (r : Refinement N) : State N :=
   { σ with refinements := σ.refinements.filter fun r' => !r'.sameRequest r }
 
 /-- The standing refusal of the record `r` in `σ` (standing admissibility, item 7): the refusal
 its request would now get from the `M1 + M2` check, read on `σ ∖ r`; `none` while every
-admission guard still holds. -/
+admission guard still holds. A record is read by no evaluation, so it is the refusal on `σ` itself
+(`standingRefusal_eq`). -/
 def standingRefusal (σ : State N) (r : Refinement N) : Option (Refusal N) :=
   m1m2Refusal (σ.unrefine r) r
 
@@ -437,10 +438,10 @@ and duplicates kept, the record, its standing refusal and the handles it owes a 
 changes no status: `Π(Σ)` reads no part of it. -/
 def narrowingProvenance (σ : State N) (b : N) (a : Item N) :
     List (Refinement N × Option (Refusal N) × List N) :=
-  let owed : Refinement N → List N :=
-    match evalPi σ [] with
-    | .error _ => fun _ => []
-    | .ok P => fun r => r.owedIn (wfs P) σ.alg
+  let owed : Refinement N → List N := fun r =>
+    match evalPi σ (r.bindQuery σ.alg) with
+    | .error _ => []
+    | .ok P => r.owedIn (wfs P) σ.alg
   (σ.refinements.filter fun r =>
       decide (r.provSlot.1 = b) && decide (r.provSlot.2.canon = a.canon)).map
     fun r => (r, standingRefusal σ r, owed r)

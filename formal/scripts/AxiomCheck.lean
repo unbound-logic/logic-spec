@@ -320,7 +320,7 @@ open ULFormal.Pi in
 -- MT-7 read for the transitions model: RefineBoundary, the M1 + M2 check and downstream states.
 #check_axioms BoundaryAlgebra.Grows.refl BoundaryAlgebra.Grows.trans State.tracked_sub Step.grows
   Step.tracked_sub Step.keeps_observation Step.refinements_sub Reach.grows Reach.tracked_sub
-  Reach.refinements_sub State.refine_tracks State.refine_records Refusal.verdict_ne_admitted
+  Reach.refinements_sub pi_refine State.refine_records Refusal.verdict_ne_admitted
   m1m2_of_verdict
 
 open ULFormal.Pi in
@@ -345,11 +345,11 @@ open ULFormal.Pi in
 #check_axioms Refinement.inSort_eq_true
 
 open ULFormal.Pi in
--- MT-10: transitions as labels, where a refinement's record sits in a run, the tracked items it
--- adds, and the state with a request's records erased.
+-- MT-10: transitions as labels, where a refinement's record sits in a run, and the state with a
+-- request's records erased.
 #check_axioms Label.refinements_apply Label.refine_apply Label.run_refine State.refineAll_nil
-  State.refineAll_refine Label.run_split pi_mt10_permute State.tracked_refine
-  State.mem_tracked_refine Label.step Step.label Reach.head Label.reach_run
+  State.refineAll_refine Label.run_split pi_mt10_permute Label.step Step.label Reach.head
+  Label.reach_run
   Refinement.sameRequest_self State.noCopy_of_not_mem State.unrefine_of_noCopy
   State.unrefine_refine_same State.unrefine_refine_other Label.unrefine_apply State.NoCopy.apply
   Label.unrefine_apply_of_keeps Label.unrefine_apply_of_drops Label.unrefine_run
@@ -357,7 +357,8 @@ open ULFormal.Pi in
 open ULFormal.Pi in
 -- MT-10 (1)–(4) and C4: standing verdicts, the two orders of a refinement and a transition, and
 -- the provenance of a narrowing.
-#check_axioms m1m2Refusal_of_verdict standingRefusal_refine_same pi_mt10_admission pi_mt10_run
+#check_axioms m1m2Refusal_of_verdict pi_unrefine standingRefusal_eq standingRefusal_refine_same
+  pi_mt10_admission pi_mt10_run
   pi_mt10_order_admitted pi_mt10_order_admitted_refused pi_mt10_order_refused_admitted
   pi_mt10_standing_sound mem_refinementObligations mem_standingObligations narrowingProvenance_eq
   mem_narrowingProvenance narrowingProvenance_complete standing_in_provenance

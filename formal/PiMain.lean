@@ -77,9 +77,9 @@ the request, the `M1 + M2` check of `ULFormal.Pi.Refine` on `Σ`: `verdict` (`m1
 `reason` (the constructor of `m1m2Refusal`, or `admitted`), `foreign` and `contingent` (the flags
 of `namesHandle`), `statusBefore` (the status of the universal on `from` in the values of `Π(Σ)` for
 the query `[universal]`, or null on an error of `evalPi`) and, when admitted, `after`: for
-`Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from`, and
-the obligations of `Σ'`. A criterion is read with its `variable` as the variable of an enclosing
-quantifier, so that no occurrence of it is a handle.
+`Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from` for
+the query `[universal]`, and the obligations of `Σ'`. A criterion is read with its `variable` as the
+variable of an enclosing quantifier, so that no occurrence of it is a handle.
 
 With `definitions`, `pieval` reads no state: `{"definitions": [{"defs": [{"name", "level", "body"}…],
 "external"?: [[name, level]…]}…]}` gives definition systems, and it prints
@@ -463,19 +463,19 @@ def requestJson (σ : State String) (r : Refinement String) : Json :=
   let (foreign, contingent) := match refusal with
     | some (.namesHandle f c) => (f, c)
     | _ => (false, false)
-  let status (σ : State String) (Q : List (Item String)) : Json :=
-    match evalPi σ Q with
+  let status (σ : State String) : Json :=
+    match evalPi σ [r.universal] with
     | .ok P => statusJson (statusOf (wfs P) r.src r.universal.canon)
     | .error _ => Json.null
   let after : List (String × Json) := match refusal with
     | none =>
       let σ' := σ.refine r
       [("after", Json.mkObj [("universe", Json.arr ((univ σ' []).toArray.map writeItem)),
-        ("status", status σ' []), ("obligations", obligationsJson σ')])]
+        ("status", status σ'), ("obligations", obligationsJson σ')])]
     | some _ => []
   Json.mkObj ([("verdict", verdictJson verdict), ("reason", reasonJson refusal),
     ("foreign", toJson foreign), ("contingent", toJson contingent),
-    ("statusBefore", status σ [r.universal])] ++ after)
+    ("statusBefore", status σ)] ++ after)
 
 /-! ## Definition systems -/
 

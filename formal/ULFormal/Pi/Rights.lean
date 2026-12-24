@@ -25,10 +25,11 @@ such steps keeps.
   before or after it; and a step that changes one of the five fields has a kind outside `S`
   (`pi_mt11_step_outside`).
 * **(a)** (`pi_mt11_a_keeps`, `pi_mt11_a`). After a run, every observation and every tracked item
-  of `σ` is one of `σ'`; so a base counterexample of `σ` that refutes a tracked unconstrained
-  universal on `B` (MT-7 (1), `pi_counterexample_refutes`) gives its `-` record in every
-  well-founded model of `Π(σ')`, for every query. Unlike `pi_mt7_non_erasure`, no premise says
-  the counterexample is still in force: (0) gives it.
+  of `σ` is one of `σ'`; so a base counterexample of `σ` that refutes an unconstrained universal
+  on `B` (MT-7 (1), `pi_counterexample_refutes`) gives its `-` record in every well-founded model
+  of `Π(σ')`, for every query that holds the universal, and for every query at all when `σ` tracks
+  it. Unlike `pi_mt7_non_erasure`, no premise says the counterexample is still in force: (0) gives
+  it.
 * **(b)** (`pi_mt11_b`, `pi_mt11_b_enumeration`, `pi_mt11_b_enumeration_c`, `pi_mt11_b_covers`).
   After a run, `σ'` has the frame of `σ`. So the rules `Π(σ')` keys by the shape of an item are
   those of `σ` (`shapeInsts_frame`): for a quantifier over a domain that `σ` closes neither whole
@@ -239,20 +240,23 @@ theorem pi_mt11_a_keeps {S : Kind → Prop} {σ σ' : State N} (hS : NoGating S)
       fun x hx => hs.toStep.tracked_sub x (ih.2 x hx)⟩
 
 /-- **MT-11 (a), no base refutation of an unconstrained universal stops being derived.** Let the
-base observation `o = Observe⁻(B₀, A(w))` of `σ` be a counterexample to the tracked
-`∀(x : D) A(x)` on `B`: `B ⊑ B₀`, both in `𝔅(Σ)`, `w ∈ Dom(D)`. After a run of `S`, the record
-`rec(B, -, ∀(x : D) A(x))` is true in every well-founded model of `Π(σ')`, for every query `Q`.
-This keeps the `-` record, not the verdict. -/
+base observation `o = Observe⁻(B₀, A(w))` of `σ` be a counterexample to `∀(x : D) A(x)` on `B`:
+`B ⊑ B₀`, both in `𝔅(Σ)`, `w ∈ Dom(D)`. After a run of `S`, the record `rec(B, -, ∀(x : D) A(x))` is
+true in every well-founded model of `Π(σ')`, for every query `Q` that holds the universal, and for
+every query at all when `σ` tracks it. This keeps the `-` record, not the verdict. -/
 theorem pi_mt11_a {S : Kind → Prop} {σ σ' : State N} (hS : NoGating S) (h : ReachBy S σ σ')
     {o : Observation N} {B d w : N} {body : Item N}
-    (hu : Item.quant .all d body ∈ σ.tracked) (ho : o ∈ σ.observations) (hop : o.p = .neg)
+    (Q : List (Item N)) (hu : Item.quant .all d body ∈ Q ++ σ.tracked)
+    (ho : o ∈ σ.observations) (hop : o.p = .neg)
     (hB : B ∈ σ.alg.bounds) (hob : o.b ∈ σ.alg.bounds) (href : σ.alg.refines B o.b = true)
     (hw : w ∈ σ.alg.handles d) (hinst : (body.canon.open w).canon = o.item.canon)
-    (Q : List (Item N)) {M : Interp (PiAtom N)} (hM : IsWFM (pi σ' Q) M) :
+    {M : Interp (PiAtom N)} (hM : IsWFM (pi σ' Q) M) :
     M.tru (.record B .neg (Item.quant .all d body).canon) := by
   have hk := pi_mt11_a_keeps hS h
   have ha := (pi_mt11_b hS h).alg
-  exact pi_counterexample_refutes hM (hk.2 _ hu) (hk.1 _ ho) hop (by rw [ha]; exact hB)
+  have hu' : Item.quant .all d body ∈ Q ++ σ'.tracked :=
+    List.mem_append.mpr ((List.mem_append.mp hu).imp id (hk.2 _))
+  exact pi_counterexample_refutes hM hu' (hk.1 _ ho) hop (by rw [ha]; exact hB)
     (by rw [ha]; exact hob) (by rw [ha]; exact href) (by rw [ha]; exact hw) hinst
 
 /-- **MT-11 (c), without `observe`, the observations do not change.** If `S` holds no `observe`,
