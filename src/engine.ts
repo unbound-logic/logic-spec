@@ -657,7 +657,9 @@ function requestOf(r: RecordedRefinement): M1RefinementRequest {
  * variable bound, as `∀(x : B) δ(x)`, so a criterion read under another variable name is the same.
  * alphaKey also reads an atom's roles in any order, which Lean's record keeps (request-identity-role-order).
  */
+// mutation-equivalent next-line BlockStatement `{ return JSON.stringify([…]); }` -> `{}`: recordedRequestKey only chooses the records #standingOf erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
 function recordedRequestKey(r: RecordedRefinement): string {
+  // mutation-equivalent next-line ArrayDeclaration `[…]` -> `[]`: recordedRequestKey only chooses the records #standingOf erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
   return JSON.stringify([
     r.fromBoundary,
     r.toBoundary,
@@ -1779,6 +1781,11 @@ export class InquiryEngine {
     const key = recordedRequestKey(r);
     const request = requestOf(r);
     const verdict = this.#refusalOf(
+      // mutation-equivalent next-line MethodExpression `record.refinements.filter((x) => recordedRequestKey(x) !== key)` -> `record.refinements`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
+      // mutation-equivalent next-line ArrowFunction `(x) => recordedRequestKey(x) !== key` -> `() => undefined`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
+      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `true`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
+      // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `false`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
+      // mutation-equivalent next-line EqualityOperator `recordedRequestKey(x) !== key` -> `recordedRequestKey(x) === key`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       { ...record, refinements: record.refinements.filter((x) => recordedRequestKey(x) !== key) },
       request,
     );
@@ -1979,6 +1986,7 @@ export class InquiryEngine {
     ]);
     return bounds
       .handlesOf(r.toBoundary)
+      // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
       .filter((h) => snap.isLive(r.fromBoundary, "-", instance(h.id)))
       .map((h) => ({
         fromBoundary: r.fromBoundary,
