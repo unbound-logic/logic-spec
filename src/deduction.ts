@@ -1572,7 +1572,6 @@ function proofNodes(proof: ProofNode): ProofNode[] {
  * in `refl-intro`, are checked by the rule itself.
  */
 function introducedItems(proof: ProofNode): readonly Item[] {
-  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded non-item names no boundary, so the search for an undeclared one passes over it.
   const out: Item[] = [];
   for (const node of proofNodes(proof)) {
     switch (node.kind) {
