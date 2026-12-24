@@ -250,6 +250,8 @@ function test_the_rights_helpers_read_the_tables(): void {
     assert.equal(isRole(role), true);
     assert.deepEqual(methodsOf(kindRecordOf([role])), ROLE_METHODS[role]);
   }
+  // One of a method's kinds is enough for the method; no role holds only some of the kinds of one.
+  assert.deepEqual(methodsOf({ "withdraw-cover": true }), ["withdraw"]);
   for (const other of ["judge", "", "Claimant", undefined, 0]) {
     assert.equal(isRole(other), false);
   }
