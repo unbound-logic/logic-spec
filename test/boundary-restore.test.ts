@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type RegistryState } from "../src/boundary.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
-import { InquiryEngine } from "../src/engine.ts";
+import { InquiryEngine, type GroundDependency, type HandleAuth } from "../src/engine.ts";
 import { guardOf } from "../src/guards.ts";
 import { and, atom, type Item } from "../src/syntax.ts";
 
@@ -586,6 +586,47 @@ function test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clon
   assert.ok(!b.nonEmptyBoundaries().includes("late"));
 }
 
+function test_a_call_reads_its_arguments_before_the_registry(): void {
+  // A getter or an iterator of the caller's objects runs when the kernel copies them, which comes before the sync.
+  type Use = (e: InquiryEngine, run: () => void) => unknown;
+  const real = atom("A", [{ role: "r", handle: "0" }]);
+  const item = (run: () => void): Item => Object.defineProperty({ ...real }, "kind", { enumerable: true, get: () => { run(); return real.kind; } }) as Item;
+  const auth = (run: () => void): HandleAuth => ({ get handle() { run(); return "0"; }, criterion: "c" });
+  const ground = (run: () => void): GroundDependency => ({ boundary: "h", polarity: "+", get item() { run(); return real; } });
+  function* listed<T>(run: () => void, ...list: readonly T[]): Generator<T> { run(); yield* list; }
+  const uses: readonly (readonly [string, string | undefined, Use])[] = [
+    ["observePositive, item", "observe-positive", (e, run) => e.observePositive("h", item(run), "o", { handle: "0", criterion: "c" })],
+    ["observeNegative, item", "observe-negative", (e, run) => e.observeNegative("h", item(run), "o", { handle: "0", criterion: "c" })],
+    ["observePositive, authentication", "observe-positive", (e, run) => e.observePositive("h", real, "o", auth(run))],
+    ["observeNegative, authentication", "observe-negative", (e, run) => e.observeNegative("h", real, "o", auth(run))],
+    ["handleOutsideEveryDomain, item", undefined, (e, run) => e.handleOutsideEveryDomain(item(run), [])],
+    ["handleOutsideEveryDomain, item of a ground", undefined, (e, run) => e.handleOutsideEveryDomain(real, [ground(run)])],
+    ["handleOutsideEveryDomain, inside the item of a ground", undefined, (e, run) => e.handleOutsideEveryDomain(real, [{ boundary: "h", polarity: "+", item: item(run) }])],
+    ["undeclaredBoundary, item", undefined, (e, run) => e.undeclaredBoundary([item(run)])],
+    ["undeclaredBoundary, list", undefined, (e, run) => e.undeclaredBoundary(listed(run, real) as unknown as readonly Item[])],
+    ["isReflectionWellScopedAtStage, item", undefined, (e, run) => e.isReflectionWellScopedAtStage(0, "h", item(run))],
+  ];
+  for (const [name, kind, use] of uses) {
+    const b = new BoundarySystem();
+    const old = b.clone();
+    b.defineBoundary("h", { handles: [{ id: "0", criterion: "c", kind: "structural" }] });
+    // The answer is the one without a getter, and an edit made there is a stage of its own, before the call's.
+    const plain = use(new InquiryEngine(b.clone()), () => {});
+    const e = new InquiryEngine(b);
+    let ran = 0;
+    assert.deepEqual(use(e, () => { if (ran++ === 0) b.defineBoundary("q"); }), plain, name);
+    assert.ok(ran > 0, name);
+    assert.deepEqual(e.transitionEntries.map((x) => x.kinds[0]), ["declare-boundary", ...(kind === undefined ? [] : [kind])], name);
+    // A registry put back there is refused, with nothing recorded and no answer given.
+    const now = b.clone();
+    ran = 0;
+    const again = new InquiryEngine(b);
+    assert.deepEqual(read(() => use(again, () => { if (ran++ === 0) b.restore(old); })), behind, name);
+    b.restore(now);
+    assert.equal(again.stage, 0, name);
+  }
+}
+
 test("restore puts every reader back", test_restore_puts_every_reader_back);
 test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
 test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
@@ -602,3 +643,4 @@ test("a copy shares no set with the registry it copies", test_a_copy_shares_no_s
 test("changing an answer on covers changes no later answer", test_changing_an_answer_on_covers_changes_no_later_answer);
 test("restore replaces what the registry held under the same names", test_restore_replaces_what_the_registry_held_under_the_same_names);
 test("a registry copies itself and not what a subclass answers from clone", test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clone);
+test("a call reads its arguments before the registry", test_a_call_reads_its_arguments_before_the_registry);
