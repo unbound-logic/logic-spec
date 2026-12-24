@@ -51,6 +51,7 @@ const TRANSITION_ENTRIES: Record<TransitionKind, readonly string[]> = {
 
 /** X4: every call through a parameter or a property in a reachable function, with its value source. */
 const INDIRECT_CALLS: Record<string, string> = {
+  "boundary.ts:write": "BoundarySystem#edit's writes: every value passed is an arrow of boundary.ts (checked below)",
   "boundary.ts:config.handleFilter":
     "BoundaryConfig.handleFilter: client code, or a filter governed.ts builds from handle ids, which no party function reaches; no other src file passes one (checked below)",
   "engine.ts:this.#standingOf":
@@ -381,6 +382,10 @@ function test_x4_value_sources_hold(): void {
         assert.equal(basename(f), "governed.ts", `${basename(f)} passes a handleFilter`);
         assert.ok(ts.isPropertyAssignment(n) && ts.isArrowFunction(n.initializer), "governed.ts's handleFilter is an arrow of governed.ts");
       }
+      if (basename(f) === "boundary.ts" && ts.isCallExpression(n) && n.expression.getText() === "this.#edit") {
+        const last = n.arguments[n.arguments.length - 1];
+        assert.ok(last && ts.isArrowFunction(last), "this.#edit's last argument is an arrow of boundary.ts");
+      }
       if (basename(f) === "governed.ts" && ts.isCallExpression(n)) {
         const callee = n.expression.getText();
         const last = n.arguments[n.arguments.length - 1];
@@ -403,6 +408,23 @@ function test_x4_value_sources_hold(): void {
     };
     walk(sf);
   }
+}
+
+function test_every_field_of_a_registry_is_copied_and_restored(): void {
+  const file = src().program.getSourceFiles().find((sf) => basename(sf.fileName) === "boundary.ts")!;
+  const registry = file.statements.find((s) => ts.isClassDeclaration(s) && s.name?.text === "BoundarySystem") as ts.ClassDeclaration;
+  const fields = registry.members.filter((m) => ts.isPropertyDeclaration(m)).map((m) => m.name.getText());
+  const body = (method: string): ts.Block =>
+    (registry.members.find((m) => ts.isMethodDeclaration(m) && m.name.getText() === method) as ts.MethodDeclaration).body!;
+  const statements = new Set(body("restore").statements.map((s) => s.getText()));
+  assert.deepEqual(fields.filter((f) => !statements.has(`this.${f} = copy.${f};`)), [], "restore puts every field of the copy in place");
+  const named = new Set<string>();
+  const walk = (n: ts.Node): void => {
+    if (ts.isPropertyAccessExpression(n) && n.expression.getText() === "copy") named.add(n.name.getText());
+    ts.forEachChild(n, walk);
+  };
+  walk(body("#copy"));
+  assert.deepEqual(fields.filter((f) => !named.has(f)), ["#upCache"], "#copy fills every field but the up-set cache, which a copy starts without");
 }
 
 function test_every_guard_has_a_site_and_off_path_guards_are_unreachable(): void {
@@ -452,6 +474,7 @@ function test_x2_reaches_a_nested_arrow_whose_enclosing_function_is_reached_afte
 test("every src file is a root file or a library file (X1)", test_every_src_file_is_a_root_file_or_a_library_file);
 test("every refusal site names a literal guard; src passes W3b, X3 and X4", test_every_refusal_site_names_a_literal_guard_and_src_passes_x3_and_x4);
 test("the value sources of the X4 calls hold", test_x4_value_sources_hold);
+test("every field of a registry is copied and restored", test_every_field_of_a_registry_is_copied_and_restored);
 test("every guard has a site, and no offTransitionPath site is reachable", test_every_guard_has_a_site_and_off_path_guards_are_unreachable);
 test("every transition kind has its entries among the roots", test_every_transition_kind_has_root_entries);
 test("the open rows are open and list monotone guards", test_open_rows_are_open_and_list_monotone_guards);

@@ -11,7 +11,7 @@
  * model; they explain records and never decide them.
  */
 
-import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus } from "./boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus, type RegistryState } from "./boundary.ts";
 import type { TransitionKind, TransitionLogEntry } from "./transitions.ts";
 import {
   and,
@@ -723,9 +723,8 @@ export class InquiryEngine {
   readonly #usedBaseIds = new Set<string>();
   readonly #usedTheoremIds = new Set<string>();
   #constraintCounter = 0;
-  /** The boundary-system version the current stage captured. */
-  // mutation-equivalent next-line UnaryOperator `-1` -> `+1`: the constructor's #captureStage sets the version before anything reads it.
-  #boundaryVersion = -1;
+  /** The state of the boundary system that the current stage read. */
+  #boundaryState: RegistryState;
   readonly #refinements: RecordedRefinement[] = [];
   readonly #trackedItems = new Map<string, Item>();
   readonly #stageArchive = new Map<number, StageRecord>();
@@ -734,6 +733,7 @@ export class InquiryEngine {
 
   constructor(boundaries: BoundarySystem, options: EngineOptions = {}) {
     this.boundaries = boundaries;
+    this.#boundaryState = boundaries.state;
     this.monotoneOnly = options.monotoneOnly ?? false;
     this.#track(bottom());
     this.#captureStage();
@@ -766,7 +766,9 @@ export class InquiryEngine {
    * evaluateAtStage at the current stage agree. A cover registered directly on the boundary system
    * becomes a constraint that Withdraw can name; one withdrawn there leaves the constraints. Under
    * monotoneOnly a Declare may only add to Σ: edits that revoke a constraint are refused, and stay
-   * refused until the boundary system restores it.
+   * refused until the boundary system restores it. A boundary system put back behind the state the
+   * current stage read is no Declare: it is refused (G72) before anything here changes, whatever
+   * edits follow, until it is at that state again or at one made from it.
    *
    * Every public method of the engine calls it first, reads included, so each answers as of the
    * stage a syncing call would record and none flips with whether another call has synced
@@ -774,7 +776,8 @@ export class InquiryEngine {
    * `boundaries`, the registry itself, and `monotoneOnly`, an option fixed at construction.
    */
   #syncBoundaries(): void {
-    if (this.boundaries.version === this.#boundaryVersion) {
+    const [first, ...rest] = new Set(this.boundaries.editsSince(this.#boundaryState));
+    if (first === undefined) {
       return;
     }
     if (this.monotoneOnly) {
@@ -802,17 +805,8 @@ export class InquiryEngine {
         this.#constraintKinds.delete(id);
       }
     }
-    const [first, ...rest] = [...new Set(this.boundaries.editsSince(this.#boundaryVersion))];
-    // mutation-equivalent next-line ConditionalExpression `first === undefined` -> `false`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
-    if (first === undefined) {
-      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
-      // mutation-equivalent next-line StringLiteral `` `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.` `` -> ``` `` ```: the constructor's #captureStage sets #boundaryVersion to the registry's version, which only BoundarySystem's #bump moves, recording one edit a step, so a version past #boundaryVersion leaves at least one edit since it.
-      throw guardError("G54", `Internal error: the boundary system changed since stage ${this.#stage} with no recorded edit.`);
-    }
-    const declared: readonly [TransitionKind, ...TransitionKind[]] = [first, ...rest];
     this.#stage += 1;
-    this.#log("Declare(boundaries)", declared);
+    this.#log("Declare(boundaries)", [first, ...rest]);
     this.#captureStage();
   }
 
@@ -2144,7 +2138,7 @@ export class InquiryEngine {
       trackedItems: new Map(this.#trackedItems),
       boundarySnapshot: this.boundaries.clone(),
     });
-    this.#boundaryVersion = this.boundaries.version;
+    this.#boundaryState = this.boundaries.state;
   }
 
   /** Track an item named by a transition; it stays tracked after a Retract (item 14). */

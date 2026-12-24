@@ -123,6 +123,7 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   // The target mark and its parent are fixed at declaration, and the record of admitted refinements
   // only grows; the guard reads no entry's standing (slot closure, rule 3).
   G70: unaffected("monotone"),
+  G72: unaffected("monotone"), // the edits behind the registry's state, which every transition only adds to; restore is no transition.
 };
 
 /**

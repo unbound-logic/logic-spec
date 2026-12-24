@@ -2,17 +2,21 @@
 // (docs/records/2026-12-19-transition-rights.md): the registry is put back, in place, to the state
 // of a snapshot clone() took, so that an inquiry holding it reads that state again. Every reader of
 // the registry is compared with the snapshot's, after edits that change each field, and the
-// version, the edit log, the cover counter and the up-set cache are checked on their own.
+// version, the edit log, the cover counter and the up-set cache are checked on their own. A snapshot
+// that does not hold the state an inquiry has read is refused by that inquiry (G72), whatever edits
+// follow, so no refinement and no registered meet it read there is taken back unnoticed (core.md §2 item 7).
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoundarySystem } from "../src/boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type RegistryState } from "../src/boundary.ts";
+import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { guardOf } from "../src/guards.ts";
+import { and, atom, type Item } from "../src/syntax.ts";
 
-const IDS = ["P", "Q", "K", "K1", "K2", "A", "M", "R", "X", "Y", "Z"] as const;
+const IDS = ["P", "Q", "K", "K1", "K2", "A", "M", "R", "X", "Y", "Z", "U", "V", "E", "F"] as const;
 
-/** A registry with parents, a disjoint pair, a meet and a second candidate, a cover, native relations and handles. */
+/** A registry with parents, a disjoint pair, a meet, a pair with two candidate meets, a cover, native relations and handles. */
 function registry(): BoundarySystem {
   const b = new BoundarySystem();
   b.defineBoundary("P");
@@ -25,6 +29,10 @@ function registry(): BoundarySystem {
   b.defineBoundary("R", { nativeRelations: ["Invertible"], handles: [{ id: "0", criterion: "I_R(0)", kind: "structural" }] });
   b.defineBoundary("X");
   b.defineBoundary("Y");
+  b.defineBoundary("U");
+  b.defineBoundary("V");
+  b.defineBoundary("E", { parents: ["U", "V"] });
+  b.defineBoundary("F", { parents: ["U", "V"] });
   assert.equal(b.registerCover("K", ["K1", "K2"]), "cover1");
   b.declareDisjoint("K1", "K2");
   b.defineMeet("P", "Q", "A");
@@ -57,7 +65,7 @@ function view(b: BoundarySystem): unknown {
 function edit(b: BoundarySystem): void {
   b.defineBoundary("Z", { parents: ["R"], nativeRelations: ["Invertible"] });
   b.declareDisjoint("X", "Y");
-  b.defineMeet("P", "Q", "M");
+  b.defineMeet("U", "V", "F");
   assert.equal(b.registerCover("K", ["K1"]), "cover2");
   assert.equal(b.withdrawCover("cover1"), true);
 }
@@ -67,13 +75,13 @@ function test_restore_puts_every_reader_back(): void {
   const before = view(b);
   const snapshot = b.clone();
   edit(b);
-  // Every edit is seen, and the reads fill the up-set cache: A is now below M, the new meet of P and Q.
+  // Every edit is seen, and the reads fill the up-set cache: E is now below F, the meet of U and V.
   const edited = view(b);
   assert.notDeepEqual(edited, before);
-  assert.equal(b.refines("A", "M"), true);
+  assert.equal(b.refines("E", "F"), true);
   b.restore(snapshot);
   assert.deepEqual(view(b), before);
-  assert.equal(b.refines("A", "M"), false);
+  assert.equal(b.refines("E", "F"), false);
   // The snapshot keeps its own state, and editing the restored registry leaves it as it was.
   assert.deepEqual(view(snapshot), before);
   edit(b);
@@ -82,9 +90,8 @@ function test_restore_puts_every_reader_back(): void {
 }
 
 function test_restore_drops_a_meet_the_snapshot_does_not_register(): void {
-  // The edits above replace the meet of a pair the snapshot registers one for, which restore
-  // overwrites; a meet of a pair the snapshot registers none for must be dropped. With it, A lies
-  // below M by inference and P and Q meet in M; without it, P and Q have two candidate meets.
+  // A meet of a pair the snapshot registers none for must be dropped. With it, A lies below M by
+  // inference and P and Q meet in M; without it, P and Q have two candidate meets.
   const b = new BoundarySystem();
   b.defineBoundary("P");
   b.defineBoundary("Q");
@@ -104,31 +111,68 @@ function test_restore_drops_a_meet_the_snapshot_does_not_register(): void {
 function test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back(): void {
   const b = registry();
   const snapshot = b.clone();
-  const version = b.version;
-  assert.equal(version, 13);
+  const { state, version } = b;
+  assert.equal(version, 17);
+  assert.equal(snapshot.state, state);
   edit(b);
+  const edited = b.state;
   assert.equal(b.version, version + 5);
+  assert.deepEqual(b.editsSince(state), ["declare-boundary", "declare-disjointness", "declare-meet", "declare-cover", "withdraw-cover"]);
   b.restore(snapshot);
   assert.equal(b.version, version);
-  assert.deepEqual(b.editsSince(version), []);
+  assert.equal(b.state, state);
+  assert.deepEqual(b.editsSince(state), []);
   // The next generated cover id is the one the snapshot would give, and the edit log counts from it.
   assert.equal(b.registerCover("K", ["K2"]), "cover2");
   assert.equal(b.version, version + 1);
-  assert.deepEqual(b.editsSince(version), ["declare-cover"]);
-  assert.deepEqual(b.editsSince(0), ["declare-cover"]);
+  assert.deepEqual(b.editsSince(state), ["declare-cover"]);
+  // The five edits led to a state that this one was not made from.
+  assert.deepEqual(read(() => b.editsSince(edited)), behind);
+}
+
+const behind = {
+  refused: "G72",
+  message:
+    "The boundary system was put back behind a state already read; restore it to that state, or to one made from it, before the next transition or evaluation (core.md §2 item 7).",
+};
+
+function test_a_state_is_frozen_and_no_two_edits_make_the_same_one(): void {
+  const a = new BoundarySystem();
+  const b = new BoundarySystem();
+  const start: RegistryState = a.state;
+  // Two new registries have as many edits behind them, none, and are in states of their own.
+  assert.equal(a.version, b.version);
+  assert.deepEqual(read(() => b.editsSince(start)), behind);
+  a.defineBoundary("X");
+  const made = a.state;
+  assert.deepEqual(a.editsSince(start), ["declare-boundary"]);
+  for (const part of [start, made, made.made]) {
+    assert.equal(Object.isFrozen(part), true);
+  }
+  // The same edit on the same state, made twice, makes two states.
+  const twin = a.clone();
+  a.defineBoundary("Y");
+  twin.defineBoundary("Y");
+  assert.equal(a.version, twin.version);
+  assert.deepEqual(read(() => a.editsSince(twin.state)), behind);
+  assert.deepEqual(a.editsSince(made), ["declare-boundary"]);
+  assert.deepEqual(twin.editsSince(made), ["declare-boundary"]);
 }
 
 function test_restore_from_a_registry_that_is_no_clone_takes_its_edit_log(): void {
   const a = new BoundarySystem();
+  const start = a.state;
   a.defineBoundary("X");
   a.defineBoundary("Y");
+  const declared = a.state;
   a.declareDisjoint("X", "Y");
   const b = new BoundarySystem();
   b.defineBoundary("W");
   b.restore(a);
   assert.equal(b.version, 3);
-  assert.deepEqual(b.editsSince(0), ["declare-boundary", "declare-boundary", "declare-disjointness"]);
-  assert.deepEqual(b.editsSince(2), ["declare-disjointness"]);
+  assert.equal(b.state, a.state);
+  assert.deepEqual(b.editsSince(start), ["declare-boundary", "declare-boundary", "declare-disjointness"]);
+  assert.deepEqual(b.editsSince(declared), ["declare-disjointness"]);
   assert.deepEqual([...b.nonEmptyBoundaries()].sort(), [...a.nonEmptyBoundaries()].sort());
   assert.equal(b.nonEmptyBoundaries().includes("W"), false);
 }
@@ -137,10 +181,10 @@ function test_restoring_a_registry_to_itself_changes_nothing(): void {
   const b = registry();
   edit(b);
   const before = view(b);
-  const edits = b.editsSince(0);
+  const { state } = b;
   b.restore(b);
   assert.deepEqual(view(b), before);
-  assert.deepEqual(b.editsSince(0), edits);
+  assert.equal(b.state, state);
   assert.equal(b.registerCover("K", ["K2"]), "cover3");
 }
 
@@ -179,6 +223,315 @@ function test_an_inquiry_holding_the_registry_reads_the_restored_state(): void {
   assert.deepEqual(e.transitionEntries.slice(1), [{ text: "Σ2:Declare(boundaries)", kinds: ["declare-disjointness"], modes: ["monotone-only"] }]);
 }
 
+const A = atom("A", []);
+const B = atom("B", []);
+const AB = and(A, B);
+
+/** m1, m2 and x lie below a and b, m1 is their meet, and a theorem on x rests on what m1 grounds. */
+function meetUnderATheorem() {
+  const b = new BoundarySystem();
+  b.defineBoundary("a");
+  b.defineBoundary("b");
+  for (const id of ["m1", "m2", "x"]) {
+    b.defineBoundary(id, { parents: ["a", "b"] });
+  }
+  const old = b.clone();
+  const e = new InquiryEngine(b);
+  b.defineMeet("a", "b", "m1");
+  e.observePositive("m1", A, "oa");
+  e.observePositive("m1", B, "ob");
+  const theoremOn = (toBoundary: string, id: string) => {
+    const weaken = (item: Item): ProofNode => ({ kind: "weaken-boundary", proof: { kind: "live-ground", boundary: "m1", polarity: "+", item }, toBoundary });
+    return admitVerifiedDerivation(e, { kind: "and-intro", left: weaken(A), right: weaken(B) }, id).ok;
+  };
+  return { b, old, e, theoremOn };
+}
+
+function test_an_inquiry_refuses_a_registry_put_back_behind_the_state_it_read(): void {
+  // As many edits as the state read, one fewer, one more, and a registry of another history.
+  const foreign = new BoundarySystem();
+  for (const id of ["a", "b"]) foreign.defineBoundary(id);
+  for (const id of ["m1", "m2", "x"]) foreign.defineBoundary(id, { parents: ["a", "b"] });
+  foreign.defineMeet("a", "b", "m2");
+  const routes: readonly (readonly [string, number, (b: BoundarySystem, old: BoundarySystem) => void])[] = [
+    ["no edit", -1, (b, old) => b.restore(old)],
+    ["another meet", 0, (b, old) => { b.restore(old); b.defineMeet("a", "b", "m2"); }],
+    ["the same meet", 0, (b, old) => { b.restore(old); b.defineMeet("a", "b", "m1"); }],
+    ["two edits", 1, (b, old) => { b.restore(old); b.defineMeet("a", "b", "m2"); b.defineBoundary("y"); }],
+    ["another registry", 0, (b) => b.restore(foreign)],
+  ];
+  for (const [name, edits, putBack] of routes) {
+    const { b, old, e, theoremOn } = meetUnderATheorem();
+    assert.equal(theoremOn("x", "th"), true);
+    assert.equal(e.stage, 4);
+    const entries = e.transitionEntries;
+    const now = b.clone();
+    putBack(b, old);
+    assert.equal(b.version, now.version + edits, name);
+    // Every member of the inquiry that reads Σ or changes it is refused, the first time and each later one.
+    const request = { fromBoundary: "a", toBoundary: "x", originalUniversal: A, targetRelation: "R", criterionItem: B };
+    const uses: readonly (() => unknown)[] = [
+      () => e.stage,
+      () => e.transitionLog,
+      () => e.transitionEntries,
+      () => e.evaluate([AB]),
+      () => e.evaluateAtStage(0),
+      () => e.theoremRefusal("x", "+", A, "again"),
+      () => e.handleOutsideEveryDomain(A, []),
+      () => e.undeclaredBoundary([A]),
+      () => e.mentionedHandles(),
+      () => e.isDomainClosed("a"),
+      () => e.incompatibilitiesInForce(),
+      () => e.collapsesInForce(),
+      () => e.constraintKind("none"),
+      () => e.isReflectionWellScopedAtStage(0, "a", A),
+      () => e.observePositive("a", A, "late"),
+      () => e.observeNegative("a", A, "late"),
+      () => e.recordTheorem("x", "+", A, "again"),
+      () => theoremOn("x", "again"),
+      () => e.retract("oa"),
+      () => e.addIncompatibility("a", A, B),
+      () => e.addStructuralCollapse("a", A),
+      () => e.witnessCover("a", ["m1"]),
+      () => e.closeDomain("a"),
+      () => e.closeSlot("a", A),
+      () => e.withdraw("none"),
+      () => e.refineBoundary(request),
+    ];
+    for (const use of [...uses, ...uses]) {
+      assert.deepEqual(read(use), behind, name);
+    }
+    // Back at the state it read, the inquiry reads on: no stage, no identifier and no log entry was spent.
+    b.restore(now);
+    assert.equal(e.stage, 4, name);
+    assert.deepEqual(e.transitionEntries, entries);
+    assert.equal(b.refines("x", "m1"), true);
+    assert.equal(e.evaluate([AB]).localStatus("x", AB), "Grounded");
+    e.observePositive("a", A, "late");
+    assert.equal(e.stage, 5);
+  }
+}
+
+function test_an_inquiry_reads_on_from_a_snapshot_made_past_the_state_it_read(): void {
+  const { b, e } = meetUnderATheorem();
+  assert.equal(e.stage, 3);
+  b.defineBoundary("y");
+  const between = b.clone();
+  b.declareDisjoint("a", "y");
+  // The snapshot holds one edit the inquiry has not read: undoing the other one leaves that one to stage.
+  b.restore(between);
+  assert.equal(e.stage, 4);
+  assert.deepEqual(e.transitionEntries.at(-1)?.kinds, ["declare-boundary"]);
+  assert.deepEqual(b.meetStatus("a", "y"), { kind: "unknown" });
+}
+
+function test_a_restore_that_fails_changes_nothing(): void {
+  // Both arguments have the static type and are no boundary system at run time.
+  const { b, old, e, theoremOn } = meetUnderATheorem();
+  assert.equal(theoremOn("x", "th"), true);
+  const { state } = b;
+  for (const none of [structuredClone(old), new Proxy(old, {})]) {
+    assert.throws(() => b.restore(none), TypeError);
+    assert.equal(b.state, state);
+    assert.deepEqual([...b.nonEmptyBoundaries()].sort(), ["a", "b", "m1", "m2", "x", TOP_BOUNDARY].sort());
+    assert.deepEqual(b.meetStatus("a", "b"), { kind: "overlap", meet: "m1" });
+    assert.equal(b.refines("x", "m1"), true);
+    assert.equal(e.stage, 4);
+    assert.equal(e.evaluate([AB]).localStatus("x", AB), "Grounded");
+  }
+}
+
+/**
+ * Make the calls one after another at the end of the call stack: the first from the deepest frame
+ * there is room for, each next one a frame higher, until one of them ends. `shift` arguments, one
+ * word each, move the place inside a call where the stack ends. Answers what each call made threw.
+ */
+function atTheEndOfTheStack(calls: readonly (() => void)[], shift: number): readonly unknown[] {
+  const thrown: unknown[] = [];
+  const words = Array.from({ length: shift }, () => 0);
+  const attempt = (call: () => void, ..._words: readonly number[]): unknown => {
+    try {
+      call();
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  };
+  const down = (): void => {
+    try {
+      down();
+    } catch {
+      // The stack is full one frame below: go on from here.
+    }
+    const call = calls[thrown.length];
+    if (call !== undefined && (thrown.length === 0 || thrown.at(-1) !== undefined)) {
+      thrown.push(attempt(call, ...words));
+    }
+  };
+  down();
+  return thrown;
+}
+
+const CUT_HANDLES = [{ id: "0", criterion: "c", kind: "structural" }] as const;
+
+/** What the tests cut off: the five edits, the meet ⊥_B of a pair, and restore. */
+const CUT_CALLS: Readonly<Record<string, (b: BoundarySystem, old: BoundarySystem) => void>> = {
+  defineBoundary: (b) => b.defineBoundary("Z", { parents: ["M", "X"], nativeRelations: ["P"], handles: CUT_HANDLES }),
+  declareDisjoint: (b) => b.declareDisjoint("W", "Y"),
+  defineMeet: (b) => b.defineMeet("P", "S", "N"),
+  "defineMeet, of a disjoint pair": (b) => b.defineMeet("W", "Y", BOT_BOUNDARY),
+  registerCover: (b) => { b.registerCover("P", ["M", "W"]); },
+  withdrawCover: (b) => { b.withdrawCover("cover1"); },
+  restore: (b, old) => b.restore(old),
+};
+
+/** A registry for those calls, an older copy of it that differs in every field, and its state. */
+function cutCase(): { readonly b: BoundarySystem; readonly old: BoundarySystem; readonly state: RegistryState } {
+  const handles = CUT_HANDLES;
+  const b = new BoundarySystem();
+  for (const id of ["P", "Q", "R", "S"]) {
+    b.defineBoundary(id, { handles });
+  }
+  b.defineBoundary("Y");
+  b.defineBoundary("M", { parents: ["P", "Q", "R"], handles, nativeRelations: ["Q"] });
+  b.defineBoundary("N", { parents: ["P", "S"], handles });
+  b.defineBoundary("V", { parents: ["Q", "R"], handles });
+  b.defineMeet("P", "Q", "M");
+  b.registerCover("P", ["M"]);
+  const old = b.clone();
+  for (const id of old.nonEmptyBoundaries()) {
+    old.refines(id, "P");
+  }
+  // What the copy does not hold: a meet, which puts V below M, a cover, and one more cover counted.
+  b.defineMeet("Q", "R", "M");
+  b.registerCover("P", ["P"]);
+  b.withdrawCover(b.registerCover("P", ["P"]));
+  // The registered meet puts X below M, and so below R; W is not below N yet.
+  b.defineBoundary("X", { parents: ["P", "Q"], handles });
+  b.defineBoundary("W", { parents: ["P", "S"], handles });
+  b.declareDisjoint("M", "Y");
+  // These reads fill the up-set cache.
+  for (const id of b.nonEmptyBoundaries()) {
+    b.refines(id, "P");
+  }
+  return { b, old, state: b.state };
+}
+
+/** What the registry answers of the boundaries it defines. */
+function facts(b: BoundarySystem): string {
+  const ids = b.nonEmptyBoundaries();
+  const meet = (x: string, y: string): unknown => {
+    try {
+      return b.meetStatus(x, y);
+    } catch (error) {
+      return guardOf(error);
+    }
+  };
+  return JSON.stringify([
+    b.version, ids, b.registeredCovers(), ids.map((x) => b.handlesOf(x)),
+    ids.map((x) => ids.map((y) => [b.refines(x, y), meet(x, y), b.hasNativeRelation(x, y)])),
+  ]);
+}
+
+/**
+ * After a call that was cut off: a state the registry was in before has the contents it had, no answer
+ * is left over from other contents, and a restore has changed nothing.
+ */
+function assertNoOtherContents(name: string, { b, state }: ReturnType<typeof cutCase>, before: string): void {
+  // The copy has no up-set cache yet, so the two agree only when the cache is that of the contents.
+  const after = facts(b);
+  assert.equal(after, facts(b.clone()), name);
+  if (name === "restore") {
+    assert.equal(b.state, state, name);
+  }
+  if (b.state === state) {
+    assert.equal(after, before, name);
+    assert.equal(b.registerCover("P", ["M"]), "cover4", name);
+  }
+}
+
+function test_a_call_cut_off_leaves_no_other_contents_under_a_state(): void {
+  // An edit or a restore that does not end, here for want of stack, leaves every state the contents it had.
+  const before = facts(cutCase().b);
+  const atOld = facts(cutCase().old);
+  for (const [name, call] of Object.entries(CUT_CALLS)) {
+    // Once with room to spare: Node compiles a function at its first call, for which the end of the stack has no room.
+    const first = cutCase();
+    call(first.b, first.old);
+    const counts = { ended: 0, cutOff: 0 };
+    for (let shift = 0; shift < 32; shift++) {
+      const pool = Array.from({ length: 48 }, cutCase);
+      const thrown = atTheEndOfTheStack(pool.map(({ b, old }) => () => call(b, old)), shift);
+      thrown.forEach((error, i) => {
+        if (error === undefined) {
+          counts.ended++;
+          if (name === "restore") {
+            assert.equal(facts(pool[i]!.b), atOld, name);
+          }
+          return;
+        }
+        assert.ok(error instanceof RangeError, `${name}: ${String(error)}`);
+        counts.cutOff++;
+        assertNoOtherContents(name, pool[i]!, before);
+      });
+    }
+    // Not vacuous: calls were cut off and calls ended.
+    assert.ok(counts.ended > 0 && counts.cutOff > 0, `${name}: ${JSON.stringify(counts)}`);
+  }
+}
+
+/** Makes the call end at its k-th use of a built-in that writes a set or makes a state, and puts every built-in back. */
+function cutAtWrite(call: () => void, k: number): unknown {
+  const places = [[Map.prototype, "set"], [Map.prototype, "delete"], [Map.prototype, "clear"], [Set.prototype, "add"], [Object, "freeze"]] as const;
+  type Method = (this: unknown, ...args: readonly unknown[]) => unknown;
+  const own = places.map(([owner, name]) => Reflect.get(owner, name) as Method);
+  const put = (methods: readonly Method[]) => places.forEach(([owner, name], i) => Object.assign(owner, { [name]: methods[i] }));
+  let used = 0;
+  try {
+    put(own.map((method): Method => function (...args) {
+      if (used++ === k) throw new RangeError("cut off");
+      return Reflect.apply(method, this, args);
+    }));
+    call();
+    return undefined;
+  } catch (error) {
+    return error;
+  } finally {
+    put(own);
+  }
+}
+
+function test_a_call_cut_off_at_any_write_leaves_no_other_contents_under_a_state(): void {
+  // The end of the stack does not reach every write, so here each write in turn ends the call.
+  const before = facts(cutCase().b);
+  for (const [name, call] of Object.entries(CUT_CALLS)) {
+    let k = 0;
+    for (let at = cutCase(), error; (error = cutAtWrite(() => call(at.b, at.old), k)) !== undefined; at = cutCase(), k++) {
+      assert.ok(error instanceof RangeError, `${name}: ${String(error)}`);
+      assertNoOtherContents(name, at, before);
+    }
+    assert.ok(k > 3, `${name} was cut off ${k} times`);
+  }
+}
+
+function test_a_copy_shares_no_set_with_the_registry_it_copies(): void {
+  const restored = (b: BoundarySystem): BoundarySystem => {
+    const c = new BoundarySystem();
+    c.restore(b);
+    return c;
+  };
+  for (const way of [(b: BoundarySystem) => b.clone(), restored]) {
+    const b = registry();
+    const c = way(b);
+    // One name, declared on each side after the copy, with other contents.
+    b.defineBoundary("Z", { parents: ["P"], nativeRelations: ["S"], handles: [] });
+    c.defineBoundary("Z", { parents: ["R"], nativeRelations: ["T"], handles: [{ id: "0", criterion: "I_R(0)", kind: "structural" }] });
+    const seen = (x: BoundarySystem) => [x.refines("Z", "P"), x.refines("Z", "R"), x.hasNativeRelation("Z", "S"), x.hasNativeRelation("Z", "T"), x.handlesOf("Z").length];
+    assert.deepEqual(seen(b), [true, false, true, false, 0]);
+    assert.deepEqual(seen(c), [false, true, false, true, 1]);
+  }
+}
+
 function test_changing_an_answer_on_covers_changes_no_later_answer(): void {
   const b = registry();
   const answers = () => structuredClone([b.registeredCovers(), b.witnessedCoversOf("K")]);
@@ -189,10 +542,63 @@ function test_changing_an_answer_on_covers_changes_no_later_answer(): void {
   assert.deepEqual(answers(), before);
 }
 
+function test_restore_replaces_what_the_registry_held_under_the_same_names(): void {
+  // Every boundary of the snapshot is defined here too, with other parents, relations and handles.
+  const b = new BoundarySystem();
+  for (const id of IDS) {
+    b.defineBoundary(id, { parents: id === "P" ? [] : ["P"], nativeRelations: ["Invertible"], handles: [{ id: "1", criterion: "I(1)", kind: "structural" }] });
+  }
+  b.registerCover("P", ["Q"]);
+  const snapshot = registry();
+  const before = view(snapshot);
+  b.restore(snapshot);
+  assert.deepEqual(view(b), before);
+  assert.deepEqual(view(snapshot), before);
+}
+
+function test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clone(): void {
+  const other = new BoundarySystem();
+  class Odd extends BoundarySystem {
+    override clone(): BoundarySystem {
+      return other;
+    }
+  }
+  const odd = new Odd();
+  for (const b of [other, odd]) {
+    for (const id of ["a", "b"]) b.defineBoundary(id);
+    b.defineBoundary("m", { parents: ["a", "b"] });
+  }
+  // A meet is judged on a copy of the registry it is for, and the other registry gets none.
+  odd.defineMeet("a", "b", "m");
+  for (const b of [other, odd]) {
+    b.defineBoundary("x", { parents: ["a", "b"] });
+  }
+  assert.equal(odd.refines("x", "m"), true);
+  assert.equal(other.refines("x", "m"), false);
+  // A restore puts back the snapshot itself, and shares nothing with either registry.
+  const b = new BoundarySystem();
+  b.restore(odd);
+  assert.equal(b.state, odd.state);
+  assert.equal(b.refines("x", "m"), true);
+  for (const each of [other, odd]) {
+    each.defineBoundary("late");
+  }
+  assert.ok(!b.nonEmptyBoundaries().includes("late"));
+}
+
 test("restore puts every reader back", test_restore_puts_every_reader_back);
 test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
 test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
 test("restore from a registry that is no clone takes its edit log", test_restore_from_a_registry_that_is_no_clone_takes_its_edit_log);
 test("restoring a registry to itself changes nothing", test_restoring_a_registry_to_itself_changes_nothing);
 test("an inquiry holding the registry reads the restored state", test_an_inquiry_holding_the_registry_reads_the_restored_state);
+test("a state is frozen, and no two edits make the same one", test_a_state_is_frozen_and_no_two_edits_make_the_same_one);
+test("an inquiry refuses a registry put back behind the state it read", test_an_inquiry_refuses_a_registry_put_back_behind_the_state_it_read);
+test("an inquiry reads on from a snapshot made past the state it read", test_an_inquiry_reads_on_from_a_snapshot_made_past_the_state_it_read);
+test("a restore that fails changes nothing", test_a_restore_that_fails_changes_nothing);
+test("a call cut off leaves no other contents under a state", test_a_call_cut_off_leaves_no_other_contents_under_a_state);
+test("a call cut off at any write leaves no other contents under a state", test_a_call_cut_off_at_any_write_leaves_no_other_contents_under_a_state);
+test("a copy shares no set with the registry it copies", test_a_copy_shares_no_set_with_the_registry_it_copies);
 test("changing an answer on covers changes no later answer", test_changing_an_answer_on_covers_changes_no_later_answer);
+test("restore replaces what the registry held under the same names", test_restore_replaces_what_the_registry_held_under_the_same_names);
+test("a registry copies itself and not what a subclass answers from clone", test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clone);
