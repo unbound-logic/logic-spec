@@ -319,9 +319,14 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   }
 
   /** The gate: the actor's roles hold every kind of the list (G64). */
+  // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
   #gate(actor: string, held: KindRecord, kinds: readonly TransitionKind[]): void {
+    // mutation-equivalent next-line ConditionalExpression `!holdsAll(held, kinds)` -> `false`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
     if (!holdsAll(held, kinds)) {
-      // mutation-equivalent next-line StringLiteral `", "` -> `""`: a refusal names at most one kind, since #perform's gate never refuses and a Declare's single edit bumps the registry at most once, so the separator never joins two kinds.
+      // mutation-equivalent next-line StringLiteral `"G64"` -> `""`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
+      // mutation-equivalent next-line StringLiteral `` `The roles of the actor ${JSON.stringify(actor)} do not hold every kind of ${kinds.join(", ")}.` `` -> ``` `` ```: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
+      // mutation-equivalent next-line StringLiteral `", "` -> `""`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log, and the gate of #perform never refuses either. It stays for a kind a later change adds.
       throw guardError("G64", `The roles of the actor ${JSON.stringify(actor)} do not hold every kind of ${kinds.join(", ")}.`);
     }
   }
@@ -354,7 +359,9 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   #declare<T>(actor: string, held: KindRecord, edit: (bounds: BoundarySystem) => T): T {
     const snapshot = this.#boundaries.clone();
     const trial = this.#boundaries.clone();
+    // mutation-equivalent next-line ArrowFunction `() => edit(trial)` -> `() => undefined`: the gate below then reads no kind, and it never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log; and an edit the registry refuses is refused on the live registry below with the same error, where restore puts back the state it is in.
     crossed(() => edit(trial));
+    // mutation-equivalent next-line CallExpression `this.#gate(actor, held, trial.editsSince(snapshot.state));` -> `;`: this gate never refuses: RIGHTS gives every kind of Declare to the registrar alone, so a handle that carries the method of a Declare holds every kind its edit can log; and editsSince only reads, and answers, since the trial was made from the state of the snapshot.
     this.#gate(actor, held, trial.editsSince(snapshot.state));
     try {
       const result = edit(this.#boundaries);
