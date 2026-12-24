@@ -10,9 +10,9 @@ import {
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { and, atom, equiv, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
 
-// Standing admissibility: a refinement and a later transition run in both orders, the
-// meet-replacement instance, the slot report of narrowing provenance, the sort check, and σ ∖ r
-// where a record's own tracking erases the refutation M2 reads.
+// Standing admissibility: a refinement and a later transition run in both orders, the slot
+// report of narrowing provenance, the sort check, and σ ∖ r where a record's own tracking erases
+// the refutation M2 reads.
 
 const rel =
   (relation: string) =>
@@ -479,31 +479,6 @@ function test_a_guard_that_throws_in_the_replay_gives_the_standing_code_evaluati
   assert.deepEqual(standingCodes(e.evaluate()), []);
 }
 test("a guard that throws in the replay gives the standing code evaluation-error, and refineBoundary rethrows it", test_a_guard_that_throws_in_the_replay_gives_the_standing_code_evaluation_error);
-
-function test_a_replaced_meet_leaves_the_standing_obligation_of_the_sub_boundary_pre_check(): void {
-  const handles = ["h1", "h2"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const }));
-  const b = new BoundarySystem();
-  b.defineBoundary("a", { handles });
-  b.defineBoundary("b", { handles });
-  b.defineBoundary("m1", { parents: ["a", "b"] });
-  b.defineBoundary("m2", { parents: ["a", "b"] });
-  b.defineBoundary("x", { parents: ["a", "b"], handleFilter: (h) => h.id !== "h1" });
-  b.defineMeet("a", "b", "m1");
-  const e = new InquiryEngine(b);
-  e.observeNegative("m1", W("h1"), "w-h1");
-  e.observeNegative("m1", H("h1"), "h-h1");
-  const r = { fromBoundary: "m1", toBoundary: "x", originalUniversal: forall("y", "m1", W("y")), targetRelation: "W", criterionItem: H("y") };
-  assert.equal(b.refines("x", "m1"), true);
-  assert.equal(outcome(e.refineBoundary(r)), "ok");
-  assert.deepEqual(standingCodes(e.evaluate()), []);
-  b.defineMeet("a", "b", "m2");
-  assert.equal(b.refines("x", "m1"), false);
-  const standing = e.evaluate().standingObligations();
-  assert.deepEqual(standing.map((o) => o.code), ["pre-not-sub-boundary"]);
-  assert.deepEqual(standing[0]?.request, { ...r, criterionVariable: "y" });
-  assert.throws(() => e.refineBoundary(r), /Invalid refinement/);
-}
-test("meet replacement: a refinement whose sub-boundary relation a replaced meet removes is a standing obligation of its pre-check", test_a_replaced_meet_leaves_the_standing_obligation_of_the_sub_boundary_pre_check);
 
 /**
  * The alias case of the slot report: C = {c, h, d}; B drops d; B_star drops c. ∀(x : B) A(x) is

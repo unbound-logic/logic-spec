@@ -81,6 +81,7 @@ export const GUARD_IDS = [
   "G68", // CloseSlot's u is a ∀ whose domain is D by name (core:155).
   "G69", // CloseSlot's u names only boundaries of 𝔅(Σ) (core:134).
   "G70", // the governed facade: CloseSlot only of a refinement target's slot, admitted, asked from its declared parent, with an atomic body of its target relation (core:196, CORE-21 items 3 and 5).
+  "G71", // a registered meet is not replaced by a different one (core:80).
   "G72", // a boundary system put back behind the state a stage read is refused until it is at that state or at one made from it (core:157).
   "G73", // kernel-only: defineBoundary's handle filter changed the boundary system during the declaration.
 ] as const;

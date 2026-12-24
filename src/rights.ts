@@ -22,7 +22,7 @@ export type Role = (typeof ROLES)[number];
  * The roles that may make each kind. A kind with no role is made by nobody. The claimant holds only
  * the refinement and the recording of a checked theorem; the observer Observe in both polarities;
  * the arbiter Retract; the registrar every Declare, Constrain, WitnessCover, CloseDomain, CloseSlot
- * and Withdraw. A meet replacement has no holder until kernel-meet-replacement is decided.
+ * and Withdraw.
  */
 export const RIGHTS = {
   "observe-positive": ["observer"],
@@ -42,7 +42,6 @@ export const RIGHTS = {
   "declare-disjointness": ["registrar"],
   "declare-meet": ["registrar"],
   "declare-cover": ["registrar"],
-  "declare-meet-replacement": [],
   "record-theorem": ["claimant", "observer", "registrar", "arbiter"],
 } as const satisfies Record<TransitionKind, readonly Role[]>;
 
@@ -50,7 +49,6 @@ export const RIGHTS = {
  * Whether a kind is gating: its Lean counterpart is Retract, Withdraw, Constrain, CloseDomain,
  * CloseSlot or Declare, which MT-11 (a) and (b) exclude from the claimant's moves, or Observe, which
  * (c) excludes.
- * The meet replacement has no counterpart and is gating.
  */
 export const GATING = {
   "observe-positive": true,
@@ -70,7 +68,6 @@ export const GATING = {
   "declare-disjointness": true,
   "declare-meet": true,
   "declare-cover": true,
-  "declare-meet-replacement": true,
   "record-theorem": false,
 } as const satisfies Record<TransitionKind, boolean>;
 
@@ -137,7 +134,7 @@ export const METHOD_KINDS = {
   declareBoundary: ["declare-boundary"],
   declareRefinementTarget: ["declare-boundary"],
   declareDisjoint: ["declare-disjointness"],
-  defineMeet: ["declare-meet", "declare-meet-replacement"],
+  defineMeet: ["declare-meet"],
   registerCover: ["declare-cover"],
 } as const satisfies Record<HandleMethod, readonly [TransitionKind, ...TransitionKind[]]>;
 

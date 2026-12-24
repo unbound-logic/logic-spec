@@ -170,7 +170,7 @@ function test_defined_meet_must_refine_both_and_a_refused_meet_restores_the_prev
   assert.throws(() => b.meetStatus("A", "B"), /Ambiguous meet/);
   b.defineMeet("A", "B", "M1");
   const version = b.version;
-  assert.throws(() => b.defineMeet("A", "B", "M2"), /refine each other/);
+  assert.throws(() => b.defineMeet("A", "B", "M2"), /already registered as "M1"/);
   assert.deepEqual(b.meetStatus("A", "B"), { kind: "overlap", meet: "M1" });
   assert.equal(b.refines("M1p", "M1"), true);
   assert.equal(b.version, version);

@@ -38,8 +38,9 @@ not proved: the comparison reads the `Env` and the algebra from one boundary sys
 emits a base entry only at its observation's boundary (`src/engine.ts`) and gives a base identifier
 to one observation for the life of the inquiry. `test/theorem-chained.test.ts` checks the chaining
 they yield on the theorems the kernel records. That the algebra of a later stage keeps the earlier
-ones is a reading of `src/boundary.ts` with one exception, a meet that `defineMeet` replaces
-(MT-4).
+ones is a reading of `src/boundary.ts`, where no edit removes a boundary, a refinement or a
+registered meet, and of `src/engine.ts`, which refuses a boundary system that `restore` put back to
+a state that is neither the one it read nor made from it (MT-4).
 -/
 
 namespace ULFormal.Pi

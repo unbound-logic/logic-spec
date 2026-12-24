@@ -27,8 +27,8 @@
  * conditionals and incompatibilities, sometimes the evidence a criterion needs (planted), and two to
  * four requests among later observations and retractions. With the option `later`, the steps
  * between requests also draw the later transitions (`laterStep`): Declare edits that add `E` below
- * `B`, `M` and `N` below `B1` and `E`, the meet `B1 ⊓ E` and its replacement, disjointness, a cover,
- * and `F` with a new handle in `Dom(⊤_B)`; WitnessCover, collapses, CloseDomain, Withdraw, and
+ * `B`, `M` and `N` below `B1` and `E`, the meet `B1 ⊓ E`, disjointness, a cover, and
+ * `F` with a new handle in `Dom(⊤_B)`; WitnessCover, collapses, CloseDomain, Withdraw, and
  * theorems recorded on an earlier observation. Without it a seed draws exactly what it drew before.
  */
 
@@ -879,8 +879,8 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
 
   // The later transitions, drawn only under `options.later`. The boundaries they declare: `E` below
   // `B` keeping a random subset of `Dom(B)`; `M`, then `N`, below `B1` and `E`, with `M` registered
-  // as the meet `B1 ⊓ E` and then replaced by `N` (each declared under the meet registered before
-  // it, so no meet is ever ambiguous); `F` below `⊤_B` alone, with the new handle `f1`.
+  // as the meet `B1 ⊓ E` before `N` is declared, so no meet is ever ambiguous;
+  // `F` below `⊤_B` alone, with the new handle `f1`.
   const later = options.later === true;
   const parents = new Map<string, string[]>([
     ["B", [withC ? "C" : TOP_BOUNDARY]],
@@ -905,7 +905,7 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
   const withdrawable: string[] = [];
   let fresh = 0;
   const freshId = (prefix: string): string => `${prefix}${(fresh += 1)}`;
-  /** The next Declare of the chain `E`, `M`, `B1 ⊓ E = M`, `N`, `B1 ⊓ E = N`, while one is left. */
+  /** The next Declare of the chain `E`, `M`, `B1 ⊓ E = M`, `N`, while one is left. */
   const chainStep = (): (() => void) | undefined => {
     const keepE = domains.get("E");
     if (keepE === undefined) {
@@ -935,12 +935,6 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
         domains.set("N", common);
         parents.set("N", ["B1", "E"]);
         steps.push({ kind: "declare", edit: { op: "boundary", id: "N", parents: ["B1", "E"] } });
-      };
-    }
-    if (meetB1E === "M") {
-      return () => {
-        meetB1E = "N";
-        steps.push({ kind: "declare", edit: { op: "meet", a: "B1", b: "E", meet: "N" } });
       };
     }
     return undefined;
@@ -1077,7 +1071,8 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
   };
 
   if (later) {
-    // Sometimes the Declares up to `N` at once, so that the meet's replacement is often drawn later.
+    // Sometimes the whole chain at once, so that `M`, the meet of `B1` and `E`, and `N` are there for
+    // the later steps.
     if (rng.bool(0.35)) {
       while (!parents.has("N")) {
         chainStep()?.();

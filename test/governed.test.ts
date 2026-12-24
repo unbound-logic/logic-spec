@@ -136,7 +136,6 @@ const notASlot = (domain: string): string =>
   `CloseSlot(${domain}, u) is refused: u must be ∀(x : ${domain}) R(t̄), with no domain constraint and one atom as its body.`;
 const notAnswered = (domain: string, parent: string, relation: string): string =>
   `CloseSlot(${domain}, u) is refused: no refinement admitted into "${domain}" from its parent "${parent}" has the provenance slot u with the target relation "${relation}".`;
-const notHeld = (actor: string, kinds: string): string => `The roles of the actor ${JSON.stringify(actor)} do not hold every kind of ${kinds}.`;
 const policyRefused = (problem: string): string => `The rights policy is refused: ${problem}.`;
 
 /** Every value the facade hands out: no function, accessor, class instance or handle, at any depth. */
@@ -172,8 +171,7 @@ function handlesOf(w: World): readonly object[] {
 function test_the_tables_are_the_recorded_ones(): void {
   // Decision item 1 of the record: the claimant holds the refinement and checked theorems; the
   // observer Observe in both polarities; the arbiter Retract; the registrar every Declare,
-  // CloseDomain, CloseSlot, WitnessCover, Constrain and Withdraw; the meet replacement has no
-  // holder.
+  // CloseDomain, CloseSlot, WitnessCover, Constrain and Withdraw.
   assert.deepEqual(ROLES, ["claimant", "observer", "registrar", "arbiter"]);
   assert.deepEqual(RIGHTS, {
     "observe-positive": ["observer"],
@@ -193,7 +191,6 @@ function test_the_tables_are_the_recorded_ones(): void {
     "declare-disjointness": ["registrar"],
     "declare-meet": ["registrar"],
     "declare-cover": ["registrar"],
-    "declare-meet-replacement": [],
     "record-theorem": ["claimant", "observer", "registrar", "arbiter"],
   });
   // Every kind is gating except the claimant's two.
@@ -216,7 +213,7 @@ function test_the_tables_are_the_recorded_ones(): void {
     declareBoundary: ["declare-boundary"],
     declareRefinementTarget: ["declare-boundary"],
     declareDisjoint: ["declare-disjointness"],
-    defineMeet: ["declare-meet", "declare-meet-replacement"],
+    defineMeet: ["declare-meet"],
     registerCover: ["declare-cover"],
   });
   // The four guards are distinct registered ids.
@@ -281,20 +278,8 @@ function test_the_rights_helpers_read_the_tables(): void {
 // ---------------------------------------------------------------------------------------------
 // Refusals, generated from RIGHTS.
 
-/**
- * The calls that make a kind with a method whose other kinds the role holds, so the method is on
- * the handle and the gate refuses the call. Each runs its setup and returns the refused call.
- */
-const GATED_CALLS: { readonly [K in TransitionKind]?: (handle: object) => () => unknown } = {
-  "declare-meet-replacement": (handle) => {
-    call(handle, "defineMeet", "A", "B", "M1");
-    return () => call(handle, "defineMeet", "A", "B", "M2");
-  },
-};
-
 function test_every_kind_a_role_does_not_hold_is_refused_to_it(): void {
   let refused = 0;
-  let atTheGate = 0;
   for (const kind of Object.keys(RIGHTS) as TransitionKind[]) {
     for (const role of ROLES) {
       if ((RIGHTS[kind] as readonly Role[]).includes(role)) {
@@ -306,25 +291,14 @@ function test_every_kind_a_role_does_not_hold_is_refused_to_it(): void {
       for (const method of methods) {
         const g = new GovernedInquiry({ policy: { a: [role] }, boundaries: sigma0() });
         const handle = g.handleFor("a");
-        const holdsAnother = METHOD_KINDS[method].some((other) => (RIGHTS[other] as readonly Role[]).includes(role));
-        if (!holdsAnother) {
-          assert.equal(untyped(handle)[method], undefined, `${role} has no ${method}`);
-          assert.equal(method in handle, false);
-          continue;
-        }
-        const make = GATED_CALLS[kind];
-        assert.ok(make !== undefined, `a call that makes ${kind} through ${method} is listed`);
-        const refusedCall = make(handle);
-        const before = g.log();
-        assert.deepEqual(refusal(refusedCall), { guard: RIGHTS_GUARD, message: notHeld("a", kind) });
-        assert.deepEqual(g.log(), before);
-        atTheGate += 1;
+        // A role that lacks one kind of a method lacks them all, so the method is not on its handle.
+        assert.equal(untyped(handle)[method], undefined, `${role} has no ${method}`);
+        assert.equal(method in handle, false);
       }
     }
   }
-  // 19 kinds by 4 roles, less the 21 pairs RIGHTS grants.
-  assert.equal(refused, 55);
-  assert.equal(atTheGate, 1);
+  // 18 kinds by 4 roles, less the 21 pairs RIGHTS grants.
+  assert.equal(refused, 51);
 }
 
 function test_every_kind_a_role_holds_is_on_its_handle(): void {
@@ -341,13 +315,13 @@ function test_every_kind_a_role_holds_is_on_its_handle(): void {
   assert.equal(held, 21);
 }
 
-function test_the_meet_replacement_is_refused_and_changes_nothing(): void {
+function test_a_second_meet_is_refused_and_changes_nothing(): void {
   const w = world();
   w.reg.defineMeet("A", "B", "M1");
   const before = observation(w.g);
-  assert.deepEqual(refusal(() => w.reg.defineMeet("A", "B", "M2")), { guard: RIGHTS_GUARD, message: notHeld("reg", "declare-meet-replacement") });
+  assert.deepEqual(refusal(() => w.reg.defineMeet("A", "B", "M2")), { guard: "G71", message: 'The meet of "A" and "B" is already registered as "M1"; a registered meet is not replaced.' });
   assert.deepEqual(observation(w.g), before);
-  // The meet is still M1: registering it again is no replacement and logs a declare-meet.
+  // The meet is still M1: registering it again is an edit and logs a declare-meet.
   w.reg.defineMeet("A", "B", "M1");
   assert.deepEqual(w.g.log().slice(-1)[0]?.kinds, ["declare-meet"]);
   // A refused data argument is refused before the gate.
@@ -1330,7 +1304,7 @@ const ACTOR_OF: Readonly<Record<HandleMethod, Actor>> = {
   registerCover: "reg",
 };
 
-/** A random call with plain-data arguments; undefined when it would replace a meet. */
+/** A random call with plain-data arguments; undefined when it would register a second meet for a pair. */
 function randomCall(rng: Rng, n: number, ids: { observed: string[]; constraints: string[]; meets: Map<string, string> }): readonly [HandleMethod, unknown[]] | undefined {
   const bounds = ["R", "K", "K1", "K2", "A", "B", "M1", "M2", "R_star", "T2", "Z1", "Z2", "none"];
   const items = (): Item => rng.pick([p(), q(), addId("0"), addId("2"), inv("0"), inv("2")]);
@@ -1517,7 +1491,7 @@ test("the tables are the recorded ones", test_the_tables_are_the_recorded_ones);
 test("the rights helpers read the tables", test_the_rights_helpers_read_the_tables);
 test("every kind a role does not hold is refused to it", test_every_kind_a_role_does_not_hold_is_refused_to_it);
 test("every kind a role holds is on its handle", test_every_kind_a_role_holds_is_on_its_handle);
-test("the meet replacement is refused and changes nothing", test_the_meet_replacement_is_refused_and_changes_nothing);
+test("a second meet for a pair is refused and changes nothing", test_a_second_meet_is_refused_and_changes_nothing);
 test("a claimant handle has no gating method in its type", test_a_claimant_handle_has_no_gating_method_in_its_type);
 test("a policy that breaks a rule is refused", test_a_policy_that_breaks_a_rule_is_refused);
 test("an actor the policy does not name has no handle", test_an_actor_the_policy_does_not_name_has_no_handle);

@@ -7,7 +7,7 @@
  * closure check of the slot report, and every state both orders reach gets the replay invariant.
  *
  * The seeds reach shapes that random cases rarely do (a refinement standing on a later transition
- * of each kind, a theorem out of force, a meet replaced, two refinements that shut each other out),
+ * of each kind, a theorem out of force, a second meet, two refinements that shut each other out),
  * so each seed's own pair is pinned to the class its reproduction found.
  */
 import assert from "node:assert/strict";
@@ -21,8 +21,8 @@ import type { RefineStep } from "./random-refinements.ts";
  * of `orderSeeds()`: the refinement admitted first and refused after, by the guard its
  * reproduction found, with the standing obligation of that guard's code in the order that admits it
  * (replayed); the theorem out of force in the order that admits it (credited); the meet refused in
- * both orders (agree); the meet's replacement, which the open ledger row excuses (overlay); and the
- * cross-wired pair, each refinement shutting the other out (mutual).
+ * both orders, and the second meet of a pair as well (agree); and the cross-wired pair, each
+ * refinement shutting the other out (mutual).
  */
 const SEED_PAIR: readonly string[] = [
   "admittedFirst:replayed:G14",
@@ -40,7 +40,7 @@ const SEED_PAIR: readonly string[] = [
   "admittedFirst:credited:G37",
   "admittedFirst:credited:G37",
   "admittedFirst:replayed:G45",
-  "admittedFirst:overlay:kernel-meet-replacement:G41",
+  "agree",
   "mutual:G45+G45",
 ];
 
@@ -50,10 +50,11 @@ const SECOND_PAIR: ReadonlyMap<number, readonly [number, number, string]> = new 
   [10, [2, 3, "admittedFirst:replayed:G18"]],
 ]);
 
-/** The alphabet steps refused alone on the pre-state, by seed index: a derivation before its premise, and the meet the seed keeps as a control. */
+/** The alphabet steps refused alone on the pre-state, by seed index: a derivation before its premise, the meet the seed keeps as a control, and a second meet. */
 const REFUSED_ALONE: ReadonlyMap<number, readonly number[]> = new Map([
   [2, [2]],
   [6, [1]],
+  [15, [1]],
 ]);
 
 function test_seeded_pre_states_keep_the_order_agreement_and_the_replay_invariant(): void {
