@@ -409,7 +409,11 @@ function crossWired(): OrderSeed {
   const second = family("2");
   /** `∀(y : X | ~P(y)) ~Q(y)` of a family. */
   const guardOf = (f: typeof first): Item => forall("y", "X", flip(f.P("y")), flip(f.Q("y")));
-  /** The criterion of one family's refinement, which names the other family's guarded universal. */
+  /**
+   * The criterion of one family's refinement, which names the other family's guarded universal: a
+   * transition that tracks that item erases the other family's refutation, and a refinement tracks
+   * nothing (core.md CORE-18).
+   */
   const criterion = (own: typeof first, other: typeof first): Item => and(own.R("x"), or(guardOf(other), own.R("x")));
   const familySteps = (f: typeof first, suffix: string): RefineStep[] => [
     observe("X", "+", f.P("b"), `wp${suffix}`),
@@ -419,7 +423,7 @@ function crossWired(): OrderSeed {
     observe("X", "+", f.Q("u"), `qu${suffix}`),
   ];
   return {
-    label: "the cross-wired pair of refinements that shut each other out",
+    label: "the cross-wired pair of refinements, neither of which tracks what would erase the other's refutation",
     boundaries: () => {
       const bs = new BoundarySystem();
       bs.defineBoundary("X", {
@@ -463,9 +467,10 @@ function crossWired(): OrderSeed {
  * changes `r`'s verdict is the premise, the alphabet's second step: the derivation that follows it
  * is no route of its own. Two seeds carry a second pair: the witness seed also refutes `A(u)` (its
  * third step against `r`), and the excision seed asks a second request on the incompatibility
- * (its third step) against the Withdraw (its fourth). Four seeds end in the same state in either
- * order and stay as controls: the meet on a default-kind handle, refused in either order, and the
- * three theorems over a closure or a collapse, whose item turns Open in either order.
+ * (its third step) against the Withdraw (its fourth). Five seeds end in the same state in either
+ * order and stay as controls: the meet on a default-kind handle, refused in either order, the three
+ * theorems over a closure or a collapse, whose item turns Open in either order, and the cross-wired
+ * pair of refinements, both admitted in either order.
  */
 export function orderSeeds(): OrderSeed[] {
   return [

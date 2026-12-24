@@ -18,7 +18,7 @@ The maintainer ruled on every reading after the differential comparison with the
 ### reading-tracked-items
 
 **Items tracked by `Σ`.** `[Decided]`
-- Status: ratified; item 14 now defines the tracked items this way, adding the items of recorded theorems, which the oracle's state description does not carry ([`reading-no-theorem-reflection-values`](AMBIGUITIES.md#reading-no-theorem-reflection-values)). Since `9c0fd4d`, item 14 also tracks `⊥` ([`reading-bottom-always-tracked`](AMBIGUITIES.md#reading-bottom-always-tracked)) and the items of past transitions ([`reading-past-transition-items`](AMBIGUITIES.md#reading-past-transition-items)).
+- Status: ratified; item 14 now defines the tracked items this way, adding the items of recorded theorems, which the oracle's state description does not carry ([`reading-no-theorem-reflection-values`](AMBIGUITIES.md#reading-no-theorem-reflection-values)). Since `9c0fd4d`, item 14 also tracks `⊥` ([`reading-bottom-always-tracked`](AMBIGUITIES.md#reading-bottom-always-tracked)) and the items of past transitions ([`reading-past-transition-items`](AMBIGUITIES.md#reading-past-transition-items)). A `RefineBoundary` tracks nothing (CORE-18), so the oracle's state description, which carries no refinement, misses no item by it.
 - Text: "`U(Σ, Q)` is the set of items tracked by `Σ` and the items of `Q`".
 - Ambiguity: "tracked" is not defined.
 - Reading: the item of every observation, both sides of every incompatibility `A ⊥_B C`, and for every structural collapse `B ⊓ [A] = ⊥_B` both `A` and `A → ⊥`, since the Structural row concludes `(B, +, A → ⊥)` and a conclusion outside `U(Σ, Q)` has no atom.

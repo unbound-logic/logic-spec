@@ -9,10 +9,12 @@ import {
 } from "../src/engine.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { and, atom, equiv, flip, forall, implies, itemKey, or, type Item } from "../src/syntax.ts";
+import { Rng, suiteSeeds } from "./differential-states.ts";
+import { kernelRefine, namedRefineCases, randomRefineCase, runRefineCase } from "./random-refinements.ts";
 
 // Standing admissibility: a refinement and a later transition run in both orders, the slot
-// report of narrowing provenance, the sort check, and σ ∖ r where a record's own tracking erases
-// the refutation M2 reads.
+// report of narrowing provenance, the sort check, and the standing verdict on σ ∖ r, which is the
+// verdict on σ, since a refinement tracks nothing (core.md CORE-18).
 
 const rel =
   (relation: string) =>
@@ -194,24 +196,51 @@ function test_a_request_refused_before_its_witness_is_observed_leaves_no_record_
 }
 test("a request refused before the witness is observed leaves no record and no obligation", test_a_request_refused_before_its_witness_is_observed_leaves_no_record_and_no_obligation);
 
-test("a handle declared on ⊤_B after a refinement of ⊤_B makes its excision a standing obligation", () => {
-  const b = new BoundarySystem();
-  b.defineBoundary("S", { handles: ["a", "b", "c"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })) });
-  b.defineBoundary("S_sub", { parents: ["S"], handleFilter: (h) => h.id !== "a" });
-  const e = new InquiryEngine(b);
-  e.observeNegative(TOP_BOUNDARY, W("a"), "w-a");
-  e.observeNegative(TOP_BOUNDARY, H("a"), "h-a");
+function test_obligations_read_the_criterion_on_handles_declared_later(): void {
+  // The criterion instances the checks and the obligations query are those of the current Dom(B)
+  // (core.md §2 item 7): Dom(⊤_B) grows with a boundary N = {n} declared before the request or after it.
   const r = { ...swanRequest, fromBoundary: TOP_BOUNDARY, originalUniversal: forall("x", TOP_BOUNDARY, W("x")) };
-  assert.equal(outcome(e.refineBoundary(r)), "ok");
-  assert.deepEqual(standingCodes(e.evaluate()), []);
-  b.defineBoundary("N", { handles: [{ id: "n", criterion: "I(n)", kind: "structural" }] });
-  const s = e.evaluate();
-  assert.deepEqual(standingCodes(s), [`${TOP_BOUNDARY}→S_sub:M1-unbound-criterion`]);
-  // That δ(n) is tracked as if n had been declared before the refinement is not asserted here: an
-  // untracked item also reads Open, and every declared handle is mentioned (tracked-set-discriminating-test).
-});
+  const build = (): Sys => {
+    const b = new BoundarySystem();
+    b.defineBoundary("S", { handles: ["a", "b", "c"].map((id) => ({ id, criterion: `I(${id})`, kind: "structural" as const })) });
+    b.defineBoundary("S_sub", { parents: ["S"], handleFilter: (h) => h.id !== "a" });
+    const e = new InquiryEngine(b);
+    e.observeNegative(TOP_BOUNDARY, W("a"), "w-a");
+    e.observeNegative(TOP_BOUNDARY, H("a"), "h-a");
+    return { b, e };
+  };
+  const declareN = ({ b }: Sys): void => b.defineBoundary("N", { handles: [{ id: "n", criterion: "I(n)", kind: "structural" }] });
+  const kept = (e: InquiryEngine): string[] => e.evaluate().refinementObligations().map((o) => o.handle);
+  // S_sub excises n too, and no record excludes δ(n).
+  assert.deepEqual(swap(build, r, declareN), { x: ["ok", "t", `${TOP_BOUNDARY}→S_sub:M1-unbound-criterion`], y: ["t", "M1-unbound-criterion"] });
+  // An -H(n) is the exclusion δ needs on n, in either order.
+  const excluded = (s: Sys): void => {
+    declareN(s);
+    s.e.observeNegative(TOP_BOUNDARY, H("n"), "h-n");
+  };
+  assert.deepEqual(swap(build, r, excluded), { x: ["ok", "t"], y: ["t", "ok"] });
+  // A law carries -H(n) over to the kept b, which M1(iv) then reads: the request is refused, and
+  // the record owes a revision on b.
+  const carried = (s: Sys): void => {
+    excluded(s);
+    s.e.observePositive(TOP_BOUNDARY, implies(flip(H("n")), flip(H("b"))), "n-b");
+  };
+  const after = build();
+  assert.equal(outcome(after.e.refineBoundary(r)), "ok");
+  assert.deepEqual(kept(after.e), []);
+  carried(after);
+  assert.deepEqual(kept(after.e), ["b"]);
+  assert.deepEqual(standingCodes(after.e.evaluate()), [`${TOP_BOUNDARY}→S_sub:M1-unbound-criterion`]);
+  const before = build();
+  carried(before);
+  assert.equal(outcome(before.e.refineBoundary(r)), "M1-unbound-criterion");
+  assert.deepEqual(kept(before.e), []);
+}
+test("the obligations read the criterion on the handles that ⊤_B gains after the refinement", test_obligations_read_the_criterion_on_handles_declared_later);
 
-function test_two_cross_wired_refinements_keep_a_different_one_in_each_order(): void {
+function test_two_cross_wired_refinements_are_both_admitted_in_each_order(): void {
+  // The criterion of each request carries the item that would erase the other's refutation if it
+  // were tracked; a refinement tracks nothing (CORE-18), so neither order refuses or flags either.
   const P = rel("P");
   const Pq = rel("Q");
   const R = rel("R");
@@ -260,12 +289,10 @@ function test_two_cross_wired_refinements_keep_a_different_one_in_each_order(): 
     const b = outcome(e.refineBoundary(second));
     return [a, b, ...standingCodes(e.evaluate())];
   };
-  // Each order admits its first refinement and refuses the second, and neither holds an obligation:
-  // the orders differ by a record that carries no obligation.
-  assert.deepEqual(run(r1, r2), ["ok", "M2-not-refuted"]);
-  assert.deepEqual(run(r2, r1), ["ok", "M2-not-refuted"]);
+  assert.deepEqual(run(r1, r2), ["ok", "ok"]);
+  assert.deepEqual(run(r2, r1), ["ok", "ok"]);
 }
-test("two cross-wired refinements, each order keeping a different one", test_two_cross_wired_refinements_keep_a_different_one_in_each_order);
+test("two cross-wired refinements are both admitted in each order, with no obligation", test_two_cross_wired_refinements_are_both_admitted_in_each_order);
 
 type Sys = { readonly b: BoundarySystem; readonly e: InquiryEngine };
 
@@ -571,8 +598,7 @@ function test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_eac
   assert.equal(entries.length, 3);
   assert.deepEqual(entries.map((x) => x.kept.map((o) => o.handle)), [["k"], ["k"], ["k"]]);
   assert.equal(s.refinementObligations().length, 3);
-  // The standing verdict erases every record of a request, an α-variant among them: each record
-  // gets the verdict of its request, read with none of the three.
+  // Each record gets the verdict of its request, whatever other records of it Σ holds.
   assert.deepEqual(
     entries.map((x) => x.standing.map((o) => o.code)),
     [["M1-unbound-criterion"], ["M1-unbound-criterion"], ["M1-unbound-criterion"]],
@@ -581,10 +607,8 @@ function test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_eac
 test("slot report: duplicate and α-variant records are listed once each, with their own kept obligations", test_the_slot_report_lists_duplicate_and_alpha_variant_records_once_each);
 
 function test_an_alpha_variant_beside_exact_duplicates_adds_no_standing_obligation(): void {
-  // σ ∖ r erases every record of r's request, an α-variant among them. Here the records track the
-  // same Marked instances, so their tracking changes no verdict either way: every record's verdict
-  // equals the one it gets alone. test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict
-  // is the case where it would.
+  // Every record's verdict equals the one it gets alone, whatever copies and α-variants of its
+  // request are recorded beside it, and in whatever order.
   const variant = { ...aliasRequest, originalUniversal: forall("y", "B", A("y")), criterionItem: Marked("y") };
   const run = (requests: readonly M1RefinementRequest[]): { before: string[]; after: string[] } => {
     const { e } = aliasCase();
@@ -645,12 +669,13 @@ function test_a_universal_over_top_or_another_boundary_or_no_forall_is_refused_b
 }
 test("sort check: a universal over ⊤_B or another boundary, or no ∀, is refused before M2", test_a_universal_over_top_or_another_boundary_or_no_forall_is_refused_before_m2);
 
-// Σ ∖ r where a record's own tracking erases a refutation by a derived counterexample (the Σ of
-// test/mt7-non-erasure.test.ts): X admits b (structural), w and u (contingent) and is closed, with
-// +P(b), -Q(b) and a theorem +Q(b) grounded on +P(b). The counterexample -A(w) is derived from +P(b)
-// through P(b) ⊥_X A(w), or observed. X1 excises w by -R(w), with the witness +R(u). The criterion
-// R(x) ∧ (Z ∨ R(x)) carries Z = ∀(y : X ⊓ [~Q(y)]) ~P(y), and a record that tracks its instances
-// erases the derived refutation of ∀(x : X) A(x); the criterion R(x) carries nothing more.
+// Refinements whose items would erase a refutation by a derived counterexample if they were tracked
+// (the Σ of test/mt7-non-erasure.test.ts): X admits b (structural), w and u (contingent) and is
+// closed, with +P(b), -Q(b) and a theorem +Q(b) grounded on +P(b). The counterexample -A(w) is
+// derived from +P(b) through P(b) ⊥_X A(w), or observed. X1 excises w by -R(w), with the witness
+// +R(u). The criterion R(x) ∧ (Z ∨ R(x)) carries Z = ∀(y : X ⊓ [~Q(y)]) ~P(y); the criterion R(x)
+// carries nothing more. An observation that tracks Z erases the derived refutation of ∀(x : X) A(x);
+// a refinement tracks nothing (CORE-18).
 const P = rel("P");
 const R = rel("R");
 const Z = forall("y", "X", flip(P("y")), flip(Q("y")));
@@ -685,7 +710,7 @@ function derivedCase(counterexample: "derived" | "observed"): InquiryEngine {
 }
 
 /** The request whose criterion carries Z, its variable spelled `v`. */
-const erasingRequest = (v = "x"): M1RefinementRequest => ({
+const requestWithZ = (v = "x"): M1RefinementRequest => ({
   fromBoundary: "X",
   toBoundary: "X1",
   originalUniversal: forall(v, "X", A(v)),
@@ -694,69 +719,84 @@ const erasingRequest = (v = "x"): M1RefinementRequest => ({
   criterionVariable: v,
 });
 /** The request whose criterion carries nothing more. */
-const plainRequest: M1RefinementRequest = { ...erasingRequest(), criterionItem: R("x") };
+const plainRequest: M1RefinementRequest = { ...requestWithZ(), criterionItem: R("x") };
+/** An observation that tracks Z, and so erases the refutation of the derived counterexample. */
+const trackZ = (e: InquiryEngine): void => e.observePositive("X", or(R("b"), Z), "wor");
 
 const standingByCriterion = (s: EvaluationSnapshot): string[] =>
   s.standingObligations().map((o) => `${itemKey(o.request.criterionItem)}:${o.code}`);
 
-function test_the_standing_verdict_erases_the_refinements_own_record(): void {
-  // σ ∖ r drops r's own record. Its tracking erases the derived refutation that M2 reads, so a
-  // replay that kept it would refuse r with M2-not-refuted.
-  const e = derivedCase("derived");
-  assert.equal(e.evaluate([universalX]).localStatus("X", universalX), "Excluded");
-  assert.equal(outcome(e.refineBoundary(erasingRequest())), "ok");
-  const s = e.evaluate();
-  assert.equal(s.localStatus("X", universalX), "Open");
-  assert.deepEqual(standingCodes(s), []);
+function test_the_standing_verdict_is_the_verdict_on_the_state_itself(): void {
+  // The standing verdict of r is read on σ ∖ r, a further copy of its request on σ: they are one
+  // verdict (standingRefusal_eq), so asking the request again is refused exactly when r stands with
+  // an obligation, with its code.
+  let standing = 0;
+  let flagged = 0;
+  const { seeds, replay } = suiteSeeds(53, 25);
+  const random = seeds.map((seed) => randomRefineCase(new Rng(seed), `standing seed=${seed}; replay with UL_FUZZ_SEED=${seed}`, { later: true }));
+  for (const c of [...namedRefineCases(), ...random]) {
+    const world = runRefineCase(c, () => {});
+    const records = world.engine.evaluate().standingObligations();
+    for (const r of [...world.refinements]) {
+      const spelled = JSON.stringify([r.request.fromBoundary, r.request.toBoundary, itemKey(r.request.originalUniversal), itemKey(r.request.criterionItem), r.variable]);
+      const own = records.filter(
+        ({ request: q }) => JSON.stringify([q.fromBoundary, q.toBoundary, itemKey(q.originalUniversal), itemKey(q.criterionItem), q.criterionVariable]) === spelled,
+      );
+      const again = kernelRefine(world.engine, r.request);
+      assert.deepEqual([...new Set(own.map((o) => o.code))], again.verdict === "admitted" ? [] : [again.code], `[${c.label}] ${spelled}: ${again.message}`);
+      standing += 1;
+      flagged += own.length > 0 ? 1 : 0;
+    }
+  }
+  if (!replay) {
+    assert.ok(flagged > 0 && flagged < standing, `some recorded refinement stands with an obligation and some without (${flagged} of ${standing})`);
+  }
 }
-test("the standing verdict erases the refinement's own record, whose tracking erases the refutation M2 reads", test_the_standing_verdict_erases_the_refinements_own_record);
+test("the standing verdict of a recorded refinement is the verdict its request gets on the state itself", test_the_standing_verdict_is_the_verdict_on_the_state_itself);
 
-function test_the_standing_verdict_keeps_the_records_of_other_requests(): void {
-  // σ ∖ r keeps the records of other requests. Admitted after the plain request, the erasing one
-  // erases the refutation the plain one's M2 reads, so the plain record stands with M2-not-refuted,
-  // the refusal it gets at admission in the other order; the erasing record, read without its own
-  // tracking, stands with none.
-  const x = derivedCase("derived");
-  assert.equal(outcome(x.refineBoundary(plainRequest)), "ok");
-  assert.equal(outcome(x.refineBoundary(erasingRequest())), "ok");
-  assert.deepEqual(standingByCriterion(x.evaluate()), [`${itemKey(R("x"))}:M2-not-refuted`]);
-  const y = derivedCase("derived");
-  assert.equal(outcome(y.refineBoundary(erasingRequest())), "ok");
-  assert.equal(outcome(y.refineBoundary(plainRequest)), "M2-not-refuted");
-  assert.deepEqual(standingByCriterion(y.evaluate()), []);
+function test_no_refinement_counts_against_another(): void {
+  // The two requests of the derived fixture, in either order: the criterion of one carries Z, yet
+  // both are admitted and both stand. What erases the refutation gives both the same obligation.
+  for (const requests of [[plainRequest, requestWithZ()], [requestWithZ(), plainRequest]]) {
+    const e = derivedCase("derived");
+    for (const r of requests) {
+      assert.equal(outcome(e.refineBoundary(r)), "ok");
+    }
+    assert.equal(e.evaluate([universalX]).localStatus("X", universalX), "Excluded");
+    assert.deepEqual(standingByCriterion(e.evaluate()), []);
+    trackZ(e);
+    assert.equal(e.evaluate([universalX]).localStatus("X", universalX), "Open");
+    assert.deepEqual(standingByCriterion(e.evaluate()), requests.map((r) => `${itemKey(r.criterionItem)}:M2-not-refuted`));
+  }
 }
-test("the standing verdict keeps the records of other requests: a later record's tracking can count against an earlier one", test_the_standing_verdict_keeps_the_records_of_other_requests);
+test("no refinement counts against another: both stand, and an observation that erases the refutation flags both", test_no_refinement_counts_against_another);
 
 function test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict(): void {
-  // Records whose requests differ only in the name of the bound variable are records of one request,
-  // so σ ∖ r erases them together and neither's tracking counts against the other. Both are admitted
-  // on an observed counterexample, which the incompatibility derives once the observation is
-  // retracted; the tracking then erases the refutation.
-  const run = (variables: readonly string[]): string[] => {
+  // Records whose requests differ only in the name of the bound variable are records of one request:
+  // σ ∖ r erases them together, and they get the same standing verdict. All are admitted on an
+  // observed counterexample, which the incompatibility derives once the observation is retracted.
+  const run = (requests: readonly M1RefinementRequest[]): { derived: string[]; erased: string[] } => {
     const e = derivedCase("observed");
-    for (const v of variables) {
-      assert.equal(outcome(e.refineBoundary(erasingRequest(v))), "ok");
+    for (const r of requests) {
+      assert.equal(outcome(e.refineBoundary(r)), "ok");
     }
     e.addIncompatibility("X", P("b"), A("w"), "inc");
     assert.equal(e.retract("cw"), true);
-    const s = e.evaluate();
-    assert.equal(s.localStatus("X", universalX), "Open");
-    return s.standingObligations().map((o) => `${o.request.criterionVariable}:${o.code}`);
+    const codes = () => e.evaluate().standingObligations().map((o) => `${o.request.criterionVariable}:${o.code}`);
+    assert.equal(e.evaluate([universalX]).localStatus("X", universalX), "Excluded");
+    const derived = codes();
+    trackZ(e);
+    return { derived, erased: codes() };
   };
-  assert.deepEqual(run(["x"]), []);
-  assert.deepEqual(run(["x", "x"]), []);
-  assert.deepEqual(run(["x", "v"]), []);
-  assert.deepEqual(run(["v", "x"]), []);
-  // The plain request admitted beside them is another request: their tracking counts against it.
-  const e = derivedCase("observed");
-  for (const r of [erasingRequest("x"), erasingRequest("v"), plainRequest]) {
-    assert.equal(outcome(e.refineBoundary(r)), "ok");
-  }
-  e.addIncompatibility("X", P("b"), A("w"), "inc");
-  assert.equal(e.retract("cw"), true);
-  assert.deepEqual(standingByCriterion(e.evaluate()), [`${itemKey(R("x"))}:M2-not-refuted`]);
+  const all = (...variables: string[]) => ({ derived: [], erased: variables.map((v) => `${v}:M2-not-refuted`) });
+  assert.deepEqual(run([requestWithZ("x")]), all("x"));
+  assert.deepEqual(run([requestWithZ("x"), requestWithZ("x")]), all("x", "x"));
+  assert.deepEqual(run([requestWithZ("x"), requestWithZ("v")]), all("x", "v"));
+  assert.deepEqual(run([requestWithZ("v"), requestWithZ("x")]), all("v", "x"));
+  // The plain request beside them is another request, and gets the same verdicts too.
+  assert.deepEqual(run([requestWithZ("x"), requestWithZ("v"), plainRequest]), all("x", "v", "x"));
 }
-test("an α-variant record is erased with its request in the standing verdict, so the two records flag neither", test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict);
+test("an α-variant record is erased with its request in the standing verdict, and gets the same verdict", test_an_alpha_variant_record_is_erased_with_its_request_in_the_standing_verdict);
 
 function test_each_records_standing_list_names_its_own_request_as_spelled(): void {
   // Two records whose criteria differ only in the order of an atom's roles are records of one
@@ -771,7 +811,7 @@ function test_each_records_standing_list_names_its_own_request_as_spelled(): voi
   for (const criterionItem of [forward("x"), backward("x")]) {
     assert.equal(outcome(e.refineBoundary({ ...plainRequest, criterionItem })), "ok");
   }
-  assert.equal(outcome(e.refineBoundary(erasingRequest())), "ok");
+  trackZ(e);
   const standing = e.evaluate().standingObligations();
   assert.deepEqual(
     standing.map((o) => o.code),
@@ -783,24 +823,3 @@ function test_each_records_standing_list_names_its_own_request_as_spelled(): voi
   );
 }
 test("each record's standing list names its own request as it is spelled, roles in their order", test_each_records_standing_list_names_its_own_request_as_spelled);
-
-function test_a_refinements_tracking_keeps_the_spelling_an_item_was_first_tracked_in(): void {
-  // δ(w) of a criterion written with its roles in another order is the item -R(w) already tracks,
-  // so U(Σ, ∅) keeps the observation's spelling of it rather than the refinement's.
-  const roles = (order: readonly string[]) => (h: string): Item =>
-    atom("R", order.map((role) => ({ role, handle: h })));
-  const forward = roles(["subject", "mark"]);
-  const backward = roles(["mark", "subject"]);
-  const e = derivedCase("derived");
-  e.observeNegative("X", forward("w"), "r2w");
-  e.observePositive("X", forward("u"), "r2u");
-  assert.equal(outcome(e.refineBoundary({ ...plainRequest, criterionItem: backward("x") })), "ok");
-  const spelled = (it: Item): string[] => (it.kind === "atom" ? it.roles.map((r) => r.role) : []);
-  const universe = e.evaluate().universe();
-  for (const h of ["w", "u"]) {
-    const found = universe.filter((it) => itemKey(it) === itemKey(forward(h)));
-    assert.deepEqual(found.map(spelled), [["subject", "mark"]]);
-  }
-  assert.deepEqual(universe.filter((it) => itemKey(it) === itemKey(forward("b"))).map(spelled), [["mark", "subject"]]);
-}
-test("a refinement's tracking keeps the spelling an item was first tracked in", test_a_refinements_tracking_keeps_the_spelling_an_item_was_first_tracked_in);

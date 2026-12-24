@@ -810,9 +810,9 @@ export function checkPair(
 /**
  * The replay invariant at the state the steps reach (every step admitted): for each request key
  * recorded, a fresh inquiry fed the steps without that key's requests and then the request last
- * gives the verdict the kernel's standing obligations hold for every record of the key. Compared
- * only when every rebuilt step is admitted; a step admitted only because the refinement came first
- * can be refused in the rebuild, and such keys are counted.
+ * gives the verdict the kernel's standing obligations hold for every record of the key. No guard of
+ * the engine reads a recorded refinement (CORE-18), so every rebuilt step should be admitted; a key
+ * whose rebuild refuses one is not compared, and is counted.
  */
 export function checkReplay(c: RefineCase, steps: readonly RefineStep[], world: RefineWorld, snap: Snapshot, tally: Tally, where: string): void {
   if (snap.evaluationError !== undefined) {

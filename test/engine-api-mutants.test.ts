@@ -113,6 +113,26 @@ function test_snapshot_built_without_obligations_reports_none(): void {
   assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", universal), []);
   assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", some), [{ request: record(some), standing: [], kept: [] }]);
   assert.deepEqual(recordsOnly.narrowingProvenanceOf("B1", exists("x", "B1", Px)), []);
+  // Given a function of the revision obligations, a snapshot asks it once per record, at the first
+  // read, and answers every later read from what it gave, in the order of the records.
+  const kept: RecordedRefinement[] = [];
+  const records = [record(universal), record(some)];
+  const withKept = new EvaluationSnapshot(report, {
+    refinements: records,
+    kept: (r) => {
+      kept.push(r);
+      return [{ fromBoundary: r.fromBoundary, toBoundary: r.toBoundary, handle: r.originalUniversal.kind, criterionKey: "k" }];
+    },
+  });
+  assert.deepEqual(kept, []);
+  assert.deepEqual(withKept.narrowingProvenanceOf("B1", some).map((x) => x.kept.map((o) => o.handle)), [["exists"]]);
+  assert.deepEqual(kept, [records[1]]);
+  const obligations = withKept.refinementObligations();
+  assert.deepEqual(obligations.map((o) => o.handle), ["forall", "exists"]);
+  assert.deepEqual(kept, [records[1], records[0]]);
+  assert.equal(withKept.refinementObligations()[0], obligations[0]);
+  assert.equal(withKept.narrowingProvenanceOf("B1", some)[0]?.kept[0], obligations[1]);
+  assert.equal(kept.length, 2);
 }
 
 function test_every_transition_stages_a_pending_declare_first(): void {

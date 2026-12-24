@@ -7,8 +7,8 @@
  * closure check of the slot report, and every state both orders reach gets the replay invariant.
  *
  * The seeds reach shapes that random cases rarely do (a refinement standing on a later transition
- * of each kind, a theorem out of force, a second meet, two refinements that shut each other out),
- * so each seed's own pair is pinned to the class its reproduction found.
+ * of each kind, a theorem out of force, a second meet, two cross-wired refinements), so each seed's
+ * own pair is pinned to its class.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -21,8 +21,8 @@ import type { RefineStep } from "./random-refinements.ts";
  * of `orderSeeds()`: the refinement admitted first and refused after, by the guard its
  * reproduction found, with the standing obligation of that guard's code in the order that admits it
  * (replayed); the theorem out of force in the order that admits it (credited); the meet refused in
- * both orders, and the second meet of a pair as well (agree); and the cross-wired pair, each
- * refinement shutting the other out (mutual).
+ * both orders, and the second meet of a pair as well (agree); and the cross-wired pair of
+ * refinements, both admitted in both orders (agree).
  */
 const SEED_PAIR: readonly string[] = [
   "admittedFirst:replayed:G14",
@@ -41,7 +41,7 @@ const SEED_PAIR: readonly string[] = [
   "admittedFirst:credited:G37",
   "admittedFirst:replayed:G45",
   "agree",
-  "mutual:G45+G45",
+  "agree",
 ];
 
 /** The second pair two seeds carry, by seed index: the alphabet indices and the class. */

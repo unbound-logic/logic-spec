@@ -52,6 +52,8 @@ const INDIRECT_CALLS: Record<string, string> = {
   "boundary.ts:write": "BoundarySystem#edit's writes: every value passed is an arrow of boundary.ts (checked below)",
   "boundary.ts:config.handleFilter":
     "BoundaryConfig.handleFilter: client code, or a filter governed.ts builds from handle ids, which no party function reaches; no other src file passes one (checked below)",
+  "engine.ts:this.#keptOf":
+    "EvaluationSnapshot#keptOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
   "engine.ts:this.#standingOf":
     "EvaluationSnapshot#standingOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
   "governed.ts:edit": "GovernedInquiry#declare's edit: every value passed is an arrow of governed.ts (checked below)",
