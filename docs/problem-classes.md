@@ -103,7 +103,7 @@ The implementation departs from a specification that is right; for a check of `s
 
 - **Member if:** two distinct inputs share a key.
 - **Instances:** [`audit-composite-key-collision`](design-review.md#audit-composite-key-collision); [`audit-item-key-injectivity`](design-review.md#audit-item-key-injectivity); [`audit-item-key-role-order`](design-review.md#audit-item-key-role-order).
-- **Covered now:** closes by construction: JSON pair keys and the reworked item key, with `test/composite-keys.test.ts` and `test/item-key.test.ts`.
+- **Covered now:** closes by construction: JSON pair keys, the reworked item key, and a registry state known by its identity, with `test/composite-keys.test.ts`, `test/item-key.test.ts` and `test/boundary-restore.test.ts`.
 - **Planned:** none needed.
 
 ### checker-diverges-from-pi

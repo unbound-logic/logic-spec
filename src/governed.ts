@@ -355,7 +355,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
     const snapshot = this.#boundaries.clone();
     const trial = this.#boundaries.clone();
     crossed(() => edit(trial));
-    this.#gate(actor, held, trial.editsSince(snapshot.version));
+    this.#gate(actor, held, trial.editsSince(snapshot.state));
     try {
       const result = edit(this.#boundaries);
       this.#attribute(actor);

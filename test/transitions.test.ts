@@ -141,8 +141,7 @@ function test_an_engine_over_a_clone_tags_only_the_edits_after_it(): void {
   const b = new BoundarySystem();
   b.defineBoundary("S");
   const copy = b.clone();
-  assert.deepEqual(copy.editsSince(0), []);
-  assert.deepEqual(b.editsSince(0), ["declare-boundary"]);
+  assert.deepEqual(copy.editsSince(b.state), []);
   const e = new InquiryEngine(copy);
   copy.defineBoundary("T");
   assert.deepEqual(lastKinds(e), ["declare-boundary"]);

@@ -133,12 +133,13 @@ class DisjointPairs {
     return false;
   }
 
-  /** Replace this set's pairs with those of `other`. */
-  copyFrom(other: DisjointPairs): void {
-    this.#pairs.clear();
-    for (const [key, pair] of other.#pairs) {
-      this.#pairs.set(key, pair);
+  /** A set of its own with the same pairs. */
+  copy(): DisjointPairs {
+    const copy = new DisjointPairs();
+    for (const [key, pair] of this.#pairs) {
+      copy.#pairs.set(key, pair);
     }
+    return copy;
   }
 }
 
@@ -151,28 +152,43 @@ function coverSignature(cells: readonly string[]): string {
 }
 
 /**
+ * One state of a registry: the edit that made it and the state that edit was made on. A new registry
+ * starts in a state of its own, and every edit makes a new one. A state is known by its identity and
+ * never by its version, which only counts the edits behind it: two histories can have the same length.
+ * Compare it with `===` only: it is a chain as long as the registry's history.
+ */
+export type RegistryState = {
+  readonly version: number;
+  readonly made: { readonly kind: TransitionKind; readonly from: RegistryState } | undefined;
+};
+
+/** A state no edit made: every new registry starts in one of its own. */
+function unmadeState(): RegistryState {
+  return Object.freeze({ version: 0, made: undefined });
+}
+
+/**
  * Manages the bounded meet-semilattice of Domain Boundaries, finitary
  * exhaustive covers, and boundary-scoped handle admissibility.
  */
 export class BoundarySystem {
-  readonly #defined = new Set<string>([TOP_BOUNDARY, BOT_BOUNDARY]);
-  readonly #parents = new Map<string, Set<string>>();
-  readonly #disjointPairs = new DisjointPairs();
-  readonly #explicitMeets = new Map<string, string>();
-  readonly #nativeRelations = new Map<string, Set<string>>();
-  readonly #handles = new Map<string, Map<string, HandleSpec>>();
-  readonly #registeredCovers = new Map<string, RegisteredCover>();
+  // An edit writes these in place, only in #edit. restore replaces them, and #copy fills those of a new registry.
+  #defined = new Set<string>([TOP_BOUNDARY, BOT_BOUNDARY]);
+  #parents = new Map<string, Set<string>>();
+  #disjointPairs = new DisjointPairs();
+  #explicitMeets = new Map<string, string>();
+  #nativeRelations = new Map<string, Set<string>>();
+  #handles = new Map<string, Map<string, HandleSpec>>();
+  #registeredCovers = new Map<string, RegisteredCover>();
   #coverCounter = 0;
-  /** Incremented by every change of the registry, so an inquiry can stage it (core.md §2 item 7). */
-  #version = 0;
   /**
-   * The kind of each edit since `#editsBase`, one per version step, so an inquiry can tag the Declare
-   * stage it records (core.md §2 item 7). A clone starts its own list at the version it copies.
+   * The state this registry is in, with the edits that led to it, so an inquiry can stage them and tag
+   * the Declare stage it records (core.md §2 item 7). A clone and a restored registry are in the same
+   * state as the registry they copy.
    */
-  readonly #edits: TransitionKind[] = [];
-  #editsBase = 0;
+  #state: RegistryState = unmadeState();
   /** Up-sets under ⊑, declared and inferred (core.md §2 item 4); cleared when ⊑ can change. */
-  readonly #upCache = new Map<string, ReadonlySet<string>>();
+  #upCache = new Map<string, ReadonlySet<string>>();
 
   constructor() {
     // mutation-equivalent next-line CallExpression `this.#parents.set(TOP_BOUNDARY, new Set());` -> `;`: the parent set of ⊤_B is never read: every up-set holds ⊤_B from the start (#computeUp), so the climb never reaches its parents, and clone copies only the entries there are.
@@ -186,6 +202,11 @@ export class BoundarySystem {
 
   /** Create a deep independent snapshot copy of the current BoundarySystem. */
   clone(): BoundarySystem {
+    return this.#copy();
+  }
+
+  /** The copy itself. This class copies a registry only with it: a subclass can answer another registry from clone(). */
+  #copy(): BoundarySystem {
     const copy = new BoundarySystem();
     for (const id of this.#defined) {
       copy.#defined.add(id);
@@ -193,7 +214,7 @@ export class BoundarySystem {
     for (const [id, ps] of this.#parents) {
       copy.#parents.set(id, new Set(ps));
     }
-    copy.#disjointPairs.copyFrom(this.#disjointPairs);
+    copy.#disjointPairs = this.#disjointPairs.copy();
     for (const [k, m] of this.#explicitMeets) {
       copy.#explicitMeets.set(k, m);
     }
@@ -207,56 +228,34 @@ export class BoundarySystem {
       copy.#registeredCovers.set(id, { id, target: cover.target, cells: [...cover.cells] });
     }
     copy.#coverCounter = this.#coverCounter;
-    copy.#version = this.#version;
-    copy.#editsBase = this.#version;
+    copy.#state = this.#state;
     return copy;
   }
 
   /**
    * Put this registry back to a snapshot that clone() took of it, in place, so that an inquiry that
-   * holds this registry reads the snapshot's state: every field is replaced, the version and the
-   * edit log included, and the up-set cache is dropped. The governed facade undoes a refused
-   * Declare with it (transition rights, docs/records/2026-12-19-transition-rights.md). The
-   * snapshot keeps its own state.
+   * holds this registry reads the snapshot's state: every field is replaced, the state included, and
+   * the up-set cache is dropped. The governed facade undoes a refused Declare with it (transition
+   * rights, docs/records/2026-12-19-transition-rights.md). An inquiry that has read a state the
+   * snapshot does not hold refuses the registry, whatever edits follow, until it is put back to a
+   * snapshot that does (editsSince). The snapshot keeps its own state.
+   *
+   * The sets are copied first and put in place together with the state, so a restore either ends or
+   * changes nothing.
    */
   restore(snapshot: BoundarySystem): void {
-    if (snapshot === this) {
-      return;
-    }
-    this.#defined.clear();
-    for (const id of snapshot.#defined) {
-      this.#defined.add(id);
-    }
-    // mutation-equivalent next-line CallExpression `this.#parents.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, the parent sets are read only by #computeUp's climb, which starts at defined boundaries and reaches only their parents and registered meets, all defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
-    this.#parents.clear();
-    for (const [id, ps] of snapshot.#parents) {
-      this.#parents.set(id, new Set(ps));
-    }
-    this.#disjointPairs.copyFrom(snapshot.#disjointPairs);
-    this.#explicitMeets.clear();
-    for (const [k, m] of snapshot.#explicitMeets) {
-      this.#explicitMeets.set(k, m);
-    }
-    // mutation-equivalent next-line CallExpression `this.#nativeRelations.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, hasNativeRelation reads only the up-set of a defined boundary, all of it defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
-    this.#nativeRelations.clear();
-    for (const [id, rels] of snapshot.#nativeRelations) {
-      this.#nativeRelations.set(id, new Set(rels));
-    }
-    // mutation-equivalent next-line CallExpression `this.#handles.clear();` -> `;`: an entry left for a boundary the snapshot does not define is never read: #defined is the snapshot's from here on, every lookup (defineBoundary's constraining boundaries, #inferredRefinementProblem, handlesOf, getHandle, isAdmissibleHandle) is of a defined boundary or of a member of a defined boundary's up-set, which is defined, clone and restore only copy the entries there are, and defineBoundary sets the entry again when it defines that boundary.
-    this.#handles.clear();
-    for (const [id, hm] of snapshot.#handles) {
-      this.#handles.set(id, new Map(hm));
-    }
-    this.#registeredCovers.clear();
-    for (const [id, cover] of snapshot.#registeredCovers) {
-      this.#registeredCovers.set(id, { id, target: cover.target, cells: [...cover.cells] });
-    }
-    this.#coverCounter = snapshot.#coverCounter;
-    this.#version = snapshot.#version;
-    this.#editsBase = snapshot.#editsBase;
-    this.#edits.length = 0;
-    this.#edits.push(...snapshot.#edits);
-    this.#upCache.clear();
+    // An object that is no BoundarySystem ends the call here. What follows only assigns.
+    const copy = snapshot.#copy();
+    this.#defined = copy.#defined;
+    this.#parents = copy.#parents;
+    this.#disjointPairs = copy.#disjointPairs;
+    this.#explicitMeets = copy.#explicitMeets;
+    this.#nativeRelations = copy.#nativeRelations;
+    this.#handles = copy.#handles;
+    this.#registeredCovers = copy.#registeredCovers;
+    this.#coverCounter = copy.#coverCounter;
+    this.#upCache = copy.#upCache;
+    this.#state = copy.#state;
   }
 
   /** Register a new Domain Boundary into the semilattice. */
@@ -352,32 +351,51 @@ export class BoundarySystem {
       }
     }
 
-    this.#defined.add(id);
-    this.#parents.set(id, new Set(parentList));
-    this.#nativeRelations.set(id, rels);
-    this.#handles.set(id, handleMap);
-    // mutation-equivalent next-line CallExpression `this.#upCache.clear();` -> `;`: a new boundary is no defined boundary's parent and in no registered meet's pair, so no cached up-set changes, and none was cached for it before it was defined.
-    this.#upCache.clear();
-    this.#bump("declare-boundary");
-  }
-
-  /** Record one edit of the registry: its kind, and the next version. */
-  #bump(kind: TransitionKind): void {
-    this.#edits.push(kind);
-    this.#version += 1;
+    this.#edit("declare-boundary", () => {
+      this.#parents.set(id, new Set(parentList));
+      this.#nativeRelations.set(id, rels);
+      this.#handles.set(id, handleMap);
+      // Last: no reader looks up an entry of a boundary, ⊤_B and ⊥_B aside, that is not in #defined.
+      this.#defined.add(id);
+    });
   }
 
   /**
-   * The kinds of the edits made since `version`, in order, one per version step; an edit made before
-   * this registry was cloned is not listed.
+   * Make one edit of the registry. Every edit writes here and nowhere else, after its checks, which
+   * write nothing. The up-set cache goes first; then the state the edit makes, frozen, on the state it
+   * was made on; then the sets. So however far a call gets, no state it began in has other contents.
    */
-  editsSince(version: number): readonly TransitionKind[] {
-    return this.#edits.slice(Math.max(0, version - this.#editsBase));
+  #edit(kind: TransitionKind, write: () => void): void {
+    this.#upCache.clear();
+    this.#state = Object.freeze({ version: this.#state.version + 1, made: Object.freeze({ kind, from: this.#state }) });
+    write();
   }
 
-  /** The registry's version: it changes whenever a boundary, disjointness, meet or cover changes. */
+  /**
+   * The kinds of the edits that lead from `state` to the state this registry is in, in order; none
+   * when it is in `state` itself. When `state` is neither that state nor among those that led to it,
+   * restore put this registry behind `state` or on another history, so what `state` held may be
+   * gone, and the question is refused whatever edits followed (core.md §2 item 7).
+   */
+  editsSince(state: RegistryState): readonly TransitionKind[] {
+    const kinds: TransitionKind[] = [];
+    for (let at = this.#state; at !== state; at = at.made.from) {
+      if (at.made === undefined) {
+        throw guardError("G72", "The boundary system was put back behind a state already read; restore it to that state, or to one made from it, before the next transition or evaluation (core.md §2 item 7).");
+      }
+      kinds.push(at.made.kind);
+    }
+    return kinds.reverse();
+  }
+
+  /** The state this registry is in, for editsSince. */
+  get state(): RegistryState {
+    return this.#state;
+  }
+
+  /** The number of edits behind the registry's state: every change of the registry raises it. */
   get version(): number {
-    return this.#version;
+    return this.#state.version;
   }
 
   /** Declare two boundaries disjoint (a ⊓ b = ⊥_B). */
@@ -385,8 +403,9 @@ export class BoundarySystem {
     this.#assertDefined(a);
     this.#assertDefined(b);
     this.#assertCanBeDisjoint(a, b);
-    this.#disjointPairs.add(a, b);
-    this.#bump("declare-disjointness");
+    this.#edit("declare-disjointness", () => {
+      this.#disjointPairs.add(a, b);
+    });
   }
 
   /** Explicitly register the meet boundary (a ⊓ b = meetId). */
@@ -400,14 +419,11 @@ export class BoundarySystem {
     }
     if (meetId === BOT_BOUNDARY) {
       this.#assertCanBeDisjoint(a, b);
-      if (a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
-        this.#disjointPairs.add(a, b);
-      }
-    // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by clearing it and copying ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by clearing it and copying ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
+    // mutation-equivalent next-line ConditionalExpression `this.#hasDisjointAncestors(a, b)` -> `false`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by putting such a copy in place ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by putting such a copy in place ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
     } else if (this.#hasDisjointAncestors(a, b)) {
-      // mutation-equivalent next-line StringLiteral `"G28"` -> `""`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by clearing it and copying ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
-      // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by clearing it and copying ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
+      // mutation-equivalent next-line StringLiteral `"G28"` -> `""`: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by putting such a copy in place ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
+      // mutation-equivalent next-line StringLiteral `` `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".` `` -> ``` `` ```: meetId is not ⊥_B and refines a and b (checked above), so the up-sets of a and b lie within that of meetId; no non-empty boundary's up-set holds a declared disjoint pair (core.md §2 item 4), and every change of the registry keeps that in either name order. defineBoundary keeps it by its parent check ("a definition under both members of a declared pair is refused in either name order") and its up-set check ("registered meet is the greatest lower bound"); declareDisjoint and the ⊥_B meet by #assertCanBeDisjoint's common sub-boundary check ("registered meet is the greatest lower bound", "semilattice consistency of meets, disjointness and definitions"); a meet by the inferred-refinement check below ("a meet that would put a declared member below its own partner is refused in either name order", "inferred refinement below disjoint boundaries is refused"); clone by copying the whole registry ("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers"); restore by putting such a copy in place ("an inquiry holding the registry reads the restored state"). "fuzz declared disjoint pairs under an order-reversing renaming of boundary names" asserts it after every step.
       throw guardError("G28", `Cannot register non-empty meet "${meetId}" for disjoint boundaries "${a}" and "${b}".`,
       );
     }
@@ -415,28 +431,22 @@ export class BoundarySystem {
     const previous = this.#explicitMeets.get(key);
     // A meet registered for a pair that already has another one replaces it (kernel-meet-replacement).
     const kind: TransitionKind = previous === undefined || previous === meetId ? "declare-meet" : "declare-meet-replacement";
-    this.#explicitMeets.set(key, meetId);
-    this.#upCache.clear();
-    // mutation-equivalent next-line ConditionalExpression `meetId === BOT_BOUNDARY` -> `false`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
-    // mutation-equivalent next-line BlockStatement `{ this.#bump(kind); return; }` -> `{}`: a ⊥_B meet infers no refinement (#computeUp skips it) and its pair has no common sub-boundary (#assertCanBeDisjoint above), so the check below finds no problem and the version is incremented below instead.
-    if (meetId === BOT_BOUNDARY) {
-      this.#bump(kind);
-      return;
-    }
     // A registered meet is the greatest lower bound of its pair (core.md §2 item 4): every boundary
     // below both a and b is inferred to lie below meetId. Refuse the meet when an inferred
-    // refinement breaks domain or kind monotonicity (item 6) or puts a boundary below two disjoint ones.
-    const problem = this.#inferredRefinementProblem();
+    // refinement breaks domain or kind monotonicity (item 6) or puts a boundary below two disjoint
+    // ones. That is judged on a copy, which nothing else sees.
+    const candidate = this.#copy();
+    candidate.#explicitMeets.set(key, meetId);
+    const problem = candidate.#inferredRefinementProblem();
     if (problem !== undefined) {
-      if (previous === undefined) {
-        this.#explicitMeets.delete(key);
-      } else {
-        this.#explicitMeets.set(key, previous);
-      }
-      this.#upCache.clear();
       throw guardError("G29", `Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
     }
-    this.#bump(kind);
+    this.#edit(kind, () => {
+      if (meetId === BOT_BOUNDARY && a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
+        this.#disjointPairs.add(a, b);
+      }
+      this.#explicitMeets.set(key, meetId);
+    });
   }
 
   /**
@@ -646,26 +656,32 @@ export class BoundarySystem {
       );
     }
     let coverId = id;
+    let counter = this.#coverCounter;
     if (coverId === undefined) {
       do {
-        this.#coverCounter += 1;
-        coverId = `cover${this.#coverCounter}`;
+        counter += 1;
+        coverId = `cover${counter}`;
       } while (this.#registeredCovers.has(coverId));
     } else if (this.#registeredCovers.has(coverId)) {
       throw guardError("G03", `Cover identifier "${coverId}" is already registered.`);
     }
-    this.#registeredCovers.set(coverId, { id: coverId, target, cells: nonEmptyCells });
-    this.#bump("declare-cover");
+    const cover = { id: coverId, target, cells: nonEmptyCells };
+    this.#edit("declare-cover", () => {
+      this.#coverCounter = counter;
+      this.#registeredCovers.set(cover.id, cover);
+    });
     return coverId;
   }
 
   /** Withdraw(c) for a cover: remove the registered cover `id`; false when none is registered. */
   withdrawCover(id: string): boolean {
-    const removed = this.#registeredCovers.delete(id);
-    if (removed) {
-      this.#bump("withdraw-cover");
+    if (!this.#registeredCovers.has(id)) {
+      return false;
     }
-    return removed;
+    this.#edit("withdraw-cover", () => {
+      this.#registeredCovers.delete(id);
+    });
+    return true;
   }
 
   /** The covers registered by WitnessCover and not withdrawn, in registration order. */
