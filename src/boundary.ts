@@ -797,7 +797,7 @@ export class BoundarySystem {
     };
     for (const { target: sup, cells } of this.#registeredCovers.values()) {
       if (sup !== BOT_BOUNDARY) {
-        admit(sup, cells, true);
+        admit(sup, [...cells], true);
       }
     }
 
