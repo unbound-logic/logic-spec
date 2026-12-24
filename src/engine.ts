@@ -71,6 +71,11 @@ export type HandleAuth = {
   readonly criterion: string;
 };
 
+/** The kernel's own copy of a handle authentication, each field read once. */
+function snapshotHandleAuth(auth: HandleAuth | undefined): HandleAuth | undefined {
+  return auth === undefined ? undefined : { handle: auth.handle, criterion: auth.criterion };
+}
+
 /** A registered incompatibility A ⊥_B C, with the identifier Withdraw names it by. */
 export type IncompatibilityConstraint = {
   readonly id: string;
@@ -878,6 +883,7 @@ export class InquiryEngine {
     handleAuth?: HandleAuth,
   ): void {
     const observed = snapshotItem(item);
+    const auth = snapshotHandleAuth(handleAuth);
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G04", `Non-Witnessing Law violation: impossible boundary "${BOT_BOUNDARY}" cannot supply a positive witness.`,
@@ -887,7 +893,7 @@ export class InquiryEngine {
       throw guardError("G07", `Unsatisfiable item "⊥" admits no positive witness on non-empty boundary "${boundary}".`,
       );
     }
-    this.#addBaseObservation(boundary, "+", observed, baseId, handleAuth);
+    this.#addBaseObservation(boundary, "+", observed, baseId, auth);
   }
 
   /** Add a base negative exclusion G- on non-empty boundary B != ⊥_B. */
@@ -897,11 +903,13 @@ export class InquiryEngine {
     baseId: string,
     handleAuth?: HandleAuth,
   ): void {
+    const observed = snapshotItem(item);
+    const auth = snapshotHandleAuth(handleAuth);
     this.#syncBoundaries();
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G04", `Cannot record base observation on "${BOT_BOUNDARY}".`);
     }
-    this.#addBaseObservation(boundary, "-", snapshotItem(item), baseId, handleAuth);
+    this.#addBaseObservation(boundary, "-", observed, baseId, auth);
   }
 
   /**
@@ -1024,8 +1032,9 @@ export class InquiryEngine {
     item: Item,
     requiredGrounds: readonly GroundDependency[],
   ): { readonly handle: string; readonly item: Item } | undefined {
+    const items = [item, ...[...requiredGrounds].map((dep) => dep.item)].map((i) => snapshotItem(i));
     this.#syncBoundaries();
-    return this.#foreignHandle([item, ...requiredGrounds.map((dep) => dep.item)]);
+    return this.#foreignHandle(items);
   }
 
   /**
@@ -1036,8 +1045,9 @@ export class InquiryEngine {
    * introduces (core.md §3 item 12).
    */
   undeclaredBoundary(items: readonly Item[]): { readonly boundary: string; readonly item: Item } | undefined {
+    const own = [...items].map((i) => snapshotItem(i));
     this.#syncBoundaries();
-    return this.#undeclaredBoundary(items);
+    return this.#undeclaredBoundary(own);
   }
 
   /**
@@ -1420,8 +1430,9 @@ export class InquiryEngine {
     targetBoundary: string,
     targetItem: Item,
   ): boolean {
+    const item = snapshotItem(targetItem);
     this.#syncBoundaries();
-    return this.#reflectionWellScoped(stage, targetBoundary, targetItem);
+    return this.#reflectionWellScoped(stage, targetBoundary, item);
   }
 
   /** isReflectionWellScopedAtStage without #syncBoundaries, for the readers of a frozen stage. */
@@ -2074,7 +2085,7 @@ export class InquiryEngine {
     return undefined;
   }
 
-  /** Both callers pass the kernel's own copy of the item, made by snapshotItem. */
+  /** Both callers pass the kernel's own copies of the item and of the authentication, made before the sync. */
   #addBaseObservation(
     boundary: string,
     polarity: Polarity,
@@ -2088,7 +2099,6 @@ export class InquiryEngine {
       );
     }
     if (handleAuth !== undefined) {
-      // Each field read once, so the message names the handle and criterion that were checked.
       const { handle, criterion } = handleAuth;
       if (!this.boundaries.isAdmissibleHandle(boundary, handle, criterion)) {
         throw guardError("G06", `Anti-Equivocation violation: handle "${handle}" with criterion "${criterion}" is not admissible in "${boundary}".`,
