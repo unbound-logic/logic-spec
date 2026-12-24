@@ -1991,6 +1991,33 @@ function test_m1_survivor_exclusion_records_refinement_obligation(): void {
   assert.deepEqual(e.evaluateAtStage(e.stage - 1).refinementObligations(), []);
 }
 
+function test_a_registered_meet_is_not_replaced(): void {
+  const pair = [["a", "b"], ["b", "a"]] as const;
+  for (const [first, second] of [["m1", "m2"], ["m2", "m1"]] as const) {
+    for (const [p, q] of pair) {
+      for (const [r, s] of pair) {
+        const b = new BoundarySystem();
+        for (const id of ["a", "b"]) b.defineBoundary(id);
+        for (const id of ["m1", "m2", "x"]) b.defineBoundary(id, { parents: ["a", "b"] });
+        b.defineMeet(p, q, first);
+        const held = b.state;
+        assert.throws(() => b.defineMeet(r, s, second), (error) => guardOf(error) === "G71" && (error as Error).message === `The meet of "${r}" and "${s}" is already registered as "${first}"; a registered meet is not replaced.`);
+        // Refused, it changes nothing: no edit is made, the first meet stands, and x lies below it alone.
+        assert.equal(b.state, held);
+        assert.deepEqual(b.meetStatus("a", "b"), { kind: "overlap", meet: first });
+        assert.equal(b.refines("x", first), true);
+        assert.equal(b.refines("x", second), false);
+        // The same meet again is an edit that changes no meet and no refinement.
+        b.defineMeet(r, s, first);
+        assert.deepEqual(b.editsSince(held), ["declare-meet"]);
+        assert.deepEqual(b.meetStatus("b", "a"), { kind: "overlap", meet: first });
+        assert.equal(b.refines("x", first), true);
+        assert.equal(b.refines("x", second), false);
+      }
+    }
+  }
+}
+
 function test_meet_status_is_three_valued(): void {
   const b = new BoundarySystem();
   b.defineBoundary("World");
@@ -2480,3 +2507,4 @@ test("the order of registration decides only through refusals", test_the_order_o
 test("evidence about a handle reaches another without congruence", test_evidence_about_a_handle_reaches_another_without_congruence);
 test("a handle authentication checks the criterion", test_handle_authentication_checks_the_criterion);
 test("a record about an individual B does not admit reaches B", test_a_record_about_an_individual_b_does_not_admit_reaches_b);
+test("a registered meet is not replaced", test_a_registered_meet_is_not_replaced);

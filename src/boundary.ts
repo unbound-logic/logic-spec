@@ -436,8 +436,9 @@ export class BoundarySystem {
     }
     const key = pairKey(a, b);
     const previous = this.#explicitMeets.get(key);
-    // A meet registered for a pair that already has another one replaces it (kernel-meet-replacement).
-    const kind: TransitionKind = previous === undefined || previous === meetId ? "declare-meet" : "declare-meet-replacement";
+    if (previous !== undefined && previous !== meetId) {
+      throw guardError("G71", `The meet of "${a}" and "${b}" is already registered as "${previous}"; a registered meet is not replaced.`);
+    }
     // A registered meet is the greatest lower bound of its pair (core.md §2 item 4): every boundary
     // below both a and b is inferred to lie below meetId. Refuse the meet when an inferred
     // refinement breaks domain or kind monotonicity (item 6) or puts a boundary below two disjoint
@@ -448,7 +449,7 @@ export class BoundarySystem {
     if (problem !== undefined) {
       throw guardError("G29", `Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
     }
-    this.#edit(kind, () => {
+    this.#edit("declare-meet", () => {
       if (meetId === BOT_BOUNDARY && a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(a, b);
       }

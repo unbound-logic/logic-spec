@@ -4,11 +4,10 @@
  * below is total over its union, so the typecheck refuses a kind or a mode that is left out.
  */
 
-/** Where a kind comes from: a bold transition of core.md §2 item 7, another item, or the kernel alone. */
+/** Where a kind comes from: a bold transition of core.md §2 item 7, or another item. */
 export type TransitionSource =
   | { readonly item: 7; readonly bold: string }
-  | { readonly item: 12; readonly bold: undefined }
-  | { readonly kernelOnly: string };
+  | { readonly item: 12; readonly bold: undefined };
 
 /**
  * Every kind of transition, with its source. Declare is split by what it declares, Withdraw by what
@@ -33,9 +32,6 @@ export const TRANSITION_SOURCES = {
   "declare-disjointness": { item: 7, bold: "Declare" },
   "declare-meet": { item: 7, bold: "Declare" },
   "declare-cover": { item: 7, bold: "Declare" },
-  // The specification does not name it: a meet registered for a pair that already has another
-  // meet, which drops the refinements the earlier one inferred (kernel-meet-replacement).
-  "declare-meet-replacement": { kernelOnly: "kernel-meet-replacement" },
   // A theorem admitted into Σ (core.md §3 item 12): the kernel logs it as a stage of its own.
   "record-theorem": { item: 12, bold: undefined },
 } as const satisfies Record<string, TransitionSource>;
@@ -61,7 +57,6 @@ export const MODE_RESTRICTIONS = {
     "declare-boundary",
     "declare-disjointness",
     "declare-meet",
-    "declare-meet-replacement",
     "declare-cover",
   ],
   // UL-Classical's C1 freeze: no vertical update at all.

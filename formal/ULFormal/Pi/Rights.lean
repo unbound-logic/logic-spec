@@ -52,13 +52,10 @@ The transition kinds of the reference kernel (`src/rights.ts`), the transitions 
 | `close-slot` | `CloseSlot` | `closeSlot` |
 | `withdraw-incompatibility`, `withdraw-collapse`, `withdraw-cover`, `withdraw-closure` | `Withdraw` | `withdraw` |
 | `declare-boundary`, `declare-disjointness`, `declare-meet`, `declare-cover`, `witness-cover` | `Declare`, `WitnessCover` | `declare` |
-| `declare-meet-replacement` | `Declare` of a replaced meet | none |
 | `record-theorem` | a recorded theorem (§3 item 12) | `recordTheorem` |
 | none | the values of the stage-indexed reflections | `reflect` (`none`) |
 
-Lean's one `declare`, `σ.alg.Grows A'`, takes every `Declare` and `WitnessCover`. A meet
-replacement can drop an inferred refinement, which `Grows.refines` forbids, so it has no kind
-here; the kernel counts it as gating and gives it to no role.
+Lean's one `declare`, `σ.alg.Grows A'`, takes every `Declare` and `WitnessCover`.
 -/
 
 namespace ULFormal.Pi

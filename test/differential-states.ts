@@ -147,8 +147,8 @@ export type Profile = {
   /**
    * The probability that a state edits its boundary system after the inquiry started, each edit a
    * Declare the engine logs (core.md §2): a boundary `Y` below `B`, sometimes declared disjoint
-   * from `B2`, the meet `B1 ⊓ B2` registered and sometimes replaced in a diamond, and a cover of
-   * `B`. It is drawn after everything else, so a state that draws none is the state drawn without it.
+   * from `B2`, the meet `B1 ⊓ B2` sometimes registered in a diamond, and a cover of `B`. It is drawn
+   * after everything else, so a state that draws none is the state drawn without it.
    */
   readonly declares?: number;
   /**
@@ -651,7 +651,7 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
     queries.push(forall("x", s, flip(unary("P", "x")), flip(unary("Q", "x"))));
   }
   if (profile.declares !== undefined && rng.bool(profile.declares)) {
-    declareLater(rng, bs, engine, topology, domB12);
+    declareLater(rng, bs, engine, topology);
   }
   const closedSlots: Item[] = [];
   if (profile.slotClosure !== undefined && rng.bool(profile.slotClosure)) {
@@ -682,21 +682,16 @@ export function randomState(rng: Rng, profile: Profile): RandomState {
 
 /**
  * The Declares of `Profile.declares`: `Y ⊑ B` on a random part of `Dom(B)`, sometimes disjoint from
- * `B2`; in a diamond, `B1 ⊓ B2 = B12` registered, and sometimes replaced by `B12c`, a second common
- * sub-boundary with the same handles, declared under the registered meet so that no meet is
- * ambiguous; and, outside the ambiguous diamond, a cover of `B`. Reading the stage logs them.
+ * `B2`; in a diamond, sometimes `B1 ⊓ B2 = B12` registered; and, outside the ambiguous diamond, a
+ * cover of `B`. Reading the stage logs them.
  */
-function declareLater(rng: Rng, bs: BoundarySystem, engine: InquiryEngine, topology: string, domB12: readonly string[]): void {
+function declareLater(rng: Rng, bs: BoundarySystem, engine: InquiryEngine, topology: string): void {
   bs.defineBoundary("Y", { parents: ["B"], handles: rng.subset(bs.handlesOf("B").map((h) => h.id), 0.7).map(handleSpec) });
   if (topology !== "disjoint-siblings" && rng.bool(0.5)) {
     bs.declareDisjoint("Y", "B2");
   }
   if (topology === "diamond" && rng.bool(0.7)) {
     bs.defineMeet("B1", "B2", "B12");
-    if (rng.bool(0.6)) {
-      bs.defineBoundary("B12c", { parents: ["B1", "B2"], handles: domB12.map(handleSpec) });
-      bs.defineMeet("B1", "B2", "B12c");
-    }
   }
   if (topology !== "ambiguous-diamond" && rng.bool(0.6)) {
     bs.registerCover("B", ["B1", "Y"]);
@@ -780,9 +775,9 @@ export const ALPHA_SUITE: Suite = { id: 4, name: "alpha-variants", count: 100, p
 export const UNDETERMINED_SUITE: Suite = { id: 5, name: "undetermined", count: 100, profile: UNDETERMINED };
 
 /**
- * States that Declare a boundary, a disjointness, a meet (sometimes replacing it) and a cover after
- * the inquiry started. Kept out of SUITES so that their seeds keep their states;
- * test/generator-coverage.test.ts reads their transition kinds.
+ * States that Declare a boundary, a disjointness, a meet and a cover after the inquiry started. Kept
+ * out of SUITES so that their seeds keep their states; test/generator-coverage.test.ts reads their
+ * transition kinds.
  */
 export const DECLARING_SUITE: Suite = { id: 49, name: "declaring", count: 10, profile: DECLARING };
 

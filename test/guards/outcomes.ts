@@ -17,8 +17,7 @@ export type UnaffectedArgument =
   // The guard belongs to evaluation (item 14) or a query, which is recomputed on every state.
   | "recomputedEachState"
   // Every part of Σ the guard reads only grows under every transition of the pair alphabet, and a
-  // pass stays a pass as it grows. A flip under an open row's transition is allowed only for the
-  // guards listed under that row in OPEN_ROWS.
+  // pass stays a pass as it grows.
   | "monotone"
   // The guard reads only the set of spent identifiers, which only grows (F3): the transition spends
   // its own identifier, and no later transition can spend it again.
@@ -51,7 +50,7 @@ const credited = (mechanism: Extract<Outcome, { kind: "credited" }>["mechanism"]
 });
 
 export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
-  G01: unaffected("monotone"), // 𝔅(Σ) only grows: defineMeet replaces a meet, never a boundary.
+  G01: unaffected("monotone"), // 𝔅(Σ) only grows.
   G02: unaffected("monotone"), // as G01, for the boundaries of a required cover.
   G03: unaffected("spentIdentifier"),
   G04: unaffected("readsRequestOnly"), // ⊥_B is a constant.
@@ -69,7 +68,7 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   G17c: replayed,
   G18: replayed,
   G19: unaffected("monotone"), // Dom(⊤_B) only grows.
-  G20: unaffected("monotone"), // refinements only grow, except under T7c′: OPEN_ROWS.
+  G20: unaffected("monotone"), // refinements only grow.
   G21: credited("coverWitness"), // validity is judged against the current system (core:101).
   G22: unaffected("monotone"), // D ≠ ⊥_B reads the request; 𝔅(Σ) only grows.
   G25: { kind: "byIntent", cell: "G25" },
@@ -85,9 +84,9 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   G36: credited("theoremDependency"),
   G37: credited("theoremDependency"),
   G38: credited("theoremDependency"),
-  G41: unaffected("monotone"), // refinements only grow, except under T7c′: OPEN_ROWS.
+  G41: unaffected("monotone"), // refinements only grow.
   G42: credited("theoremDependency"),
-  G43: unaffected("monotone"), // registered meets only grow, except under T7c′: OPEN_ROWS.
+  G43: unaffected("monotone"), // registered meets only grow.
   G44a: { kind: "byIntent", cell: "G44a" },
   G44b: offTransitionPath,
   G44c: offTransitionPath,
@@ -112,10 +111,7 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   G61: replayed,
   G62: unaffected("readsRequestOnly"),
   G63: replayed,
-  // The policy is fixed with Σ₀, and a meet replacement is the only kind whose holding reads Σ (the
-  // pair's registered meet): once a pair has a meet, every other meet for it is a replacement, which
-  // no role holds, so it is refused in either order.
-  G64: unaffected("refusedInEitherOrder"),
+  G64: unaffected("monotone"), // the policy is fixed with Σ₀, and with it the kinds each actor holds.
   G65: unaffected("monotone"), // the target mark, set when the target is declared and never cleared.
   G66: unaffected("readsRequestOnly"), // the arguments alone, before any state is read.
   G67: unaffected("monotone"), // D ≠ ⊥_B reads the request; 𝔅(Σ) only grows.
@@ -124,16 +120,7 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   // The target mark and its parent are fixed at declaration, and the record of admitted refinements
   // only grows; the guard reads no entry's standing (slot closure, rule 3).
   G70: unaffected("monotone"),
+  G71: unaffected("refusedInEitherOrder"), // of two different meets for a pair, the later one is refused in either order.
   G72: unaffected("monotone"), // the edits behind the registry's state, which every transition only adds to; restore is no transition.
   G73: unaffected("readsRequestOnly"), // what the request's own handle filter did to the registry while the call ran.
-};
-
-/**
- * Open rows of the design review ledger whose transition may flip a guard that `GUARD_OUTCOMES`
- * classifies otherwise. An overlay applies only in pairs that hold its transition, and only to the
- * guards it lists; a guard joins a list only with a fact line of the row.
- */
-export const OPEN_ROWS: Record<"kernel-meet-replacement", { readonly transition: "T7c′"; readonly guards: readonly GuardId[] }> = {
-  // G31 (cover Axiom 1 by Declare) has no site of its own: its sites are G20's and G21's.
-  "kernel-meet-replacement": { transition: "T7c′", guards: ["G20", "G41", "G43"] },
 };

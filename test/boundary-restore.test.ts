@@ -669,6 +669,66 @@ function test_a_handle_filter_that_changes_the_registry_is_refused(): void {
   assert.deepEqual(b.handlesOf("w2"), []);
 }
 
+/** A sequence of numbers in [0, 1) that its seed fixes. */
+function numbers(seed: number): () => number {
+  let s = seed;
+  return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+}
+
+function test_no_read_that_succeeds_has_lost_what_an_earlier_one_held(): void {
+  // Random edits, snapshots, restores and reads on one registry. The model keeps the identity of
+  // each edit beside the registry: a read is refused exactly when the edits behind the state last
+  // read are not the first edits behind the present one, and one that succeeds finds every
+  // refinement and every registered meet that the last one held.
+  const counts = { kept: 0, refused: 0, sameVersion: 0 };
+  const held = (b: BoundarySystem): Set<string> => {
+    const ids = b.nonEmptyBoundaries();
+    const meet = (x: string, y: string): string | undefined => { const m = read(() => b.meetStatus(x, y)) as { kind?: string; meet?: string }; return m.kind === "overlap" ? `${x}^${y}=${m.meet}` : undefined; };
+    return new Set(ids.flatMap((x) => ids.flatMap((y) => [b.refines(x, y) ? `${x}<${y}` : undefined, meet(x, y)])).filter((f) => f !== undefined));
+  };
+  for (let seed = 1; seed <= 150; seed++) {
+    const next = numbers(seed * 7919);
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
+    const b = new BoundarySystem();
+    for (const id of ["a", "b"]) b.defineBoundary(id);
+    for (const id of ["m", "n", "x"]) b.defineBoundary(id, { parents: ["a", "b"] });
+    let made: readonly number[] = [];
+    let fresh = 0;
+    const snapshots = [{ system: b.clone(), made }];
+    const e = new InquiryEngine(b);
+    let last = { made, held: held(b) };
+    for (let step = 0; step < 20; step++) {
+      const move = next();
+      if (move < 0.35) {
+        const { version } = b;
+        read(() => (next() < 0.5 ? b.defineMeet("a", "b", pick(["m", "n", "x"])) : b.defineBoundary(`d${++fresh}`, { parents: [pick(b.nonEmptyBoundaries())] })));
+        if (b.version !== version) made = [...made, ++fresh];
+      } else if (move < 0.5) {
+        snapshots.push({ system: b.clone(), made });
+      } else if (move < 0.7) {
+        const to = pick(snapshots);
+        b.restore(to.system);
+        made = to.made;
+      } else {
+        const lawful = last.made.every((edit, i) => made[i] === edit);
+        const answer = read(() => e.stage);
+        assert.deepEqual(typeof answer === "number" ? "read" : answer, lawful ? "read" : behind, `seed ${seed}, step ${step}`);
+        if (lawful) {
+          const now = held(b);
+          assert.deepEqual([...last.held].filter((fact) => !now.has(fact)), [], `seed ${seed}, step ${step}`);
+          last = { made, held: now };
+          counts.kept++;
+        } else {
+          counts.refused++;
+          if (made.length === last.made.length) counts.sameVersion++;
+        }
+      }
+    }
+  }
+  // Not vacuous: reads of each kind occur, and refusals where only the version agrees.
+  assert.ok(counts.kept > 100 && counts.refused > 100 && counts.sameVersion > 20, JSON.stringify(counts));
+}
+
 test("restore puts every reader back", test_restore_puts_every_reader_back);
 test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
 test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
@@ -687,3 +747,4 @@ test("restore replaces what the registry held under the same names", test_restor
 test("a registry copies itself and not what a subclass answers from clone", test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clone);
 test("a call reads its arguments before the registry", test_a_call_reads_its_arguments_before_the_registry);
 test("a handle filter that changes the registry is refused", test_a_handle_filter_that_changes_the_registry_is_refused);
+test("no read that succeeds has lost what an earlier one held", test_no_read_that_succeeds_has_lost_what_an_earlier_one_held);

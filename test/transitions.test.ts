@@ -76,12 +76,6 @@ const RUNS: Readonly<Record<TransitionKind, (f: { readonly b: BoundarySystem; re
     b.defineBoundary("M", { parents: ["C", "D"] });
     b.defineMeet("C", "D", "M");
   },
-  "declare-meet-replacement": ({ b }) => {
-    b.defineBoundary("M", { parents: ["C", "D"] });
-    b.defineMeet("C", "D", "M");
-    b.defineBoundary("M2", { parents: ["C", "D"] });
-    b.defineMeet("C", "D", "M2");
-  },
   "declare-cover": ({ b }) => void b.registerCover("S", ["S"]),
   "record-theorem": ({ e }) => e.recordTheorem("S", "+", W("b"), "t-b"),
 };
@@ -115,22 +109,20 @@ function test_each_logged_stage_is_one_entry(): void {
 function test_a_declare_stage_lists_every_kind_it_stages_once(): void {
   const { b, e } = fixture();
   b.defineBoundary("M", { parents: ["C", "D"] });
-  b.defineBoundary("M2", { parents: ["C", "D"] });
   b.defineMeet("C", "D", "M");
-  b.defineMeet("C", "D", "M2");
   b.defineBoundary("E");
+  b.defineMeet("C", "M", "M");
   b.registerCover("S", ["S"], "k");
   b.declareDisjoint("E", "S");
   assert.deepEqual(lastKinds(e), [
     "declare-boundary",
     "declare-meet",
-    "declare-meet-replacement",
     "declare-cover",
     "declare-disjointness",
   ]);
   assert.equal(e.transitionLog.at(-1), `Σ${e.stage}:Declare(boundaries)`);
-  // The same meet registered again replaces nothing.
-  b.defineMeet("C", "D", "M2");
+  // The same meet registered again is a stage of its own.
+  b.defineMeet("C", "D", "M");
   assert.deepEqual(lastKinds(e), ["declare-meet"]);
   // A cover withdrawn on the registry is a Withdraw of that cover, staged as a Declare.
   assert.equal(b.withdrawCover("k"), true);
@@ -220,7 +212,7 @@ function test_the_item_7_kinds_name_exactly_the_bold_transitions_of_item_7(): vo
   assert.equal(numbered, 7, "item 7 numbers seven transitions");
   const fromKinds = new Set<string>();
   for (const source of Object.values(TRANSITION_SOURCES)) {
-    if ("item" in source && source.item === 7) {
+    if (source.item === 7) {
       fromKinds.add(source.bold);
     }
   }
@@ -228,9 +220,9 @@ function test_the_item_7_kinds_name_exactly_the_bold_transitions_of_item_7(): vo
   // The kinds that come from elsewhere say where.
   const others = TRANSITION_KINDS.filter((kind) => {
     const source: (typeof TRANSITION_SOURCES)[TransitionKind] = TRANSITION_SOURCES[kind];
-    return !("item" in source && source.item === 7);
+    return source.item !== 7;
   });
-  assert.deepEqual(others, ["declare-meet-replacement", "record-theorem"]);
+  assert.deepEqual(others, ["record-theorem"]);
 }
 
 test("every kind is logged by the transition it names", test_every_kind_is_logged_by_the_transition_it_names);

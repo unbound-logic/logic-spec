@@ -154,12 +154,9 @@
  * and provenance comparisons, and counted (`requestIdentityGap`); which reading CORE-16 means for
  * role order is an open point (todo `request-identity-role-order`).
  *
- * A replaced meet takes with it the refinements it inferred, and can leave a recorded theorem with a
- * premise that its boundary no longer reaches (`kernel-meet-replacement`, an open row of the design
- * review ledger). The kernel keeps such a theorem in force, while Lean's `checkState` refuses the
- * state (`unchainedTheorem`), so it is no valid Σ to compare. Once a Declare of a meet leaves one,
- * `pieval` must refuse the state so, and the rest of the case is not compared but counted; any
- * other step that leaves a recorded theorem unchained fails the script.
+ * No edit of a boundary system removes a refinement, so a recorded theorem stays chained on its
+ * boundaries (`isChained`) under every later step. The script checks this after every admitted later
+ * transition, and Lean's `checkState` refuses a state that breaks it (`unchainedTheorem`).
  *
  * The script fails unless some request is admitted with its universal in Collision, some is
  * refused by a path of M1(i) through a conditional alone, some standing obligation and some
@@ -296,7 +293,7 @@ const REFINE_CASES = 30;
 /**
  * The seeds of random refinement cases with later transitions, before UL_FUZZ_MULTIPLIER, and the
  * most ground rules, by the oracle's count, that a state of one may have to be run. Of the 82 seeds,
- * 31 cases are run; among them each kind of later transition is admitted, followed by a run of
+ * 34 cases are run; among them each kind of later transition is admitted, followed by a run of
  * `pieval` and compared right after, a derive is refused and a Withdraw is a no-op.
  */
 const REFINE_LATER_CASES = 82;
@@ -1247,8 +1244,6 @@ type RefineTally = {
   later: Map<string, LaterTally>;
   laterCases: number;
   laterSkipped: number;
-  /** Cases cut short where a replaced meet left a recorded theorem unchained (`unchainedTheorem`). */
-  unchainedCases: number;
 };
 
 function laterTally(tally: RefineTally, kind: string): LaterTally {
@@ -1492,8 +1487,6 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
   const gaps = new Set<IdentityGap>();
   /** Whether the state as it stands has been compared. */
   let fresh = false;
-  /** Whether a replaced meet has left a recorded theorem unchained, which ends the comparisons of the case. */
-  let unchained = false;
   /** The admitted later transition whose state waits for its comparison, and the step it was. */
   let pending: { readonly tally: LaterTally; readonly ctx: string } | undefined;
   tally.cases += 1;
@@ -1521,9 +1514,6 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     }
   };
   c.steps.forEach((step, i) => {
-    if (unchained) {
-      return;
-    }
     const ctx = `[${c.label}] step ${i}`;
     if (step.kind !== "request") {
       settle();
@@ -1538,16 +1528,7 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       }
       followed.add(kind);
       fresh = false;
-      if (unchainedTheorem(world)) {
-        assert.equal(kind, "declare meet", `${ctx} only a replaced meet leaves a recorded theorem unchained`);
-        const sigma = JSON.parse(refineSigmaJson(world, undefined)) as Record<string, unknown>;
-        delete sigma.refine;
-        const out = runLean(exe, JSON.stringify(sigma), ctx);
-        assert.ok("error" in out && out.error.kind === "unchainedTheorem", `${ctx} Lean refuses the state with a theorem no longer chained (${JSON.stringify(out).slice(0, 200)})`);
-        tally.unchainedCases += 1;
-        unchained = true;
-        return;
-      }
+      assert.equal(unchainedTheorem(world), false, `${ctx} (${kind}) leaves every recorded theorem chained`);
       if (world.refinements.length > 0) {
         pending = { tally: t, ctx };
       }
@@ -1629,7 +1610,7 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
     }
   });
   settle();
-  if (world.refinements.length > 0 && !fresh && !unchained) {
+  if (world.refinements.length > 0 && !fresh) {
     const ctx = `[${c.label}] the last state`;
     compare(lean(undefined, ctx), ctx);
   }
@@ -1779,7 +1760,6 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     later: new Map(),
     laterCases: 0,
     laterSkipped: 0,
-    unchainedCases: 0,
   };
   let since = mark();
   for (const c of [...namedRefineCases(), ...ownRefineCases()]) {
@@ -2737,7 +2717,6 @@ function main(): void {
       `and on ${rf.slots} provenance slots, ${rf.sharedSlots} that two records or more share, ${rf.owing} entries owing a revision, ${rf.alphaQueries} asked again through an α-variant; ` +
       `${rf.grownStates} states and ${rf.grownAdmissions} admissions after a Declare grew a record's refined boundary; ` +
       `${rf.laterCases} random cases with later transitions (admitted/refused/no-op/compared after/runs following: ${later.join(", ")}) and ${rf.laterSkipped} skipped past ${REFINE_LATER_MAX_RULES} rules, ` +
-      `${rf.unchainedCases} cut short where a replaced meet left a recorded theorem unchained; ` +
       `kept out where the kernel and Lean find the same request differently: ${gaps.join(", ")}`,
   );
   const results = [...df.results].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, k]) => `${k} ${key}`);

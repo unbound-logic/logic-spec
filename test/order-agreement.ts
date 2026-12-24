@@ -13,8 +13,7 @@
  *   outcome decides. A replayed guard needs the admitting order's standing obligation to carry the
  *   refusing order's code, and the two orders to hold the same records once the refinement is
  *   erased; a credited guard needs its mark in the admitting order; a by-intent guard is allowed and
- *   counted; an unaffected guard is a violation unless the open ledger row on meet replacement lists
- *   it and the pair holds a meet replacement;
+ *   counted; an unaffected guard is a violation;
  * - a step refused first and admitted second: a refused request is a verdict on that request, kept
  *   nowhere in Σ, so this is allowed and counted; for a refinement, the records agree once it is
  *   erased;
@@ -28,15 +27,12 @@
  * It leaves out stage numbers, the transition log and the stage archive, and no step here
  * introduces a reflection or a stage-indexed item, so no snapshot reads a stage.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { BoundarySystem } from "../src/boundary.ts";
 import type { EvaluationSnapshot, M1RefinementRequest, RefinementObligation, StandingRefinementObligation } from "../src/engine.ts";
 import { guardOf, type GuardId } from "../src/guards.ts";
 import { alphaKey, itemKey, type Item } from "../src/syntax.ts";
 import type { TransitionKind } from "../src/transitions.ts";
-import { GUARD_OUTCOMES, OPEN_ROWS, type Outcome } from "./guards/outcomes.ts";
+import { GUARD_OUTCOMES, type Outcome } from "./guards/outcomes.ts";
 import { bindVariable, RefineWorld, type RefineCase, type RefineStep, type StepVerdict } from "./random-refinements.ts";
 
 // ---------------------------------------------------------------- playing steps
@@ -475,36 +471,6 @@ export class Tally {
   }
 }
 
-// ---------------------------------------------------------------- the open ledger row
-
-const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-let ledgerRowsOpen: ReadonlyMap<string, boolean> | undefined;
-
-/** Whether each row of OPEN_ROWS is still `open` in the design review ledger; the overlay applies only while it is. */
-export function openRowStatus(): ReadonlyMap<string, boolean> {
-  if (ledgerRowsOpen === undefined) {
-    const ledger = readFileSync(join(ROOT, "docs", "design-review.md"), "utf8").split("\n");
-    const rows = new Map<string, boolean>();
-    for (const key of Object.keys(OPEN_ROWS)) {
-      const line = ledger.find((l) => l.startsWith("|") && (l.split("|")[1] ?? "").includes(`\`${key}\``));
-      rows.set(key, line !== undefined && line.split("|")[4]?.trim() === "open");
-    }
-    ledgerRowsOpen = rows;
-  }
-  return ledgerRowsOpen;
-}
-
-/** The open row whose overlay excuses a flip of `guard` in a pair whose steps logged `kinds`, if any. */
-function overlayFor(guard: GuardId, kinds: ReadonlySet<TransitionKind>): string | undefined {
-  const status = openRowStatus();
-  for (const [key, row] of Object.entries(OPEN_ROWS)) {
-    if (kinds.has("declare-meet-replacement") && row.guards.includes(guard) && status.get(key) === true) {
-      return key;
-    }
-  }
-  return undefined;
-}
-
 // ---------------------------------------------------------------- names
 
 /** The names a step introduces: base observations, constraints and theorems by identifier, boundaries and handles by name. */
@@ -579,8 +545,8 @@ export function removalsAfter(steps: readonly RefineStep[], k: number): RefineSt
  * - a Retract or Withdraw of what the other step introduces names nothing when it comes first, a
  *   no-op rather than a guarded refusal, so the pair has no time-of-check verdict to compare;
  * - two steps that introduce the same name spend one identifier or declare one boundary twice;
- * - two meets of one pair of boundaries: the later replaces the earlier (`T7c′`, the open ledger
- *   row on meet replacement), so the order decides which meet is registered, with both admitted.
+ * - two meets of one pair of boundaries: the first registered stays and the other is refused (G71),
+ *   so the order decides which meet is registered.
  */
 export function pairFilter(t1: RefineStep, t2: RefineStep): string | undefined {
   const i1 = introduces(t1);
@@ -666,8 +632,8 @@ function hasMark(outcome: Extract<Outcome, { kind: "credited" }>, s: RefineStep,
 
 /**
  * The class a pair falls in, as the tally counts it: `agree`, `inert` (every step refused in both
- * orders), `refusedFirst:<step>:<guard>`, `admittedFirst:<outcome>:<guard>` (with the open row of an
- * overlay), `mutual:<guard>+<guard>`, `filtered:<reason>`, or `violation`.
+ * orders), `refusedFirst:<step>:<guard>`, `admittedFirst:<outcome>:<guard>`,
+ * `mutual:<guard>+<guard>`, `filtered:<reason>`, or `violation`.
  */
 export type PairClass = string;
 
@@ -706,8 +672,9 @@ export function checkPair(
   const y2 = y.step(t2);
   const y1 = y.step(t1);
   const played = [x1, x2, y1, y2];
-  const kinds = new Set(played.flatMap((p) => p.kinds));
-  for (const k of kinds) tally.kinds.add(k);
+  for (const p of played) {
+    for (const k of p.kinds) tally.kinds.add(k);
+  }
   const refusing = new Set<GuardId>();
   for (const p of played) {
     if (p.fault) {
@@ -829,15 +796,9 @@ export function checkPair(
     case "byIntent":
       tally.add(`admittedFirst:byIntent:${guard}`, where);
       return `admittedFirst:byIntent:${guard}`;
-    case "unaffected": {
-      const row = overlayFor(guard, kinds);
-      if (row === undefined) {
-        tally.violate(where, `${label(s)} admitted first, refused after by ${guard}, whose outcome is unaffected (${outcome.argument}): ${refusal.message}`);
-        return "violation";
-      }
-      tally.add(`admittedFirst:overlay:${row}:${guard}`, where);
-      return `admittedFirst:overlay:${row}:${guard}`;
-    }
+    case "unaffected":
+      tally.violate(where, `${label(s)} admitted first, refused after by ${guard}, whose outcome is unaffected (${outcome.argument}): ${refusal.message}`);
+      return "violation";
     case "offTransitionPath":
       tally.violate(where, `${guard} is off every transition path but refused a ${label(s)}`);
       return "violation";

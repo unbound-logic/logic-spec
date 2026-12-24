@@ -378,9 +378,9 @@ function refutationLost(): OrderSeed {
   };
 }
 
-function meetReplaced(): OrderSeed {
+function secondMeet(): OrderSeed {
   return {
-    label: "a theorem weakened to x along the registered meet of a and b, the meet replaced after it",
+    label: "a theorem weakened to x along the registered meet of a and b, and a second meet of the two",
     boundaries: () => {
       const bs = new BoundarySystem();
       bs.defineBoundary("a", { nativeRelations: ["P"], handles: [structural("h")] });
@@ -484,7 +484,7 @@ export function orderSeeds(): OrderSeed[] {
     topClosureInvalidated(),
     collapseWithdrawn(),
     refutationLost(),
-    meetReplaced(),
+    secondMeet(),
     crossWired(),
   ];
 }

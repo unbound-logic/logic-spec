@@ -24,9 +24,10 @@ import { namedRefineCases, randomRefineCase, type RefineStep } from "./random-re
 const ORDER_SUITE = 50;
 /**
  * Cases per run. Set from the dry run of the mutation command (`scripts/mutation/run-tests.mjs`)
- * when the test was written, and not to be lowered for speed (`mutation-test-bounds`).
+ * when the test was written, and not to be lowered for speed (`mutation-test-bounds`). The first 17
+ * cases draw every kind of transition, which the test asks of its pairs.
  */
-const ORDER_CASES = 12;
+const ORDER_CASES = 17;
 /** Pairs per case of each selection. */
 const ADJACENT_PAIRS = 3;
 const EVIDENCE_PAIRS = 3;

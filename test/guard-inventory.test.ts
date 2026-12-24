@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { GUARD_IDS, type GuardId } from "../src/guards.ts";
 import type { TransitionKind } from "../src/transitions.ts";
-import { GUARD_OUTCOMES, OPEN_ROWS, type Outcome } from "./guards/outcomes.ts";
+import { GUARD_OUTCOMES, type Outcome } from "./guards/outcomes.ts";
 
 // The guard inventory (design K8, §10.1). Every refusal site of src/ names one literal guard ID, every
 // guard has an outcome, and a guard classified offTransitionPath has no site that a transition can
@@ -44,7 +43,6 @@ const TRANSITION_ENTRIES: Record<TransitionKind, readonly string[]> = {
   "declare-boundary": ["BoundarySystem.defineBoundary"],
   "declare-disjointness": ["BoundarySystem.declareDisjoint"],
   "declare-meet": ["BoundarySystem.defineMeet"],
-  "declare-meet-replacement": ["BoundarySystem.defineMeet"],
   "declare-cover": ["BoundarySystem.registerCover"],
   "record-theorem": ["InquiryEngine.recordTheorem", "admitVerifiedDerivation"],
 };
@@ -450,16 +448,6 @@ function test_every_transition_kind_has_root_entries(): void {
   }
 }
 
-function test_open_rows_are_open_and_list_monotone_guards(): void {
-  const ledger = readFileSync(join(ROOT, "docs", "design-review.md"), "utf8").split("\n");
-  for (const [key, row] of Object.entries(OPEN_ROWS)) {
-    const line = ledger.find((l) => l.startsWith("|") && (l.split("|")[1] ?? "").includes(`\`${key}\``));
-    assert.ok(line, `the ledger has the row ${key}`);
-    assert.equal(line.split("|")[4]?.trim(), "open", `${key} is open; once it is not, revisit OPEN_ROWS`);
-    for (const g of row.guards) assert.deepEqual(GUARD_OUTCOMES[g], { kind: "unaffected", argument: "monotone" }, `${g}`);
-  }
-}
-
 function test_x2_reaches_a_nested_arrow_whose_enclosing_function_is_reached_after_the_fallback_site(): void {
   const dir = join(ROOT, "test", "guards", "fixture");
   const files = ["a.ts", "b.ts"].map((f) => join(dir, f).replaceAll("\\", "/"));
@@ -477,7 +465,6 @@ test("the value sources of the X4 calls hold", test_x4_value_sources_hold);
 test("every field of a registry is copied and restored", test_every_field_of_a_registry_is_copied_and_restored);
 test("every guard has a site, and no offTransitionPath site is reachable", test_every_guard_has_a_site_and_off_path_guards_are_unreachable);
 test("every transition kind has its entries among the roots", test_every_transition_kind_has_root_entries);
-test("the open rows are open and list monotone guards", test_open_rows_are_open_and_list_monotone_guards);
 test(
   "X2 reaches a nested arrow whose enclosing function is reached after the fallback site",
   test_x2_reaches_a_nested_arrow_whose_enclosing_function_is_reached_after_the_fallback_site,
