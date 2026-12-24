@@ -11,7 +11,8 @@ import type { GuardId } from "../../src/guards.ts";
 
 /** Why a guard's verdict on an admitted transition cannot change. */
 export type UnaffectedArgument =
-  // The guard reads no part of Σ: only the request, and constants such as ⊥_B.
+  // The guard reads no part of Σ: only the request, constants such as ⊥_B, or what the request's own
+  // code did while the call ran.
   | "readsRequestOnly"
   // The guard belongs to evaluation (item 14) or a query, which is recomputed on every state.
   | "recomputedEachState"
@@ -124,6 +125,7 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   // only grows; the guard reads no entry's standing (slot closure, rule 3).
   G70: unaffected("monotone"),
   G72: unaffected("monotone"), // the edits behind the registry's state, which every transition only adds to; restore is no transition.
+  G73: unaffected("readsRequestOnly"), // what the request's own handle filter did to the registry while the call ran.
 };
 
 /**

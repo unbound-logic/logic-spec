@@ -627,6 +627,48 @@ function test_a_call_reads_its_arguments_before_the_registry(): void {
   }
 }
 
+function test_a_handle_filter_that_changes_the_registry_is_refused(): void {
+  const refused = (id: string) => ({ refused: "G73", message: `The handle filter of "${id}" changed the boundary system while the boundary was being declared.` });
+  const h = { id: "0", criterion: "c", kind: "structural" } as const;
+  // The filter declares the boundary itself, below m1, and a theorem is recorded on it: the outer
+  // declaration does not give it other parents.
+  const { b, old, e, theoremOn } = meetUnderATheorem();
+  b.defineBoundary("q", { handles: [h] });
+  b.defineBoundary("r", { handles: [h] });
+  let admitted: boolean | undefined;
+  assert.deepEqual(read(() => b.defineBoundary("z", { parents: ["q"], handleFilter: () => {
+    b.defineBoundary("z", { parents: ["m1"] });
+    admitted = theoremOn("z", "th");
+    return true;
+  } })), refused("z"));
+  assert.equal(admitted, true);
+  assert.equal(b.refines("z", "m1"), true);
+  assert.equal(b.refines("z", "q"), false);
+  assert.equal(e.evaluate([AB]).localStatus("z", AB), "Grounded");
+  // The filter declares the two parents disjoint after they were checked, or puts the registry back.
+  const { version } = b;
+  assert.deepEqual(read(() => b.defineBoundary("w", { parents: ["q", "r"], handleFilter: () => { b.declareDisjoint("q", "r"); return true; } })), refused("w"));
+  assert.equal(b.version, version + 1);
+  assert.equal(b.nonEmptyBoundaries().includes("w"), false);
+  const now = b.clone();
+  assert.deepEqual(read(() => b.defineBoundary("w", { parents: ["q"], handleFilter: () => { b.restore(old); return true; } })), refused("w"));
+  b.restore(now);
+  // As many edits as before, on another history.
+  const again = (): boolean => {
+    b.restore(old);
+    while (b.version < now.version) b.defineBoundary(`s${b.version}`);
+    return true;
+  };
+  assert.deepEqual(read(() => b.defineBoundary("w", { parents: ["q"], handleFilter: again })), refused("w"));
+  assert.equal(b.version, now.version);
+  b.restore(now);
+  // A filter that only reads, and one that leaves the registry in the state it found, are heard.
+  b.defineBoundary("w", { parents: ["q"], handleFilter: ({ id }) => b.getHandle("q", id) !== undefined && e.stage > 0 });
+  assert.deepEqual(b.handlesOf("w").map(({ id }) => id), ["0"]);
+  b.defineBoundary("w2", { parents: ["q"], handleFilter: () => { const here = b.clone(); b.restore(old); b.restore(here); return false; } });
+  assert.deepEqual(b.handlesOf("w2"), []);
+}
+
 test("restore puts every reader back", test_restore_puts_every_reader_back);
 test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
 test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
@@ -644,3 +686,4 @@ test("changing an answer on covers changes no later answer", test_changing_an_an
 test("restore replaces what the registry held under the same names", test_restore_replaces_what_the_registry_held_under_the_same_names);
 test("a registry copies itself and not what a subclass answers from clone", test_a_registry_copies_itself_and_not_what_a_subclass_answers_from_clone);
 test("a call reads its arguments before the registry", test_a_call_reads_its_arguments_before_the_registry);
+test("a handle filter that changes the registry is refused", test_a_handle_filter_that_changes_the_registry_is_refused);
