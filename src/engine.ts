@@ -201,13 +201,13 @@ export type CoverObligation = {
 };
 
 /**
- * The obligations an evaluation reports besides Rev(B, A). The standing refinement obligations and
- * the narrowing provenance are computed only when read, so an evaluation pays nothing for them.
+ * The obligations an evaluation reports besides Rev(B, A). Those of the records of refinements, the
+ * revision and the standing ones, and the narrowing provenance are computed only when read, so an
+ * evaluation pays nothing for them.
  */
 type SnapshotObligations = {
-  readonly refinement?: readonly RefinementObligation[];
-  /** The M1(iv) obligations of each record of refinements, by position in the record. */
-  readonly refinementByRecord?: readonly (readonly RefinementObligation[])[];
+  /** The M1(iv) obligations of one record of refinements. */
+  readonly kept?: (r: RecordedRefinement) => readonly RefinementObligation[];
   readonly overlap?: readonly OverlapObligation[];
   readonly cover?: readonly CoverObligation[];
   readonly refinements?: readonly RecordedRefinement[];
@@ -351,20 +351,19 @@ export class EvaluationSnapshot {
   readonly #entriesById = new Map<string, GroundEntry>();
   readonly #bySlot = new Map<number, GroundEntry[]>();
   readonly #liveIds: ReadonlySet<string>;
-  readonly #refinementObligations: readonly RefinementObligation[];
   readonly #overlapObligations: readonly OverlapObligation[];
   readonly #coverObligations: readonly CoverObligation[];
-  readonly #refinementByRecord: readonly (readonly RefinementObligation[])[];
   readonly #refinements: readonly RecordedRefinement[];
+  readonly #keptOf: (r: RecordedRefinement) => readonly RefinementObligation[];
+  readonly #keptCache = new Map<RecordedRefinement, readonly RefinementObligation[]>();
   readonly #standingOf: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
   readonly #standingCache = new Map<RecordedRefinement, readonly StandingRefinementObligation[]>();
 
   constructor(report: PiReport, obligations: SnapshotObligations = {}) {
-    this.#refinementObligations = obligations.refinement ?? [];
-    this.#refinementByRecord = obligations.refinementByRecord ?? [];
     this.#overlapObligations = obligations.overlap ?? [];
     this.#coverObligations = obligations.cover ?? [];
     this.#refinements = obligations.refinements ?? [];
+    this.#keptOf = obligations.kept ?? (() => []);
     this.#standingOf = obligations.standing ?? (() => []);
     this.#boundaries = report.boundaries;
     this.#boundaryIndex = new Map(report.boundaries.map((b, i) => [b, i] as const));
@@ -515,10 +514,22 @@ export class EvaluationSnapshot {
 
   /**
    * Revision obligations against admitted refinements: each handle kept in a refined boundary
-   * that now carries `Live -δ(handle)` on the original boundary (core.md §2 item 7, M1).
+   * that now carries `Live -δ(handle)` on the original boundary (core.md §2 item 7, M1), in record
+   * order. A refinement tracks nothing (CORE-18), so each record's are read with the items item 7
+   * reads of it queried, whatever this snapshot queried. Computed when first read.
    */
   refinementObligations(): readonly RefinementObligation[] {
-    return this.#refinementObligations;
+    return this.#refinements.flatMap((r) => this.#kept(r));
+  }
+
+  #kept(r: RecordedRefinement): readonly RefinementObligation[] {
+    const cached = this.#keptCache.get(r);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const found = this.#keptOf(r);
+    this.#keptCache.set(r, found);
+    return found;
   }
 
   /**
@@ -553,15 +564,15 @@ export class EvaluationSnapshot {
   narrowingProvenanceOf(boundary: string, item: Item): readonly NarrowingProvenanceEntry[] {
     const asked = alphaKey(item);
     const out: NarrowingProvenanceEntry[] = [];
-    this.#refinements.forEach((r, i) => {
+    for (const r of this.#refinements) {
       if (r.toBoundary === boundary && alphaKey(withDomain(r.originalUniversal, r.toBoundary)) === asked) {
         out.push({
           request: requestOf(r),
           standing: this.#standing(r),
-          kept: this.#refinementByRecord[i] ?? [],
+          kept: this.#kept(r),
         });
       }
-    });
+    }
     return out;
   }
 
@@ -661,18 +672,6 @@ function withDomain(item: Item, domain: string): Item {
   return item.kind === "forall" ? { ...item, domain } : item;
 }
 
-/** The items a record of a refinement tracks (item 14): its universal, and δ(h) for every h in the current Dom(B). */
-function refinementItems(refinements: readonly RecordedRefinement[], bounds: BoundarySystem): Item[] {
-  const out: Item[] = [];
-  for (const r of refinements) {
-    out.push(r.originalUniversal);
-    for (const h of bounds.handlesOf(r.fromBoundary)) {
-      out.push(substituteHandle(r.criterionItem, r.criterionVariable, h.id));
-    }
-  }
-  return out;
-}
-
 type StageRecord = {
   readonly stage: number;
   readonly baseObservations: ReadonlyMap<string, BaseObservation>;
@@ -683,7 +682,12 @@ type StageRecord = {
   /** The alphaKeys of the universals of the slot closures in force. */
   readonly closedSlots: ReadonlySet<string>;
   readonly refinements: readonly RecordedRefinement[];
-  /** The items tracked by Σ: ⊥ and every item named by a transition so far, retracted ones included. */
+  /**
+   * The items tracked by Σ (item 14): ⊥ and every item named by a transition in the history of Σ,
+   * retracted ones included: the items of base observations and recorded theorems (the conclusion
+   * and the grounds it cites), both sides of each incompatibility, and both A and A → ⊥ for each
+   * structural collapse B ⊓ [A] = ⊥_B. A recorded refinement adds nothing (CORE-18).
+   */
   readonly trackedItems: ReadonlyMap<string, Item>;
   readonly boundarySnapshot: BoundarySystem;
 };
@@ -1092,18 +1096,17 @@ export class InquiryEngine {
 
   /**
    * Collect every handle identifier mentioned anywhere in Σ or registered boundaries, including
-   * those named only by items Σ still tracks: retracted observations, withdrawn constraints and
-   * refinements (core.md §5 item 14).
+   * those named only by items Σ still tracks: retracted observations and withdrawn constraints
+   * (core.md §5 item 14).
    */
   mentionedHandles(): ReadonlySet<string> {
     this.#syncBoundaries();
     const out = new Set<string>();
-    // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(item)) { out.add(h); } }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
-    // mutation-equivalent next-line ArrayDeclaration `[...this.#trackedItems.values(), ...refinementItems(this.#refinements, this.boundaries)]` -> `[]`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
-    for (const item of [...this.#trackedItems.values(), ...refinementItems(this.#refinements, this.boundaries)]) {
-      // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
+    // mutation-equivalent next-line BlockStatement `{ for (const h of collectHandles(item)) { out.add(h); } }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission and Constrain hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
+    for (const item of this.#trackedItems.values()) {
+      // mutation-equivalent next-line BlockStatement `{ out.add(h); }` -> `{}`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission and Constrain hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
       for (const h of collectHandles(item)) {
-        // mutation-equivalent next-line CallExpression `out.add(h);` -> `;`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission, Constrain and RefineBoundary hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
+        // mutation-equivalent next-line CallExpression `out.add(h);` -> `;`: every handle a tracked item names lies in Dom(⊤_B), since Observe± holds an item to Dom(B), theorem admission and Constrain hold theirs to Dom(⊤_B) and no declared domain shrinks, so the loop over the boundaries below adds this handle too.
         out.add(h);
       }
     }
@@ -1471,8 +1474,8 @@ export class InquiryEngine {
    * Attempt RefineBoundary(fromBoundary -> toBoundary) obeying M1 + M2.
    * Rejects circular predicates (M1(i)) and bare contingent handle excisions (M1(ii)),
    * and refuses a universal that is neither Excluded nor in Collision on fromBoundary (M2). It reads
-   * no status after the refinement, which can erase a refutation by a derived counterexample or of a
-   * constrained universal (core.md §2 item 7, M2).
+   * no status after the refinement, and it erases no refutation: a refinement tracks nothing
+   * (CORE-18).
    * The checks are those of #refusalOf, read on the current Σ. A refusal by a pre-check that finds
    * the request ill-formed is thrown, and so is an error an evaluation of the chain throws, as before
    * the guard was split out; any other refusal is returned.
@@ -1495,8 +1498,8 @@ export class InquiryEngine {
       }
       return relayed(verdict, { ok: false, violation: verdict.code, reason: verdict.message });
     }
-    // The record keeps the whole request, with the criterion variable resolved; the items it tracks
-    // are derived from it (core.md §5 item 14), so the commit tracks nothing itself.
+    // The record keeps the whole request, with the criterion variable resolved; it tracks nothing
+    // (CORE-18).
     this.#refinements.push({
       fromBoundary: request.fromBoundary,
       toBoundary: request.toBoundary,
@@ -1565,7 +1568,7 @@ export class InquiryEngine {
 
     // The universal and the criterion name, besides the variables their own quantifiers bind and the
     // criterion's template variable, only handles of Dom(⊤_B): a request that names another handle is
-    // refused before M2 evaluates the universal and before anything is tracked, so it leaves Σ as it
+    // refused before M2 evaluates the universal and before anything is recorded, so it leaves Σ as it
     // was (core.md §2 item 7, audit-refinement-foreign-handles). A handle of another
     // boundary's domain passes here; M1(ii) below holds the criterion to Dom(B).
     const bindVar =
@@ -1769,7 +1772,8 @@ export class InquiryEngine {
   /**
    * The standing refinement obligation of the record `r` on the stage `record`: the refusal its
    * request gets from #refusalOf on the stage with every record of that request erased (σ ∖ r),
-   * or none when it is admitted there (core.md §2 item 7, standing admissibility).
+   * or none when it is admitted there (core.md §2 item 7, standing admissibility). A refinement
+   * tracks nothing (CORE-18), so it is the verdict #refusalOf gives on `record` itself.
    */
   #standingOf(record: StageRecord, r: RecordedRefinement): readonly StandingRefinementObligation[] {
     const key = recordedRequestKey(r);
@@ -1848,7 +1852,7 @@ export class InquiryEngine {
       );
     }
     const universe = buildUniverse(bounds, boundaries, [
-      ...trackedItemsOf(record),
+      ...record.trackedItems.values(),
       ...extraItems,
     ]);
 
@@ -1904,7 +1908,7 @@ export class InquiryEngine {
       boundaries,
       universe,
       // Stratified queries (item 14, Atoms): U(Σ, ∅) of the stage evaluated.
-      lowerKeys: new Set(buildUniverse(bounds, boundaries, trackedItemsOf(record)).map(alphaKey)),
+      lowerKeys: new Set(buildUniverse(bounds, boundaries, [...record.trackedItems.values()]).map(alphaKey)),
       observations: [...record.baseObservations.values()],
       baseObservations: record.baseObservations,
       theorems: [...record.theorems.values()],
@@ -1915,26 +1919,6 @@ export class InquiryEngine {
       reflectionValues,
     });
     const probe = new EvaluationSnapshot(report);
-    const refinementObligations: RefinementObligation[] = [];
-    const refinementByRecord: RefinementObligation[][] = [];
-    for (const r of record.refinements) {
-      const kept: RefinementObligation[] = [];
-      refinementByRecord.push(kept);
-      for (const h of bounds.handlesOf(r.toBoundary)) {
-        const instance = substituteHandle(r.criterionItem, r.criterionVariable, h.id);
-        // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
-        if (probe.isLive(r.fromBoundary, "-", instance)) {
-          const obligation: RefinementObligation = {
-            fromBoundary: r.fromBoundary,
-            toBoundary: r.toBoundary,
-            handle: h.id,
-            criterionKey: itemKey(instance),
-          };
-          refinementObligations.push(obligation);
-          kept.push(obligation);
-        }
-      }
-    }
     const overlapObligations: OverlapObligation[] = [];
     // mutation-equivalent next-line EqualityOperator `i < boundaries.length` -> `i <= boundaries.length`: with i at the length, the inner loop starts past the end and runs no pass.
     for (let i = 0; i < boundaries.length; i++) {
@@ -1972,14 +1956,36 @@ export class InquiryEngine {
       }
     }
     return new EvaluationSnapshot(report, {
-      refinement: refinementObligations,
-      refinementByRecord,
       overlap: overlapObligations,
       cover: coverObligations,
       refinements: frozen.refinements,
-      // Standing obligations are computed only when read, on the frozen stage (core.md §2 item 7).
+      // The obligations of a record are computed only when read, on the frozen stage (core.md §2 item 7).
+      kept: (r) => this.#keptOf(frozen, r),
       standing: (r) => this.#standingOf(frozen, r),
     });
+  }
+
+  /**
+   * The revision obligations of the record `r` (core.md §2 item 7, M1(iv)): the kept handles that
+   * carry `Live -δ(h)` on B, read on `record` with the universal of `r` and δ(h) for every h in the
+   * current Dom(B) queried, since a refinement tracks nothing (CORE-18).
+   */
+  #keptOf(record: StageRecord, r: RecordedRefinement): readonly RefinementObligation[] {
+    const bounds = record.boundarySnapshot;
+    const instance = (h: string): Item => substituteHandle(r.criterionItem, r.criterionVariable, h);
+    const snap = this.#evaluateRecord(record, [
+      r.originalUniversal,
+      ...bounds.handlesOf(r.fromBoundary).map((h) => instance(h.id)),
+    ]);
+    return bounds
+      .handlesOf(r.toBoundary)
+      .filter((h) => snap.isLive(r.fromBoundary, "-", instance(h.id)))
+      .map((h) => ({
+        fromBoundary: r.fromBoundary,
+        toBoundary: r.toBoundary,
+        handle: h.id,
+        criterionKey: itemKey(instance(h.id)),
+      }));
   }
 
   /**
@@ -2056,7 +2062,7 @@ export class InquiryEngine {
     }
     const bounds = view.boundarySnapshot.nonEmptyBoundaries().filter(inScope);
     const conditionals = buildUniverse(view.boundarySnapshot, view.boundarySnapshot.nonEmptyBoundaries(), [
-      ...trackedItemsOf(view),
+      ...view.trackedItems.values(),
     ]).filter((it): it is Extract<Item, { kind: "implies" }> => it.kind === "implies");
     for (const imp of conditionals) {
       if (bounds.some((b) => snap.isLive(b, "+", imp))) {
@@ -2171,26 +2177,6 @@ function handleSignature(bounds: BoundarySystem, domain: string): string {
     .sort();
   // The ids' JSON keeps any two handle sets apart (audit-composite-key-collision).
   return JSON.stringify(ids);
-}
-
-/**
- * The items tracked by Σ (item 14): ⊥ and every item named by a transition in the history of
- * Σ, retracted ones included: the items of base observations and recorded theorems (the
- * conclusion and the grounds it cites), both sides of each incompatibility, and both A and
- * A → ⊥ for each structural collapse B ⊓ [A] = ⊥_B. A recorded refinement adds its universal
- * and δ(h) for every h in the current Dom(B), derived from its record and the stage registry
- * rather than stored, so erasing a record erases its own tracking; an item another source tracks
- * stays, in the spelling it was first tracked in.
- */
-function trackedItemsOf(record: StageRecord): Item[] {
-  const out = new Map(record.trackedItems);
-  for (const item of refinementItems(record.refinements, record.boundarySnapshot)) {
-    const key = itemKey(item);
-    if (!out.has(key)) {
-      out.set(key, item);
-    }
-  }
-  return [...out.values()];
 }
 
 /**
