@@ -179,9 +179,20 @@ function test_an_inquiry_holding_the_registry_reads_the_restored_state(): void {
   assert.deepEqual(e.transitionEntries.slice(1), [{ text: "Σ2:Declare(boundaries)", kinds: ["declare-disjointness"], modes: ["monotone-only"] }]);
 }
 
+function test_changing_an_answer_on_covers_changes_no_later_answer(): void {
+  const b = registry();
+  const answers = () => structuredClone([b.registeredCovers(), b.witnessedCoversOf("K")]);
+  const before = answers();
+  for (const cells of [...b.registeredCovers().map((cover) => cover.cells), ...b.witnessedCoversOf("K")]) {
+    (cells as string[]).length = 0;
+  }
+  assert.deepEqual(answers(), before);
+}
+
 test("restore puts every reader back", test_restore_puts_every_reader_back);
 test("restore drops a meet the snapshot does not register", test_restore_drops_a_meet_the_snapshot_does_not_register);
 test("restore puts the version, the edit log and the cover counter back",test_restore_puts_the_version_the_edit_log_and_the_cover_counter_back);
 test("restore from a registry that is no clone takes its edit log", test_restore_from_a_registry_that_is_no_clone_takes_its_edit_log);
 test("restoring a registry to itself changes nothing", test_restoring_a_registry_to_itself_changes_nothing);
 test("an inquiry holding the registry reads the restored state", test_an_inquiry_holding_the_registry_reads_the_restored_state);
+test("changing an answer on covers changes no later answer", test_changing_an_answer_on_covers_changes_no_later_answer);
