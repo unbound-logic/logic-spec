@@ -261,6 +261,7 @@ export class BoundarySystem {
   /** Register a new Domain Boundary into the semilattice. */
   defineBoundary(id: string, config: BoundaryConfig = {}): void {
     const declared = snapshotBoundaryConfig(config);
+    const checked = this.#state;
     if (id === TOP_BOUNDARY || id === BOT_BOUNDARY) {
       throw guardError("G03", `Cannot redefine reserved boundary "${id}".`);
     }
@@ -332,6 +333,12 @@ export class BoundarySystem {
           handleMap.set(hid, inherited);
         }
       }
+    }
+
+    // The handle filter is the caller's own function. If it changed the registry, the checks above no
+    // longer hold of it, and this declaration could overwrite a boundary the filter declared.
+    if (this.#state !== checked) {
+      throw guardError("G73", `The handle filter of "${id}" changed the boundary system while the boundary was being declared.`);
     }
 
     // Domain monotonicity (core.md §2 item 6): Dom(D') ⊆ Dom(D) whenever D' ⊑ D, the inferred
