@@ -11,8 +11,9 @@ of a recorded refinement `r` is `standingRefusal σ r`, the verdict of the admis
   `Label.apply` is the transition applied as a function, `Label.premise` its guard, and
   `Label.step` and `Step.label` show that the steps are exactly the labels whose premise holds.
   `Label.run` applies a list of labels; `Label.reach_run` gives `Reach` when every premise holds.
-* **The tracked items of a record** (`State.tracked_refine`). A refinement adds exactly the items
-  of its record to the tracked items: its universal and `δ(h)` for every handle `h` of `Dom(B)`.
+* **A record is read by no evaluation** (`pi_refine` of `ULFormal.Pi.MT7`, `pi_unrefine`,
+  `standingRefusal_eq`). A refinement tracks nothing, so appending or erasing a record leaves `Π(Σ)`
+  as it was for every query, and the standing refusal of a record is the refusal on `σ` itself.
 * **Erasure commutes with the other transitions** (`Label.unrefine_apply`), and **a refinement
   commutes with them** (`Label.refine_apply`): no transition other than `refine` reads or writes
   the record of refinements.
@@ -172,18 +173,6 @@ theorem pi_mt10_permute {ls ls' : List (Label N)}
     (h₂ : Label.requests ls = Label.requests ls') (σ : State N) :
     Label.run ls σ = Label.run ls' σ := by
   rw [Label.run_split ls, Label.run_split ls', h₁, h₂]
-
-/-- **The tracked items of a record**: a refinement adds its universal and `δ(h)` for every handle
-`h` of `Dom(B)`, and nothing else. -/
-theorem State.tracked_refine [Ord N] (σ : State N) (r : Refinement N) :
-    (σ.refine r).tracked = σ.tracked ++ r.tracks σ.alg := by
-  simp only [State.tracked, State.refine, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, List.append_assoc]
-
-theorem State.mem_tracked_refine [Ord N] {σ : State N} {r : Refinement N} {x : Item N} :
-    x ∈ (σ.refine r).tracked ↔
-      x ∈ σ.tracked ∨ x = r.universal ∨ x ∈ (σ.alg.handles r.src).map r.inst := by
-  rw [State.tracked_refine, List.mem_append, Refinement.tracks, List.mem_cons]
 
 end Functions
 
@@ -375,6 +364,15 @@ theorem m1m2Refusal_of_verdict {σ : State N} {r : Refinement N} {v : Verdict}
   | none => rw [hc] at h; exact absurd h.symm hv
   | some c => rw [hc] at h; exact ⟨c, rfl, h⟩
 
+/-- Erasing the records of a request leaves `Π(Σ)` as it was, for every query. -/
+theorem pi_unrefine (σ : State N) (r : Refinement N) (Q : List (Item N)) :
+    pi (σ.unrefine r) Q = pi σ Q := rfl
+
+/-- **The standing refusal is the refusal on `σ` itself**: `Refusal(Σ ∖ r, r) = Refusal(Σ, r)`. No
+evaluation reads a record, so none counts for or against another. -/
+theorem standingRefusal_eq (σ : State N) (r : Refinement N) :
+    standingRefusal σ r = m1m2Refusal σ r := rfl
+
 /-- A second record of the same request leaves the standing verdict as it was. -/
 theorem standingRefusal_refine_same {σ : State N} {r r' : Refinement N} (h : r'.sameRequest r = true) :
     standingRefusal (σ.refine r') r = standingRefusal σ r := by
@@ -418,14 +416,15 @@ theorem pi_mt10_order_admitted_refused {σ : State N} {r : Refinement N} {t : La
   unfold standingRefusal
   rw [he, hc]
 
+omit [Ord N] in
 /-- **MT-10 (3), refused first and admitted after**: the state with `t` first is the state with `r`
-first and `r`'s record added; erasing the record gives the state with `r` first back, and the
-record adds exactly its own tracked items. -/
+first and `r`'s record added; erasing the record gives the state with `r` first back, and the two
+track the same items. -/
 theorem pi_mt10_order_refused_admitted {σ : State N} {r : Refinement N} {t : Label N}
     (hn : σ.NoCopy r) (ht : t.isRefine = false) :
     ((t.apply σ).refine r).unrefine r = t.apply σ ∧
-      ((t.apply σ).refine r).tracked = (t.apply σ).tracked ++ r.tracks (t.apply σ).alg := by
-  refine ⟨?_, State.tracked_refine _ r⟩
+      ((t.apply σ).refine r).tracked = (t.apply σ).tracked := by
+  refine ⟨?_, rfl⟩
   rw [State.unrefine_refine_same (Refinement.sameRequest_self r),
     State.unrefine_of_noCopy (hn.apply ht)]
 
@@ -448,27 +447,35 @@ section Provenance
 variable [DecidableEq N] [Ord N]
 
 /-- The revision obligations of the record `r` in `σ`, the handles `v ∈ Dom(B')` whose `δ(v)` is
-`Live -` on `B` (the third component of a provenance entry). -/
+`Live -` on `B`, with the query set of M1(iv) (the third component of a provenance entry). -/
 def State.owed (σ : State N) (r : Refinement N) : List N :=
-  match evalPi σ [] with
+  match evalPi σ (r.bindQuery σ.alg) with
   | .error _ => []
   | .ok P => r.owedIn (wfs P) σ.alg
 
 theorem mem_refinementObligations {σ : State N} {r : Refinement N} {v : N} :
     (r, v) ∈ refinementObligations σ ↔ r ∈ σ.refinements ∧ v ∈ σ.owed r := by
   unfold refinementObligations State.owed
-  cases evalPi σ [] with
-  | error _ => exact ⟨fun h => (nomatch h), fun ⟨_, h⟩ => (nomatch h)⟩
-  | ok P =>
-    dsimp only
-    rw [List.mem_flatMap]
-    constructor
-    · rintro ⟨r', hr', hm⟩
+  rw [List.mem_flatMap]
+  constructor
+  · rintro ⟨r', hr', hm⟩
+    cases hP : evalPi σ (r'.bindQuery σ.alg) with
+    | error _ => rw [hP] at hm; exact nomatch hm
+    | ok P =>
+      rw [hP] at hm
+      dsimp only at hm
       obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
       cases he
+      rw [hP]
       exact ⟨hr', hv'⟩
-    · rintro ⟨hr, hv⟩
-      exact ⟨r, hr, List.mem_map.mpr ⟨v, hv, rfl⟩⟩
+  · rintro ⟨hr, hv⟩
+    refine ⟨r, hr, ?_⟩
+    cases hP : evalPi σ (r.bindQuery σ.alg) with
+    | error _ => rw [hP] at hv; exact nomatch hv
+    | ok P =>
+      rw [hP] at hv
+      dsimp only at hv ⊢
+      exact List.mem_map.mpr ⟨v, hv, rfl⟩
 
 theorem mem_standingObligations {σ : State N} {r : Refinement N} {c : Refusal N} :
     (r, c) ∈ standingObligations σ ↔ r ∈ σ.refinements ∧ standingRefusal σ r = some c := by
@@ -489,9 +496,7 @@ theorem narrowingProvenance_eq (σ : State N) (b : N) (a : Item N) :
     narrowingProvenance σ b a =
       (σ.refinements.filter fun r =>
         decide (r.provSlot.1 = b) && decide (r.provSlot.2.canon = a.canon)).map
-          fun r => (r, standingRefusal σ r, σ.owed r) := by
-  unfold narrowingProvenance State.owed
-  cases evalPi σ [] <;> rfl
+          fun r => (r, standingRefusal σ r, σ.owed r) := rfl
 
 /-- **The provenance of a narrowed slot** lists exactly the recorded refinements whose provisional
 slot it is, each with its standing verdict and its revision obligations. -/

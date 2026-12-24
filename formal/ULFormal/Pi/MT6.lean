@@ -115,12 +115,12 @@ section Shrinks
 
 variable [Ord N]
 
+omit [Ord N] in
 theorem State.mem_tracked {σ : State N} {x : Item N} :
     x ∈ σ.tracked ↔ x ∈ σ.observations.map (·.item) ∨
       x ∈ σ.incompatibilities.flatMap (fun c => [c.left, c.right]) ∨
       x ∈ σ.collapses.flatMap (fun c => [c.item, .imp c.item .bot]) ∨ x ∈ σ.history ∨
-      x ∈ [Item.bot] ∨ x ∈ σ.theorems.flatMap RecordedTheorem.items ∨
-      x ∈ σ.refinements.flatMap (Refinement.tracks σ.alg) := by
+      x ∈ [Item.bot] ∨ x ∈ σ.theorems.flatMap RecordedTheorem.items := by
   simp only [State.tracked, List.mem_append, or_assoc]
 
 theorem mem_of_mem_getElem?_toList {α : Type} {l : List α} {i : Nat} {a : α}

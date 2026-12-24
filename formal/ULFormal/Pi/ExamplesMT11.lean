@@ -12,12 +12,13 @@ The premises of `ULFormal.Pi.Rights` met on the swan inquiry of `ULFormal.Pi.Exa
   values. It meets the premises of (0), (b) and (c) (`nonvacuous_mt11_step`, `nonvacuous_mt11_run`).
 * A `CloseDomain` and a `CloseSlot` on `lake'` change the frame, so each step has a kind outside
   the claimant's (`nonvacuous_mt11_step_outside`, `nonvacuous_mt11_step_outside_slot`).
-* `lakeRefinedRun`, the same run after the refinement. `lakeRefined` tracks `∀(x : Swan) White(x)`
-  and keeps the counterexample `-White(swan_402)`, so the run meets every premise of (a)
-  (`nonvacuous_mt11`). `lake'` does not track the universal; only the refinement tracks it.
+* `lakeRefinedRun`, the same run after the refinement. `lakeRefined` keeps the counterexample
+  `-White(swan_402)`, so with `∀(x : Swan) White(x)` queried the run meets every premise of (a)
+  (`nonvacuous_mt11`). Nothing in `lakeRefined` tracks the universal: a refinement tracks nothing.
 * The control (`retract_control_mt11`): from `lakeRefined`, one `Retract` of the counterexample
   (position 0) is a run of `refine`, `recordTheorem` and `retract`, a set with a gating kind, and
-  after it `decide` finds `rec(Swan, -, ∀(x : Swan) White(x))` no longer derived.
+  after it `decide` finds `rec(Swan, -, ∀(x : Swan) White(x))` no longer derived for the queried
+  universal.
 -/
 
 namespace ULFormal.Pi.Examples
@@ -94,14 +95,15 @@ theorem nonvacuous_mt11_run :
       (fun _ h _ => List.not_mem_nil h) [] .all (subjX 10),
     (pi_mt11_b_covers pi_mt11_claimant lakeRun).2.2.1⟩
 
-/-- (a) on `lakeRefinedRun`: the counterexample `-White(swan_402)` on `Swan` refutes the tracked
-`∀(x : Swan) White(x)`, so its `-` record is true in the well-founded model of `Π(lakeReflected)`. -/
+/-- (a) on `lakeRefinedRun`: the counterexample `-White(swan_402)` on `Swan` refutes
+`∀(x : Swan) White(x)`, so its `-` record is true in the well-founded model of `Π(lakeReflected)`
+for the query that holds it. -/
 theorem nonvacuous_mt11 :
-    (wfsInterp (pi lakeReflected [])).tru (.record 1 .neg allWhite.canon) :=
+    (wfsInterp (pi lakeReflected [allWhite])).tru (.record 1 .neg allWhite.canon) :=
   pi_mt11_a (o := ⟨1, .neg, subj 10 5, 0⟩) (w := 5) pi_mt11_claimant lakeRefinedRun
-    (State.refine_tracks lake' proxyReq) (by decide) rfl
+    [allWhite] (List.mem_append_left _ (List.mem_singleton_self _)) (by decide) rfl
     (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    rfl (List.mem_cons_self ..) (by decide) [] (wfsInterp_isWFM _)
+    rfl (List.mem_cons_self ..) (by decide) (wfsInterp_isWFM _)
 
 /-- `lakeRefined` with the counterexample `-White(swan_402)` (position 0) retracted. -/
 def lakeRetracted : State Nat := lakeRefined.retract 0
@@ -114,17 +116,18 @@ def ClaimantOrRetract : Kind → Prop
   | _ => False
 
 set_option maxHeartbeats 4000000 in
-/-- After the `Retract`, `rec(Swan, -, ∀(x : Swan) White(x))` is not derived. -/
+/-- After the `Retract`, `rec(Swan, -, ∀(x : Swan) White(x))` is not derived for the queried
+universal. -/
 theorem lakeRetracted_no_record :
-    PiAtom.record 1 .neg allWhite.canon ∉ (wfs (pi lakeRetracted [])).1 := by
+    PiAtom.record 1 .neg allWhite.canon ∉ (wfs (pi lakeRetracted [allWhite])).1 := by
   decide +kernel
 
 /-- **The control.** A run of `ClaimantOrRetract` from `lakeRefined`, whose one step retracts the
-counterexample, ends where the `-` record that (a) keeps is gone: the set holds `retract`, and
-without `NoGating` the conclusion of (a) fails. -/
+counterexample, ends where the `-` record that (a) keeps for the queried universal is gone: the set
+holds `retract`, and without `NoGating` the conclusion of (a) fails. -/
 theorem retract_control_mt11 :
     ReachBy ClaimantOrRetract lakeRefined lakeRetracted ∧ ¬ NoGating ClaimantOrRetract ∧
-      ¬ (wfsInterp (pi lakeRetracted [])).tru (.record 1 .neg allWhite.canon) :=
+      ¬ (wfsInterp (pi lakeRetracted [allWhite])).tru (.record 1 .neg allWhite.canon) :=
   ⟨.tail (.refl lakeRefined) (.retract lakeRefined 0) trivial, fun h => h.1 trivial,
     lakeRetracted_no_record⟩
 
