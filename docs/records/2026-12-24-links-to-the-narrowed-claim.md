@@ -1,0 +1,68 @@
+# Follow every link to the narrowed claim: `M1` (i) reads the target, and no law is told from an alias
+
+**Decided:** 2026-12-24 by Norman, in his answers to the manager session's questions on the design of the narrowing gate, which the manager session relayed. With 「查所有推論和整個主張 (Recommended)」 ("check every inference and the whole claim") he chose that `M1` (i) refuses a criterion from which the registered links reach any literal of the claim on the boundary it is narrowed to, whatever boundary the links lie on. With 「放行，寫明是已知限制 (Recommended)」 ("let it through, and state it as a known limit") he chose that `M1` (i) does not refuse a criterion for removing an objection on a boundary, while a law on what was not known counts as a link. With 「不等，先寫明限制 (Recommended)」 ("do not wait, state the limit first") he chose that each narrowing is judged by its own criterion for now, with a design for several steps due by 2027-02-16. With 「四項都照建議 (Recommended)」 ("all four as recommended") he chose, among others, that a law and an alias have no structural difference, so that the over-blocking that follows is recorded as a limit, and that the facade keeps its one-atom condition. The texts that go with this decision: 2026-12-24 by Norman, 「逐字核准 (Recommended)」 ("approve word for word"). The sentence on the queries in decision 1 was added afterwards and approved on 2026-12-26. The fourth premise and the start of the second paragraph of Consequences were corrected afterwards and approved on 2026-12-27.
+
+## Context
+
+`M1` (i) looked for a path from the criterion to the target relation along two kinds of link, on the refined boundary and above. An alias observed on the target, or between target and source, was never seen and never flagged, in either order. Neither was one that ran through a universal with a domain constraint, a congruence, a recorded theorem, a reflection, an item built from `⊥` alone or a cover, or one that reached a part of the claim other than the named target. The record of 2026-12-20 left the scope to a later change of `M1` with a design of its own. The ledger row `audit-m1-lawful-entailment-overblocking` asked whether anything structural tells a law from an alias.
+
+## Options
+
+**Reachability over boundaries and literals (chosen).** Nodes are a literal on a boundary, edges are the rules of item 14 that can change a literal, the search starts from `δ` on every boundary and ends at any literal of the claim on the target. Three choices inside it came from the review of the design, which broke the version before: `⊥` is a literal like any other, the domain constraint of a `∀` counts with both signs, and a reflection of a closed stage is read with the links of that stage. A fourth came from the check of those fixes, which broke the next one: a reflection is reached from everything that `δ` touches, what it contradicts included.
+
+**Only the scope: the two old link kinds, read from the target up.** Rejected: it leaves every other link kind, each of which was reproduced.
+
+**Start from `δ` on the refined boundary only.** Rejected: a recorded theorem or a reflection that reads `δ` on a boundary beside it reaches the target unseen (20 of 252 semantic aliases missed on random states, and none with the chosen start).
+
+**Start also from the criteria of the refinements that led to the source.** Not decided here: a claim narrowed in two steps can rest on the criterion of the first, and this would refuse the second request. One request's verdict would then depend on the records of others, and a target that a registrar declared carries no criterion to start from. It needs a design of its own, which the ledger row `narrowing-in-several-steps` asks for.
+
+**Follow what a contradiction takes away on every boundary, not only into a reflection.** `+δ(h)` can contradict an objection to the claim, and the claim then comes back on a ground of its own. Rejected: of the 990 requests of the suite that reach the check the chosen links refuse 100, an exact version of this 167 and a coarse one 223, and both refuse the plain narrowing by "not Australian" beside the law "whatever is Australian is not white", which `308e18b` and the chosen links admit. A criterion that sets apart what refuted the claim does just that.
+
+**Follow it nowhere, not into a reflection either.** Rejected: under a law such as "what is not known to be `Q` is `A`" the criterion can be the only thing that makes `Q` unknown, and the claim then has no ground without it. On random states full of such laws this version missed 33 of 235 aliases, in both orders.
+
+**Hypothetical evaluation: add `+δ(h)` for each kept handle and see whether the claim becomes `Live` on the target.** Rejected: it needs no table of links and refuses less, but it sees a link only once every other premise of it holds, says nothing when the instance is `Live` already, and admits 40 of the 59 random requests that the old check refuses, which would narrow MT-7 (2) and overturn the decision of 2026-11-28.
+
+**A mark that tells a law from an alias.** Rejected: the forms are the same and the actor log says only who entered a link. A mark that a party sets is a judgment of that party, and no deployment has asked for one.
+
+## Decision
+
+1. `M1` (i) reads the links of CORE-22 and ends at every signed literal of the universal on `B'`. It queries the universal and `δ(h)` for each `h` of the current `Dom(B)`, which replaces what decision 1 of `2026-12-24-refinements-track-nothing` says of `M1` (i). The direct check on the target relation stays.
+2. The outcome of the ledger row is its first: no structural distinction exists. The over-blocking is a stated limit of `M1` (i).
+3. The directed test of `audit-m1-indirect-overblocking` stays, and so does decision K of `2026-12-18-standing-admissibility`: an alias observed after an admitted refinement is flagged, not closed.
+4. No path follows what `+δ` takes away on a boundary, and CORE-22 item 5 says so with the reason: the claim then rests on a ground that was there without the criterion. A law that comes back this way is a link once it is `Live`. Into a reflection the step is followed (item 3), since there the criterion may be the only ground of the claim.
+5. The counterexample, the excised handles and the target relation stay apart in item 7.3, which says why this erases nothing.
+6. The facade keeps its condition that a slot closure answers a universal whose body is one atom.
+7. Each narrowing is judged by its own criterion. What a claim narrowed in several steps owes to an earlier criterion is a stated limit (CORE-22 item 6, MT-7 (2)), and the design of its fix is the new row `narrowing-in-several-steps`.
+
+**Scope.** Requests and standing verdicts of `RefineBoundary`, each judged by its own criterion and on its own target. Refused requests stay as CORE-17 has them.
+
+## Premises
+
+Each but the last was checked before Norman was asked, at `308e18b` and on a prototype of parts B and C, by the scratch scripts of the design. The scripts, the design and its review are kept outside the tree.
+
+- At `308e18b` an alias observed on the target is admitted and never flagged, and so are aliases by an incompatibility, a congruence, a recorded theorem and a reflection: checked by the scripts `11-holes`, `15-opaque-links` and `19-theorem-and-cell`, and on the prototype each is refused first and flagged after.
+- On 1,581 random states with links of every kind on every boundary, `⊥`, nested quantifiers, reflections in the claim, theorems over named observations and laws retracted later, `308e18b` passes 338 of the 385 criteria whose instance grounds the narrowed claim on the target, and the prototype passes none, by a refusal or a standing obligation: checked by the script `26-wide-alias-fuzz`, which adds `+δ(h)` and evaluates. The two narrower generators `13-compare` and `24-wide-alias-fuzz` give 27 of 47 and 223 of 252 for `308e18b`, and none for the prototype.
+- Every premise of every rule instance that fired is a move, a link or kept: checked by the script `27-coverage`, on 446,080 instances in 1,578 random states, with no premise left over.
+- On the 2,800 and 2,400 random states of the scripts `13-compare` and `24-wide-alias-fuzz`, and on the suite's requests, what `308e18b` refuses by `M1` (i), the prototype refuses by it. It is not so for every request, as the review of the change found after he was asked: `308e18b` looks for a path to the positive literal of the target relation, whether or not the claim holds that literal.
+- No path follows what `+δ` takes away on a boundary: checked by the reviewer's script `r04-obs-route`, where the claim has a ground of its own and the request is admitted in both orders with no obligation. A law that `+δ` frees is reported once it is `Live`: checked by the script `m2-freed-law` of the coordinator's reviewer. Into a reflection the step is a link: checked by the scripts `28-reflection-from-below` and `r24-default-alias`, where each request is refused when the law comes first, and each one admitted before the law is flagged after it.
+- On 2,400 random states full of laws on what was not known, the prototype admits none of the 235 criteria whose instance grounds the narrowed claim through a reflection, and refuses 1,182 requests as `M1-circular`, where a version that does not follow contradictions into reflections admits 33 and refuses 899: checked by the script `34-not-known`.
+- The coordinator's reviewer found no criterion that grounds the narrowed claim and passes, among 235 of them on seeds and with a judge of their own, where the version that does not follow contradictions into reflections passes 18 of 221: checked by the script `chain-fuzz`.
+- A claim narrowed in two steps can rest on the criterion of the first through an alias observed on the last target: both requests are admitted, the slot closes and the claim is `Grounded` with no obligation, whatever the place of the alias in the order, and in one step the request is refused, or flagged when the alias comes last: checked by the scripts `m3-two-step`, `m4-two-step-facade` and `37-homelab-named-cases`, at `308e18b`, which refuses neither way, and on the prototype. No request of the suite narrows a claim a second time: checked by the script `38-chains`.
+- Of the 990 requests of the suite that reach the check, the prototype refuses 12 more, of which one is an honest narrowing: checked by the script `29-count`, a run of the suite with a kernel that records each request, and by a reading of the 12.
+- Each part of the graph is needed: checked by twenty-one hand mutants of the prototype, by the script `30-mutants`, where the random states or the coverage of rule instances see fifteen, and by named states, which see the other six.
+- The actor log says who made each transition and nothing about what a link means: checked by reading CORE-21 and `src/governed.ts`.
+- No row of the ledger and no todo asks for a slot closure with a compound body or a domain constraint: checked by searching `docs/design-review.md` and `docs/todo.md` at `39e7142` for `slot closure`, `CloseSlot` and `compound`, after Norman's answer on the facade's condition and before these texts went to him.
+
+## Consequences
+
+It permits a criterion that shares a consequence or an exclusion with the claim, and a law on a boundary that does not reach the target. It excludes a criterion that a route of CORE-22 links to the claim in the narrowing that is judged; a claim narrowed in several steps can still rest on the criterion of an earlier one. A valid narrowing can still be told from an evasion only by its registered relations: a synonym nobody registered passes, as MT-7's Formal Horizon Corollary (b) says.
+
+It refuses more than before, with one exception: a path to `+A`, for the target relation `A`, no longer counts by itself against a claim that does not hold `+A`. For `~A(x)`, which such a path does not support, a path to `-A` counts instead. In the corpus, 12 of 990 requests that reach the check are newly refused: 2 are aliases on the target, 9 narrow a claim whose own body or constraint carries the criterion, and 1 shares an inert conjunct with the claim. The last is the honest cost there. The suite has few laws on what was not known. Around such laws the check refuses more: of the 283 requests that only the last choice refuses on the random states above, 43 are aliases, in 106 the claim holds with and without the criterion, and in 134 it does not hold now. A claimant who means the constrained claim can state it, `∀(x : B ⊓ [δ(x)]) A(x)`: it is another claim, it needs no request, and the first one stays refuted.
+
+`2026-12-21-slot-closure` reopens if "`M1` comes to judge every relation of a body". It now does, so the condition is met, and Norman's answer 「四項都照建議 (Recommended)」 keeps the facade's one-atom condition: no case has come up that needs the slot of a compound body or of a universal with a domain constraint, and lifting the condition is a change of rights, which takes a review of its own. That record's condition on `audit-m1-lawful-entailment-overblocking` is not met: the outcome leaves the facade's gate on a slot closure as it is, and that gate reads no standing.
+
+**Reopen if:** a derivation is found that rests on `+δ(h)` of the request that is judged, that no path of CORE-22 follows and that is not of the kind its item 5 leaves out; a use needs that kind flagged; a use has laws on what was not known, and honest criteria are refused for them; a ratified refinement of worked-examples.md §1 or §2 is refused; a deployment has a party that vouches for which links are laws; or a rule is added to item 14 that changes a literal.
+
+## Rules changed
+
+None.
