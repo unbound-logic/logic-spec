@@ -1,13 +1,13 @@
 ---
 title: UL-Core Formal Metatheory & Open Proof-Theoretic Boundaries
-version: 1.0.1
+version: 1.1.0
 status: active
-date: 2026-12-07
+date: 2026-12-27
 ---
 
 # Formal Metatheory & Open Proof-Theoretic Boundaries (`UL-Core`)
 
-This document formalizes the metatheoretic invariants of [core.md](core.md) (`v1.0.1`) and [worked-examples.md](worked-examples.md), and labels each result on the claim status ladder of [`claim-status-ladder`](../docs/rules/claim-status.md#claim-status-ladder): a `Tested` result is exercised by bound tests but not proved, a `Decided` result is ratified but not yet met by the reference kernel, and an `Exploratory` result is open.
+This document formalizes the metatheoretic invariants of [core.md](core.md) (`v1.1.0`) and [worked-examples.md](worked-examples.md), and labels each result on the claim status ladder of [`claim-status-ladder`](../docs/rules/claim-status.md#claim-status-ladder): a `Tested` result is exercised by bound tests but not proved, a `Decided` result is ratified but not yet met by the reference kernel, and an `Exploratory` result is open.
 
 MT-9 is `Proved`: the maintainer approved its written proof on 2026-11-26 and, the same day, approved its revision for the closure conditions of [`audit-universal-existential-import`](../docs/design-review.md#audit-universal-existential-import). MT-1 is `Proved` by Lean theorems that the maintainer reviewed on 2026-11-29, MT-3, MT-4, MT-5 and MT-9b by Lean theorems reviewed on 2026-11-30, the theorems of `ULFormal.ND.Chained` that MT-4's proof cites reviewed on 2026-12-08, MT-6 by Lean theorems reviewed on 2026-12-05, MT-8b by Lean theorems reviewed on 2026-12-06, MT-7 by Lean theorems reviewed on 2026-12-06, MT-2 by Lean theorems reviewed on 2026-12-06, MT-8a by Lean theorems reviewed on 2026-12-06, MT-10 by Lean theorems reviewed on 2026-12-20, MT-11 by Lean theorems reviewed on 2026-12-20, and the revision of MT-1, MT-6, MT-7, MT-10 and MT-11 for `CloseSlot` reviewed on 2026-12-21, under the rule of [`lean-theorem-behind-proof`](../docs/rules/claim-status.md#lean-theorem-behind-proof) (*Claim labels*). Every result is therefore `Proved`; MT-10's text was ratified, and its review recorded, with the record [`2026-12-18-standing-admissibility`](../docs/records/2026-12-18-standing-admissibility.md), MT-11's with the record [`2026-12-19-transition-rights`](../docs/records/2026-12-19-transition-rights.md), and the revision for `CloseSlot` with the record [`2026-12-21-slot-closure`](../docs/records/2026-12-21-slot-closure.md). A proof sketch that a result keeps beside its `Proof:` explains the proof and is not part of it.
 
