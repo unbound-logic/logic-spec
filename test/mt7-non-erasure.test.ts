@@ -165,7 +165,8 @@ function test_a_refinement_changes_no_status_and_no_authority(): void {
 // is observed, or derived from the Live +P(b) through P(b) ⊥_X A(w), and in one case also from a
 // Live +S(u) through S(u) ⊥_X A(w). X1 excises w by δ, with -R(w) and +R(u). That repro's universal
 // Z = ∀(y : X ⊓ [~Q(y)]) ~P(y) is carried by the criterion δ(x) := R(x) ∧ (Z ∨ R(x)), or by the
-// universal ∀(x : X) (A(x) ∧ (Z ∨ A(x))); δ(x) := R(x) and ∀(x : X) A(x) carry nothing more.
+// universal ∀(x : X) (A(x) ∧ (Z ∨ A(x))); δ(x) := R(x) and ∀(x : X) A(x) carry nothing more. A
+// universal constrained by P shares P with a criterion that carries Z, which M1 (i) refuses (CORE-22).
 // A transition that tracks Z closes a possible conflict on +P(b) (core.md §5 item 14, Universe;
 // audit-wfs-collision-over-report): an observation and a recorded theorem do, a refinement tracks
 // nothing (CORE-18).
@@ -190,7 +191,7 @@ const FIXTURE_REQUESTS: readonly (readonly [Counterexample, Item, Item])[] = [
   ["derived twice", withZ, all],
   ["base", withZ, all],
   ["base, derived constraint", withZ, constrained],
-  ["base, observed constraint", withZ, onP],
+  ["base, observed constraint", R("x"), onP],
   ["base, possible conflict", withZ, all],
 ];
 
@@ -283,8 +284,11 @@ function test_a_refinement_erases_no_refutation_by_a_derived_counterexample(): v
   // A constrained universal also needs a Live +S(w): derived from +P(b), or the observed +P(b)
   // itself. The refinement keeps it; an observation that tracks Z then takes it away, while the base
   // counterexample stays Live, and the recorded refinement stands with M2-not-refuted.
-  for (const [counterexample, universal, w] of [["base, derived constraint", constrained, "w"], ["base, observed constraint", onP, "b"]] as const) {
-    const { e, before } = run(counterexample, withZ, universal);
+  for (const [counterexample, criterion, universal, w] of [
+    ["base, derived constraint", withZ, constrained, "w"],
+    ["base, observed constraint", R("x"), onP, "b"],
+  ] as const) {
+    const { e, before } = run(counterexample, criterion, universal);
     assert.deepEqual(before.universal, excluded);
     e.observePositive("X", or(R("b"), Z), "wor");
     const after = e.evaluate([universal]);
@@ -293,6 +297,7 @@ function test_a_refinement_erases_no_refutation_by_a_derived_counterexample(): v
     assert.equal(after.isLive("X", "-", A(w)), true);
     assert.deepEqual(standing(e), ["M2-not-refuted"]);
   }
+  assert.equal(outcome(fixture("base, observed constraint").refineBoundary(fixtureRequest(withZ, onP))), "M1-circular");
 }
 
 // What a refinement does not track, a recorded theorem and an observation do (core.md §2 item 7, M2;
@@ -417,20 +422,26 @@ function undeterminedAt(v: string, tracksZ: Item): InquiryEngine {
   return e;
 }
 
-// M2 and M1 (i) query the universal. Here the criterion carries an item that takes the authority of the
-// domain constraint S(w) ∧ S(w) away, on which the refutation of the universal rests.
+// M2 queries the universal. Here the criterion carries an item that takes the authority of +(S(w) ∧ S(w))
+// away, on which the refutation of the universal rests, as the domain constraint of its instance or as
+// its antecedent. A domain constraint counts with both polarities, so M1 (i) refuses the first request
+// (CORE-22), where M2 would refuse it before if it queried the criterion. The second universal has S
+// with the other polarity than the criterion, so they share no literal.
 function test_m2_queries_no_item_of_the_criterion(): void {
   const e = undeterminedAt("w", or(R("u"), Z));
   e.observePositive("X", S("w"), "sw");
   e.observeNegative("X", R("w"), "rw");
   e.observePositive("X", R("u"), "ru");
-  const universal = forall("x", "X", A("x"), twice("x"));
   const item = forall("y", "X", flip(twice("y")), flip(Q("y")));
-  const request = fixtureRequest(and(R("x"), or(item, R("x"))), universal);
-  assert.equal(queried(e, request, []).localStatus("X", universal), "Excluded");
-  assert.equal(queried(e, request, ["b", "w", "u"]).localStatus("X", universal), "Open");
-  assert.equal(outcome(e.refineBoundary(request)), "ok");
-  assert.deepEqual(standing(e), []);
+  const request = (criterion: Item, universal: Item) => fixtureRequest(and(R("x"), or(criterion, R("x"))), universal);
+  const constrained = request(item, forall("x", "X", A("x"), twice("x")));
+  const conditional = request(flip(item), forall("x", "X", implies(twice("x"), A("x"))));
+  for (const [r, expected] of [[constrained, "M1-circular"], [conditional, "ok"]] as const) {
+    assert.equal(queried(e, r, []).localStatus("X", r.originalUniversal), "Excluded");
+    assert.equal(queried(e, r, ["b", "w", "u"]).localStatus("X", r.originalUniversal), "Open");
+    assert.equal(outcome(e.refineBoundary(r)), expected);
+    assert.deepEqual(standing(e), []);
+  }
 }
 
 // M1 (iii) queries the universal and δ of the handles of B'. Here only δ(w), of the excised w, carries

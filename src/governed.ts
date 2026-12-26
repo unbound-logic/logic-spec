@@ -262,7 +262,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
             throw guardError("G70", `CloseSlot of "${d}" is refused: it is not a refinement target; close it whole with closeDomain.`);
           }
           // One shape only, checked on the input before any evaluation: ∀(x : T) R(t̄), with no domain
-          // constraint and one atom as its body, so the slot closed is the relation M1 (i) judged.
+          // constraint and one atom as its body, so the slot closed holds one literal, and M1 (i) judged it.
           if (u.kind !== "forall" || u.domain !== d || u.domainConstraint !== undefined || u.body.kind !== "atom") {
             throw guardError("G70", `CloseSlot(${d}, u) is refused: u must be ∀(x : ${d}) R(t̄), with no domain constraint and one atom as its body.`);
           }

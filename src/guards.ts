@@ -24,7 +24,7 @@ export const GUARD_IDS = [
   "G09", // the target relation of RefineBoundary occurs in the universal (core:137).
   "G10", // RefineBoundary excises at least one handle of Dom(B) (core:137).
   "G13", // M1(i): δ does not reference the target relation directly (core:139).
-  "G14", // M1(i): δ reaches the target relation neither along Live conditionals nor through registered incompatibilities on B or above (core:139); G15 shares this site.
+  "G14", // M1(i): no literal of δ reaches a literal of the universal on B' along the links of CORE-22 (core:139); G15 shares this site.
   "G16", // M1(ii): the handles δ names lie in Dom(B) (core:139).
   "G16k", // M1(ii): the handles δ excises are not contingent in B (core:139, core:113).
   "G17b", // M1(iii): δ has a Live positive witness +δ(u) on a surviving, non-refuted u (core:139).

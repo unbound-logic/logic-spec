@@ -582,9 +582,16 @@ export function collectBoundaryRefs(item: Item): Set<string> {
 }
 
 /**
+ * The congruence on `boundary` as collectRelations and signedLiterals write it. A relation name
+ * holding `≈` is quoted, so no relation reads as a congruence (audit-item-key-injectivity).
+ */
+export function congruenceKey(boundary: string): string {
+  return `≈_${nameKey(boundary)}`;
+}
+
+/**
  * Collect the relations occurring anywhere inside an item: each relation as nameKey writes it, and
- * the congruence on B as `≈_` followed by B so written. A relation name holding `≈` is quoted, so
- * no relation reads as a congruence (audit-item-key-injectivity).
+ * each congruence as congruenceKey does.
  */
 export function collectRelations(item: Item): Set<string> {
   const out = new Set<string>();
@@ -592,9 +599,81 @@ export function collectRelations(item: Item): Set<string> {
     if (node.kind === "atom") {
       out.add(nameKey(node.relation));
     } else if (node.kind === "equiv") {
-      out.add(`≈_${nameKey(node.boundary)}`);
+      out.add(congruenceKey(node.boundary));
     }
   });
+  return out;
+}
+
+/**
+ * The signed literals of an item read with `polarity`, under classical polarity (core.md §2 item 7,
+ * CORE-22): each relation, each congruence, `⊥`, each reflection item and each named reference. A flip
+ * and the antecedent of a conditional turn the polarity. The domain constraint of an `∃` keeps it, and
+ * that of a `∀` counts with both, since such a `∀` takes one part of its instances from the handles
+ * that meet the constraint and the rest from those that do not. A reflection item gives the relations
+ * of the item it judges, quoted, or `⊥` quoted when that names none. Every literal but a relation is
+ * written with a character for which nameKey quotes a name, so no relation reads as another literal.
+ */
+export function signedLiterals(item: Item, polarity: Polarity): ReadonlySet<string> {
+  const out = new Set<string>();
+  const visit = (node: Item, sign: Polarity): void => {
+    const turned = sign === "+" ? "-" : "+";
+    const kind = node.kind;
+    switch (kind) {
+      case "atom":
+        out.add(`${sign}${nameKey(node.relation)}`);
+        return;
+      case "equiv":
+        out.add(`${sign}${congruenceKey(node.boundary)}`);
+        return;
+      case "bottom":
+        out.add(`${sign}(⊥)`);
+        return;
+      case "ref":
+        out.add(`${sign}ref ${nameKey(node.name)}`);
+        return;
+      case "refl": {
+        const quoted = new Set<string>();
+        walkItem(node.targetItem, (inner) => {
+          if (inner.kind === "atom") {
+            quoted.add(nameKey(inner.relation));
+          }
+        });
+        for (const relation of quoted.size === 0 ? ["(⊥)"] : quoted) {
+          out.add(`${sign}⊩${relation}`);
+        }
+        return;
+      }
+      case "flip":
+        visit(node.inner, turned);
+        return;
+      case "and":
+      case "or":
+        visit(node.left, sign);
+        visit(node.right, sign);
+        return;
+      case "implies":
+        visit(node.antecedent, turned);
+        visit(node.consequent, sign);
+        return;
+      case "exists":
+        if (node.domainConstraint !== undefined) {
+          visit(node.domainConstraint, sign);
+        }
+        visit(node.body, sign);
+        return;
+      case "forall":
+        if (node.domainConstraint !== undefined) {
+          visit(node.domainConstraint, "+");
+          visit(node.domainConstraint, "-");
+        }
+        visit(node.body, sign);
+        return;
+      default:
+        refuseUnknownKind(kind);
+    }
+  };
+  visit(item, polarity);
   return out;
 }
 
