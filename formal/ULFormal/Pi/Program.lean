@@ -451,9 +451,9 @@ inductive PiError (N : Type) where
   (`RecordedTheorem.chained`): no derivation the checker admits gives it, so the state is not a
   valid `Σ` (reading-invalid-states-rejected). -/
   | unchainedTheorem (b : N)
-  /-- A cover the provider lists among the ⊆-minimal witnessed covers of a boundary of `𝔅(Σ)`
-  (`BoundaryAlgebra.covers`) that item 5's judgment (`BoundaryAlgebra.witnessed`) does not take as
-  witnessed: the two describe no one valid `Σ` (reading-invalid-states-rejected). -/
+  /-- A cover the provider lists for a boundary of `𝔅(Σ)` (`BoundaryAlgebra.covers`) that item
+  5's judgment (`BoundaryAlgebra.witnessed`) does not take as witnessed: the two
+  describe no one valid `Σ` (reading-invalid-states-rejected). -/
   | unwitnessedCover (b : N)
   /-- A closure of a domain not declared in `Σ`. -/
   | closedDomain (d : N)

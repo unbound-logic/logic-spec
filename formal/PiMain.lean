@@ -28,11 +28,16 @@ Input:
                     "grounds": [{"boundary", "polarity", "item"}…],
                     "covers": [{"boundary", "cells": [B…]}…]}…],
      "reflections"?: [{"polarity", "item"}…],
-     "refinements"?: [request…], "refine"?: {"request"?: request}}
+     "refinements"?: [request…],
+     "refine"?: {"request"?: request, "recordLinks"?: [[link…]…], "requestLinks"?: [link…]}}
 
 with `request` = `{"from", "to", "universal", "target", "criterion", "variable"}` and, in
 `algebra`, an optional `"contingent": [{"boundary", "handles": […]}…]`, the handles contingent in
-each declared boundary (`BoundaryAlgebra.contingent`; none when absent).
+each declared boundary (`BoundaryAlgebra.contingent`; none when absent), and with `link` =
+`{"literal": {"polarity", "kind", "name"?}, "item"}`, a pair of `State.reflectionLinks`: a reflection item
+of a stage that has closed, and a signed literal that touched there what the item judges. The `kind` of a
+literal is `relation`, `congruence` (its `name` a boundary), `bottom`, `quotedRelation`, `quotedBottom`
+or `reference`.
 
 An observation without `id` takes its position. `witnessed` answers item 5's judgment of a cover
 (`BoundaryAlgebra.witnessed`), in any order of cells, for every cover in `covers` and every cover a
@@ -80,6 +85,11 @@ the query `[universal]`, or null on an error of `evalPi`) and, when admitted, `a
 `Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from` for
 the query `[universal]`, and the obligations of `Σ'`. A criterion is read with its `variable` as the
 variable of an enclosing quantifier, so that no occurrence of it is a handle.
+
+What a closed stage reads there depends on the items that a request queries, so the kernel computes
+`State.reflectionLinks` for one request at a time: `recordLinks` gives the list of each record, in the
+order of `refinements`, and `requestLinks` that of the request, each empty when absent. The check of a
+record or of the request is made on `Σ` with its own list.
 
 With `definitions`, `pieval` reads no state: `{"definitions": [{"defs": [{"name", "level", "body"}…],
 "external"?: [[name, level]…]}…]}` gives definition systems, and it prints
@@ -259,6 +269,23 @@ def readRequest (r : Json) : Except String (Refinement String) := do
   return ⟨← r.getObjValAs? String "from", ← r.getObjValAs? String "to",
     ← readItem [] (← r.getObjVal? "universal"), ← r.getObjValAs? String "target",
     ← readItem [← r.getObjValAs? String "variable"] (← r.getObjVal? "criterion")⟩
+
+/-- A signed literal. -/
+def readLiteral (j : Json) : Except String (Lit String) := do
+  let atom : LitAtom String ← match ← j.getObjValAs? String "kind" with
+    | "relation" => .rel <$> j.getObjValAs? String "name"
+    | "congruence" => .eqv <$> j.getObjValAs? String "name"
+    | "bottom" => pure .bot
+    | "quotedRelation" => .qrel <$> j.getObjValAs? String "name"
+    | "quotedBottom" => pure .qbot
+    | "reference" => .ref <$> j.getObjValAs? String "name"
+    | k => throw s!"unknown literal kind {k}"
+  return (← readPol (← j.getObjValAs? String "polarity"), atom)
+
+/-- A list for `State.reflectionLinks`. -/
+def readLinks (j : Json) : Except String (List (Lit String × Item String)) := do
+  (← fromJson? (α := Array Json) j).toList.mapM fun e => do
+    return (← readLiteral (← e.getObjVal? "literal"), ← readItem [] (← e.getObjVal? "item"))
 
 def readState (j : Json) : Except String (State String × List (Item String)) := do
   let alg ← readAlgebra (← j.getObjVal? "algebra")
@@ -442,16 +469,29 @@ def standingEntryJson (r : Refinement String) (c : Option (Refusal String)) : Li
     ("verdict", verdictJson (match c with | none => .admitted | some e => e.verdict)),
     ("reason", reasonJson c)]
 
-/-- The standing obligations of `σ` (`standingObligations`), in record order. -/
-def standingJson (σ : State String) : Json :=
-  Json.arr ((standingObligations σ).toArray.map fun (r, c) => Json.mkObj (standingEntryJson r (some c)))
+/-- The states in which the records of `σ` are checked, `links` giving the `State.reflectionLinks` of each:
+`σ` with the one list when all records share it, and otherwise one state for each record, which holds
+that record alone. No check reads another record (`standingRefusal_eq`), so the results for the records,
+put together in this order, are those of `σ`. -/
+def recordStates (σ : State String) (links : List (List (Lit String × Item String))) :
+    List (State String) :=
+  let own := σ.refinements.zipIdx.map fun (r, i) => (r, links[i]?.getD [])
+  match (own.map (·.2)).eraseDups with
+  | [] => []
+  | [ls] => [{ σ with reflectionLinks := ls }]
+  | _ => own.map fun (r, ls) => { σ with refinements := [r], reflectionLinks := ls }
 
-/-- For each record of `σ`, in record order, the narrowing provenance of its slot
+/-- The standing obligations of the states `σs` (`standingObligations`), in record order. -/
+def standingJson (σs : List (State String)) : Json :=
+  Json.arr ((σs.flatMap standingObligations).toArray.map fun (r, c) =>
+    Json.mkObj (standingEntryJson r (some c)))
+
+/-- For each record of the states `σs`, in record order, the narrowing provenance of its slot
 (`narrowingProvenance`), each entry with the handles it owes a revision on. -/
-def provenanceJson (σ : State String) : Json :=
-  Json.arr (σ.refinements.toArray.map fun r =>
+def provenanceJson (σs : List (State String)) : Json :=
+  Json.arr ((σs.flatMap (·.refinements)).toArray.map fun r =>
     Json.mkObj [("boundary", toJson r.provSlot.1), ("item", writeItem r.provSlot.2),
-      ("entries", Json.arr ((narrowingProvenance σ r.provSlot.1 r.provSlot.2).toArray.map
+      ("entries", Json.arr ((σs.flatMap (narrowingProvenance · r.provSlot.1 r.provSlot.2)).toArray.map
         fun (r', c, vs) => Json.mkObj (standingEntryJson r' c ++ [("owed", toJson vs)])))])
 
 /-- The check of the request `r` on `σ`, and what `State.refine` gives when it is admitted. -/
@@ -696,9 +736,17 @@ def run (j : Json) : Except String Json := do
     let request ← match optField mode "request" with
       | some req => (some ·) <$> readRequest req
       | none => pure none
+    let recordLinks ← match optField mode "recordLinks" with
+      | some v => (← fromJson? (α := Array Json) v).toList.mapM readLinks
+      | none => pure []
+    let requestLinks ← match optField mode "requestLinks" with
+      | some v => readLinks v
+      | none => pure []
+    let σs := recordStates σ recordLinks
     return Json.mkObj [("refine", Json.mkObj ([("obligations", obligationsJson σ),
-      ("standing", standingJson σ), ("provenance", provenanceJson σ)] ++
-      (request.toList.map fun r => ("request", requestJson σ r))))]
+      ("standing", standingJson σs), ("provenance", provenanceJson σs)] ++
+      (request.toList.map fun r =>
+        ("request", requestJson { σ with reflectionLinks := requestLinks } r))))]
   let maxRules : Option Nat := (optField j "maxRules").bind fun v => (fromJson? v).toOption
   match evalPi σ Q with
   | .error e => return errorJson e

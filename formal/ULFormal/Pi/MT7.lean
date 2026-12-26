@@ -22,8 +22,8 @@ import ULFormal.Pi.MT5
   the counterexample rule.
 * **(2)–(5) by construction** (`m1m2_sound`). Every condition that `m1m2` checks holds, as a
   condition on the well-founded models of `Π(Σ)` with the check's query sets
-  (`M1M2Conditions`): the M2 premise, M1(i) as unreachability along the link edges, M1(ii), M1(iii)
-  and M1(iv). That `m1m2` decides as the kernel's `refineBoundary` does is tested by
+  (`M1M2Conditions`): the M2 premise, M1(i) as unreachability of the universal on `B'` along the
+  moves and links of CORE-22 (`LinkReach`, `LinkEdge`, `Touches`), M1(ii), M1(iii) and M1(iv). That `m1m2` decides as the kernel's `refineBoundary` does is tested by
   `test/formal/lean-pi.ts`, not proved.
 * **Obligations** (`refinementObligations_iff`, `Reach.refinements_sub`). An admitted refinement
   stays in every downstream state, and `(r, v)` is an obligation there exactly when `v ∈ Dom(B')`
@@ -438,40 +438,103 @@ theorem forall_of_findSome?_none {α β : Type} {f : α → Option β} :
       · exact hy
       · exact forall_of_findSome?_none h x hx
 
-theorem mem_pairsOf {α : Type} {xs ys : List α} {a b : α} (ha : a ∈ xs) (hb : b ∈ ys) :
-    (a, b) ∈ pairsOf xs ys :=
-  List.mem_flatMap.mpr ⟨a, ha, List.mem_map.mpr ⟨b, hb, rfl⟩⟩
-
 end Reading
 
 /-! ## (2)–(5): the conditions the check admits on -/
-
-/-- The literals reachable from a member of `S` along the edge relation `E`. -/
-inductive LinkReach (E : Lit N → Lit N → Prop) (S : List (Lit N)) : Lit N → Prop where
-  | base {l : Lit N} : l ∈ S → LinkReach E S l
-  | step {l l' : Lit N} : LinkReach E S l → E l l' → LinkReach E S l'
 
 section Conditions
 
 variable [DecidableEq N] [Ord N]
 
-/-- An edge of M1(i) in the model `M` of `Π(Σ)`: from a literal of one side of an incompatibility
-registered on `src` or a boundary above it to the opposite of a literal of the other side; or from
-a literal of the antecedent of a conditional of `U(Σ, ∅)` that is `Live +` in `M` on `src` or a
-boundary above it to a literal of its consequent. -/
-def LinkEdge (σ : State N) (src : N) (M : Interp (PiAtom N)) (l l' : Lit N) : Prop :=
-  (∃ c ∈ σ.incompatibilities, σ.alg.refines src c.b = true ∧
-      ((l ∈ c.left.lits .pos ∧ ∃ m ∈ c.right.lits .pos, l' = m.neg) ∨
-        (l ∈ c.right.lits .pos ∧ ∃ m ∈ c.left.lits .pos, l' = m.neg))) ∨
-    ∃ x c : Item N, Item.imp x c ∈ univ σ [] ∧
-      (∃ b ∈ σ.alg.bounds, σ.alg.refines src b = true ∧ M.tru (.live b .pos (.imp x c))) ∧
-      l ∈ x.lits .pos ∧ l' ∈ c.lits .pos
+/-- A step of a path of M1(i) in the model `M` of `Π(Σ)` for the query `Q` (CORE-22): one constructor
+for each move and for each link that does not start from `δ` itself, between nodes `(D, l)` of a
+boundary and a signed literal. -/
+inductive LinkEdge (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) :
+    LinkNode N → LinkNode N → Prop where
+  /-- Move, downward heredity: from `(D, l)` to `(D', l)` when `D' ⊑ D`. -/
+  | down {d d' : N} {l : Lit N} : d' ∈ σ.alg.bounds → σ.alg.refines d' d = true →
+      LinkEdge σ Q M (d, l) (d', l)
+  /-- Move, Cover-Gluing and `∨` by cover: from `(D, l)` to `(D', l)` when `D` is a cell of a witnessed
+  cover of `D'`. -/
+  | cell {d d' : N} {l : Lit N} {cells : List N} : d' ∈ σ.alg.bounds → cells ∈ σ.alg.covers d' →
+      d ∈ cells → LinkEdge σ Q M (d, l) (d', l)
+  /-- Link on `D`: from `+A` to `+C` for a conditional `A → C` that is `Live +` on `D`. -/
+  | conditional {d : N} {x c : Item N} {l l' : Lit N} : d ∈ σ.alg.bounds →
+      Item.imp x c ∈ univ σ Q → M.tru (.live d .pos (.imp x c)) → l ∈ x.lits .pos →
+      l' ∈ c.lits .pos → LinkEdge σ Q M (d, l) (d, l')
+  /-- Link on `D`: from `+S` to `+A` for a universal with the domain constraint `S` and the body `A`
+  that is `Live +` on `D`. -/
+  | constrained {d e : N} {body δ : Item N} {l l' : Lit N} : d ∈ σ.alg.bounds →
+      Item.quantC .all e body δ ∈ univ σ Q → M.tru (.live d .pos (.quantC .all e body δ)) →
+      l ∈ δ.lits .pos → l' ∈ body.lits .pos → LinkEdge σ Q M (d, l) (d, l')
+  /-- Link on `D`: from `+A` to `-C` for an incompatibility `A ⊥ C` registered on `D` or above. -/
+  | incompatible {d : N} {c : Incompatibility N} {l l' : Lit N} : d ∈ σ.alg.bounds →
+      c ∈ σ.incompatibilities → σ.alg.refines d c.b = true → l ∈ c.left.lits .pos →
+      l' ∈ c.right.lits .neg → LinkEdge σ Q M (d, l) (d, l')
+  /-- Link on `D`: from `+C` to `-A` for an incompatibility `A ⊥ C` registered on `D` or above. -/
+  | incompatible' {d : N} {c : Incompatibility N} {l l' : Lit N} : d ∈ σ.alg.bounds →
+      c ∈ σ.incompatibilities → σ.alg.refines d c.b = true → l ∈ c.right.lits .pos →
+      l' ∈ c.left.lits .neg → LinkEdge σ Q M (d, l) (d, l')
+  /-- Link on `D`: from `+≈_E`, with `D ⊑ E`, to the literal of a relational atom native to `E` that is
+  `Live` on `D`, with the sign it is `Live` with. -/
+  | congruence {d e rel : N} {roles : List (N × Term N)} {p : Pol} : d ∈ σ.alg.bounds →
+      e ∈ σ.alg.bounds → σ.alg.refines d e = true → Item.atom rel roles ∈ univ σ Q →
+      σ.alg.native e rel = true → M.tru (.live d p (.atom rel roles)) →
+      LinkEdge σ Q M (d, (.pos, .eqv e)) (d, (p, .rel rel))
+  /-- Link of a recorded theorem in force: from a literal of a base observation it names, on the
+  boundary of the observation, to a literal of its item on its own boundary. -/
+  | theoremBase {t : RecordedTheorem N} {o : Observation N} {l l' : Lit N} : t ∈ σ.theorems →
+      t.b ∈ σ.alg.bounds → t.inForce σ = true → o ∈ t.bases → l ∈ o.item.lits o.p →
+      l' ∈ t.item.lits t.p → LinkEdge σ Q M (o.b, l) (t.b, l')
+  /-- Link of a recorded theorem in force: from a literal of a ground it requires, on the boundary of
+  the ground, to a literal of its item on its own boundary. -/
+  | theoremGround {t : RecordedTheorem N} {g : Ground N} {l l' : Lit N} : t ∈ σ.theorems →
+      t.b ∈ σ.alg.bounds → t.inForce σ = true → g ∈ t.grounds → l ∈ g.item.lits g.p →
+      l' ∈ t.item.lits t.p → LinkEdge σ Q M (g.b, l) (t.b, l')
+
+/-- What `δ` *touches* (CORE-22, item 3), which the link to a reflection of a stage that lies ahead
+reads: a set of literals without signs and without boundaries. -/
+inductive Touches (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) (δ : Item N) :
+    LitAtom N → Prop where
+  /-- The literals of `δ`. -/
+  | start {a : LitAtom N} : a ∈ δ.litAtoms → Touches σ Q M δ a
+  /-- The literals that a link leads to from there, sign and boundary dropped. -/
+  | link {d d' : N} {l l' : Lit N} : Touches σ Q M δ l.2 → LinkEdge σ Q M (d, l) (d', l') →
+      Touches σ Q M δ l'.2
+  /-- The literals of a reflection item of a stage that has closed, which `δ` has a link to. -/
+  | closedReflection {x : Item N} {a : LitAtom N} : x ∈ univ σ Q → σ.closedLink δ x = true →
+      a ∈ x.litAtoms → Touches σ Q M δ a
+  /-- The other literals of every tracked or queried item that carries it. -/
+  | item {x : Item N} {a a' : LitAtom N} : Touches σ Q M δ a → x ∈ σ.tracked ++ Q →
+      a ∈ x.litAtoms → a' ∈ x.litAtoms → Touches σ Q M δ a'
+  /-- The literals of every reflection item that judges an item that carries it. -/
+  | judged {x t : Item N} {a a' : LitAtom N} : Touches σ Q M δ a → x ∈ univ σ Q → t ∈ x.judged →
+      a ∈ t.litAtoms → a' ∈ x.litAtoms → Touches σ Q M δ a'
+
+/-- The nodes that a path of M1(i) reaches from `δ`: each literal of `+δ` on every boundary, what a
+move or a link of `LinkEdge` leads to, and the link from `δ` to a reflection item with a stage. -/
+inductive LinkReach (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) (δ : Item N) :
+    LinkNode N → Prop where
+  /-- Each literal of `+δ` on every boundary of `𝔅(Σ)`. -/
+  | start {d : N} {l : Lit N} : d ∈ σ.alg.bounds → l ∈ δ.lits .pos → LinkReach σ Q M δ (d, l)
+  /-- A move or a link from a node that is reached. -/
+  | step {n n' : LinkNode N} : LinkReach σ Q M δ n → LinkEdge σ Q M n n' → LinkReach σ Q M δ n'
+  /-- Link from `δ` to a literal of either sign of a reflection item whose stage has closed, on every
+  boundary, when a literal of `δ` touched, at that stage, a literal of the item it judges: which ones
+  did is data of `Σ` (`State.reflectionLinks`). -/
+  | closedReflection {d : N} {x : Item N} {p : Pol} {l : Lit N} : d ∈ σ.alg.bounds → x ∈ univ σ Q →
+      σ.closedLink δ x = true → l ∈ x.lits p → LinkReach σ Q M δ (d, l)
+  /-- Link from `δ` to a literal of either sign of a reflection item whose stage lies ahead, on every
+  boundary, when `δ` touches a literal of the item it judges. -/
+  | reflectionAhead {d : N} {x t : Item N} {a : LitAtom N} {p : Pol} {l : Lit N} :
+      d ∈ σ.alg.bounds → x ∈ univ σ Q → σ.liesAhead x = true → t ∈ x.judged → a ∈ t.litAtoms →
+      Touches σ Q M δ a → l ∈ x.lits p → LinkReach σ Q M δ (d, l)
 
 /-- **The conditions of MT-7 (2)–(5) and the M2 premise**, as `RefineBoundary(B → B')` for the
 request `r` meets them in `σ`, read over the well-founded models of `Π(Σ)` with the query sets of
-the check: `[u]` for M2 and M1(i), `u` with `δ(s)` and `A(s)` of every surviving `s` for M1(iii)
-(`Refinement.probes`), and `u` with `δ(h)` of every `h ∈ Dom(B)` for M1(iv)
-(`Refinement.bindQuery`). `B` is `r.src`, `B'` is `r.dst`, `u` is `r.universal`, and `δ(h)` is
+the check: `[u]` for M2, `u` with `δ(h)` of every `h ∈ Dom(B)` for M1(i) and M1(iv)
+(`Refinement.bindQuery`), and `u` with `δ(s)` and `A(s)` of every surviving `s` for M1(iii)
+(`Refinement.probes`). `B` is `r.src`, `B'` is `r.dst`, `u` is `r.universal`, and `δ(h)` is
 `r.inst h`. -/
 structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
   /-- `B'` is a declared boundary other than `⊥_B` with `B' ⊑ B`, and `B` is declared. -/
@@ -490,10 +553,12 @@ structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
     ∃ body γ, r.universal = .quantC .all r.src body γ
   /-- **M2**: `(B, u)` is `Excluded` or in `Collision`. -/
   refuted : ∀ M, IsWFM (pi σ [r.universal]) M → Refuted M r.src r.universal.canon
-  /-- **(2), M1(i)**: `δ` does not name the target relation, and no literal of `δ` reaches `+` the
-  target relation along the link edges. -/
-  nonCircular : r.target ∉ r.criterion.relations ∧ ∀ M, IsWFM (pi σ [r.universal]) M →
-    ¬ LinkReach (LinkEdge σ r.src M) (r.criterion.lits .pos) (.pos, .rel r.target)
+  /-- **(2), M1(i)**: `δ` does not name the target relation, and from no signed literal of `δ`, on any
+  boundary of `𝔅(Σ)`, do the links of `Σ` (CORE-22) reach a signed literal of the universal on
+  `B'`. -/
+  nonCircular : r.target ∉ r.criterion.relations ∧
+    ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ l ∈ r.universal.lits .pos,
+      ¬ LinkReach σ (r.bindQuery σ.alg) M r.criterion (r.dst, l)
   /-- **(3), M1(ii)**: every handle `δ` names lies in `Dom(B)` and is not contingent in `B`. -/
   namesOnly : ∀ h ∈ r.criterion.handles, h ∈ σ.alg.handles r.src ∧ σ.alg.contingent r.src h = false
   /-- **(4), M1(iii)**: when a contingent handle of `Dom(B)` is excised, `Dom(B')` is not empty, no
@@ -564,59 +629,207 @@ theorem preRefusal_none {A : BoundaryAlgebra N} {r : Refinement N} (h : preRefus
   · obtain ⟨x, hx, hn⟩ := exists_of_all_false h5
     exact ⟨x, hx, memB_false.mp hn⟩
 
-theorem linkEdge_mem {σ : State N} {src : N} {P : Program (PiAtom N)} {l l' : Lit N}
-    (h : LinkEdge σ src (wfsInterp P) l l') : (l, l') ∈ linkEdges σ src (wfs P) := by
-  unfold linkEdges
-  dsimp only
-  rcases h with ⟨c, hc, hr, (⟨hl, m, hm, rfl⟩ | ⟨hl, m, hm, rfl⟩)⟩ |
-      ⟨x, c, hU, ⟨b, hb, hrb, hlive⟩, hl, hl'⟩
-  · refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨c, List.mem_filter.mpr ⟨hc, hr⟩, ?_⟩)
-    exact List.mem_append_left _ (mem_pairsOf hl (List.mem_map.mpr ⟨m, hm, rfl⟩))
-  · refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨c, List.mem_filter.mpr ⟨hc, hr⟩, ?_⟩)
-    exact List.mem_append_right _ (mem_pairsOf hl (List.mem_map.mpr ⟨m, hm, rfl⟩))
-  · refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨(x, c),
-      List.mem_filterMap.mpr ⟨.imp x c, hU, ?_⟩, mem_pairsOf hl hl'⟩)
-    have hany : (σ.alg.bounds.filter fun b => σ.alg.refines src b).any
-        (fun b => liveIn (wfs P) b .pos (.imp x c)) = true :=
-      any_of_mem (List.mem_filter.mpr ⟨hb, hrb⟩) (memB_iff.mpr hlive)
-    show (bif _ then some (x, c) else none) = some (x, c)
-    rw [hany]
-    rfl
+omit [DecidableEq N] [Ord N] in
+/-- The polarity an item is read with changes the signs of its literals alone. -/
+theorem Item.lits_atoms {a : LitAtom N} : ∀ (x : Item N) (p q : Pol),
+    a ∈ (x.lits p).map (·.2) → a ∈ (x.lits q).map (·.2)
+  | .atom _ _, _, _, h => h
+  | .bot, _, _, h => h
+  | .equiv _ _ _, _, _, h => h
+  | .ref _, _, _, h => h
+  | .flip x, p, q, h => Item.lits_atoms x p.opp q.opp h
+  | .quant _ _ x, p, q, h => Item.lits_atoms x p q h
+  | .and x y, p, q, h => by
+    unfold Item.lits at h ⊢
+    rw [List.map_append, List.mem_append] at h ⊢
+    exact h.imp (Item.lits_atoms x p q) (Item.lits_atoms y p q)
+  | .or x y, p, q, h => by
+    unfold Item.lits at h ⊢
+    rw [List.map_append, List.mem_append] at h ⊢
+    exact h.imp (Item.lits_atoms x p q) (Item.lits_atoms y p q)
+  | .imp x y, p, q, h => by
+    unfold Item.lits at h ⊢
+    rw [List.map_append, List.mem_append] at h ⊢
+    exact h.imp (Item.lits_atoms x p.opp q.opp) (Item.lits_atoms y p q)
+  | .quantC .ex _ x y, p, q, h => by
+    unfold Item.lits at h ⊢
+    rw [List.map_append, List.mem_append] at h ⊢
+    exact h.imp (Item.lits_atoms y p q) (Item.lits_atoms x p q)
+  | .quantC .all _ x y, p, q, h => by
+    unfold Item.lits at h ⊢
+    rw [List.map_append, List.map_append, List.mem_append, List.mem_append] at h ⊢
+    exact h.imp (Or.imp (Item.lits_atoms y p q) (Item.lits_atoms y p.opp q.opp))
+      (Item.lits_atoms x p q)
+  | .refl _ _ _ _ t, _, _, h => by
+    unfold Item.lits at h ⊢
+    cases hr : t.relations with
+    | nil => rw [hr] at h; exact h
+    | cons r rs =>
+      rw [hr] at h
+      dsimp only at h ⊢
+      rw [List.map_map] at h ⊢
+      exact h
+
+omit [DecidableEq N] [Ord N] in
+/-- A literal of an item, of either sign, is one of its literals without signs. -/
+theorem mem_litAtoms {x : Item N} {p : Pol} {l : Lit N} (h : l ∈ x.lits p) : l.2 ∈ x.litAtoms :=
+  Item.lits_atoms x p .pos (List.mem_map.mpr ⟨l, h, rfl⟩)
 
 omit [Ord N] in
-theorem linkStep_sub (E : List (Lit N × Lit N)) (S : List (Lit N)) : S ⊆ linkStep E S :=
+theorem linkMoves_mem {A : BoundaryAlgebra N} {d d' : N} {l : Lit N} (hd : d' ∈ A.bounds)
+    (h : A.refines d' d = true ∨ ∃ cells ∈ A.covers d', d ∈ cells) :
+    (d', l) ∈ linkMoves A (d, l) := by
+  refine List.mem_map.mpr ⟨d', List.mem_filter.mpr ⟨hd, ?_⟩, rfl⟩
+  dsimp only
+  rcases h with h | ⟨cells, hc, hdc⟩
+  · rw [h, Bool.true_or]
+  · rw [any_of_mem hc (memB_iff.mpr hdc), Bool.or_true]
+
+/-- **Every link is listed**: what `LinkEdge` leads to is a move, or a block of `linkEdges` holds it. -/
+theorem linkEdge_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {n n' : LinkNode N}
+    (h : LinkEdge σ Q (wfsInterp P) n n') : n' ∈ linkMoves σ.alg n ∨
+      ∃ e ∈ linkEdges σ Q (wfs P), e.src = n.1 ∧ n.2 ∈ e.prem ∧ e.dst = n'.1 ∧ n'.2 ∈ e.concl := by
+  have on : ∀ {d : N} {e : LinkBlock N}, d ∈ σ.alg.bounds → e ∈ linksOn σ (univ σ Q) (wfs P) d →
+      e ∈ linkEdges σ Q (wfs P) := fun hd he =>
+    List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, hd, he⟩)
+  have thm : ∀ {t : RecordedTheorem N} {e : LinkBlock N}, t ∈ σ.theorems → t.b ∈ σ.alg.bounds →
+      t.inForce σ = true →
+      e ∈ t.bases.map (fun o => (⟨o.b, o.item.lits o.p, t.b, t.item.lits t.p⟩ : LinkBlock N)) ++
+        t.grounds.map (fun g => ⟨g.b, g.item.lits g.p, t.b, t.item.lits t.p⟩) →
+      e ∈ linkEdges σ Q (wfs P) := fun ht hb hf he => by
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, ht, ?_⟩)
+    unfold theoremLinks
+    rw [memB_iff.mpr hb, hf]
+    exact he
+  cases h with
+  | down hd hr => exact Or.inl (linkMoves_mem hd (Or.inl hr))
+  | cell hd hc hdc => exact Or.inl (linkMoves_mem hd (Or.inr ⟨_, hc, hdc⟩))
+  | @conditional d x c l l' hd hU hlive hl hl' =>
+    refine Or.inr ⟨⟨d, x.lits .pos, d, c.lits .pos⟩, on hd (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.mpr ⟨_, hU, ?_⟩))), rfl, hl, rfl, hl'⟩
+    dsimp only [liveIn]
+    rw [memB_iff.mpr hlive]
+    exact List.mem_singleton_self _
+  | @constrained d e body δ l l' hd hU hlive hl hl' =>
+    refine Or.inr ⟨⟨d, δ.lits .pos, d, body.lits .pos⟩, on hd (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_flatMap.mpr ⟨_, hU, ?_⟩))), rfl, hl, rfl, hl'⟩
+    dsimp only [liveIn]
+    rw [memB_iff.mpr hlive]
+    exact List.mem_singleton_self _
+  | incompatible hd hc hr hl hl' =>
+    exact Or.inr ⟨_, on hd (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨hc, hr⟩, List.mem_cons_self ..⟩))),
+      rfl, hl, rfl, hl'⟩
+  | incompatible' hd hc hr hl hl' =>
+    exact Or.inr ⟨_, on hd (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨hc, hr⟩,
+        List.mem_cons_of_mem _ (List.mem_singleton_self _)⟩))), rfl, hl, rfl, hl'⟩
+  | @congruence d e rel roles p hd he hr hU hn hlive =>
+    refine Or.inr ⟨_, on hd (List.mem_append_right _
+      (List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, hr⟩, rfl⟩)), rfl, List.mem_singleton_self _,
+      rfl, List.mem_flatMap.mpr ⟨_, hU, ?_⟩⟩
+    dsimp only
+    rw [hn]
+    exact List.mem_map.mpr ⟨p, List.mem_filter.mpr
+      ⟨by cases p <;> simp [pols], memB_iff.mpr hlive⟩, rfl⟩
+  | theoremBase ht hb hf ho hl hl' =>
+    exact Or.inr ⟨_, thm ht hb hf (List.mem_append_left _ (List.mem_map.mpr ⟨_, ho, rfl⟩)),
+      rfl, hl, rfl, hl'⟩
+  | theoremGround ht hb hf hg hl hl' =>
+    exact Or.inr ⟨_, thm ht hb hf (List.mem_append_right _ (List.mem_map.mpr ⟨_, hg, rfl⟩)),
+      rfl, hl, rfl, hl'⟩
+
+omit [Ord N] in
+theorem linkStep_sub (A : BoundaryAlgebra N) (E : List (LinkBlock N)) (S : List (LinkNode N)) :
+    S ⊆ linkStep A E S :=
   fun _ h => mem_addNew_left h
 
-omit [Ord N] in
-/-- **The closure of M1(i) is sound**: a set that holds `S` and is closed under one more round of
-`linkStep` holds every literal reachable from `S` along an edge relation that `E` lists. -/
-theorem linkReach_mem {Rel : Lit N → Lit N → Prop} {E : List (Lit N × Lit N)}
-    {S R : List (Lit N)} (hE : ∀ l l', Rel l l' → (l, l') ∈ E) (hS : S ⊆ R)
-    (hR : linkStep E R ⊆ R) {l : Lit N} (h : LinkReach Rel S l) : l ∈ R := by
-  induction h with
-  | base h => exact hS h
-  | step _ he ih =>
-    apply hR
-    apply mem_addNew_right
-    refine List.mem_filterMap.mpr ⟨(_, _), hE _ _ he, ?_⟩
-    show (bif memB _ R then some _ else none) = some _
-    rw [memB_iff.mpr ih]
-    rfl
+theorem touchStep_sub (σ : State N) (Q : List (Item N)) (E : List (LinkBlock N))
+    (T : List (LitAtom N)) : T ⊆ touchStep σ Q E T :=
+  fun _ h => mem_addNew_left h
 
-theorem m1iRefusal_none {σ : State N} {r : Refinement N}
-    (h : m1iRefusal σ r (wfs (pi σ [r.universal])) = none) :
-    r.target ∉ r.criterion.relations ∧ ∀ M, IsWFM (pi σ [r.universal]) M →
-      ¬ LinkReach (LinkEdge σ r.src M) (r.criterion.lits .pos) (.pos, .rel r.target) := by
+/-- **The set of what `δ` touches is sound**: a set that holds what `δ` touches at the start and is
+closed under one more round of `touchStep` holds every literal that `δ` touches. -/
+theorem touches_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {δ : Item N}
+    {T : List (LitAtom N)} (hS : touchStart σ Q δ ⊆ T)
+    (hT : touchStep σ Q (linkEdges σ Q (wfs P)) T ⊆ T) {a : LitAtom N}
+    (h : Touches σ Q (wfsInterp P) δ a) : a ∈ T := by
+  induction h with
+  | start h => exact hS (List.mem_append_left _ h)
+  | link _ he ih =>
+    rcases linkEdge_mem he with hm | ⟨e, heE, _, hp, _, hc⟩
+    · obtain ⟨_, _, hq⟩ := List.mem_map.mp hm
+      cases hq
+      exact ih
+    · refine hT (mem_addNew_right (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_flatMap.mpr ⟨e, heE, ?_⟩))))
+      rw [any_of_mem hp (memB_iff.mpr ih)]
+      exact List.mem_map.mpr ⟨_, hc, rfl⟩
+  | closedReflection hx hc ha =>
+    exact hS (List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨hx, hc⟩, ha⟩))
+  | item _ hx ha ha' ih =>
+    refine hT (mem_addNew_right (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, hx, ?_⟩))))
+    rw [any_of_mem ha (memB_iff.mpr ih)]
+    exact ha'
+  | judged _ hx ht ha ha' ih =>
+    refine hT (mem_addNew_right (List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, hx, ?_⟩)))
+    rw [any_of_mem ht (any_of_mem ha (memB_iff.mpr ih))]
+    exact ha'
+
+/-- **The closure of M1(i) is sound**: a set that holds the nodes a path starts from and is closed
+under one more round of `linkStep` holds every node that a path reaches from `δ`. The set `T` that the
+reflections ahead are read with needs to be closed only when there is one. -/
+theorem linkReach_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {δ : Item N}
+    {T : List (LitAtom N)} {R : List (LinkNode N)}
+    (hT : ∀ x ∈ univ σ Q, σ.liesAhead x = true → ∀ a, Touches σ Q (wfsInterp P) δ a → a ∈ T)
+    (hS : linkStart σ δ (linkedReflections σ Q δ T) ⊆ R)
+    (hR : linkStep σ.alg (linkEdges σ Q (wfs P)) R ⊆ R) {n : LinkNode N}
+    (h : LinkReach σ Q (wfsInterp P) δ n) : n ∈ R := by
+  have refl : ∀ {d : N} {x : Item N} {p : Pol} {l : Lit N}, d ∈ σ.alg.bounds →
+      x ∈ linkedReflections σ Q δ T → l ∈ x.lits p → (d, l) ∈ R := fun {_ _ p _} hd hx hl => by
+    refine hS (List.mem_flatMap.mpr ⟨_, hd, List.mem_map.mpr ⟨_, List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, hx, ?_⟩), rfl⟩⟩)
+    cases p with
+    | pos => exact List.mem_append_left _ hl
+    | neg => exact List.mem_append_right _ hl
+  induction h with
+  | start hd hl =>
+    exact hS (List.mem_flatMap.mpr ⟨_, hd, List.mem_map.mpr ⟨_, List.mem_append_left _ hl, rfl⟩⟩)
+  | step _ he ih =>
+    refine hR (mem_addNew_right ?_)
+    rcases linkEdge_mem he with hm | ⟨e, heE, hs, hp, hd, hc⟩
+    · exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, ih, hm⟩)
+    · refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, heE, ?_⟩)
+      rw [any_of_mem hp (memB_iff.mpr (by rw [hs]; exact ih))]
+      exact List.mem_map.mpr ⟨_, hc, by rw [hd]⟩
+  | closedReflection hd hx hc hl =>
+    exact refl hd (List.mem_filter.mpr ⟨hx, by rw [hc, Bool.true_or]⟩) hl
+  | reflectionAhead hd hx ha ht hat htch hl =>
+    exact refl hd (List.mem_filter.mpr ⟨hx, by
+      rw [ha, any_of_mem ht (any_of_mem hat (memB_iff.mpr (hT _ hx ha _ htch))), Bool.true_and,
+        Bool.or_true]⟩) hl
+
+theorem m1iRefusal_none {σ : State N} {r : Refinement N} (h : m1iRefusal σ r = none) :
+    r.target ∉ r.criterion.relations ∧
+      ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ l ∈ r.universal.lits .pos,
+        ¬ LinkReach σ (r.bindQuery σ.alg) M r.criterion (r.dst, l) := by
   unfold m1iRefusal at h
   obtain ⟨h1, h⟩ := cond_some_eq_none h
   dsimp only at h
+  obtain ⟨P, hP, h⟩ := withValues_eq_none h
+  obtain rfl := evalPi_ok hP
   obtain ⟨h2, h⟩ := cond_some_eq_none h
-  obtain ⟨h3, _⟩ := cond_some_eq_none h
-  refine ⟨memB_false.mp h1, fun M hM hreach => ?_⟩
+  obtain ⟨h3, h⟩ := cond_some_eq_none h
+  obtain ⟨h4, _⟩ := cond_some_eq_none h
+  refine ⟨memB_false.mp h1, fun M hM l hl hreach => ?_⟩
   obtain rfl := hM.eq_wfsInterp
-  have hmem := linkReach_mem (fun _ _ he => linkEdge_mem he)
-    (sub_loop (fun x => linkStep_sub _ x) _ _) (subB_iff.mp (bool_not_eq_false h2)) hreach
-  exact absurd hmem (memB_false.mp h3)
+  have hmem := linkReach_mem (fun x hx ha a hta => by
+      rw [any_of_mem hx ha, Bool.true_and] at h2
+      exact touches_mem (sub_loop (fun x => touchStep_sub _ _ _ x) _ _)
+        (subB_iff.mp (bool_not_eq_false h2)) hta)
+    (sub_loop (fun x => linkStep_sub _ _ x) _ _) (subB_iff.mp (bool_not_eq_false h3)) hreach
+  exact absurd hmem (memB_false.mp (forall_of_any_false h4 l hl))
 
 omit [Ord N] in
 theorem m1iiRefusal_none {A : BoundaryAlgebra N} {r : Refinement N} (h : m1iiRefusal A r = none) :

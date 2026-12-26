@@ -54,7 +54,7 @@ The transition kinds of the reference kernel (`src/rights.ts`), the transitions 
 | `withdraw-incompatibility`, `withdraw-collapse`, `withdraw-cover`, `withdraw-closure` | `Withdraw` | `withdraw` |
 | `declare-boundary`, `declare-disjointness`, `declare-meet`, `declare-cover`, `witness-cover` | `Declare`, `WitnessCover` | `declare` |
 | `record-theorem` | a recorded theorem (§3 item 12) | `recordTheorem` |
-| none | the values of the stage-indexed reflections | `reflect` (`none`) |
+| none | the values and the links of the stage-indexed reflections | `reflect` (`none`) |
 
 Lean's one `declare`, `σ.alg.Grows A'`, takes every `Declare` and `WitnessCover`.
 -/
@@ -143,8 +143,8 @@ inductive StepK : Option Kind → State N → State N → Prop where
       StepK (some .declare) σ { σ with alg := A' }
   | recordTheorem (σ : State N) (t : RecordedTheorem N) :
       StepK (some .recordTheorem) σ { σ with theorems := σ.theorems ++ [t] }
-  | reflect (σ : State N) (vs : List (Pol × Item N)) :
-      StepK none σ { σ with reflections := vs }
+  | reflect (σ : State N) (vs : List (Pol × Item N)) (ls : List (Lit N × Item N)) :
+      StepK none σ { σ with reflections := vs, reflectionLinks := ls }
 
 /-- A labelled step is a step of `Step`. -/
 theorem StepK.toStep {k : Option Kind} {σ σ' : State N} (h : StepK k σ σ') : Step σ σ' := by
@@ -159,7 +159,7 @@ theorem StepK.toStep {k : Option Kind} {σ σ' : State N} (h : StepK k σ σ') :
   | closeSlot σ d u => exact .closeSlot σ d u
   | declare σ A' h => exact .declare σ A' h
   | recordTheorem σ t => exact .recordTheorem σ t
-  | reflect σ vs => exact .reflect σ vs
+  | reflect σ vs ls => exact .reflect σ vs ls
 
 /-- Every step of `Step` is a labelled step. -/
 theorem Step.toStepK {σ σ' : State N} (h : Step σ σ') : ∃ k, StepK k σ σ' := by
@@ -174,7 +174,7 @@ theorem Step.toStepK {σ σ' : State N} (h : Step σ σ') : ∃ k, StepK k σ σ
   | closeSlot d u => exact ⟨_, .closeSlot σ d u⟩
   | declare A' h => exact ⟨_, .declare σ A' h⟩
   | recordTheorem t => exact ⟨_, .recordTheorem σ t⟩
-  | reflect vs => exact ⟨_, .reflect σ vs⟩
+  | reflect vs ls => exact ⟨_, .reflect σ vs ls⟩
 
 /-- A run of `S` from `σ` to `σ'`: finitely many labelled steps, each of a kind in `S` or a
 `reflect`. -/

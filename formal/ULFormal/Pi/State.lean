@@ -11,7 +11,9 @@ such as retracted observations and withdrawn constraints (reading-past-transitio
 item 14's Theorem row as the kernel holds them (`src/engine.ts`, `RecordedTheorem`), and the
 values of its stage-indexed reflections, both of which the oracle does not model (reading-no-theorem-reflection-values). It also
 keeps the admitted refinements (`RecordedRefinement` in the kernel), against which later evidence
-records revision obligations (item 7, M1(iv)); `Π(Σ)` does not read them (CORE-18).
+records revision obligations (item 7, M1(iv)); `Π(Σ)` does not read them (CORE-18). Of the
+reflections of a stage that has closed it keeps, beside their values, which literals touched there
+what each one judges (`State.reflectionLinks`), which M1(i) alone reads (CORE-22).
 -/
 
 namespace ULFormal.Pi
@@ -99,6 +101,12 @@ structure State (N : Type) where
   kernel computes them from its archived stages (`reflectionValues`); they track no item, and a
   value for an item outside `U(Σ, Q)` gives no rule. -/
   reflections : List (Pol × Item N) := []
+  /-- What each reflection of a stage that has closed read there (core.md §2 CORE-22, item 3):
+  `(l, R)` says that the literal `l` touched, with the links of the stage of `R`, a literal of the
+  item that `R` judges. Data of `Σ`, as `reflections` are, that the kernel computes from its archived
+  stages; only M1(i) reads it, for the request it judges, and `Π(Σ)` does not. A reflection item with a
+  stage that stands in no pair is read as one whose stage lies ahead (`State.liesAhead`). -/
+  reflectionLinks : List (Lit N × Item N) := []
   /-- The admitted refinements (item 7, M1(iv)), each kept for the life of the inquiry: no
   transition removes one. `Π(Σ)` does not read them (CORE-18); the obligations against them do
   (`refinementObligations`, `standingObligations`). -/

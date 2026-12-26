@@ -13,8 +13,8 @@ whether a given family of cells is a witnessed cover of a boundary, which a reco
 side condition asks of the covers its derivation used (the kernel's `isWitnessedCover`); and the
 kind of a handle in a boundary, which only the admission check of `RefineBoundary` reads
 (`ULFormal.Pi.Refine`). The
-judgment is not read from `covers`, which hold the provider's ⊆-minimal witnessed covers, since a
-derivation may glue over a witnessed cover that is not minimal.
+judgment is not read from `covers`, which may hold the provider's ⊆-minimal witnessed covers only,
+since a derivation may glue over a witnessed cover that is not minimal.
 
 The interface is plain data: it states no law of item 4. The translation needs none, and the
 results that will need some (MT-3, MT-4 and the like) will state them as hypotheses.

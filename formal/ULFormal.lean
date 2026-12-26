@@ -38,6 +38,8 @@ import ULFormal.Pi.MT7
 import ULFormal.Pi.ExamplesMT7
 import ULFormal.Pi.ExamplesMT7Downstream
 import ULFormal.Pi.ExamplesMT7Honest
+import ULFormal.Pi.ExamplesMT7Links
+import ULFormal.Pi.ExamplesMT7Between
 import ULFormal.Pi.MT10
 import ULFormal.Pi.ExamplesMT10
 import ULFormal.Pi.ExamplesMT10Lake

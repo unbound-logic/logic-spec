@@ -329,8 +329,9 @@ open ULFormal.Pi in
   pi_mt7_non_erasure refinementObligations_iff
 
 open ULFormal.Pi in
--- MT-7 (2)–(5): the conditions the M1 + M2 check admits on.
-#check_axioms withValues_eq_none preRefusal_none linkEdge_mem linkStep_sub linkReach_mem
+-- MT-7 (2)–(5): the conditions the M1 + M2 check admits on, and the links that M1(i) follows.
+#check_axioms withValues_eq_none preRefusal_none Item.lits_atoms mem_litAtoms linkMoves_mem
+  linkEdge_mem linkStep_sub touchStep_sub touches_mem linkReach_mem
   m1iRefusal_none m1iiRefusal_none m1iiiRefusal_none m1ivRefusal_none m1m2_sound
 
 open ULFormal.Pi ULFormal.Pi.Examples in
@@ -339,6 +340,18 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 #check_axioms lake_refused lake_admitted honest_law_admitted honest_proxy_admitted honest_patterns
   afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
   nonvacuous_m1m2_sound owed_downstream owed_obligations nonvacuous_refinement_obligation
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- MT-7 (2) examples: a request refused through each kind of link of CORE-22, and admitted without
+-- it; a path as a term, and M1(i) met and not met.
+#check_axioms bare_admitted conditional_refused conditional_admitted onTarget_refused
+  constrained_refused constrained_admitted incompatible_refused incompatible_admitted
+  incompatible'_refused incompatible'_admitted nonvacuous_linkReach conditional_not_met
+  nonvacuous_nonCircular cell_refused belowTarget_admitted congruence_refused congruence_admitted
+  theoremBase_refused theoremBase_admitted theoremGround_refused theoremGround_admitted
+  closedReflection_refused closedReflection_admitted reflectionAhead_refused
+  reflectionAhead_admitted stageless_admitted reflectionThrough_refused
+  reflectionThrough_admitted
 
 open ULFormal.Pi in
 -- The sort check of a request, which the M1 + M2 check runs before the others.

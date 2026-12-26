@@ -64,7 +64,7 @@ inductive Label (N : Type) where
   | closeSlot (d : N) (u : Item N)
   | declare (A' : BoundaryAlgebra N)
   | recordTheorem (t : RecordedTheorem N)
-  | reflect (vs : List (Pol × Item N))
+  | reflect (vs : List (Pol × Item N)) (ls : List (Lit N × Item N))
 
 /-- The transition applied as a function, with its guard unchecked. -/
 def Label.apply : Label N → State N → State N
@@ -78,7 +78,7 @@ def Label.apply : Label N → State N → State N
   | .closeSlot d u, σ => { σ with slotClosed := σ.slotClosed ++ [(d, u)] }
   | .declare A', σ => { σ with alg := A' }
   | .recordTheorem t, σ => { σ with theorems := σ.theorems ++ [t] }
-  | .reflect vs, σ => { σ with reflections := vs }
+  | .reflect vs ls, σ => { σ with reflections := vs, reflectionLinks := ls }
 
 /-- Whether the label is a refinement. -/
 def Label.isRefine : Label N → Bool
@@ -200,7 +200,7 @@ theorem Label.step {l : Label N} {σ : State N} (h : l.premise σ) : Step σ (l.
   | closeSlot d u => exact .closeSlot σ d u
   | declare A' => exact .declare σ A' h
   | recordTheorem t => exact .recordTheorem σ t
-  | reflect vs => exact .reflect σ vs
+  | reflect vs ls => exact .reflect σ vs ls
 
 /-- Every step is a label whose premise holds. -/
 theorem Step.label {σ σ' : State N} (h : Step σ σ') : ∃ l : Label N, l.premise σ ∧ l.apply σ = σ' := by
@@ -215,7 +215,7 @@ theorem Step.label {σ σ' : State N} (h : Step σ σ') : ∃ l : Label N, l.pre
   | closeSlot d u => exact ⟨.closeSlot d u, trivial, rfl⟩
   | declare A' h => exact ⟨.declare A', h, rfl⟩
   | recordTheorem t => exact ⟨.recordTheorem t, trivial, rfl⟩
-  | reflect vs => exact ⟨.reflect vs, trivial, rfl⟩
+  | reflect vs ls => exact ⟨.reflect vs ls, trivial, rfl⟩
 
 /-- Every premise of a run holds, each on the state its label starts from. -/
 def Label.Admits : List (Label N) → State N → Prop
