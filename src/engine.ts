@@ -1703,7 +1703,6 @@ export class InquiryEngine {
         });
       }
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
-      // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded non-item only joins the query set of the evaluation, where no rule takes it as a premise or concludes it, so no status read below changes.
       const probeItems: Item[] = [];
       for (const h of survivingHandles) {
         probeItems.push(substituteHandle(req.criterionItem, bindVar, h.id));
