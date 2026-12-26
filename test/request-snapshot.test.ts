@@ -30,6 +30,7 @@ import {
 import { guardOf, type GuardId } from "../src/guards.ts";
 import { evaluateClassicalSpecialization } from "../src/specializations.ts";
 import {
+  alphaKey,
   and,
   atom,
   bottom,
@@ -43,6 +44,7 @@ import {
   refl,
   reflStatus,
   snapshotItem,
+  substituteHandle,
   type Item,
 } from "../src/syntax.ts";
 import {
@@ -930,6 +932,38 @@ const GIVEN_IN_PROOFS: Readonly<Record<string, (item: Item) => ProofNode>> = {
   "ex-falso-bottom.target": (target) => ({ kind: "ex-falso-bottom", bottomProof: LIVE_P, target }),
 };
 
+/** The proof nodes that match an item against what their premises derive, each holding `item` there. */
+const MATCHED_IN_PROOFS: Readonly<Record<string, (item: Item) => ProofNode>> = {
+  "exists-intro.templateBody": (templateBody) => ({
+    kind: "exists-intro",
+    witnessTerm: "n",
+    variable: "x",
+    domain: "B",
+    templateBody,
+    witnessProof: LIVE_P,
+  }),
+  "exists-intro.domainConstraint": (domainConstraint) => ({
+    kind: "exists-intro",
+    witnessTerm: "n",
+    variable: "x",
+    domain: "B",
+    templateBody: el("P", "x"),
+    witnessProof: LIVE_P,
+    domainConstraint,
+    constraintProof: LIVE_P,
+  }),
+  "forall-intro.templateBody": (templateBody) => ({
+    kind: "forall-intro",
+    boundary: "B",
+    variable: "x",
+    domain: "B",
+    eigenvar: "e",
+    templateBody,
+    body: LIVE_P,
+  }),
+  "cover-glue.item": (item) => ({ kind: "cover-glue", boundary: "B", item, cellProofs: [{ cell: "B", proof: LIVE_P }] }),
+};
+
 /** An entry of the governed facade, in a world where the refinement R → R_star is admitted. */
 function facadeEntry(
   name: string,
@@ -1036,6 +1070,52 @@ test("the positions an unknown kind is put in are the top, every part of every k
 for (const { name, guard, run } of ITEM_ENTRIES) {
   test(`${name} refuses an item of unknown kind in every position (${guard}), and records nothing`, run);
 }
+
+// The queries of an evaluation snapshot and the checker's rules read an item without copying it:
+// they compare items by alphaKey and build instances by substituteHandle, so each of these refuses
+// an unknown kind as snapshotItem does. A constraint left out by either would make a constrained
+// quantifier the same item as the unconstrained one.
+const UNCOPIED_ENTRIES: readonly ItemEntry[] = [
+  engineEntry("alphaKey", (_, item) => alphaKey(item)),
+  engineEntry("substituteHandle", (_, item) => substituteHandle(item, "n", "m")),
+  engineEntry("a snapshot's localStatus", (e, item) => e.evaluate().localStatus("B", item)),
+  engineEntry("a snapshot's authorityOf", (e, item) => e.evaluate().authorityOf("B", "+", item)),
+  engineEntry("a snapshot's allGrounds", (e, item) => e.evaluate().allGrounds("B", "+", item)),
+  engineEntry("a snapshot's liveGrounds", (e, item) => e.evaluate().liveGrounds("B", "+", item)),
+  engineEntry("a snapshot's isLive", (e, item) => e.evaluate().isLive("B", "+", item)),
+  engineEntry("a snapshot's isCollided", (e, item) => e.evaluate().isCollided("B", item)),
+  engineEntry("a snapshot's conflictOf", (e, item) => e.evaluate().conflictOf("B", item)),
+  engineEntry("a snapshot's isObstructed", (e, item) => e.evaluate().isObstructed("B", item)),
+  engineEntry("a snapshot's narrowingProvenanceOf", (e, item) => e.evaluate().narrowingProvenanceOf("B", item)),
+  ...Object.entries(MATCHED_IN_PROOFS).map(([matched, proof]) =>
+    engineEntry(`verifyDerivation, ${matched}`, (e, item) => verifyDerivation(e, proof(item)), el("P", "n")),
+  ),
+];
+
+for (const { name, guard, run } of UNCOPIED_ENTRIES) {
+  test(`${name} refuses an item of unknown kind in every position (${guard})`, run);
+}
+
+test("a quantifier constrained by an item of unknown kind is not taken for the unconstrained one", () => {
+  const e = world();
+  const all = forall("x", "B", el("P", "x"));
+  e.observePositive("B", all, "w");
+  const snap = e.evaluate();
+  assert.equal(snap.localStatus("B", all), "Grounded");
+  const refusal = { guard: "G74", message: unknownKindMessage('"atomm"') };
+  const constrained = forall("x", "B", el("P", "x"), MISSPELT);
+  assert.deepStrictEqual(refusalOf(() => snap.localStatus("B", constrained)), refusal);
+  // ∃I matches its template against the premise: the template is not the premise's ∀.
+  const template: ProofNode = {
+    kind: "exists-intro",
+    witnessTerm: "n",
+    variable: "y",
+    domain: "B",
+    templateBody: constrained,
+    witnessProof: { kind: "live-ground", boundary: "B", polarity: "+", item: all },
+  };
+  assert.deepStrictEqual(refusalOf(() => verifyDerivation(e, template)), refusal);
+});
 
 test("snapshotItem names the kind it refuses, a string as JSON and any other value by its type, and reads it once", () => {
   const hostile = {
