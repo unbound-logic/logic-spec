@@ -9,8 +9,8 @@
  * WitnessCover, collapses, CloseDomain, Withdraw, recorded theorems and admitted derivations.
  * `RefineWorld` applies them to an `InquiryEngine` and keeps what the Lean state description needs:
  * the observations with their identifiers and whether each is in force, the constraints in force,
- * the items Σ tracks other than those a refinement's record derives, the theorems, and the admitted
- * refinements with the variable of each criterion. `kernelRefine` reads the kernel's answer to a
+ * the items Σ tracks, the theorems, and the admitted refinements with the variable of each criterion
+ * (a refinement tracks nothing, CORE-18). `kernelRefine` reads the kernel's answer to a
  * request as a verdict of `ULFormal.Pi.Verdict`; `RefineWorld.attempt` reads any step's verdict,
  * with the guard of a refusal.
  *
@@ -271,9 +271,8 @@ export class RefineWorld {
    */
   readonly slotClosures: { readonly id: string; readonly domain: string; readonly item: Item; readonly handles: string }[] = [];
   /**
-   * The items Σ tracks besides `⊥` and besides those an admitted refinement's record derives (the
-   * universal and every criterion instance), in the order the transitions named them; a
-   * retracted observation's item and a withdrawn constraint's items stay.
+   * The items Σ tracks besides `⊥`, in the order the transitions named them; a retracted
+   * observation's item and a withdrawn constraint's items stay, and a refinement adds none.
    */
   readonly tracked: Item[] = [];
   readonly theorems: RecordedTheoremStep[] = [];

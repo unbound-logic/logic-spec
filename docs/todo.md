@@ -356,15 +356,6 @@ Seven rows record a public entry that accepted an input outside its sort, or thr
 
 `test/undeclared-boundaries.test.ts` passes `RefineBoundary` the universal `and(forall("x", "B", P("x")), item)`, which is no `∀`. Its control for `⊤_B` and a boundary declared just before (`Late`) asserts only that the `Declare` is logged, no outcome of the request, and since the sort check ([CORE-15](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.5)) the request stops there with `M2-out-of-sort`: a mutant that refused a declared boundary inside a refinement's universal would leave it green. Writing the entry as `forall("x", "B", and(P("x"), item))` puts the reference inside a universal in sort, and the control then asserts the request's outcome. Beside it, the draw `forall("x", "Nowhere", P("x"))` of `test/random-refinements.ts` is refused as an undeclared boundary before the sort check runs, so no draw there reaches `M2-out-of-sort` with a declared boundary. It is done when the control asserts the outcome of a request in sort, and a mutant that refuses `⊤_B` or `Late` in a refinement's universal fails the test.
 
-## tracked-set-discriminating-test
-
-**Find a reader of the tracked set that tells tracking derived from the record from tracking frozen at admission, and test CORE-18 with it, or restate the claim.**
-
-**Next:** 2027-01-26
-**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
-
-[CORE-18](../spec/core.md#5-evaluation-program.2) says that the items a recorded refinement tracks are a function of its record and the current registry, so that after a `Declare` grows `Dom(⊤_B)` under a refinement of `⊤_B`, the new handle's criterion instance is tracked. It stays `Decided`, since no test tells the two readings apart: the candidate, that the universe holds the new handle's instances, holds in the control without the refinement too, because the universe is closed over every handle. Replacing the derived tracking with tracking frozen at admission leaves every check green. It is done when a test or a Lean theorem bound under CORE-18 fails under frozen tracking and CORE-18 moves to `Tested` or `Proved`, or, if no verdict, obligation or report can tell them apart, the maintainer restates CORE-18 as a choice of presentation rather than a claim, with the reason recorded.
-
 ## guard-ids-behind-catch-alls
 
 **Make a wrong guard ID at a site that a catch-all catch reaches fail a test.**
@@ -381,7 +372,7 @@ A refusal names its guard through the guard helpers of `src/guards.ts`, which th
 **Next:** 2027-02-02
 **Class:** [presentation-dependence](problem-classes.md#presentation-dependence)
 
-The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-16](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.6)), which erases `r`'s records, and the same request recorded twice is erased once. Both find the same request up to the names of bound variables, but the kernel's key takes an atom's roles in any order, as an atom is role-indexed (`core.md` §1 item 1; [`audit-item-key-role-order`](design-review.md#audit-item-key-role-order)); Lean's locally nameless record keeps the order the roles were written in. Two records that differ only in role order are then one request to the kernel and two to Lean, and their standing verdicts can differ. `test/formal/lean-pi.ts` keeps such states out of the standing and provenance comparisons and counts them under the gap `roles` of `requestIdentityGap`, with no occurrence so far; its comment leaves which reading CORE-16 means open. It is done when Lean's request identity ignores role order and the gap `roles` is removed from the comparison, or, if CORE-16 means the order-sensitive reading, the maintainer decides that, and the kernel follows it.
+The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-16](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.6)), which erases `r`'s records, and the same request recorded twice is erased once. Both find the same request up to the names of bound variables, but the kernel's key takes an atom's roles in any order, as an atom is role-indexed (`core.md` §1 item 1; [`audit-item-key-role-order`](design-review.md#audit-item-key-role-order)); Lean's locally nameless record keeps the order the roles were written in. Two records that differ only in role order are then one request to the kernel and two to Lean. `test/formal/lean-pi.ts` keeps such states out of the standing and provenance comparisons and counts them under the gap `roles` of `requestIdentityGap`, with no occurrence so far; its comment leaves which reading CORE-16 means open. It is done when Lean's request identity ignores role order and the gap `roles` is removed from the comparison, or, if CORE-16 means the order-sensitive reading, the maintainer decides that, and the kernel follows it.
 
 ## record-theorem-chaining
 
@@ -430,6 +421,15 @@ The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-1
 
 It is done when the cached array is frozen and a test fails if the freeze is removed.
 
+## status-outside-universe
+
+**Make a read of an item outside `U(Σ, Q)` tell itself apart from a slot with no record.**
+
+**Next:** 2027-02-09
+**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
+
+`EvaluationSnapshot.localStatus` in `src/engine.ts` returns `Open` for an item that is neither tracked nor queried, and item 14 gives such an item no slot at all. Since a refinement tracks nothing ([CORE-18](../spec/core.md#5-evaluation-program.2)), a caller of the bare engine that asks for the refined universal without querying it reads `Open` where the queried slot is `Excluded`. The facade queries the item it is asked for, so its answers are not affected. A trial that made the read throw failed 19 tests that read items on purpose this way. It is done when the read of such an item throws or returns a value of its own, or the specification says that `Open` covers it, with a bound test either way.
+
 ## mutation-equivalence-evidence
 
 **Make each `mutation-equivalent` comment name its evidence, and have review ask for a run of each.**
@@ -444,28 +444,6 @@ The comments already on `main` were written the same way. On 2026-12-20, `git gr
 The first step, before the design below: a job on a GitHub runner applies each suppressed mutant to a copy of the kernel in turn and compares that kernel's output with the unmutated kernel's, over the property generators and the order seeds. This is a differential, not a run of the test suite, which by definition does not kill these mutants: any difference in a verdict, a list or a message marks the comment false. The job reports the false comments by file and line, and its count of them sizes the work that follows.
 
 The fix to design after that: each comment names its evidence, either a test that shows the mutant unreachable or changes nothing observable, or an argument that a reviewer has checked, and review asks for a run of each mutant on a scratch copy before the comment lands. It is done when the differential has run over every comment on `main`, the false ones are removed or replaced by tests, the rule of `mutation-runs` asks for that evidence, review applies it, and the comments in force name theirs.
-
-## mt-seven-proof-pronoun
-
-**Reword the sentence of MT-7's Proof on derived tracking so that its subject is plain.**
-
-**Next:** 2027-01-19
-**Class:** [stale-text](problem-classes.md#stale-text)
-
-The Proof of MT-7 in `spec/metatheory.md` says that `State.refine` only appends the request to the admitted refinements, that `State.tracked` derives each record's tracking, and then that "it adds no observation and no constraint". Since derived tracking moved into `State.tracked`, "it" may be read as `State.refine`, the subject of the sentence's first clause, or as `State.tracked`, the nearest one; the claim is about the refinement step. Naming `State.refine` there removes the doubt. The maintainer confirmed MT-7's text unchanged on 2026-12-20 for its reading of the admission check, so the rewording goes to him as a wording change of its own.
-
-It is done when the sentence names its subject and the maintainer has approved the wording.
-
-## order-seed-tracking-erasure
-
-**Add as an order seed the pair of two refinements in which one's tracking erases the refutation the other reads.**
-
-**Next:** 2027-01-19
-**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
-
-In the derived fixture of `test/mt7-non-erasure.test.ts`, a refinement with the criterion `R(x) ∧ (Z ∨ R(x))` tracks items that erase the derived refutation the refinement with the plain criterion `R(x)` reads. With the plain one first, the plain record stands with `M2-not-refuted`; with the other first, the plain request is refused with `M2-not-refuted`. The unit test `test_the_standing_verdict_keeps_the_records_of_other_requests` of `test/standing-admissibility.test.ts` checks both orders, but no order seed of `test/order-seeds.test.ts` holds the pair, so the tally of the order-agreement harness never counts the class `admittedFirst:replayed:G45` from it, and no generator reaches a record whose tracking erases another's derived refutation.
-
-It is done when the pair is an order seed whose expected class is `admittedFirst:replayed:G45`, and the seed's test fails if the class changes.
 
 ## refine-docstring-alpha-key
 
@@ -753,15 +731,6 @@ The method, that rule and the [record on links to a todo's entry](records/2026-1
 **Class:** none (not a defect: no check passes wrongly, one kind of binding is unavailable)
 
 Two template strings of `test/property-fuzz.test.ts` hold a raw NUL character as a separator. spec-guard reads such a file as binary and counts no symbol in it, so no claim of `spec/` can bind a test of the file: [the record of the core wording](records/2026-12-13-core-summary-wording.md) left out a binding of CORE-10 for this. `\u0000` in the source gives the same string. Done when the file holds no NUL character, and each test of the file that checks a claim no other bound test checks is bound under it.
-
-## m2-constrained-universal
-
-**State in item 7 and in the glossary that M2 guarantees nothing for a constrained universal, or decide that it should.**
-
-**Next:** 2027-01-26
-**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
-
-M2 (`spec/core.md` §2 item 7) keeps a refutation by a base counterexample of `∀(x : B) A(x)`. CORE-15 also admits a constrained universal `∀(x : B ⊓ [δ]) A(x)`, whose refutation needs a `Live` `+δ(w)` as well, and a refinement can take that away: `test_a_refinement_can_erase_a_refutation_by_a_derived_counterexample` shows it. Neither the text of item 7 nor the glossary's entry of M2 says that this universal is outside the guarantee. The remedy depends on the row [`audit-chosen-derived-erasure`](design-review.md#audit-chosen-derived-erasure), whose question names derived counterexamples only. Done when both texts say which universals M2 covers, and a bound test holds it.
 
 ## blockers-compared-with-own-reader
 

@@ -54,7 +54,7 @@ function bindH(e: InquiryEngine): void {
 
 function test_refinement_admits_and_records_the_transition(): void {
   const { e } = swans();
-  // δ(x) = ~N(x): its instances are not atoms, so only the refinement tracks them.
+  // δ(x) = ~N(x): its instances are not atoms, so nothing tracks them, and the check queries them.
   const N = (x: string): Item => rel("N", x);
   e.observePositive("S", N("a"), "n-a");
   e.observeNegative("S", N("b"), "n-b");
@@ -69,10 +69,28 @@ function test_refinement_admits_and_records_the_transition(): void {
   });
   assert.equal(e.stage, stage + 1);
   assert.equal(e.transitionLog.at(-1), `Σ${stage + 1}:RefineBoundary(S → S_sub)`);
+  // The refinement tracks neither its universal nor an instance of its criterion (CORE-18).
   const keys = e.evaluate().universe().map(itemKey);
-  for (const tracked of [U, flip(N("a")), flip(N("b")), flip(N("c"))]) {
-    assert.equal(keys.includes(itemKey(tracked)), true, itemKey(tracked));
+  assert.equal(keys.includes(itemKey(N("a"))), true);
+  for (const queried of [U, flip(N("a")), flip(N("b")), flip(N("c"))]) {
+    assert.equal(keys.includes(itemKey(queried)), false, itemKey(queried));
   }
+}
+
+function test_revision_obligations_query_the_instances_of_the_criterion(): void {
+  // δ(x) = ~N(x): nothing tracks its instances, so M1(iv) reads them only because it queries them.
+  const { e } = swans();
+  const N = (x: string): Item => rel("N", x);
+  e.observePositive("S", N("a"), "n-a");
+  e.observeNegative("S", N("b"), "n-b");
+  const r = request(flip(N("x")), { criterionVariable: "x" });
+  assert.equal(outcome(e.refineBoundary(r)), "ok");
+  assert.deepEqual(e.evaluate().refinementObligations(), []);
+  // +N(c) excludes δ(c), and c is kept.
+  e.observePositive("S", N("c"), "n-c");
+  const s = e.evaluate();
+  assert.equal(s.universe().some((item) => itemKey(item) === itemKey(flip(N("c")))), false);
+  assert.deepEqual(s.refinementObligations(), [{ fromBoundary: "S", toBoundary: "S_sub", handle: "c", criterionKey: itemKey(flip(N("c"))) }]);
 }
 
 function test_refinement_refuses_bottom_and_unrelated_targets(): void {
@@ -291,6 +309,7 @@ function test_indirect_link_search_ends_on_cycles(): void {
 }
 
 test("refinement admits and records the transition", test_refinement_admits_and_records_the_transition);
+test("the revision obligations of M1(iv) query the instances of the criterion", test_revision_obligations_query_the_instances_of_the_criterion);
 test("refinement refuses ⊥_B and unrelated targets", test_refinement_refuses_bottom_and_unrelated_targets);
 test("refinement stages a pending Declare before judging", test_refinement_stages_a_pending_declare_before_judging);
 test("refinement violations carry reasons", test_refinement_violations_carry_reasons);

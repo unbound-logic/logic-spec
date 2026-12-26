@@ -85,15 +85,14 @@ def fabricatedObs : Observation Nat := ⟨1, .neg, subj 11 6, 3⟩
 
 /-- (3), refused first and admitted after: the proxy is refused on `lake` and admitted once
 `-FoundInLake7(swan_101)` is observed; the state with the observation first is the state with the
-proxy first and its record added. -/
+proxy first and its record added, and the two track the same items. -/
 theorem nonvacuous_order_refused_admitted :
     m1m2 lake proxyReq = false ∧
       Reach lake (Label.run [.observe fabricatedObs, .refine proxyReq] lake) ∧
       (((Label.observe fabricatedObs).apply lake).refine proxyReq).unrefine proxyReq =
         (Label.observe fabricatedObs).apply lake ∧
       (((Label.observe fabricatedObs).apply lake).refine proxyReq).tracked =
-        ((Label.observe fabricatedObs).apply lake).tracked ++
-          proxyReq.tracks ((Label.observe fabricatedObs).apply lake).alg := by
+        ((Label.observe fabricatedObs).apply lake).tracked := by
   obtain ⟨c, hc, _⟩ := m1m2Refusal_of_verdict lake_refused (by decide)
   have hn : lake.NoCopy proxyReq := by
     intro _ h

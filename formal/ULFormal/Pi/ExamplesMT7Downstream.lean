@@ -23,14 +23,14 @@ theorem afterRefine_downstream : Reach lake' afterRefine :=
   .tail (.tail (.refl _) (.refine _ _ (m1m2_of_verdict lake_admitted))) (.observe _ _)
 
 /-- (1) for `afterRefine`, from `pi_mt7_non_erasure`: the counterexample `-White(swan_402)` keeps
-the universal refuted. -/
+the universal refuted, for the empty query, since the later `Observe⁺` tracks the universal. -/
 theorem nonvacuous_non_erasure :
     (wfsInterp (pi afterRefine [])).tru (.record 1 .neg proxyReq.universal.canon) ∧
       (statusOf (wfs (pi afterRefine [])) 1 proxyReq.universal.canon).refuted = true :=
   pi_mt7_non_erasure (o := ⟨1, .neg, subj 10 5, 0⟩) (w := 5) rfl rfl
     (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (List.mem_cons_of_mem _ (List.mem_cons_self ..))
     rfl (List.mem_cons_self ..) (by decide) (.tail (.refl _) (.observe _ _)) (by decide)
-    (wfsInterp_isWFM _)
+    (by decide) (wfsInterp_isWFM _)
 
 set_option maxHeartbeats 4000000 in
 /-- In `afterRefine` the universal is in `Collision`, not `Excluded`. -/
@@ -57,15 +57,18 @@ set_option maxHeartbeats 4000000 in
 theorem owed_obligations : refinementObligations owed = [(proxyReq, 6)] := by decide +kernel
 
 /-- (5) for `owed`, from `refinementObligations_iff`: the obligation on `swan_101` is a kept
-handle whose `δ` is `Live -` on `Swan`. -/
+handle whose `δ` is `Live -` on `Swan`, with the query set of M1(iv). -/
 theorem nonvacuous_refinement_obligation :
     proxyReq ∈ owed.refinements ∧ 6 ∈ owed.alg.handles proxyReq.dst ∧
-      (wfsInterp (pi owed [])).tru (.live proxyReq.src .neg (proxyReq.inst 6)) := by
+      (wfsInterp (pi owed (proxyReq.bindQuery owed.alg))).tru
+        (.live proxyReq.src .neg (proxyReq.inst 6)) := by
   have hmem : (proxyReq, 6) ∈ refinementObligations owed := by
     rw [owed_obligations]
     exact List.mem_singleton_self _
-  cases hP : evalPi owed [] with
-  | error e => simp [refinementObligations, hP] at hmem
+  cases hP : evalPi owed (proxyReq.bindQuery owed.alg) with
+  | error e =>
+    have hr : owed.refinements = [proxyReq] := rfl
+    simp [refinementObligations, hr, hP] at hmem
   | ok P =>
     obtain rfl := evalPi_ok hP
     exact (refinementObligations_iff hP (wfsInterp_isWFM _)).mp hmem

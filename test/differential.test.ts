@@ -25,8 +25,9 @@
  * Recorded theorems and reflection values are not generated, since the oracle omits those two
  * rows (AMBIGUITIES.md reading-no-theorem-reflection-values).
  *
- * Item 14 tracks ⊥ and every item named by a past transition, retracted observations and
- * withdrawn constraints included. The kernel keeps those items itself; the oracle receives them
+ * Item 14 tracks ⊥ and every item named by a past transition but those of a RefineBoundary and
+ * the universal of a slot closure, retracted observations and withdrawn constraints included.
+ * The kernel keeps those items itself; the oracle receives them
  * through PiState.historyItems (AMBIGUITIES.md reading-past-transition-items and reading-withdrawn-constraints) and tracks ⊥ on its own (reading-bottom-always-tracked), so both
  * are compared on the same universe. A withdrawn cover leaves the shared boundary system, which
  * both read.
