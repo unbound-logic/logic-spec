@@ -1228,6 +1228,77 @@ function test_a_recorded_theorem_can_change_a_verdict_of_m1(): void {
   assert.equal(after.g.status("B", claimOn("B")), "Excluded");
 }
 
+// CORE-18 fixes what a request leaves in Σ, not what it does to its own check. M1(iii) and M1(iv) read
+// δ in one query with the items of the request, and where Σ holds an undetermined slot, here P(v) and
+// Q(v) once the claimant's own tautology Z → Z tracks Z, an item of the request can tie δ(v) to it:
+// -δ(v) is then not Live in that query (core.md §2 item 7, M1; audit-request-item-in-own-check). The
+// observed -Marked(v) stays in force in Σ.
+function test_an_item_of_the_request_can_change_a_verdict_of_m1(): void {
+  const el = (relation: string) => (handle: string): Item => atom(relation, [{ role: "el", handle }]);
+  const [A, Marked, P, Q] = [el("A"), el("Marked"), el("P"), el("Q")] as const;
+  const claimOn = (boundary: string): Item => forall("x", boundary, A("x"));
+  const marked = (x: string): Item => and(Marked(x), Marked(x));
+  const Z = forall("y", "B", flip(P("y")), flip(Q("y")));
+  const carried = forall("y", "B", marked("y"), flip(Q("y")));
+  const carrying = and(marked("x"), or(carried, marked("x")));
+  const tautology: ProofNode = { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: Z, body: { kind: "assume", assumptionId: "a", boundary: "B" } };
+  const build = () => {
+    const g = new GovernedInquiry({
+      policy: { cl: ["claimant"], ob: ["observer"], reg: ["registrar"] },
+      boundaries: [
+        { id: "B", config: { nativeRelations: ["A", "Marked", "P", "Q"], handles: ["c", "h", "v"].map((id) => ({ id, criterion: `I(${id})`, kind: "contingent" as const })) } },
+      ],
+    });
+    const w = { g, cl: g.handleFor("cl"), ob: g.handleFor("ob"), reg: g.handleFor("reg") };
+    w.reg.declareRefinementTarget("T", "B", ["c"]);
+    w.ob.observePositive("B", P("v"), "p_v");
+    w.ob.observeNegative("B", Q("v"), "q_v");
+    w.ob.observePositive("B", implies(P("v"), Q("v")), "law");
+    w.ob.observePositive("B", Q("h"), "q_h");
+    w.ob.observePositive("B", Q("c"), "q_c");
+    w.reg.closeDomain("B", "closed");
+    w.ob.observeNegative("B", A("c"), "a_c");
+    w.ob.observePositive("B", A("h"), "a_h");
+    w.ob.observePositive("B", A("v"), "a_v");
+    w.ob.observeNegative("B", Marked("c"), "m_c");
+    w.ob.observePositive("B", Marked("h"), "m_h");
+    assert.equal(w.cl.recordTheorem(tautology, "taut").ok, true);
+    return w;
+  };
+  const excluded = (w: ReturnType<typeof build>): void => w.ob.observeNegative("B", Marked("v"), "m_v");
+  const answer = (w: ReturnType<typeof build>, criterionItem: Item): string => {
+    const r = w.cl.refineBoundary({ fromBoundary: "B", toBoundary: "T", originalUniversal: claimOn("B"), targetRelation: "A", criterionItem });
+    return r.ok ? "ok" : r.violation;
+  };
+  const standing = (w: ReturnType<typeof build>): string[] => w.g.standingObligations().map((o) => o.code);
+  const close = (w: ReturnType<typeof build>) => refusal(() => w.reg.closeSlot("T", claimOn("T")));
+
+  // The criterion alone: -Marked(v) refuses the request, or flags it when it comes later.
+  const plain = build();
+  excluded(plain);
+  assert.equal(answer(plain, marked("x")), "M1-unwitnessed-proxy");
+  assert.deepEqual(close(plain), { guard: SLOT_GUARD, message: notAnswered("T", "B", "A") });
+  assert.equal(plain.g.status("T", claimOn("T")), "Open");
+  const flagged = build();
+  assert.equal(answer(flagged, marked("x")), "ok");
+  excluded(flagged);
+  assert.deepEqual(standing(flagged), ["M1-unwitnessed-proxy"]);
+
+  // The criterion with the item, in either order: admitted, nothing flagged, the slot closes, and the
+  // claim is Grounded on T over v. The exclusion itself stays in force on B.
+  for (const first of ["exclusion", "request"]) {
+    const w = build();
+    if (first === "exclusion") excluded(w);
+    assert.equal(answer(w, carrying), "ok", first);
+    if (first === "request") excluded(w);
+    assert.deepEqual(standing(w), [], first);
+    assert.equal(w.g.status("B", Marked("v")), "Excluded", first);
+    assert.equal(w.g.status("B", claimOn("B")), "Excluded", first);
+    assert.equal(w.reg.closeSlot("T", claimOn("T"), "slot"), "slot", first);
+    assert.equal(w.g.status("T", claimOn("T")), "Grounded", first);
+  }
+}
+
 function test_x3_x4_and_x5_are_out_of_the_claimants_reach(): void {
   const w = world();
   // X3 needs a Declare and a structural collapse, X4 a Declare and a CloseDomain or a CloseSlot, X5
@@ -1587,6 +1658,7 @@ test("a Declare the engine refuses is rolled back", test_a_declare_the_engine_re
 test("a refinement target is closed only slot by slot", test_a_refinement_target_is_closed_only_slot_by_slot);
 test("a slot closure is granted whatever the refinement's standing", test_a_slot_closure_is_granted_whatever_the_refinements_standing);
 test("a recorded theorem can change a verdict of M1, and not the refutation of the claim", test_a_recorded_theorem_can_change_a_verdict_of_m1);
+test("an item that the request brings can change a verdict of M1", test_an_item_of_the_request_can_change_a_verdict_of_m1);
 test("X3, X4 and X5 are out of the claimant's reach", test_x3_x4_and_x5_are_out_of_the_claimants_reach);
 test("ℝ → ℝ* is admitted with the bare engine's verdicts", test_r_to_r_star_is_admitted_with_the_bare_engines_verdicts);
 test("random runs agree with the bare engine", test_random_runs_agree_with_the_bare_engine);
