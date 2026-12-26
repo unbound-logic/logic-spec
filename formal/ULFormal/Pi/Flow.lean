@@ -455,10 +455,9 @@ theorem evalPi_chained [Ord N] {σ : State N} {Q : List (Item N)} {P : Program (
   | error e => rw [hc] at h; cases h
   | ok u => exact checkState_chained hc
 
-/-- Every cover that the provider lists among the ⊆-minimal witnessed covers of a boundary of
-`𝔅(Σ)` (`BoundaryAlgebra.covers`) is a witnessed cover by item 5's judgment
-(`BoundaryAlgebra.witnessed`): a condition of a valid `Σ`, which `checkState` checks
-(`checkState_coversWitnessed`). -/
+/-- Every cover that the provider lists for a boundary of `𝔅(Σ)` (`BoundaryAlgebra.covers`) is a
+witnessed cover by item 5's judgment (`BoundaryAlgebra.witnessed`): a condition of a
+valid `Σ`, which `checkState` checks (`checkState_coversWitnessed`). -/
 def BoundaryAlgebra.CoversWitnessed (A : BoundaryAlgebra N) : Prop :=
   ∀ b ∈ A.bounds, ∀ cells ∈ A.covers b, A.witnessed b cells = true
 

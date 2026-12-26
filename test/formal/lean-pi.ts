@@ -123,10 +123,18 @@
  * the others are skipped and counted, and a replayed seed is run whatever its size. A runner job may
  * raise the bound to run the skipped cases, given a timeout to match. The suite also
  * runs two cases of this script (`ownRefineCases`): one where a Declare grows Dom(⊤_B) under an
- * admitted refinement and one that admits a request in two spellings of its bound variable.
+ * admitted refinement and one that admits a request in two spellings of its bound variable. And it
+ * runs the links that M1(i) follows (CORE-22): for each kind of link, on the target and on the source,
+ * a request before the laws and after them (`linkCases`), the same for paths through two laws, `⊥`, a
+ * named reference, covers and what the criterion touches through another item, and the random cases
+ * of test/random-links.ts, played the same way.
  * Before each request, Σ goes to `pieval` in refinement mode with the refinements admitted so far,
- * the kinds of handles (`BoundaryAlgebra.contingent`) and the request; it carries no tracked item for
- * a refinement, as in Lean, where a refinement tracks nothing. Then
+ * the kinds of handles (`BoundaryAlgebra.contingent`), every witnessed cover, the values of the
+ * reflection items and the request; it carries no tracked item for
+ * a refinement, as in Lean, where a refinement tracks nothing. Which literals of a criterion touched
+ * what a reflection of a closed stage judges is data of the model (`State.reflectionLinks`), as the
+ * value of the reflection is, and comes from the kernel (`closedReflectionLinks`), asked for each record
+ * and for the request; so for this one kind of link the comparison is no second check. Then
  *
  * - Lean's verdict is the kernel's; a criterion that names both a handle outside Dom(B) and a
  *   contingent one may read either, since the kernel reports the first it collects, and Lean's
@@ -160,11 +168,12 @@
  * transition, and Lean's `checkState` refuses a state that breaks it (`unchainedTheorem`).
  *
  * The script fails unless some request is admitted with its universal in Collision, some is
- * refused by a path of M1(i) through a conditional alone, some standing obligation and some
+ * refused by a path of M1(i) through each link kind of CORE-22 alone and some only through a link on
+ * the target, some path needs the move up a cover, some standing obligation and some
  * provenance slot are compared, the slot through an α-variant too, and some state and some
  * admission are compared after a Declare grew a record's refined boundary; and, unless a seed is
  * replayed, some request gives each reason of the check, some admitted request excises a contingent
- * handle and so passes M1(iii), some is refused by a path of M1(i) through an incompatibility alone,
+ * handle and so passes M1(iii),
  * some criterion names both kinds of handle, some obligation is compared, and some run of `pieval`
  * follows each kind of later transition admitted in its case.
  *
@@ -220,12 +229,16 @@ import {
   checkRecursiveDefinitionSystem,
   collectBoundaryRefs,
   collectHandles,
+  equiv,
   exists,
   flip,
   forall,
   implies,
   itemKey,
+  or,
+  ref,
   refl,
+  signedLiterals,
   substituteHandle,
   type Item,
   type Polarity,
@@ -255,6 +268,7 @@ import {
   type TheoremState,
 } from "../random-derivations.ts";
 import { namedDefinitionSystems, randomDefinitionSystem, type DefinitionSystem } from "../random-definitions.ts";
+import { KNOWN, randomLinkCase, randomNotKnownCase } from "../random-links.ts";
 import {
   bindVariable,
   criterionInstance,
@@ -294,7 +308,7 @@ const REFINE_CASES = 30;
 /**
  * The seeds of random refinement cases with later transitions, before UL_FUZZ_MULTIPLIER, and the
  * most ground rules, by the oracle's count, that a state of one may have to be run. Of the 82 seeds,
- * 34 cases are run; among them each kind of later transition is admitted, followed by a run of
+ * 29 cases are run; among them each kind of later transition is admitted, followed by a run of
  * `pieval` and compared right after, a derive is refused and a Withdraw is a no-op.
  */
 const REFINE_LATER_CASES = 82;
@@ -310,6 +324,12 @@ function laterMaxRules(value: string | undefined): number {
   }
   return Number(value);
 }
+/**
+ * The seeds of each generator of test/random-links.ts, before UL_FUZZ_MULTIPLIER, and the most slots,
+ * items of U(Σ, Q) times boundaries, that the last state of a case may have to be run.
+ */
+const LINK_CASES = 40;
+const LINK_MAX_SLOTS = 200;
 /** The random definition systems, before UL_FUZZ_MULTIPLIER. */
 const DEFINITION_CASES = 1500;
 
@@ -1219,9 +1239,16 @@ type RefineTally = {
   admittedContingent: number;
   /** Admitted requests whose universal was in Collision. */
   admittedCollision: number;
-  /** Refusals by a path of M1(i) in a state with no incompatibility, and in one with no conditional. */
-  linkByConditional: number;
-  linkByIncompatibility: number;
+  /** Refusals by a path of M1(i) in a state whose links are all of one kind, by that kind. */
+  linkAlone: Map<LinkKind, number>;
+  /** Refusals by a path of M1(i) in a state whose links lie on the target alone, and in one whose links all lie on cells below it. */
+  linkOnTarget: number;
+  linkOnCell: number;
+  /** Random cases of test/random-links.ts that were run, and skipped past LINK_MAX_SLOTS. */
+  linkCases: number;
+  linkSkipped: number;
+  /** The reflection items of a closed stage that the kernel gives links of, by whether some literal of the criterion is linked. */
+  closedReflections: { linked: number; unlinked: number };
   /** States whose revision obligations against refinements were compared, and the obligations among them. */
   obligationStates: number;
   obligations: number;
@@ -1265,11 +1292,67 @@ const requestJson = (r: M1RefinementRequest, variable: string) => ({
   variable,
 });
 
+/** What M1(i) queries for `r`: the universal and δ(h) for every handle of Dom(B) (`Refinement.bindQuery`). */
+function bindQuery(world: RefineWorld, r: M1RefinementRequest): Item[] {
+  return [r.originalUniversal, ...world.boundaries.handlesOf(r.fromBoundary).map((h) => criterionInstance(r, h.id))];
+}
+
+/** Whether an evaluation can read `r`: every boundary it names is in 𝔅(Σ). The check refuses any other request before M1(i). */
+function readable(world: RefineWorld, r: M1RefinementRequest): boolean {
+  const bounds = new Set(world.boundaries.nonEmptyBoundaries());
+  return [r.fromBoundary, ...collectBoundaryRefs(r.originalUniversal), ...collectBoundaryRefs(r.criterionItem)].every((b) => bounds.has(b));
+}
+
+/** A signed literal as `pieval` reads it, from the string that `signedLiterals` writes. */
+function literalJson(literal: string): { readonly polarity: string; readonly kind: string; readonly name?: string } {
+  const polarity = literal.slice(0, 1);
+  const rest = literal.slice(1);
+  const named = (kind: string, written: string) => ({ polarity, kind, name: written.startsWith('"') ? (JSON.parse(written) as string) : written });
+  if (rest === "(⊥)" || rest === "⊩(⊥)") {
+    return { polarity, kind: rest === "(⊥)" ? "bottom" : "quotedBottom" };
+  }
+  for (const [mark, kind] of [["≈_", "congruence"], ["⊩", "quotedRelation"], ["ref ", "reference"]] as const) {
+    if (rest.startsWith(mark)) {
+      return named(kind, rest.slice(mark.length));
+    }
+  }
+  return named("relation", rest);
+}
+
+/**
+ * `State.reflectionLinks` for the request `r`: the reflection items of a closed stage that its
+ * evaluation reads, each with the literals of δ that touched there what the item judges. Lean reads a
+ * reflection that is in no pair as one whose stage lies ahead, so one that no literal of δ is linked to
+ * stands with a literal of the item it judges, which touches itself at every stage.
+ */
+function linksJson(world: RefineWorld, r: M1RefinementRequest): { readonly literal: ReturnType<typeof literalJson>; readonly item: Item }[] {
+  if (!readable(world, r)) {
+    return [];
+  }
+  return world.engine.closedReflectionLinks(r).flatMap(({ reflection, literals }) => {
+    assert.ok(reflection.kind === "refl", "only a reflection item has links of a closed stage");
+    const pairs = literals.length > 0 ? literals : [...signedLiterals(reflection.targetItem, "+")].slice(0, 1);
+    assert.ok(pairs.length > 0, "every item has a literal");
+    return pairs.map((l) => ({ literal: literalJson(l), item: reflection }));
+  });
+}
+
+/** The value of every reflection item that the check of one of `requests`, or U(Σ, ∅), reads. */
+function reflectionValues(world: RefineWorld, requests: readonly M1RefinementRequest[]): readonly { readonly polarity: Polarity; readonly item: Item }[] {
+  const values = new Map<string, { readonly polarity: Polarity; readonly item: Item }>();
+  for (const queries of [[], ...requests.filter((r) => readable(world, r)).map((r) => bindQuery(world, r))]) {
+    for (const v of kernelReflections(world.engine.evaluate(queries), world.boundaries.nonEmptyBoundaries(), "a refinement state:")) {
+      values.set(`${v.polarity}${alphaKey(v.item)}`, v);
+    }
+  }
+  return [...values.values()];
+}
+
 /**
  * Σ of a refinement world for `pieval`, in refinement mode, with the request when given: the
- * boundary system as the Declares left it (its boundaries, disjointness, meets and covers, registered
- * or witnessed), the observations, incompatibilities, collapses and closures in force, the recorded
- * theorems, the past items, and the admitted refinements, which track nothing: `history` holds no
+ * boundary system as the Declares left it (its boundaries, disjointness, meets and every witnessed
+ * cover, since M1(i) moves along each of them), the observations, incompatibilities, collapses and closures in force, the recorded
+ * theorems, the past items, the reflection values with the links of each record and of the request, and the admitted refinements, which track nothing: `history` holds no
  * item for a refinement, as in Lean.
  */
 function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | undefined): string {
@@ -1283,13 +1366,14 @@ function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | unde
   }
   const covers = kernelCovers(bs);
   assert.ok(covers !== undefined, "a refinement world judges its covers with no ambiguous meet");
-  const minimalCovers = new Map([...covers].map(([b, cs]) => [b, minimal(cs).map((c) => JSON.parse(c) as string[])] as const));
-  // A theorem's covers are named as its derivation used them, minimal or not; each the kernel judges witnessed is listed.
+  // A theorem's covers are named as its derivation used them; each the kernel judges witnessed is listed.
   const witnessed = new Map<string, { boundary: string; cells: string[] }>();
   const theoremCovers = world.theorems.flatMap((t) => t.covers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })));
-  for (const c of [...judgedCovers(bs, minimalCovers), ...theoremCovers.filter((c) => bs.isWitnessedCover(c.boundary, c.cells))]) {
+  for (const c of [...judgedCovers(bs, covers), ...theoremCovers.filter((c) => bs.isWitnessedCover(c.boundary, c.cells))]) {
     witnessed.set(JSON.stringify([c.boundary, ...c.cells]), c);
   }
+  // Only a state with a stage-indexed reflection asks the kernel for values and links.
+  const staged = [...world.tracked, ...requests.flatMap((r) => [r.originalUniversal, r.criterionItem])].some((item) => JSON.stringify(item).includes('"targetStage"'));
   const observation = (o: ObservedRecord) => ({ boundary: o.boundary, polarity: o.polarity, item: o.item, id: o.id });
   // A theorem names its bases by identifier: the observation in force under one, or else the last made under it.
   const base = (id: string): ObservedRecord => {
@@ -1306,7 +1390,7 @@ function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | unde
       meets: bounds.flatMap((b1) => bounds.map((b2) => meetOf(bs, b1, b2))),
       handles: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).map((h) => h.id) })),
       native: declared.map((d) => ({ boundary: d, relations: [...relations].filter((r) => bs.hasNativeRelation(d, r)) })),
-      covers: bounds.map((b) => ({ boundary: b, cells: minimalCovers.get(b) ?? [] })),
+      covers: bounds.map((b) => ({ boundary: b, cells: covers.get(b) ?? [] })),
       witnessed: [...witnessed.values()],
       contingent: declared.map((d) => ({ boundary: d, handles: bs.handlesOf(d).filter((h) => h.kind === "contingent").map((h) => h.id) })),
     },
@@ -1325,8 +1409,12 @@ function refineSigmaJson(world: RefineWorld, request: M1RefinementRequest | unde
       grounds: t.grounds.map((g) => ({ boundary: g.boundary, polarity: g.polarity, item: g.item })),
       covers: t.covers.map((c) => ({ boundary: c.boundary, cells: [...c.cells] })),
     })),
+    reflections: staged ? reflectionValues(world, requests) : [],
     refinements: world.refinements.map((r) => requestJson(r.request, r.variable)),
-    refine: request !== undefined ? { request: requestJson(request, bindVariable(request)) } : {},
+    refine: {
+      recordLinks: staged ? world.refinements.map((r) => linksJson(world, r.request)) : [],
+      ...(request !== undefined ? { request: requestJson(request, bindVariable(request)), requestLinks: staged ? linksJson(world, request) : [] } : {}),
+    },
   });
 }
 
@@ -1334,6 +1422,81 @@ function runRefine(exe: string, world: RefineWorld, request: M1RefinementRequest
   const out = runLean(exe, refineSigmaJson(world, request), ctx) as unknown as LeanRefine;
   assert.ok(out.refine !== undefined, `${ctx} pieval answers in refinement mode`);
   return out.refine;
+}
+
+/** The kinds of link of CORE-22, a theorem's by what it starts from and a reflection's by its stage. */
+const LINK_KINDS = [
+  "conditional",
+  "constrained universal",
+  "incompatibility",
+  "congruence",
+  "theorem from an observation",
+  "theorem from a ground",
+  "reflection of a closed stage",
+  "reflection of a stage that lies ahead",
+] as const;
+type LinkKind = (typeof LINK_KINDS)[number];
+
+/**
+ * The links that Σ gives the request `r`, each with its kind and the boundary it leads to, read from the
+ * kernel's evaluation for `r`; one into a reflection item has no boundary. The counts read it, and no
+ * comparison does.
+ */
+function givenLinks(world: RefineWorld, r: M1RefinementRequest): { readonly kind: LinkKind; readonly boundary?: string }[] {
+  const bs = world.boundaries;
+  const snap = world.engine.evaluate(bindQuery(world, r));
+  const universe = snap.universe();
+  const congruences = new Set(universe.flatMap((it) => (it.kind === "equiv" ? [it.boundary] : [])));
+  const out: { readonly kind: LinkKind; readonly boundary?: string }[] = [];
+  for (const boundary of bs.nonEmptyBoundaries()) {
+    for (const it of universe) {
+      if (it.kind === "implies" && snap.isLive(boundary, "+", it)) {
+        out.push({ kind: "conditional", boundary });
+      } else if (it.kind === "forall" && it.domainConstraint !== undefined && snap.isLive(boundary, "+", it)) {
+        out.push({ kind: "constrained universal", boundary });
+      } else if (
+        it.kind === "atom" &&
+        (snap.isLive(boundary, "+", it) || snap.isLive(boundary, "-", it)) &&
+        [...congruences].some((e) => bs.refines(boundary, e) && bs.hasNativeRelation(e, it.relation))
+      ) {
+        out.push({ kind: "congruence", boundary });
+      }
+    }
+    if (world.incompatibilities.some((c) => bs.refines(boundary, c.boundary))) {
+      out.push({ kind: "incompatibility", boundary });
+    }
+  }
+  for (const t of world.theorems) {
+    if (t.bases.every((id) => world.current.has(id)) && t.covers.every((c) => bs.isWitnessedCover(c.boundary, c.cells))) {
+      out.push(...(t.bases.length > 0 ? [{ kind: "theorem from an observation", boundary: t.boundary } as const] : []));
+      out.push(...(t.grounds.length > 0 ? [{ kind: "theorem from a ground", boundary: t.boundary } as const] : []));
+    }
+  }
+  const closed = new Set(world.engine.closedReflectionLinks(r).map((x) => itemKey(x.reflection)));
+  for (const it of universe) {
+    if (it.kind === "refl" && it.targetStage !== undefined) {
+      out.push({ kind: closed.has(itemKey(it)) ? "reflection of a closed stage" : "reflection of a stage that lies ahead" });
+    }
+  }
+  return out;
+}
+
+/** Counts a refusal by a path of M1(i) by the links that Σ gives the request. */
+function countLinks(world: RefineWorld, r: M1RefinementRequest, tally: RefineTally): void {
+  const bs = world.boundaries;
+  const given = givenLinks(world, r);
+  const [kind, ...others] = new Set(given.map((l) => l.kind));
+  if (kind !== undefined && others.length === 0) {
+    tally.linkAlone.set(kind, (tally.linkAlone.get(kind) ?? 0) + 1);
+  }
+  const placed = given.flatMap((l) => (l.boundary !== undefined ? [l.boundary] : []));
+  const covered = bs.nonEmptyBoundaries().some((b) => bs.witnessedCoversOf(b).some((cells) => cells.some((c) => c !== b)));
+  if (!covered && placed.includes(r.toBoundary) && placed.every((b) => bs.refines(b, r.toBoundary))) {
+    tally.linkOnTarget += 1;
+  }
+  if (placed.length > 0 && placed.every((b) => b !== r.toBoundary && bs.refines(b, r.toBoundary))) {
+    tally.linkOnCell += 1;
+  }
 }
 
 /** The kernel's and Lean's revision obligations against refinements agree, as multisets keyed by α-class. */
@@ -1573,11 +1736,11 @@ function checkRefineCase(exe: string, c: RefineCase, tally: RefineTally, everySt
       assert.equal(leanRequest.statusBefore, kernelBefore, `${ctx} the status of the universal on ${r.fromBoundary} that M2 reads: Lean and the kernel`);
     }
     if (leanRequest.reason === "circularLink") {
-      const conditional = world.tracked.some((item) => item.kind === "implies");
-      if (world.incompatibilities.length === 0) {
-        tally.linkByConditional += 1;
-      } else if (!conditional) {
-        tally.linkByIncompatibility += 1;
+      countLinks(world, r, tally);
+    }
+    if (readable(world, r)) {
+      for (const { literals } of world.engine.closedReflectionLinks(r)) {
+        tally.closedReflections[literals.length > 0 ? "linked" : "unlinked"] += 1;
       }
     }
     if (answer.verdict !== "admitted") {
@@ -1699,6 +1862,165 @@ function ownRefineCases(): RefineCase[] {
   ];
 }
 
+/** The two orders of a request and the laws that link its criterion to its claim: the request first, and again after them; and the laws first. */
+function bothOrders(label: string, boundaries: () => BoundarySystem, before: readonly RefineStep[], request: M1RefinementRequest, laws: readonly RefineStep[], after: Verdict): RefineCase[] {
+  const ask = (expect: Verdict): RefineStep => ({ kind: "request", request, expect });
+  return [
+    { label: `${label}, the request first`, boundaries, steps: [...before, ask("admitted"), ...laws, ask(after)] },
+    { label: `${label}, the laws first`, boundaries, steps: [...before, ...laws, ask(after)] },
+  ];
+}
+
+/**
+ * A request for each kind of link that M1(i) follows (CORE-22), in both orders of the request and the
+ * laws, with the laws on the target and on the source: `T ⊑ B` loses the handle `c`, which refutes
+ * `∀(x : B) A(x)`, by `δ = Q(x)`, and every law but one takes `Q(h)` to `A(h)`. The congruence is
+ * the criterion itself. A reflection is linked by a law and, with no other link, as a part of the claim.
+ * Beside them, a law on `T` that leads to an incompatibility registered on `B`; laws on the two cells
+ * of a cover of `T`, and with no cover, and one on a cell of a cover that is not ⊆-minimal; laws through
+ * `⊥`, a named reference and the domain constraint of a quantifier; a reflection without a stage;
+ * reflections of a closed stage that a theorem linked to the criterion then and not now, and now and
+ * not then; and reflections of a stage that lies ahead whose judged item the criterion touches only
+ * through a tracked item, the queried claim or another reflection, or does not touch.
+ */
+function linkCases(): RefineCase[] {
+  const boundaries = (): BoundarySystem => {
+    const bs = new BoundarySystem();
+    bs.defineBoundary("B", {
+      nativeRelations: ["A", "Q", "R", "S"],
+      handles: ["c", "h", "k"].map((id) => ({ id, criterion: "I_B", kind: "structural" as const })),
+    });
+    bs.defineBoundary("T", { parents: ["B"], handleFilter: (h) => h.id !== "c" });
+    return bs;
+  };
+  const cells = (): BoundarySystem => {
+    const bs = boundaries();
+    bs.defineBoundary("T1", { parents: ["T"] });
+    bs.defineBoundary("T2", { parents: ["T"] });
+    return bs;
+  };
+  const cellBelow = (): BoundarySystem => {
+    const bs = cells();
+    bs.defineBoundary("T3", { parents: ["T1"] });
+    return bs;
+  };
+  const [A, Q, R, S] = ["A", "Q", "R", "S"].map((rel) => (h: string) => unary(rel, h)) as [(h: string) => Item, (h: string) => Item, (h: string) => Item, (h: string) => Item];
+  const observe = (boundary: string, item: Item, polarity: Polarity = "+", id?: string): RefineStep => ({ kind: "observe", boundary, polarity, item, ...(id !== undefined ? { id } : {}) });
+  const theorem = (id: string, boundary: string, item: Item, bases: readonly string[], ground?: Item): RefineStep => ({
+    kind: "theorem",
+    boundary,
+    polarity: "+",
+    item,
+    id,
+    bases,
+    grounds: ground !== undefined ? [{ boundary: "B", polarity: "+", item: ground }] : [],
+  });
+  const request = (criterion: Item = Q("x"), body: Item = A("x")): M1RefinementRequest => ({
+    fromBoundary: "B",
+    toBoundary: "T",
+    originalUniversal: forall("x", "B", body),
+    targetRelation: "A",
+    criterionItem: criterion,
+  });
+  const known: RefineStep[] = [observe("B", Q("c"), "-"), observe("B", Q("h"), "+", "known")];
+  const before: RefineStep[] = [observe("B", A("c"), "-"), ...known];
+  const same = equiv("B", "x", "k");
+  const sameBefore: RefineStep[] = [observe("B", A("c"), "-"), observe("B", equiv("B", "c", "k"), "-")];
+  const laws: readonly (readonly [string, (at: string) => RefineStep[]])[] = [
+    ["a conditional", (at) => [observe(at, implies(Q("h"), A("h")))]],
+    ["a constrained universal", (at) => [observe(at, forall("y", "B", A("y"), Q("y")))]],
+    ["an incompatibility", (at) => [{ kind: "incompatibility", boundary: at, left: Q("h"), right: flip(A("h")) }]],
+    ["an incompatibility, the other way round", (at) => [{ kind: "incompatibility", boundary: at, left: flip(A("h")), right: Q("h") }]],
+    ["a theorem from an observation", (at) => [theorem("t", at, A("h"), ["known"])]],
+    ["a theorem from a ground", (at) => [{ kind: "theorem", boundary: at, polarity: "+", item: A("h"), id: "t", bases: [], grounds: [{ boundary: at, polarity: "+", item: Q("h") }] }]],
+    ["a reflection of a closed stage", (at) => [observe(at, implies(refl(1, "B", "+", Q("h"), 1), A("h")))]],
+    ["a reflection of a stage that lies ahead", (at) => [observe(at, implies(refl(1, "B", "+", Q("h"), 40), A("h")))]],
+  ];
+  // Laws on T1 and T2 that differ, so that a cover of T by them supports none on T.
+  const below = [observe("T1", implies(Q("h"), A("h"))), observe("T2", implies(Q("h"), R("h"))), observe("T2", implies(R("h"), A("h")))];
+  // The claim A(x) ∨ R, for a reflection R of what the criterion says, or of what it does not.
+  const inClaim = (label: string, judged: (h: string) => Item, stage: number, expect: Verdict): RefineCase => {
+    const body = (h: string): Item => or(A(h), refl(1, "B", "+", judged(h), stage));
+    return { label, boundaries, steps: [...known, observe("B", body("c"), "-"), { kind: "request", request: request(Q("x"), body("x")), expect }] };
+  };
+  // A law that starts from a reflection of S(h), at the stage that `first` leaves, and then `then`.
+  const reads = (label: string, first: readonly RefineStep[], then: readonly RefineStep[], after: Verdict): RefineCase[] =>
+    bothOrders(label, boundaries, [...before, ...first], request(), [observe("T", implies(refl(1, "B", "+", S("h"), before.length + first.length), A("h"))), ...then], after);
+  // A law from a reflection, of a stage that lies ahead, of `judged` to the claim.
+  const ahead = (judged: Item): RefineStep => observe("T", implies(refl(1, "B", "+", judged, 40), A("h")));
+  // A chain of two conditionals from the criterion through `middle` to the claim.
+  const through = (middle: Item): RefineStep[] => [observe("T", implies(Q("k"), middle)), observe("T", implies(middle, A("k")))];
+  const inner = refl(1, "B", "+", Q("h"));
+  // The claim A(x) ∨ ¬S(x) and the criterion S(x) ∧ Q(x), where no record holds A and S in one item.
+  const twoFacts: RefineStep[] = [...before, observe("B", S("c")), observe("B", S("h"))];
+  const onlyT1T2: RefineStep = { kind: "witness", target: "T", cells: ["T1", "T2"], id: "cover" };
+  return [
+    ...["T", "B"].flatMap((at) => [
+      ...laws.flatMap(([kind, law]) => bothOrders(`${kind} on ${at}`, boundaries, before, request(), law(at), "circular")),
+      ...bothOrders(`a congruence on ${at}`, boundaries, sameBefore, request(same), [observe(at, A("k"))], "circular"),
+    ]),
+    ...bothOrders("a conditional on T and an incompatibility above it", boundaries, before, request(), [observe("T", implies(Q("h"), R("h"))), { kind: "incompatibility", boundary: "B", left: R("h"), right: flip(A("h")) }], "circular"),
+    ...bothOrders("conditionals through ⊥", boundaries, before, request(), through(bottom()), "circular"),
+    ...bothOrders("conditionals through a named reference", boundaries, before, request(), through(ref("N")), "circular"),
+    ...bothOrders("a conditional from a universal constrained by the criterion", boundaries, before, request(), [observe("T", implies(forall("y", "B", R("y"), Q("y")), A("h")))], "circular"),
+    ...bothOrders("a conditional from an existential constrained by the criterion", boundaries, before, request(), [observe("T", implies(exists("y", "B", R("y"), Q("y")), A("h")))], "circular"),
+    ...bothOrders("a law on a cell of a cover that is not minimal", cellBelow, before, request(), [observe("T3", implies(Q("h"), A("h"))), onlyT1T2, { kind: "witness", target: "T", cells: ["T1", "T2", "T3"], id: "more" }], "circular"),
+    ...bothOrders("a law below a cell of the target's one cover", cellBelow, before, request(), [observe("T3", implies(Q("h"), A("h"))), onlyT1T2], "admitted"),
+    ...bothOrders("a reflection of what a tracked item holds beside the criterion", boundaries, [...before, observe("B", or(Q("h"), S("h")))], request(), [ahead(S("h"))], "circular"),
+    ...bothOrders("a reflection of what no item holds beside the criterion", boundaries, [...before, observe("B", or(R("h"), S("h")))], request(), [ahead(S("h"))], "admitted"),
+    ...bothOrders("a reflection of what the claim holds beside a part of the criterion", boundaries, twoFacts, request(and(S("x"), Q("x")), or(A("x"), flip(S("x")))), [ahead(A("h"))], "circular"),
+    ...bothOrders("a reflection of the claim where it holds no part of the criterion", boundaries, twoFacts, request(and(S("x"), Q("x"))), [ahead(A("h"))], "admitted"),
+    ...bothOrders("a reflection of a tracked reflection of the criterion", boundaries, [...before, observe("B", implies(inner, S("h")))], request(), [ahead(inner)], "circular"),
+    ...bothOrders("a reflection of a reflection of the criterion that is not tracked", boundaries, before, request(), [ahead(inner)], "admitted"),
+    ...bothOrders("a reflection of the congruence that is the criterion", boundaries, sameBefore, request(same), [ahead(equiv("B", "h", "k"))], "circular"),
+    ...bothOrders("a reflection without a stage", boundaries, before, request(), [observe("T", implies(refl(1, "B", "+", Q("h")), A("h")))], "admitted"),
+    ...bothOrders("laws on the cells of a cover", cells, before, request(), [...below, { kind: "witness", target: "T", cells: ["T1", "T2"], id: "cover" }], "circular"),
+    ...bothOrders("laws below the target without a cover", cells, before, request(), below, "admitted"),
+    inClaim("a claim that holds a reflection of the criterion, of a closed stage", Q, 1, "circular"),
+    inClaim("a claim that holds a reflection of the criterion, of a stage that lies ahead", Q, 40, "circular"),
+    inClaim("a claim that holds a reflection of something else, of a closed stage", R, 1, "admitted"),
+    inClaim("a claim that holds a reflection of something else, of a stage that lies ahead", R, 40, "admitted"),
+    ...reads(
+      "a reflection of a closed stage where a theorem linked what it judges, retracted since",
+      [observe("B", R("h"), "+", "r"), theorem("t", "B", S("h"), ["r"], Q("h"))],
+      [{ kind: "retract", observation: "r" }],
+      "circular",
+    ),
+    ...reads("a reflection of a closed stage and a theorem that came after it", [observe("B", S("h"))], [theorem("t", "B", S("h"), [], Q("h"))], "admitted"),
+  ];
+}
+
+/**
+ * A random case of test/random-links.ts: its facts, the request, its laws, and the request again. A
+ * theorem that the generator puts where it is not chained, which no derivation gives and `checkState`
+ * refuses, moves to the boundary of its ground, and names no base where that one is not chained either.
+ */
+function randomLinkRefineCase(rng: Rng, label: string, notKnown: boolean): RefineCase {
+  const c = notKnown ? randomNotKnownCase(rng, label) : randomLinkCase(rng, label);
+  const bs = c.boundaries();
+  const chained = (step: RefineStep): RefineStep => {
+    if (step.kind !== "theorem") {
+      return step;
+    }
+    const [ground] = step.grounds;
+    assert.ok(ground !== undefined && step.grounds.length === 1, `[${label}] a random theorem has one ground`);
+    const boundary = bs.refines(step.boundary, ground.boundary) ? step.boundary : ground.boundary;
+    // The generator's base observation, KNOWN, stands on B.
+    return { ...step, boundary, bases: bs.refines(boundary, "B") ? step.bases : [] };
+  };
+  const ask: RefineStep = { kind: "request", request: c.request };
+  const known: RefineStep = { kind: "observe", boundary: "B", polarity: "+", item: c.criterion("h1"), id: KNOWN };
+  return { label, boundaries: c.boundaries, steps: [known, ...c.base, ask, ...c.links, ask].map(chained) };
+}
+
+/** The items of U(Σ, Q) for the case's last request, in its last state, times the boundaries of 𝔅(Σ). */
+function lastSlots(c: RefineCase): number {
+  const world = new RefineWorld(c.boundaries(), c.options);
+  c.steps.forEach((step) => world.attempt(step));
+  const queries = c.steps.flatMap((s) => (s.kind === "request" ? [bindQuery(world, s.request)] : [])).at(-1) ?? [];
+  return world.engine.evaluate(queries).universe().length * world.boundaries.nonEmptyBoundaries().length;
+}
+
 /**
  * The most ground rules, by the oracle's count, of a state that the case passes through as the
  * kernel runs it, or the first count past `limit`, where it stops.
@@ -1739,8 +2061,12 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     bothKinds: 0,
     admittedContingent: 0,
     admittedCollision: 0,
-    linkByConditional: 0,
-    linkByIncompatibility: 0,
+    linkAlone: new Map(),
+    linkOnTarget: 0,
+    linkOnCell: 0,
+    linkCases: 0,
+    linkSkipped: 0,
+    closedReflections: { linked: 0, unlinked: 0 },
     obligationStates: 0,
     obligations: 0,
     admitted: 0,
@@ -1763,6 +2089,26 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     checkRefineCase(exe, c, tally, true);
   }
   progress("named refinement cases", since);
+  since = mark();
+  for (const c of linkCases()) {
+    checkRefineCase(exe, c, tally, false);
+  }
+  progress("a case for each link of M1(i)", since);
+  since = mark();
+  const links = suiteSeeds(57, LINK_CASES);
+  for (const seed of links.seeds) {
+    for (const notKnown of [false, true]) {
+      const label = `links${notKnown ? " through a reflection" : ""} seed=${seed}; replay with UL_FUZZ_SEED=${seed}`;
+      const c = randomLinkRefineCase(new Rng(seed), label, notKnown);
+      if (!links.replay && lastSlots(c) > LINK_MAX_SLOTS) {
+        tally.linkSkipped += 1;
+        continue;
+      }
+      checkRefineCase(exe, c, tally, false);
+      tally.linkCases += 1;
+    }
+  }
+  progress("random links of M1(i)", since, `; ${tally.linkCases} cases run, ${tally.linkSkipped} skipped past ${LINK_MAX_SLOTS} slots`);
   since = mark();
   const { seeds, replay } = suiteSeeds(46, REFINE_CASES);
   for (const seed of seeds) {
@@ -1792,7 +2138,7 @@ function refineSuite(exe: string): { readonly tally: RefineTally; readonly repla
     since,
     `; ${tally.laterCases} cases run, ${tally.laterSkipped} skipped past ${REFINE_LATER_MAX_RULES} rules; slowest: ${slowest.join(", ") || "none"}`,
   );
-  return { tally, replay: replay || later.replay };
+  return { tally, replay: replay || later.replay || links.replay };
 }
 
 // ---------------------------------------------------------------- definition systems (MT-2)
@@ -2619,7 +2965,10 @@ function main(): void {
   replay ||= refinements.replay;
   const rf = refinements.tally;
   assert.ok(rf.admittedCollision > 0, "some admitted request finds its universal in Collision");
-  assert.ok(rf.linkByConditional > 0, "some request is refused by a path of M1(i) through a conditional alone");
+  assert.deepEqual(LINK_KINDS.filter((kind) => !rf.linkAlone.has(kind)), [], "some request is refused by a path of M1(i) through each link kind alone");
+  assert.ok(rf.linkOnTarget > 0, "some request is refused only through a link on the target");
+  assert.ok(rf.linkOnCell > 0, "some request is refused by a path of M1(i) from a cell to the boundary it covers");
+  assert.ok(rf.closedReflections.linked > 0 && rf.closedReflections.unlinked > 0, `some reflection of a closed stage is linked to the criterion and some is not (${rf.closedReflections.linked} and ${rf.closedReflections.unlinked})`);
   assert.ok(rf.standingStates > 0 && rf.standing.size > 0, `some standing obligation is compared (${rf.standingStates} states)`);
   assert.ok(rf.slots > 0 && rf.alphaQueries > 0 && rf.sharedSlots > 0, `some provenance slot is compared, through an α-variant too, and some two records share (${rf.slots}, ${rf.alphaQueries}, ${rf.sharedSlots})`);
   assert.ok(rf.grownStates > 0 && rf.grownAdmissions > 0, `some state and some admission are compared after a Declare grew a record's refined boundary (${rf.grownStates}, ${rf.grownAdmissions})`);
@@ -2656,7 +3005,6 @@ function main(): void {
     const missing = REASONS.filter((reason) => !rf.reasons.has(reason));
     assert.deepEqual(missing, [], "some request gives each reason of the M1 + M2 check");
     assert.ok(rf.admittedContingent > 0, "some admitted request excises a contingent handle");
-    assert.ok(rf.linkByIncompatibility > 0, "some request is refused by a path of M1(i) through an incompatibility alone");
     assert.ok(rf.bothKinds > 0, "some criterion names a handle outside Dom(B) and a contingent one");
     assert.ok(rf.obligations > 0, `some revision obligation against a refinement is compared (${rf.obligations} in ${rf.obligationStates} states)`);
     const unfollowed = LATER_KINDS.filter((kind) => (rf.later.get(kind)?.followed ?? 0) === 0);
@@ -2699,10 +3047,13 @@ function main(): void {
       `skipped: ${thSkipped.length === 0 ? "none" : thSkipped.join(", ")}`,
   );
   const reasons = [...rf.reasons].sort(([a], [b]) => (a < b ? -1 : 1)).map(([reason, k]) => `${k} ${reason}`);
+  const alone = LINK_KINDS.map((kind) => `${rf.linkAlone.get(kind) ?? 0} ${kind}`);
   console.log(
     `lean-pi: refinements: ${rf.requests} requests of ${rf.cases} cases get the kernel's verdict from the M1 + M2 check (${reasons.join(", ")}), ` +
       `${rf.bothKinds} naming both kinds of handle; ${rf.admittedContingent} admitted past M1(iii), ${rf.admittedCollision} in Collision; ` +
-      `${rf.linkByConditional} M1(i) paths through conditionals alone, ${rf.linkByIncompatibility} through incompatibilities alone; ` +
+      `M1(i) paths through links of one kind alone: ${alone.join(", ")}; ${rf.linkOnTarget} through links on the target alone, ${rf.linkOnCell} from cells of a cover; ` +
+      `${rf.closedReflections.linked} reflections of a closed stage linked to the criterion, ${rf.closedReflections.unlinked} not; ` +
+      `${rf.linkCases} random cases with links and ${rf.linkSkipped} skipped past ${LINK_MAX_SLOTS} slots; ` +
       `after each of ${rf.admitted} admissions the universal has the status it had before; ` +
       `${rf.obligations} revision obligations in ${rf.obligationStates} states agree`,
   );

@@ -16,20 +16,23 @@ refinement, and the transitions that reach a downstream state.
 * **The check.** `m1m2Refusal σ r` gives the first reason, in the kernel's order, why the request
   `r` is refused, and `none` only after its last condition (default-deny); `m1m2 σ r` admits when it
   gives none. Every `Live`, `Collision` and status it reads comes from the well-founded model of
-  `Π(Σ)` that `evalPi` and `wfs` compute, with the kernel's query sets: `[u]` for M2 and M1(i),
-  `u` with `δ(s)` and `A(s)` of every surviving handle `s` for M1(iii), and `u` with `δ(h)` of every
-  `h ∈ Dom(B)` for M1(iv); an error of `evalPi` refuses. M1(i) follows the kernel's literal graph:
-  the signed literals of `δ` under classical polarity, the edges of every incompatibility registered
-  on `B` or above and of every conditional of `U(Σ, ∅)` that is `Live +` on `B` or above, and the
-  literals reachable from `δ`'s; the reachable set is grown by rounds and the check refuses unless it
-  has closed (`linkNotClosed`), so that no fuel can cut a path short. M1(ii) reads the free handles of
+  `Π(Σ)` that `evalPi` and `wfs` compute, with the kernel's query sets: `[u]` for M2, `u` with
+  `δ(h)` of every `h ∈ Dom(B)` for M1(i) and M1(iv), and `u` with `δ(s)` and `A(s)` of every
+  surviving handle `s` for M1(iii); an error of `evalPi` refuses. M1(i) follows the links of
+  CORE-22 between pairs of a boundary and a signed literal (`linkEdges`): from each literal of `+δ`, on
+  every boundary, it grows the set of the pairs that a path reaches, and refuses when that set holds a
+  literal of `+u` on `B'`. A reflection whose stage lies ahead is a link when `δ` touches what it
+  judges, by a set of literals without signs and boundaries (`touchStep`); for one of a stage that has
+  closed, that is data of `Σ` (`State.reflectionLinks`). Both sets are grown by rounds and the check
+  refuses unless they have closed (`linkNotClosed`), so that no fuel can cut a path short. M1(ii) reads the free handles of
   `δ` (`Item.handles`) against `Dom(B)` and the algebra's judgment `contingent B`.
 * **Obligations.** `refinementObligations σ` lists `(r, v)` for every admitted refinement `r` and
   every `v ∈ Dom(B')` with `Live -δ(v)` on `B`, each `r` read with the query set of M1(iv).
 * **Downstream.** `Step` has one constructor per transition of item 7 (`Observe±`, `Retract`,
   `Withdraw`, an admitted `RefineBoundary`, `Constrain` of an incompatibility or a collapse,
   `CloseDomain`, and `Declare` with `WitnessCover`, which change the algebra behind its interface),
-  one for recording a theorem (item 12), and one for the reflection values a new stage gives.
+  one for recording a theorem (item 12), and one for the reflection values and the reflection links
+  that a new stage gives.
   `Reach` is its reflexive-transitive closure.
 -/
 
@@ -78,23 +81,12 @@ def Item.relations : Item N → List N
   | .refl _ _ _ _ t => t.relations
   | .ref _ => []
 
-/-- What a literal of M1(i) is about: a relation, or the congruence `≈_D` of a boundary, which no
-relation meets. -/
-inductive LitAtom (N : Type) where
-  | rel (r : N)
-  | eqv (d : N)
-  deriving DecidableEq, Repr
-
-/-- A signed literal of M1(i). -/
-abbrev Lit (N : Type) := Pol × LitAtom N
-
-/-- The opposite literal. -/
-def Lit.neg (l : Lit N) : Lit N := (l.1.opp, l.2)
-
-/-- The signed literals of an item under classical polarity, as M1(i) collects them (item 7): each
-relation and each congruence `≈_D`, with a polarity that a flip, the antecedent of a conditional and
-the domain constraint of a `∀` reverse and the domain constraint of an `∃` keeps. `⊥`, a reflection
-and a named reference give none. -/
+/-- The signed literals of an item under classical polarity, as M1(i) collects them (CORE-22): each
+relation, each congruence `≈_D`, `⊥` and each named reference, with a polarity that a flip and the
+antecedent of a conditional reverse. The domain constraint of a `∀` gives its literals with both
+signs, since the `-` record of such a `∀` rests on `+` of its constraint, and the domain constraint
+of an `∃` keeps the polarity. The literals of a reflection item are the relations of the item it
+judges, quoted, or `⊥` quoted when it has none. -/
 def Item.lits : Pol → Item N → List (Lit N)
   | p, .atom rel _ => [(p, .rel rel)]
   | p, .equiv d _ _ => [(p, .eqv d)]
@@ -103,13 +95,28 @@ def Item.lits : Pol → Item N → List (Lit N)
   | p, .or a c => a.lits p ++ c.lits p
   | p, .imp a c => a.lits p.opp ++ c.lits p
   | p, .quant _ _ body => body.lits p
-  | p, .quantC k _ body δ => δ.lits (match k with | .all => p.opp | .ex => p) ++ body.lits p
-  | _, .bot => []
-  | _, .refl _ _ _ _ _ => []
-  | _, .ref _ => []
+  | p, .quantC .all _ body δ => δ.lits p ++ δ.lits p.opp ++ body.lits p
+  | p, .quantC .ex _ body δ => δ.lits p ++ body.lits p
+  | p, .bot => [(p, .bot)]
+  | p, .refl _ _ _ _ t =>
+    match t.relations with
+    | [] => [(p, .qbot)]
+    | rs => rs.map fun rel => (p, .qrel rel)
+  | p, .ref n => [(p, .ref n)]
 
-/-- Every pair of a member of `xs` and a member of `ys`. -/
-def pairsOf {α : Type} (xs ys : List α) : List (α × α) := xs.flatMap fun a => ys.map fun b => (a, b)
+/-- What the literals of an item are about, without their signs. -/
+def Item.litAtoms (a : Item N) : List (LitAtom N) := (a.lits .pos).map (·.2)
+
+/-- The item is a reflection at a stage, `Refl_k@Σ_t(J)`. One without a stage takes no value
+(item 14, Structural) and gives no link. -/
+def Item.staged : Item N → Bool
+  | .refl _ (some _) _ _ _ => true
+  | _ => false
+
+/-- What a reflection item judges: the item of its judgment. -/
+def Item.judged : Item N → List (Item N)
+  | .refl _ _ _ _ t => [t]
+  | _ => []
 
 /-! ## Statuses -/
 
@@ -169,9 +176,10 @@ inductive Refusal (N : Type) where
   | notRefuted (s : LocalStatus)
   /-- `M1-circular`: `δ` names the target relation. -/
   | circularDirect
-  /-- `M1-circular`: a literal of `δ` reaches the target relation along the link edges. -/
+  /-- `M1-circular`: a literal of `δ`, on some boundary, reaches a literal of the universal on `B'`
+  along the links of CORE-22. -/
   | circularLink
-  /-- The reachable literals did not close within their fuel. -/
+  /-- The set of what `δ` reaches, or of what it touches, did not close within its fuel. -/
   | linkNotClosed
   /-- `M1-foreign-handle` or `M1-contingent-excision`: whether `δ` names a handle outside `Dom(B)`
   and whether it names a handle contingent in `B`. -/
@@ -248,7 +256,7 @@ def Refinement.survivors (A : BoundaryAlgebra N) (r : Refinement N) : List N :=
 def Refinement.probes (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N) :=
   r.universal :: (r.survivors A).flatMap fun h => r.inst h :: r.targetInst h
 
-/-- The query set of M1(iv), and of the revision obligations of an admitted refinement: the
+/-- The query set of M1(i) and M1(iv), and of the revision obligations of an admitted refinement: the
 universal and `δ(h)` of every `h ∈ Dom(B)`, for the algebra `A` read. The refinement tracks none of
 them. -/
 def Refinement.bindQuery (A : BoundaryAlgebra N) (r : Refinement N) : List (Item N) :=
@@ -289,41 +297,136 @@ def m2Refusal (r : Refinement N) (w : PiValues N) : Option (Refusal N) :=
   let s := statusOf w r.src r.universal.canon
   bif s.refuted then none else some (.notRefuted s)
 
-/-- The edges of M1(i): from each literal of one side of an incompatibility registered on `B` or
-above to the opposite of each literal of the other side, and from each literal of the antecedent of
-a conditional of `U(Σ, ∅)` that is `Live +` on `B` or a boundary above it to each literal of its
-consequent. -/
-def linkEdges (σ : State N) (src : N) (w : PiValues N) : List (Lit N × Lit N) :=
-  let A := σ.alg
-  let incs := σ.incompatibilities.filter fun c => A.refines src c.b
-  let scope := A.bounds.filter fun b => A.refines src b
-  let conds := (univ σ []).filterMap fun a =>
-    match a with
-    | .imp x c => bif scope.any (fun b => liveIn w b .pos (.imp x c)) then some (x, c) else none
-    | _ => none
-  incs.flatMap (fun c =>
-      pairsOf (c.left.lits .pos) ((c.right.lits .pos).map Lit.neg) ++
-        pairsOf (c.right.lits .pos) ((c.left.lits .pos).map Lit.neg)) ++
-    conds.flatMap fun xc => pairsOf (xc.1.lits .pos) (xc.2.lits .pos)
+/-! ### The links of M1(i) (CORE-22) -/
 
-/-- One round of reachability: the targets of the edges from a member, each once. -/
-def linkStep (E : List (Lit N × Lit N)) (S : List (Lit N)) : List (Lit N) :=
-  addNew S (E.filterMap fun e => bif memB e.1 S then some e.2 else none)
+/-- A node of the links of `Σ`: a boundary of `𝔅(Σ)` and a signed literal. -/
+abbrev LinkNode (N : Type) := N × Lit N
 
-/-- The literals reachable from `S`, grown for as many rounds as there are edges, plus one. -/
-def linkClosure (E : List (Lit N × Lit N)) (S : List (Lit N)) : List (Lit N) :=
-  loop (linkStep E) (E.length + 1) S
+/-- The links that one law or one theorem gives: from each literal of `prem` on `src` to each literal
+of `concl` on `dst`. -/
+structure LinkBlock (N : Type) where
+  src : N
+  prem : List (Lit N)
+  dst : N
+  concl : List (Lit N)
 
-/-- M1(i): `δ` names the target relation, or one of its literals reaches `+` the target relation;
-and the default-deny refusal when the reachable set has not closed. -/
-def m1iRefusal (σ : State N) (r : Refinement N) (w : PiValues N) : Option (Refusal N) :=
+/-- The nodes that one move takes `(D, l)` to: `(D', l)` for every `D' ⊑ D` (downward heredity), and
+for every `D'` with a witnessed cover that `D` is a cell of (Cover-Gluing, `∨` by cover). -/
+def linkMoves (A : BoundaryAlgebra N) (n : LinkNode N) : List (LinkNode N) :=
+  (A.bounds.filter fun d => A.refines d n.1 || (A.covers d).any (memB n.1 ·)).map (·, n.2)
+
+/-- The links on a boundary `D` (CORE-22, item 2), in the values `w`, with the items of `U`: from `+A`
+to `+C` for a conditional `A → C` that is `Live +` on `D`; from `+S` to `+A` for a universal with the
+constraint `S` and the body `A` that is `Live +` on `D`; from `+A` to `-C` and from `+C` to `-A` for an
+incompatibility `A ⊥ C` registered on `D` or above; and from `+≈_E`, with `D ⊑ E`, to the literal of
+each relational atom native to `E` that is `Live` on `D`, with the sign it is `Live` with. -/
+def linksOn (σ : State N) (U : List (Item N)) (w : PiValues N) (d : N) : List (LinkBlock N) :=
+  (U.flatMap fun a =>
+      match a with
+      | .imp x c => bif liveIn w d .pos (.imp x c) then [⟨d, x.lits .pos, d, c.lits .pos⟩] else []
+      | .quantC .all e body δ =>
+        bif liveIn w d .pos (.quantC .all e body δ) then [⟨d, δ.lits .pos, d, body.lits .pos⟩] else []
+      | _ => []) ++
+    (σ.incompatibilities.filter fun c => σ.alg.refines d c.b).flatMap (fun c =>
+      [⟨d, c.left.lits .pos, d, c.right.lits .neg⟩, ⟨d, c.right.lits .pos, d, c.left.lits .neg⟩]) ++
+    (σ.alg.bounds.filter fun e => σ.alg.refines d e).map fun e =>
+      ⟨d, [(.pos, .eqv e)], d, U.flatMap fun a =>
+        match a with
+        | .atom rel roles =>
+          bif σ.alg.native e rel then
+            (pols.filter fun p => liveIn w d p (.atom rel roles)).map fun p => (p, .rel rel)
+          else []
+        | _ => []⟩
+
+/-- The links of a recorded theorem in force (CORE-22, item 3): from each literal of a base observation
+it names and of a ground it requires, on that premise's boundary, to each literal of its item on its
+own. -/
+def theoremLinks (σ : State N) (t : RecordedTheorem N) : List (LinkBlock N) :=
+  bif memB t.b σ.alg.bounds && t.inForce σ then
+    t.bases.map (fun o => ⟨o.b, o.item.lits o.p, t.b, t.item.lits t.p⟩) ++
+      t.grounds.map fun g => ⟨g.b, g.item.lits g.p, t.b, t.item.lits t.p⟩
+  else []
+
+/-- The links of `Σ` in the values `w` of `Π(Σ)` for the query `Q` (CORE-22), those of a reflection
+item excepted, which start from `δ` (`linkStart`). -/
+def linkEdges (σ : State N) (Q : List (Item N)) (w : PiValues N) : List (LinkBlock N) :=
+  σ.alg.bounds.flatMap (linksOn σ (univ σ Q) w) ++ σ.theorems.flatMap (theoremLinks σ)
+
+/-- One round of reachability: the nodes that a move or a link takes a member of `S` to, each once. -/
+def linkStep (A : BoundaryAlgebra N) (E : List (LinkBlock N)) (S : List (LinkNode N)) :
+    List (LinkNode N) :=
+  addNew S (S.flatMap (linkMoves A) ++
+    E.flatMap fun e => bif e.prem.any (fun l => memB (e.src, l) S) then e.concl.map (e.dst, ·) else [])
+
+/-- The nodes reachable from `S`. A shortest path uses no block twice and makes at most as many moves
+between two as there are boundaries, which bounds the rounds; the check does not rest on the bound
+(`linkNotClosed`). -/
+def linkClosure (A : BoundaryAlgebra N) (E : List (LinkBlock N)) (S : List (LinkNode N)) :
+    List (LinkNode N) :=
+  loop (linkStep A E) ((E.length + 1) * (A.bounds.length + 1)) S
+
+/-- One round of what `δ` touches (CORE-22, item 3), a set of literals without signs and boundaries:
+with a literal, each one that a link leads to from there, the other literals of every tracked or
+queried item that carries it, and the literals of every reflection item that judges an item that
+carries it. A move keeps the literal, so it adds none. -/
+def touchStep (σ : State N) (Q : List (Item N)) (E : List (LinkBlock N)) (T : List (LitAtom N)) :
+    List (LitAtom N) :=
+  addNew T (
+    (E.flatMap fun e => bif e.prem.any (fun l => memB l.2 T) then e.concl.map (·.2) else []) ++
+    ((σ.tracked ++ Q).flatMap fun a => bif a.litAtoms.any (memB · T) then a.litAtoms else []) ++
+    (univ σ Q).flatMap fun a =>
+      bif a.judged.any (fun t => t.litAtoms.any (memB · T)) then a.litAtoms else [])
+
+/-- What a set of literals touches; the check does not rest on the number of rounds
+(`linkNotClosed`). -/
+def touchClosure (σ : State N) (Q : List (Item N)) (E : List (LinkBlock N)) (T : List (LitAtom N)) :
+    List (LitAtom N) :=
+  loop (touchStep σ Q E) (E.length + (σ.tracked ++ Q).length + (univ σ Q).length + 1) T
+
+/-- The reflection item `a` has a stage that lies ahead: no pair of `σ.reflectionLinks` holds it. For
+one whose stage has closed there is always a pair, since a literal of the item it judges touches that
+item at every stage, itself being the literal. -/
+def State.liesAhead (σ : State N) (a : Item N) : Bool :=
+  a.staged && !σ.reflectionLinks.any fun x => decide (x.2 = a)
+
+/-- A literal of `δ` touched, at the stage of the reflection item `a`, what `a` judges
+(`State.reflectionLinks`). -/
+def State.closedLink (σ : State N) (δ a : Item N) : Bool :=
+  a.staged && (δ.lits .pos).any fun l => σ.reflectionLinks.any fun x => decide (x.1 = l ∧ x.2 = a)
+
+/-- The reflection items that `δ` has a link to: of a stage that has closed, by the links of that stage;
+of one that lies ahead, when `δ` touches, by the set `T`, a literal of the item it judges. -/
+def linkedReflections (σ : State N) (Q : List (Item N)) (δ : Item N) (T : List (LitAtom N)) :
+    List (Item N) :=
+  (univ σ Q).filter fun a =>
+    σ.closedLink δ a || (σ.liesAhead a && a.judged.any fun t => t.litAtoms.any (memB · T))
+
+/-- The nodes a path starts from: each literal of `+δ` on every boundary, and each literal, of either
+sign, of a reflection item that `δ` has a link to, on every boundary. -/
+def linkStart (σ : State N) (δ : Item N) (Rs : List (Item N)) : List (LinkNode N) :=
+  σ.alg.bounds.flatMap fun d =>
+    (δ.lits .pos ++ Rs.flatMap fun a => a.lits .pos ++ a.lits .neg).map (d, ·)
+
+/-- The literals that `δ` touches at the start: its own, and those of the reflections of a closed stage
+that it has a link to. -/
+def touchStart (σ : State N) (Q : List (Item N)) (δ : Item N) : List (LitAtom N) :=
+  δ.litAtoms ++ ((univ σ Q).filter (σ.closedLink δ)).flatMap Item.litAtoms
+
+/-- M1(i): `δ` names the target relation, or a path of links leads from a signed literal of `δ`, on some
+boundary, to a signed literal of the universal on `B'` (CORE-22); and the default-deny refusal when
+the set of what `δ` touches or of what it reaches has not closed. -/
+def m1iRefusal (σ : State N) (r : Refinement N) : Option (Refusal N) :=
   bif memB r.target r.criterion.relations then some .circularDirect
   else
-    let E := linkEdges σ r.src w
-    let R := linkClosure E (r.criterion.lits .pos)
-    bif !subB (linkStep E R) R then some .linkNotClosed
-    else bif memB (.pos, .rel r.target) R then some .circularLink
-    else none
+    let Q := r.bindQuery σ.alg
+    withValues σ Q fun w =>
+      let E := linkEdges σ Q w
+      let T := touchClosure σ Q E (touchStart σ Q r.criterion)
+      let R := linkClosure σ.alg E (linkStart σ r.criterion (linkedReflections σ Q r.criterion T))
+      bif (univ σ Q).any σ.liesAhead && !subB (touchStep σ Q E T) T then some .linkNotClosed
+      else bif !subB (linkStep σ.alg E R) R then some .linkNotClosed
+      else bif (r.universal.lits .pos).any (fun l => memB (r.dst, l) R) then some .circularLink
+      else none
 
 /-- M1(ii): every handle `δ` names lies in `Dom(B)` and is not contingent in `B`. -/
 def m1iiRefusal (A : BoundaryAlgebra N) (r : Refinement N) : Option (Refusal N) :=
@@ -357,7 +460,7 @@ def m1m2Refusal (σ : State N) (r : Refinement N) : Option (Refusal N) :=
   (preRefusal σ.alg r).orElse fun _ =>
     withValues σ [r.universal] fun w =>
       (m2Refusal r w).orElse fun _ =>
-        (m1iRefusal σ r w).orElse fun _ =>
+        (m1iRefusal σ r).orElse fun _ =>
           (m1iiRefusal σ.alg r).orElse fun _ =>
             (m1iiiRefusal σ r).orElse fun _ =>
               m1ivRefusal σ r
@@ -464,8 +567,8 @@ section Steps
 variable [DecidableEq N] [Ord N]
 
 /-- One transition of item 7 (and the recording of a theorem, item 12), from `σ` to the state it
-gives. `reflect` stands for the values that the stage a transition starts gives the stage-indexed
-reflections, which Lean takes as data of `Σ`. -/
+gives. `reflect` stands for the values and the links that the stage a transition starts gives the
+stage-indexed reflections, which Lean takes as data of `Σ`. -/
 inductive Step : State N → State N → Prop where
   | observe (σ : State N) (o : Observation N) : Step σ (σ.observe o)
   | retract (σ : State N) (i : Nat) : Step σ (σ.retract i)
@@ -480,7 +583,8 @@ inductive Step : State N → State N → Prop where
   | declare (σ : State N) (A' : BoundaryAlgebra N) (h : σ.alg.Grows A') : Step σ { σ with alg := A' }
   | recordTheorem (σ : State N) (t : RecordedTheorem N) :
       Step σ { σ with theorems := σ.theorems ++ [t] }
-  | reflect (σ : State N) (vs : List (Pol × Item N)) : Step σ { σ with reflections := vs }
+  | reflect (σ : State N) (vs : List (Pol × Item N)) (ls : List (Lit N × Item N)) :
+      Step σ { σ with reflections := vs, reflectionLinks := ls }
 
 /-- `σ'` is downstream of `σ`: reached by finitely many transitions. -/
 inductive Reach : State N → State N → Prop where

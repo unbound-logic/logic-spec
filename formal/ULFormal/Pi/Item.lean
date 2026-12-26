@@ -141,6 +141,23 @@ def Item.size : Item N → Nat
   | .refl _ _ _ _ t => 1 + t.size
   | .ref _ => 1
 
+/-! ## Literals -/
+
+/-- What a literal of M1(i) is about (core.md §2 CORE-22): a relation, the congruence `≈_D` of a
+boundary, `⊥`, a relation or `⊥` quoted by a reflection item, or a named reference. A quoted
+relation is not the relation. -/
+inductive LitAtom (N : Type) where
+  | rel (r : N)
+  | eqv (d : N)
+  | bot
+  | qrel (r : N)
+  | qbot
+  | ref (n : N)
+  deriving DecidableEq, Repr
+
+/-- A signed literal of M1(i). It names no handle. -/
+abbrev Lit (N : Type) := Pol × LitAtom N
+
 section Canon
 
 variable [Ord N]

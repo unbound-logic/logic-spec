@@ -9,7 +9,7 @@ The premises of `ULFormal.Pi.Rights` met on the swan inquiry of `ULFormal.Pi.Exa
 
 * `lakeRun`, a run of the claimant's kinds from `lake'`: the admitted `RefineBoundary` of the proxy
   (`lake_admitted`), a recorded theorem `+∀(x : Swan) White(x)` with no grounds, and reflection
-  values. It meets the premises of (0), (b) and (c) (`nonvacuous_mt11_step`, `nonvacuous_mt11_run`).
+  values and links. It meets the premises of (0), (b) and (c) (`nonvacuous_mt11_step`, `nonvacuous_mt11_run`).
 * A `CloseDomain` and a `CloseSlot` on `lake'` change the frame, so each step has a kind outside
   the claimant's (`nonvacuous_mt11_step_outside`, `nonvacuous_mt11_step_outside_slot`).
 * `lakeRefinedRun`, the same run after the refinement. `lakeRefined` keeps the counterexample
@@ -37,8 +37,8 @@ def lakeRefined : State Nat := lake'.refine proxyReq
 /-- `lakeRefined` with `whiteThm` recorded. -/
 def lakeRecorded : State Nat := { lakeRefined with theorems := lakeRefined.theorems ++ [whiteThm] }
 
-/-- `lakeRecorded` with the reflection values set to none. -/
-def lakeReflected : State Nat := { lakeRecorded with reflections := [] }
+/-- `lakeRecorded` with the reflection values and links set to none. -/
+def lakeReflected : State Nat := { lakeRecorded with reflections := [], reflectionLinks := [] }
 
 /-- The admitted refinement, labelled `refine`. -/
 theorem lake_refine_step : StepK (some .refine) lake' lakeRefined :=
@@ -47,12 +47,12 @@ theorem lake_refine_step : StepK (some .refine) lake' lakeRefined :=
 /-- A run of the claimant's kinds from `lake'`: `refine`, `recordTheorem`, `reflect`. -/
 theorem lakeRun : ReachBy Claimant lake' lakeReflected :=
   .tail (.tail (.tail (.refl lake') lake_refine_step trivial)
-    (.recordTheorem lakeRefined whiteThm) trivial) (.reflect lakeRecorded []) trivial
+    (.recordTheorem lakeRefined whiteThm) trivial) (.reflect lakeRecorded [] []) trivial
 
 /-- The run of `lakeRun` after its refinement: `recordTheorem`, `reflect`. -/
 theorem lakeRefinedRun : ReachBy Claimant lakeRefined lakeReflected :=
   .tail (.tail (.refl lakeRefined) (.recordTheorem lakeRefined whiteThm) trivial)
-    (.reflect lakeRecorded []) trivial
+    (.reflect lakeRecorded [] []) trivial
 
 /-- (0) on the refinement step of `lakeRun`. -/
 theorem nonvacuous_mt11_step :

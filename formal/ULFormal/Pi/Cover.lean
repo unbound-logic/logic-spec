@@ -3,9 +3,10 @@ import ULFormal.Pi.MT4
 /-!
 # The laws of witnessed covers
 
-`BoundaryAlgebra.covers` is plain data: the provider of the witnessed covers, here the oracle's
-⊆-minimal witnessed covers, judges and closes them (`spec/core.md` §2 item 5), and `Π(Σ)` reads
-them, with the identity cover `{B}`, through `minimalCovers`. The laws of item 5 that MT-5 uses are
+`BoundaryAlgebra.covers` is plain data: the provider of the witnessed covers judges and closes them
+(`spec/core.md` §2 item 5). They are the oracle's ⊆-minimal witnessed covers, or every witnessed
+cover of the kernel where M1(i) reads them too (`ULFormal.Pi.Refine`). `Π(Σ)` reads them, with the
+identity cover `{B}`, through `minimalCovers`. The laws of item 5 that MT-5 uses are
 stated below over exactly what `Π(Σ)` reads, `allCovers b`: the provider's covers of `b` and the
 identity cover. Like the laws of item 4 in `ULFormal.Pi.MT4`, each is stated over `𝔅(Σ)` so that a
 concrete algebra can be checked to meet it by evaluation, and the theorems that use one take it as a
