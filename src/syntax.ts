@@ -363,7 +363,9 @@ export function itemKey(item: Item): string {
  * body, as substituteHandle and collectHandles read it. An atom's roles are ordered by the code units
  * of their JSON (audit-item-key-role-order). JSON writes distinct trees as distinct text, with every
  * name quoted and escaped, so items of distinct trees never share a key; and an item can be rebuilt
- * from its tree up to the names of its binders, so items of one tree differ at most in those.
+ * from its tree up to the names of its binders, so items of one tree differ at most in those. An item
+ * of unknown kind, at any depth, has no key and is refused (G74), so that no quantifier shares the
+ * key of the unconstrained one for a constraint that cannot be read.
  */
 export function alphaKey(item: Item): string {
   return JSON.stringify(alphaTree(item));
@@ -382,7 +384,8 @@ function alphaTree(item: Item, ...bound: string[]): AlphaTree {
     const level = bound.lastIndexOf(name);
     return level < 0 ? name : level;
   };
-  switch (item.kind) {
+  const kind = item.kind;
+  switch (kind) {
     case "atom":
       return [
         item.kind,
@@ -422,12 +425,18 @@ function alphaTree(item: Item, ...bound: string[]): AlphaTree {
       ];
     case "ref":
       return [item.kind, item.name];
+    default:
+      return refuseUnknownKind(kind);
   }
 }
 
-/** Capture-avoiding handle substitution for single-variable instantiations. */
+/**
+ * Capture-avoiding handle substitution for single-variable instantiations. An item of unknown kind
+ * where it substitutes is refused (G74), so that no instance leaves out a constraint.
+ */
 export function substituteHandle(item: Item, variable: string, replacement: string): Item {
-  switch (item.kind) {
+  const kind = item.kind;
+  switch (kind) {
     case "atom":
       return atom(
         item.relation,
@@ -492,6 +501,8 @@ export function substituteHandle(item: Item, variable: string, replacement: stri
         item.targetStage,
       );
     }
+    default:
+      return refuseUnknownKind(kind);
   }
 }
 
