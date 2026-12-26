@@ -954,7 +954,8 @@ export class InquiryEngine {
   /**
    * Why `recordTheorem` would refuse this theorem, or `undefined` if it would record it: the
    * message it would throw, read without recording anything. Admission returns this refusal instead
-   * of throwing it (core.md §3 item 12).
+   * of throwing it (core.md §3 item 12). An item of unknown kind is refused before that, by a throw
+   * (G74), as at every entry.
    */
   theoremRefusal(
     boundary: string,

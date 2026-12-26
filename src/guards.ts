@@ -84,6 +84,7 @@ export const GUARD_IDS = [
   "G71", // a registered meet is not replaced by a different one (core:80).
   "G72", // a boundary system put back behind the state a stage read is refused until it is at that state or at one made from it (core:157).
   "G73", // kernel-only: defineBoundary's handle filter changed the boundary system during the declaration.
+  "G74", // an item is of a kind the grammar has (core:28, core:53).
 ] as const;
 
 export type GuardId = (typeof GUARD_IDS)[number];
