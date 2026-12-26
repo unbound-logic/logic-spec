@@ -56,6 +56,7 @@ const INDIRECT_CALLS: Record<string, string> = {
     "EvaluationSnapshot#keptOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
   "engine.ts:this.#standingOf":
     "EvaluationSnapshot#standingOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
+  "engine.ts:next": "reachable's next: reachable is not exported, and every value passed is an arrow of engine.ts (checked below)",
   "governed.ts:edit": "GovernedInquiry#declare's edit: every value passed is an arrow of governed.ts (checked below)",
   "governed.ts:run": "crossed's run: every value passed is an arrow of governed.ts, or #perform's run, itself one (checked below)",
   "syntax.ts:visitor": "walkItem's visitor: walkItem is not exported, and every value passed is an arrow of syntax.ts (checked below)",
@@ -401,8 +402,12 @@ function test_x4_value_sources_hold(): void {
         const v = n.arguments[1];
         assert.ok(v && (ts.isArrowFunction(v) || (ts.isIdentifier(v) && v.text === "visitor")), "walkItem's visitor is an arrow of syntax.ts");
       }
-      if (ts.isFunctionDeclaration(n) && n.name?.text === "walkItem") {
-        assert.ok(!(ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword), "walkItem is not exported");
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "reachable") {
+        assert.equal(basename(f), "engine.ts", "reachable is called only in engine.ts");
+        assert.ok(n.arguments[1] && ts.isArrowFunction(n.arguments[1]), "reachable's next is an arrow of engine.ts");
+      }
+      if (ts.isFunctionDeclaration(n) && (n.name?.text === "walkItem" || n.name?.text === "reachable")) {
+        assert.ok(!(ts.getModifiers(n) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword), `${n.name.text} is not exported`);
       }
       ts.forEachChild(n, walk);
     };

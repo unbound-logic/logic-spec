@@ -21,6 +21,7 @@ import {
   collectHandles,
   collectRelations,
   computeItemLevel,
+  congruenceKey,
   equiv,
   forall,
   alphaKey,
@@ -29,6 +30,7 @@ import {
   nameKey,
   or,
   reflectionLevelsAreNatural,
+  signedLiterals,
   snapshotItem,
   substituteHandle,
   type Item,
@@ -46,12 +48,53 @@ export type Conflict = "settled" | "possible";
 
 type StructuralRule = "bottom-excl" | "struct-imposs" | "refl-eval" | "equiv-refl";
 
+/**
+ * Every rule of Π(Σ) that an instance or an entry names (core.md §5 item 14). A table over this type
+ * has an entry for each rule or does not compile, which is how the test of CORE-22 item 4 keeps its
+ * list complete (test/m1-links.test.ts).
+ */
+export type RuleName =
+  | StructuralRule
+  | "base"
+  | "theorem"
+  | "down"
+  | "flip"
+  | "flip-elim"
+  | "and-intro"
+  | "and-elim-l"
+  | "and-elim-r"
+  | "and-excl-l"
+  | "and-excl-r"
+  | "or-cover"
+  | "or-excl"
+  | "or-elim"
+  | "mp"
+  | "counter-implies"
+  | "imposs-excl"
+  | "forall-elim"
+  | "forall-counter"
+  | "forall-generic"
+  | "exists-intro"
+  | "exists-excl"
+  | "incompat"
+  | "equiv-sym"
+  | "equiv-trans"
+  | "congruence"
+  | "cover-glue";
+
+/** A rule instance of Π(Σ) that fires: its conclusion is a record, and `premises` are those that hold. */
+export type RuleInstance = {
+  readonly rule: RuleName;
+  readonly conclusion: GroundDependency;
+  readonly premises: readonly GroundDependency[];
+};
+
 export type Provenance =
   | { readonly kind: "base"; readonly baseId: string }
   | { readonly kind: "structural"; readonly rule: StructuralRule }
   | {
       readonly kind: "derived";
-      readonly rule: string;
+      readonly rule: RuleName;
       readonly depEntryIds: readonly string[];
       readonly baseLeaves: readonly string[];
       readonly coverCells?: readonly string[];
@@ -637,6 +680,17 @@ type GuardVerdict =
       readonly message: string;
       readonly cause: { readonly error: unknown };
     }>;
+
+/** The template variable of a request's criterion: the one it names, else that of its universal. */
+function criterionVariableOf(req: M1RefinementRequest): string {
+  return req.criterionVariable ?? (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
+}
+
+/** What M1(i) and the domain binding of M1 query for a request: its universal and δ(h) for each h of Dom(B). */
+function queriedBy(bounds: BoundarySystem, req: M1RefinementRequest): readonly Item[] {
+  const instance = (h: string): Item => substituteHandle(req.criterionItem, criterionVariableOf(req), h);
+  return [req.originalUniversal, ...bounds.handlesOf(req.fromBoundary).map((h) => instance(h.id))];
+}
 
 /** The request a record of a refinement keeps, its criterion variable resolved. */
 function requestOf(r: RecordedRefinement): M1RefinementRequest {
@@ -1573,9 +1627,7 @@ export class InquiryEngine {
     // refused before M2 evaluates the universal and before anything is recorded, so it leaves Σ as it
     // was (core.md §2 item 7, audit-refinement-foreign-handles). A handle of another
     // boundary's domain passes here; M1(ii) below holds the criterion to Dom(B).
-    const bindVar =
-      req.criterionVariable ??
-      (req.originalUniversal.kind === "forall" ? req.originalUniversal.variable : "x");
+    const bindVar = criterionVariableOf(req);
     const criterionHandles = collectHandles(req.criterionItem);
     criterionHandles.delete(bindVar);
     const domains = new Set(bounds.handlesOf(TOP_BOUNDARY).map((h) => h.id));
@@ -1656,15 +1708,17 @@ export class InquiryEngine {
       });
     }
 
-    // M1(i), indirect reference: δ's relations must not reach the target relation through the
-    // relation-dependency graph of C_B (incompatibilities, structural collapses) and the Live
-    // conditionals of Σ.
-    const link = this.#indirectLink(view, req.criterionItem, req.targetRelation, req.fromBoundary, beforeSnap);
-    if (link !== undefined) {
+    // M1(i), indirect reference: no literal of the universal on B' is reached from a literal of δ
+    // along the links of Σ (CORE-22). The check queries the universal and δ(h) for each h of Dom(B),
+    // as the domain binding below does.
+    const queried = queriedBy(bounds, req);
+    const bindSnap = this.#evaluateRecord(view, queried);
+    const linked = this.#linkedLiteral(view, bindSnap, queried, req.criterionItem, universal, req.toBoundary);
+    if (linked !== undefined) {
       return refused("G14", {
         ok: false,
         code: "M1-circular",
-        message: `M1(i) Non-Circularity violation: splitting criterion relation "${link}" is linked to target relation "${req.targetRelation}" through registered incompatibilities or Live conditionals.`,
+        message: `M1(i) Non-Circularity violation: the links of Σ lead from the splitting criterion to the literal ${linked} of the universal on "${req.toBoundary}" (core.md §2, CORE-22).`,
       });
     }
 
@@ -1746,10 +1800,6 @@ export class InquiryEngine {
     // M1, domain binding: Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}, and every excised handle carries
     // Live -δ(h) on B. A handle whose δ is Open stays in B'.
     const instanceOf = (h: string): Item => substituteHandle(req.criterionItem, bindVar, h);
-    const bindSnap = this.#evaluateRecord(view, [
-      universal,
-      ...fromHandles.map((h) => instanceOf(h.id)),
-    ]);
     for (const h of fromHandles) {
       // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
       const excludedByCriterion = bindSnap.isLive(req.fromBoundary, "-", instanceOf(h.id));
@@ -1841,12 +1891,8 @@ export class InquiryEngine {
     return this.#evaluateRecord(record, query);
   }
 
-  #evaluateRecord(
-    record: StageRecord,
-    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: every call of #evaluateRecord passes extraItems, so the default is never used.
-    extraItems: readonly Item[] = [],
-    frozen: StageRecord = record,
-  ): EvaluationSnapshot {
+  /** The well-founded model of Π(Σ) at the stage of `record` with `extraItems` as Q. */
+  #report(record: StageRecord, extraItems: readonly Item[]): ReturnType<typeof evaluatePi> {
     const bounds = record.boundarySnapshot;
     const boundaries = bounds.nonEmptyBoundaries();
     // An evaluation is an entry point like the transitions: it refuses a query member that names a
@@ -1910,7 +1956,7 @@ export class InquiryEngine {
       reflectionValues.push({ item: it, polarity: holds ? "+" : "-" });
     }
 
-    const report = evaluatePi({
+    return evaluatePi({
       bounds,
       boundaries,
       universe,
@@ -1925,6 +1971,17 @@ export class InquiryEngine {
       closedSlots: record.closedSlots,
       reflectionValues,
     });
+  }
+
+  #evaluateRecord(
+    record: StageRecord,
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: every call of #evaluateRecord passes extraItems, so the default is never used.
+    extraItems: readonly Item[] = [],
+    frozen: StageRecord = record,
+  ): EvaluationSnapshot {
+    const bounds = record.boundarySnapshot;
+    const report = this.#report(record, extraItems);
+    const { boundaries, universe } = report;
     const probe = new EvaluationSnapshot(report);
     const overlapObligations: OverlapObligation[] = [];
     // mutation-equivalent next-line EqualityOperator `i < boundaries.length` -> `i <= boundaries.length`: with i at the length, the inner loop starts past the end and runs no pass.
@@ -1997,106 +2054,144 @@ export class InquiryEngine {
   }
 
   /**
-   * M1(i), indirect reference (core.md §2 item 7): the relation of `criterion` from which
-   * `+targetRelation` is reachable along the inferences item 14 fires, over literals (a relation,
-   * or the congruence of a boundary, with a polarity, each written as collectRelations writes it,
-   * so a relation named `≈_D` is no congruence): from the antecedent to the consequent of a
-   * conditional Live on `boundary` or a boundary above it, and from one side of an incompatibility
-   * registered there to the exclusion of the other. Shared consequences and shared exclusions do
-   * not link relations. An item's literals are its signed literals under classical polarity: the
-   * antecedent of a conditional and the domain constraint of a `∀` flip it, the domain constraint
-   * of an `∃` keeps it. This over-approximates what `+δ` yields under item 14, so the guard may
-   * refuse more than it must. Undefined when no relation of the criterion reaches it.
+   * M1(i), indirect reference (core.md §2 item 7, CORE-22): a signed literal of `universal` that the
+   * moves and links of `record` reach on `target` from a literal of `criterion` on any boundary, or
+   * undefined when they reach none. `snap` evaluates `record` with `queried`.
    */
-  #indirectLink(
-    view: StageRecord,
-    criterion: Item,
-    targetRelation: string,
-    boundary: string,
+  #linkedLiteral(
+    record: StageRecord,
     snap: EvaluationSnapshot,
+    queried: readonly Item[],
+    criterion: Item,
+    universal: Item,
+    target: string,
   ): string | undefined {
-    const literals = (item: Item, positive: boolean, out: Set<string>): Set<string> => {
-      switch (item.kind) {
-        case "atom":
-          out.add(`${positive ? "+" : "-"}${nameKey(item.relation)}`);
-          break;
-        case "equiv":
-          out.add(`${positive ? "+" : "-"}≈_${nameKey(item.boundary)}`);
-          break;
-        case "flip":
-          literals(item.inner, !positive, out);
-          break;
-        case "and":
-        case "or":
-          literals(item.left, positive, out);
-          literals(item.right, positive, out);
-          break;
-        case "implies":
-          literals(item.antecedent, !positive, out);
-          literals(item.consequent, positive, out);
-          break;
-        case "forall":
-        case "exists":
-          if (item.domainConstraint !== undefined) {
-            literals(item.domainConstraint, item.kind === "exists" ? positive : !positive, out);
-          }
-          literals(item.body, positive, out);
-          break;
-        // mutation-equivalent next-line ConditionalExpression `default: break;` -> `default:`: this is the last case of the switch, so dropping its break changes nothing.
-        default:
-          break;
-      }
-      return out;
-    };
-    const lits = (item: Item): Set<string> => literals(item, true, new Set());
-    const negated = (set: ReadonlySet<string>): Set<string> =>
-      new Set([...set].map((l) => (l.startsWith("+") ? `-${l.slice(1)}` : `+${l.slice(1)}`)));
-    const graph = new Map<string, Set<string>>();
-    const connect = (from: ReadonlySet<string>, to: ReadonlySet<string>): void => {
-      for (const a of from) {
-        const set = graph.get(a) ?? new Set<string>();
-        for (const b of to) {
-          set.add(b);
-        }
-        graph.set(a, set);
-      }
-    };
-    const inScope = (b: string): boolean => view.boundarySnapshot.refines(boundary, b);
-    for (const inc of view.incompatibilities) {
-      if (inScope(inc.boundary)) {
-        connect(lits(inc.left), negated(lits(inc.right)));
-        connect(lits(inc.right), negated(lits(inc.left)));
-      }
-    }
-    const bounds = view.boundarySnapshot.nonEmptyBoundaries().filter(inScope);
-    const conditionals = buildUniverse(view.boundarySnapshot, view.boundarySnapshot.nonEmptyBoundaries(), [
-      ...view.trackedItems.values(),
-    ]).filter((it): it is Extract<Item, { kind: "implies" }> => it.kind === "implies");
-    for (const imp of conditionals) {
-      if (bounds.some((b) => snap.isLive(b, "+", imp))) {
-        connect(lits(imp.antecedent), lits(imp.consequent));
-      }
-    }
-    const goal = `+${nameKey(targetRelation)}`;
-    for (const startLit of lits(criterion)) {
-      // mutation-equivalent next-line ArrayDeclaration `[startLit]` -> `[]`: a start literal missing from seen is at most queued once more, and the search reaches the same literals.
-      const seen = new Set<string>([startLit]);
-      const queue = [startLit];
-      while (queue.length > 0) {
-        const cur = queue.shift() as string;
-        if (cur === goal) {
-          return startLit.slice(1);
-        }
-        // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the seeded string is no literal of the graph and never the goal, so the search returns the same link.
-        for (const next of graph.get(cur) ?? []) {
-          if (!seen.has(next)) {
-            seen.add(next);
-            queue.push(next);
-          }
-        }
-      }
-    }
-    return undefined;
+    const bounds = record.boundarySnapshot;
+    const all = bounds.nonEmptyBoundaries();
+    const start = signedLiterals(criterion, "+");
+    const { links, linked } = this.#touchedBy(record, snap, queried, start);
+    // What a path starts from: δ, and either sign of each reflection item that δ is linked to.
+    const seeds = [...start, ...linked.flatMap((r) => [...signedLiterals(r, "+"), ...signedLiterals(r, "-")])];
+    // Moves: down to every boundary below, and from a cell to the boundary it covers.
+    const covers = new Map(all.map((b) => [b, bounds.witnessedCoversOf(b)] as const));
+    const moves = new Map(
+      all.map((b) => [b, all.filter((c) => bounds.refines(c, b) || covers.get(c)!.some((cells) => cells.includes(b)))] as const),
+    );
+    const reached = reachable(
+      all.flatMap((b) => seeds.map((l) => linkNode(b, l))),
+      (node) => {
+        const [b, l] = JSON.parse(node) as [string, string];
+        return [
+          ...moves.get(b)!.map((c) => linkNode(c, l)),
+          ...links
+            .filter(({ from }) => from.boundary === b && from.literals.has(l))
+            .flatMap(({ to }) => [...to.literals].map((k) => linkNode(to.boundary, k))),
+        ];
+      },
+    );
+    return [...signedLiterals(universal, "+")].find((l) => reached.has(linkNode(target, l)));
+  }
+
+  /**
+   * What the literals `start` touch at the stage of `record` (CORE-22 item 3), as literals without
+   * their signs; the reflection items linked with that; and the links read on the way. `snap` evaluates
+   * `record` with `queried`. A reflection of a closed stage is linked by what `start` touched at that
+   * stage, any other one with a stage by what `start` touches here.
+   */
+  #touchedBy(
+    record: StageRecord,
+    snap: EvaluationSnapshot,
+    queried: readonly Item[],
+    start: ReadonlySet<string>,
+  ): { readonly links: readonly Link[]; readonly touched: ReadonlySet<string>; readonly linked: readonly Item[] } {
+    const links = linksOf(record, snap);
+    const { reflections, closed, ahead } = this.#reflectionsOf(record, snap);
+    const linkedThen = this.#touchedThen(closed, start);
+    // Each step leads from any literal of its first set to every literal of its second.
+    const steps = [
+      ...links.map(({ from, to }) => [unsigned(from.literals), unsigned(to.literals)] as const),
+      ...[...record.trackedItems.values(), ...queried].map((it) => [literalNames(it), literalNames(it)] as const),
+      ...reflections.map((r) => [literalNames(r.targetItem), literalNames(r)] as const),
+    ];
+    const touched = reachable([...unsigned(start), ...linkedThen.flatMap((r) => [...literalNames(r)])], (l) =>
+      steps.filter(([from]) => from.has(l)).flatMap(([, to]) => [...to]),
+    );
+    return { links, touched, linked: [...linkedThen, ...ahead.filter((r) => meets(touched, r.targetItem))] };
+  }
+
+  /** The reflections of `closed` that judge an item with a literal that `start` touched at their stage. */
+  #touchedThen(closed: readonly StagedReflection[], start: ReadonlySet<string>): readonly StagedReflection[] {
+    return [...new Set(closed.map((r) => r.targetStage))].flatMap((stage) => {
+      const then = this.#stageArchive.get(stage)!;
+      const read = closed.filter((r) => r.targetStage === stage);
+      // An item that names a boundary its stage did not declare cannot be queried there.
+      const asked = read
+        .filter((r) => this.#reflectionWellScoped(stage, r.targetBoundary, r.targetItem))
+        .map((r) => r.targetItem);
+      const { touched } = this.#touchedBy(then, this.#evaluateRecord(then, asked), read.map((r) => r.targetItem), start);
+      return read.filter((r) => meets(touched, r.targetItem));
+    });
+  }
+
+  /**
+   * The reflection items of `snap`, an evaluation of `record`: all of them, those whose stage had
+   * closed by then, and the others with a stage, which lies ahead or is no stage of an inquiry.
+   */
+  #reflectionsOf(
+    record: StageRecord,
+    snap: EvaluationSnapshot,
+  ): {
+    readonly reflections: readonly ReflectionItem[];
+    readonly closed: readonly StagedReflection[];
+    readonly ahead: readonly StagedReflection[];
+  } {
+    const reflections = snap.universe().filter((it) => it.kind === "refl");
+    const staged = reflections.filter((r): r is StagedReflection => r.targetStage !== undefined);
+    const hasClosed = (r: StagedReflection): boolean =>
+      r.targetStage < record.stage && this.#stageArchive.has(r.targetStage);
+    return { reflections, closed: staged.filter(hasClosed), ahead: staged.filter((r) => !hasClosed(r)) };
+  }
+
+  /**
+   * For each reflection item of a closed stage in U(Σ, Q), the signed literals of δ that touched at
+   * that stage a literal of the item it judges (CORE-22 item 3), where Q is what M1(i) queries for
+   * `req`. No guard reads it: the Lean model of M1(i) takes these links as data, and the comparison
+   * with the kernel asks for them here.
+   */
+  closedReflectionLinks(
+    req: M1RefinementRequest,
+  ): readonly { readonly reflection: Item; readonly literals: readonly string[] }[] {
+    const { criterion, view, queried } = this.#askedNow(req);
+    const { closed } = this.#reflectionsOf(view, this.#evaluateRecord(view, queried));
+    const links = [...signedLiterals(criterion, "+")].map(
+      (l) => [l, this.#touchedThen(closed, new Set([l]))] as const,
+    );
+    return closed.map((reflection) => ({
+      reflection,
+      literals: links.filter(([, linked]) => linked.includes(reflection)).map(([l]) => l),
+    }));
+  }
+
+  /**
+   * The rule instances that fire in the evaluation that M1(i) makes for `req`, and the links it reads
+   * there but those into a reflection item, which no rule instance follows. No guard reads this: the
+   * test of CORE-22 item 4 compares the two (test/m1-links.test.ts).
+   */
+  firedInstancesAndLinks(
+    req: M1RefinementRequest,
+  ): { readonly fired: readonly RuleInstance[]; readonly links: readonly Link[] } {
+    const { view, queried } = this.#askedNow(req);
+    const report = this.#report(view, queried);
+    return { fired: firedInstances(report), links: linksOf(view, new EvaluationSnapshot(report)) };
+  }
+
+  /** What M1(i) reads for `req`: the criterion, the current state, and the items it queries there. */
+  #askedNow(
+    req: M1RefinementRequest,
+  ): { readonly criterion: Item; readonly view: StageRecord; readonly queried: readonly Item[] } {
+    const request = snapshotRefinementRequest(req);
+    this.#syncBoundaries();
+    return { criterion: request.criterionItem, view: this.#currentView(), queried: queriedBy(this.boundaries, request) };
   }
 
   /** Both callers pass the kernel's own copies of the item and of the authentication, made before the sync. */
@@ -2332,7 +2427,7 @@ type Instance = {
   readonly prems: readonly Prem[];
   /** Requirements met by any one of their alternatives, each a conjunction of premises. */
   readonly choices: readonly (readonly (readonly Prem[])[])[];
-  readonly rule: string;
+  readonly rule: RuleName;
   readonly origin: "base" | "structural" | "derived";
   readonly baseId: string | null;
   readonly structural: StructuralRule | null;
@@ -2343,14 +2438,106 @@ type Instance = {
   readonly firstOnly: boolean;
 };
 
+type ReflectionItem = Extract<Item, { kind: "refl" }>;
+type StagedReflection = ReflectionItem & { readonly targetStage: number };
+
+/**
+ * A link of CORE-22 (core.md §2 item 7): from each literal of `from` on its boundary to each literal
+ * of `to` on its own.
+ */
+export type Link = { readonly from: LinkEnd; readonly to: LinkEnd };
+export type LinkEnd = { readonly boundary: string; readonly literals: ReadonlySet<string> };
+
+/** A literal on a boundary, a node of the graph of CORE-22, as one string. */
+const linkNode = (boundary: string, literal: string): string => JSON.stringify([boundary, literal]);
+
+/** Literals without their signs. */
+const unsigned = (literals: Iterable<string>): ReadonlySet<string> =>
+  new Set([...literals].map((l) => l.slice(1)));
+
+/** The literals of an item without their signs, the same ones whichever polarity it is read with. */
+const literalNames = (item: Item): ReadonlySet<string> => unsigned(signedLiterals(item, "+"));
+
+/** Whether an item has a literal among `touched`. */
+const meets = (touched: ReadonlySet<string>, item: Item): boolean =>
+  [...literalNames(item)].some((l) => touched.has(l));
+
+/** `seeds` and everything that `next` leads to from there. */
+function reachable(seeds: Iterable<string>, next: (x: string) => Iterable<string>): ReadonlySet<string> {
+  const seen = new Set(seeds);
+  // The iteration of a set also visits the members that are added while it runs.
+  for (const x of seen) {
+    for (const y of next(x)) {
+      seen.add(y);
+    }
+  }
+  return seen;
+}
+
+/**
+ * The links of a stage but those into a reflection item, which #touchedBy reads (core.md §2 item 7,
+ * CORE-22 items 2 and 3): those of its incompatibilities, of its recorded theorems in force and of
+ * the items of `snap`, an evaluation of `record`, that are `Live` there.
+ */
+function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[] {
+  const bounds = record.boundarySnapshot;
+  const all = bounds.nonEmptyBoundaries();
+  const end = (boundary: string, polarity: Polarity, item: Item): LinkEnd => ({
+    boundary,
+    literals: signedLiterals(item, polarity),
+  });
+  const links: Link[] = [];
+  for (const b of all) {
+    for (const { boundary, left, right } of record.incompatibilities) {
+      if (bounds.refines(b, boundary)) {
+        links.push(
+          { from: end(b, "+", left), to: end(b, "-", right) },
+          { from: end(b, "+", right), to: end(b, "-", left) },
+        );
+      }
+    }
+    for (const it of snap.universe()) {
+      if (it.kind === "implies" && snap.isLive(b, "+", it)) {
+        links.push({ from: end(b, "+", it.antecedent), to: end(b, "+", it.consequent) });
+      }
+      if (it.kind === "forall" && it.domainConstraint !== undefined && snap.isLive(b, "+", it)) {
+        links.push({ from: end(b, "+", it.domainConstraint), to: end(b, "+", it.body) });
+      }
+      if (it.kind === "atom") {
+        const native = all.filter((e) => bounds.refines(b, e) && bounds.hasNativeRelation(e, it.relation));
+        for (const p of (["+", "-"] as const).filter((sign) => snap.isLive(b, sign, it))) {
+          for (const e of native) {
+            links.push({ from: { boundary: b, literals: new Set([`+${congruenceKey(e)}`]) }, to: end(b, p, it) });
+          }
+        }
+      }
+    }
+  }
+  for (const thm of record.theorems.values()) {
+    const named = thm.requiredBaseIds.map((id) => record.baseObservations.get(id));
+    if (
+      named.every((o) => o !== undefined) &&
+      thm.requiredCovers.every((c) => bounds.isWitnessedCover(c.boundary, c.cells))
+    ) {
+      for (const premise of [...named, ...thm.requiredGrounds]) {
+        links.push({
+          from: end(premise.boundary, premise.polarity, premise.item),
+          to: end(thm.boundary, thm.polarity, thm.item),
+        });
+      }
+    }
+  }
+  return links;
+}
+
 /** Hard bound on witnessing entries; exceeding it is reported, never truncated (G6). */
 const MAX_PROVENANCE_ENTRIES = 250_000;
 
 /**
  * Ground Π(Σ) over 𝔅(Σ) × U(Σ, Q), compute its well-founded model, and build the entries
- * that witness its true atoms (spec/core.md §5 item 14).
+ * that witness its true atoms (spec/core.md §5 item 14). No snapshot keeps the instances.
  */
-function evaluatePi(input: PiInput): PiReport {
+function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly Instance[] } {
   const { bounds, boundaries, universe } = input;
   const nb = boundaries.length;
   const nu = universe.length;
@@ -2476,7 +2663,7 @@ function evaluatePi(input: PiInput): PiReport {
     a === undefined ? undefined : { slot: slotOf(b, a), p, live: true, baseId: null };
 
   type InstanceSpec = {
-    readonly rule: string;
+    readonly rule: RuleName;
     readonly origin?: "base" | "structural";
     readonly baseId?: string;
     readonly structural?: StructuralRule;
@@ -2559,7 +2746,6 @@ function evaluatePi(input: PiInput): PiReport {
   // Base: Observe±(B, A, w) in G±.
   for (const o of input.observations) {
     emit(bIndex.get(o.boundary), o.polarity, idx(o.item), [], {
-      // mutation-equivalent next-line StringLiteral `"base"` -> `""`: a base entry takes its provenance and its leaf from its baseId, and its rule is never read.
       rule: "base",
       origin: "base",
       baseId: o.baseId,
@@ -2608,7 +2794,6 @@ function evaluatePi(input: PiInput): PiReport {
   const bottomIdx = idx(bottom());
   for (const b of allB) {
     emit(b, "-", bottomIdx, [], {
-      // mutation-equivalent next-line StringLiteral `"bottom-excl"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
       rule: "bottom-excl",
       origin: "structural",
       structural: "bottom-excl",
@@ -2617,7 +2802,6 @@ function evaluatePi(input: PiInput): PiReport {
   for (const c of input.collapses) {
     const b = bIndex.get(c.boundary);
     const spec: InstanceSpec = {
-      // mutation-equivalent next-line StringLiteral `"struct-imposs"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
       rule: "struct-imposs",
       origin: "structural",
       structural: "struct-imposs",
@@ -2628,7 +2812,6 @@ function evaluatePi(input: PiInput): PiReport {
   for (const rv of input.reflectionValues) {
     for (const b of allB) {
       emit(b, rv.polarity, idx(rv.item), [], {
-        // mutation-equivalent next-line StringLiteral `"refl-eval"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
         rule: "refl-eval",
         origin: "structural",
         structural: "refl-eval",
@@ -2916,7 +3099,6 @@ function evaluatePi(input: PiInput): PiReport {
     // mutation-equivalent next-line ConditionalExpression `dIndex !== undefined` -> `true`: every entry point refuses an undeclared boundary and an evaluation admits ⊥_B alone besides 𝔅(Σ) (item 14), so dIndex is undefined only for ⊥_B, whose Dom is empty: isAdmissibleHandle(⊥_B, t) is false.
     if (item.left === item.right && dIndex !== undefined && bounds.isAdmissibleHandle(d, item.left)) {
       emit(dIndex, "+", a, [], {
-        // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: nothing reads the rule of a structural instance: addEntry takes its entries' leaf and provenance from structural.
         rule: "equiv-refl",
         origin: "structural",
         structural: "equiv-refl",
@@ -3509,6 +3691,7 @@ function evaluatePi(input: PiInput): PiReport {
   });
 
   return {
+    instances,
     boundaries,
     universe,
     rec: recCodes,
@@ -3518,6 +3701,26 @@ function evaluatePi(input: PiInput): PiReport {
     entries,
     liveEntryIds,
   };
+}
+
+/**
+ * The rule instances of `report` that fire: every premise holds, and one alternative of each choice.
+ * A premise's polarity is read through polIndex, as evaluatePi reads it.
+ */
+function firedInstances(report: ReturnType<typeof evaluatePi>): readonly RuleInstance[] {
+  const { boundaries, universe, rec, live } = report;
+  const judgment = ({ slot, p }: { readonly slot: number; readonly p: Polarity }): GroundDependency => ({
+    boundary: boundaries[Math.floor(slot / universe.length)]!,
+    polarity: polIndex(p) === 0 ? "+" : "-",
+    item: universe[slot % universe.length]!,
+  });
+  const holds = (pr: Prem): boolean => (pr.live ? live : rec)[polIndex(pr.p)][pr.slot] === TRUE;
+  return report.instances.flatMap((inst) => {
+    const met = inst.choices.map((alternatives) => alternatives.filter((alt) => alt.every(holds)));
+    return inst.prems.every(holds) && met.every((alternatives) => alternatives.length > 0)
+      ? [{ rule: inst.rule, conclusion: judgment(inst), premises: [...inst.prems, ...met.flat(2)].map(judgment) }]
+      : [];
+  });
 }
 
 export function andAll(items: readonly Item[]): Item {

@@ -138,7 +138,7 @@ function theoremPremise(): OrderSeed {
 
 function coverGlue(): OrderSeed {
   return {
-    label: "an alias glued onto B from the cells of a witnessed cover, its last cell observed after the refinement",
+    label: "an alias on a cell of a witnessed cover of B, disjoint from B_star, observed after the refinement",
     boundaries: () => {
       const bs = new BoundarySystem();
       bs.defineBoundary("P", { nativeRelations: ["A", "Marked"], handles: [structural("c"), structural("h")] });
@@ -151,9 +151,14 @@ function coverGlue(): OrderSeed {
     steps: [
       ...markedEvidence("c_not_A"),
       { kind: "witness", target: "B", cells: ["B1", "B_star"], id: "cov" },
-      observe("B1", "+", alias, "alias_on_B1"),
     ],
-    alphabet: [refineMarked, observe("B_star", "+", alias, "alias_on_B_star"), withdraw("cov"), close("B_star", "close_star")],
+    alphabet: [
+      refineMarked,
+      observe("B1", "+", alias, "alias_on_B1"),
+      observe("B_star", "+", alias, "alias_on_B_star"),
+      withdraw("cov"),
+      close("B_star", "close_star"),
+    ],
   };
 }
 

@@ -54,8 +54,11 @@ function test_refinements_name_only_handles_of_a_domain(): void {
   // A handle of another domain, the variables the universal and the criterion bind and the template
   // variable pass.
   const viaOther = forall("x", "Swan", and(White("x"), exists("y", "Other", and(Z("y"), Z("o1")))));
-  const boundCriterion = and(flip(equiv("Swan", "u", "zero")), exists("v", "Other", Z("v")));
-  assert.equal(e.refineBoundary(refine(viaOther, boundCriterion, "u")).ok, true);
+  const boundCriterion = (R: (x: string) => Item) => and(flip(equiv("Swan", "u", "zero")), exists("v", "Other", R("v")));
+  // A criterion that shares Z with the universal is refused by M1 (i) and not for a handle (CORE-22).
+  const shared = e.refineBoundary(refine(viaOther, boundCriterion(Z), "u"));
+  assert.equal(shared.ok ? "ok" : shared.violation, "M1-circular");
+  assert.equal(e.refineBoundary(refine(viaOther, boundCriterion(Green), "u")).ok, true);
   assert.equal(e.stage, stage + 1);
   // A handle that a later Declare adds to Dom(⊤_B) passes from then on.
   b.defineBoundary("Late", { handles: [h("zz")] });

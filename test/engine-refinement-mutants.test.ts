@@ -270,7 +270,7 @@ function test_indirect_links_follow_every_connective(): void {
   ]) {
     const r = linked(criterion, viaConditional);
     assert.equal(outcome(r), "M1-circular", itemKey(criterion));
-    assert.match(r.ok ? "" : r.reason, /relation "H" is linked to target relation "W"/);
+    assert.match(r.ok ? "" : r.reason, /the links of Σ lead from the splitting criterion to the literal \+W of the universal on "S_sub"/);
   }
   // An antecedent contributes its exclusion literal: -H reaches +W through ~H → W.
   const r = linked(implies(H("x"), J("x")), (e) => e.observePositive("S", implies(flip(H("a")), W("a")), "nh-to-w"));

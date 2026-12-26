@@ -30,6 +30,8 @@
  * `B`, `M` and `N` below `B1` and `E`, the meet `B1 ⊓ E`, disjointness, a cover, and
  * `F` with a new handle in `Dom(⊤_B)`; WitnessCover, collapses, CloseDomain, Withdraw, and
  * theorems recorded on an earlier observation. Without it a seed draws exactly what it drew before.
+ * Last, a case draws up to three observations, laws and incompatibilities on the targets `B1` and
+ * `B2`, whose links `M1` (i) follows (CORE-22), and puts each anywhere among its steps.
  */
 
 import assert from "node:assert/strict";
@@ -757,8 +759,10 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
   /** The observations drawn, by the identifier `RefineWorld` gives each, for the theorems of `laterStep`. */
   const drawn: { readonly baseId: string; readonly boundary: string; readonly polarity: Polarity; readonly item: Item }[] = [];
   const observe = (boundary: string, polarity: Polarity, item: Item): void => {
-    steps.push({ kind: "observe", boundary, polarity, item });
-    drawn.push({ baseId: `o${observations}`, boundary, polarity, item });
+    // Named, so that an observation put before it later on leaves it its number.
+    const id = `o${observations}`;
+    steps.push({ kind: "observe", boundary, polarity, item, id });
+    drawn.push({ baseId: id, boundary, polarity, item });
     observations += 1;
   };
   /** A boundary for an observation that names only handles of `Dom(B)`. */
@@ -1103,6 +1107,20 @@ export function randomRefineCase(rng: Rng, label: string, options: RefineCaseOpt
         laterStep();
       }
     }
+  }
+  const targets = ([["B1", keep1], ["B2", keep2]] as const).filter(([, handles]) => handles.length > 0);
+  for (let i = targets.length > 0 ? rng.int(0, 3) : 0; i > 0; i -= 1) {
+    const [boundary, handles] = rng.pick(targets);
+    const h = rng.pick(handles);
+    const left = rng.bool(0.5) ? flip(sideAtom(h)) : sideAtom(h);
+    const right = rng.bool(0.6) ? P(h) : sideAtom(h);
+    const id = `t${i}`;
+    const step = rng.pick<RefineStep>([
+      { kind: "observe", boundary, polarity: rng.bool(0.5) ? "+" : "-", item: right, id },
+      { kind: "observe", boundary, polarity: "+", item: implies(left, right), id },
+      { kind: "incompatibility", boundary, left, right: rng.bool(0.5) ? flip(right) : right, id },
+    ]);
+    steps.splice(rng.int(0, steps.length), 0, step);
   }
   return { label, boundaries, steps };
 }
