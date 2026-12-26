@@ -329,24 +329,6 @@ Six rows record a case that `spec/` did not decide, which the kernel, the oracle
 
 Seven rows record a public entry that accepted an input outside its sort, or threw where a refusal was due, each fixed at its own entry: [`audit-constraint-foreign-handles`](design-review.md#audit-constraint-foreign-handles), [`audit-refinement-foreign-handles`](design-review.md#audit-refinement-foreign-handles), [`audit-undeclared-boundary-references`](design-review.md#audit-undeclared-boundary-references), [`audit-reflection-level-domain`](design-review.md#audit-reflection-level-domain), [`audit-identifier-reuse`](design-review.md#audit-identifier-reuse), [`audit-cover-id-reuse`](design-review.md#audit-cover-id-reuse) and [`audit-admission-throws`](design-review.md#audit-admission-throws). A new entry starts open, since nothing refuses by default. This entry adds one test that lists every public method of `InquiryEngine` (`src/engine.ts`) and `BoundarySystem` (`src/boundary.ts`) by reflection, so that a method added later is included with no edit, and calls each with an undeclared boundary, a foreign handle, a reused identifier and a level that is not a natural number, where its parameters take one, expecting a refusal and never a throw or an acceptance. A method that takes none of them is listed in the test by name, with the reason. Two more inputs belong to the same test: an item of a kind that no constructor of `src/syntax.ts` makes, which `snapshotItem` refuses under guard `G74` at every entry that copies its items, wherever in the item it stands (before that guard, it was left out where it stood as a quantifier's domain constraint, so that the quantifier was recorded as an unconstrained one, and it ended in a `TypeError` anywhere else); and a value that is not a string where the parameter's type declares one, such as a handle or a cell that is an object whose `toString` changes between reads, which no entry turns into a string. It is done when that test runs in `npm test` and passes.
 
-## refinement-counterexample-tie
-
-**Tie the counterexample of `M1` (iii), the relation it refutes and the domain it lies in to the refinement's universal, or state why they stay apart.**
-
-**Next:** 2027-01-26
-**Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
-
-[`2026-12-18-standing-admissibility`](records/2026-12-18-standing-admissibility.md) checks the sort of a refinement's universal ([CORE-15](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.5)) and leaves two findings of its audit open, a refutation outside `Dom(B)` in sort and a target relation other than the one refuted, as a todo of the change that implements it. `core.md` §2 item 7.3 does not say that the counterexample `w` lies in `Dom(B)`, that the narrowing excises `w`, or that the target is the relation the counterexample refutes. In sort, `∀(x : B) (A(x) ∧ A(d))` with a structural excision is admitted, and so is `∀(x : X) ((A(x) ∧ (R(x) ∨ A(d))) ∧ (Z ∨ A(x)))`; `∀(x : B) (Q(x) → A(x))` with target `Q` escapes the `M1-circular` that the same request with target `A` gets. A compound body escapes the same way: `∀(x : R) (Invertible(x) ∧ Nonzero(x))` with target `Invertible` is admitted while `Nonzero` is the relation the criterion reaches. The slot closure of the authority model ([`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences this case at the facade, which closes a slot only on a single atom of the checked relation; the kernel still admits it. The slot report ([CORE-20](../spec/core.md#5-evaluation-program.4)) inherits the gap: the reader's slot `(B', ∀(x : B') A(x))` can go `Grounded` with no entry, which the record accepts as the limit of the report. A domain-constrained universal was tried: `∀(x : B ⊓ [Q(x)]) A(x)` is the fourth row of the record's in-sort table, where the reader's slot goes `Grounded` with no entry while the provenance slot keeps its entry, and the probe-mutant run covered seven in-sort universals, with and without a domain constraint. It is done when item 7.3 ties the three together, with a test or a Lean theorem that fails on each example above, or the maintainer decides they stay apart and the reason is recorded.
-
-## m1-witness-body-carries-criterion
-
-**Stop `M1` (iii) from reading a universal whose body carries the criterion as not refuted by the witness.**
-
-**Next:** 2027-01-26
-**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
-
-`M1` (iii) asks that the criterion `δ` not reach the target on the boundary's survivors, and probes the target instance of the universal's body. A body that carries `δ` as a disjunct passes it: `∀(x : B) (A(x) ∨ Marked(x))` with `δ = Marked(x)`, where the only survivor `h` has `-A(h)`, is admitted, and refined first it carries no standing obligation ([CORE-16](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.6)), since the replay runs the same check. [`2026-12-18-standing-admissibility`](records/2026-12-18-standing-admissibility.md) lists it among the findings its sort check does not close, as a todo of the change that implements it. It is done when `M1` (iii) refuses this example, or the specification states why a body that carries the criterion is admitted, with a test bound under the clause either way.
-
 ## undeclared-boundaries-refinement-control
 
 **Make the control of `test_transitions_refuse_undeclared_boundaries` assert an outcome for `RefineBoundary`, with a universal in sort.**
@@ -401,15 +383,6 @@ The standing verdict of a recorded refinement `r` is read on `Σ ∖ r` ([CORE-1
 
 `test/formal/lean-pi.ts` runs a random refinement case with later transitions only if every state it passes through has at most `UL_PI_LATER_MAX_RULES` ground rules by the oracle's count, 3000 by default, so that the step stays within the 30-minute job of `formal.yml`: Lean's alternating fixpoint costs more than linearly in the rules, and the largest cases, up to fifteen thousand rules, took most of the suite's time. On the commit that set the bound, 31 of the 82 seeds ran, in 128.5 seconds, and 51 were skipped; a seed replayed with `UL_FUZZ_SEED` always runs. The Lean model and the kernel are therefore compared after later transitions only on small states. The other suites are not bounded this way. This entry adds a runner job, dispatchable or scheduled, with a long timeout such as the 120 minutes of `fuzz.yml`, that builds `pieval` and runs `lean-pi` with the bound lifted. The job changes `.github/`, so it is a pull request of its own under [`ci-checks`](rules/ci-checks.md). It is done when such a job has run every seed of the suite with no case skipped and its result is recorded here or in the ledger.
 
-## m1-law-scope-to-target
-
-**Let `M1` (i) see the laws on the target boundary and on the boundaries between it and the source.**
-
-**Next:** 2027-01-19
-**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
-
-`M1` (i) and CORE-16 look for a link from the criterion to the target relation only among the laws of the source boundary and the boundaries above it: `#indirectLink` in `src/engine.ts`, called from `refineBoundary`, keeps a conditional or an incompatibility only if `fromBoundary` refines its boundary. A link on the target boundary `T`, or on a boundary between `T` and the source, whether a law, an incompatibility or one step of a chain, is therefore not seen. A narrowing that `M1` (i) refuses when asked from the parent of `T` can be admitted when asked from a grandparent, and a law on `T` itself is never seen. A targeted probe of this gap moved three of five cases from admitted to `M1-circular` once the laws from `toBoundary` up were read. Widening the scope changes the statement of MT-7 in [`metatheory.md` §4](../spec/metatheory.md#4-inquiry-dynamics--anti-immunization) and its Lean proof, so it is a later `M1` change of its own, with its own design and review: the maintainer decided on 2026-12-20 that it is not part of the change that introduced standing admissibility. The slot closure of the authority model ([`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md)), which [`2026-12-19-transition-rights`](records/2026-12-19-transition-rights.md) decided, fences part of this gap at the facade and keeps the rest as a stated residual. It is done when `M1` (i) reads the laws from `toBoundary` up, MT-7 states that scope and its Lean proof holds, and a test asserts the refusal both from the parent and from a grandparent.
-
 ## standing-list-freeze
 
 **Freeze the standing obligation lists a stage snapshot caches, as the request snapshot freezes what it copies.**
@@ -429,6 +402,42 @@ It is done when the cached array is frozen and a test fails if the freeze is rem
 **Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
 
 `EvaluationSnapshot.localStatus` in `src/engine.ts` returns `Open` for an item that is neither tracked nor queried, and item 14 gives such an item no slot at all. Since a refinement tracks nothing ([CORE-18](../spec/core.md#5-evaluation-program.2)), a caller of the bare engine that asks for the refined universal without querying it reads `Open` where the queried slot is `Excluded`. The facade queries the item it is asked for, so its answers are not affected. A trial that made the read throw failed 19 tests that read items on purpose this way. It is done when the read of such an item throws or returns a value of its own, or the specification says that `Open` covers it, with a bound test either way.
+
+## link-completeness-theorem
+
+**Prove in Lean that the links of CORE-22 are all the ways a criterion can yield the narrowed claim, or state the derivation they miss.**
+
+**Next:** 2027-03-09
+**Class:** [statement-overclaims](problem-classes.md#statement-overclaims)
+
+`M1` (i) refuses a criterion from which a path of links leads to the claim ([CORE-22](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.9)). That a derivation of the claim that uses `+δ(h)` always gives such a path is argued premise by premise and tested, not proved. The theorem would say: for a derivation in `Π(Σ)` with `+δ(h)` added on some boundary, each step either keeps the literals of its premises or follows a link of CORE-22, and a reflection whose value `+δ(h)` changed judges a literal that `δ` touches. It leaves out what `+δ(h)` takes away on a boundary through `obs`, the one negative premise, which CORE-22 item 5 states as a limit: for that part its form is a derivation whose premises are followed down to `+δ(h)`, not a comparison of two states. It is done when the theorem is in `formal/` with an example, or CORE-22 names the derivation that the links miss.
+
+## revision-on-target
+
+**Say whether a `Live -δ(v)` on the target, for a handle the narrowing kept, gives the revision obligation of `M1` (iv).**
+
+**Next:** 2027-02-09
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`M1` (iii) and (iv) read `Live -δ(v)` on the refined boundary `B`. An observation `-δ(v)` on the target `B'`, where the narrowed claim is read, reaches `B` by no rule, so a kept handle that the criterion excludes on `B'` itself blocks no request and leaves no obligation. The admitted request lets the facade close the slot, and the narrowed claim is then `Grounded` over that handle. Reading `B'` as well refused none of the 750 requests that the test suite admitted when this was written. It is done when the obligation reads the target too, with MT-7 (5) and its Lean statement, or the specification says why only `B` counts, with a bound test either way.
+
+## undecided-disjunct-in-criterion
+
+**Say whether a criterion may answer an observed exclusion with a disjunct that is only undecided.**
+
+**Next:** 2027-03-09
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`M1` (iii) refuses a criterion when it reads `Live -δ(v)` for a kept handle `v`. With `-Marked(v)` observed, `Marked(x)` is refused as `M1-unwitnessed-proxy`, and `Marked(x) ∨ (Z(x) ∧ ~Z(x))` is admitted when nothing is recorded of `Z`: `-δ(v)` would need an exclusion of both disjuncts. The admitted request lets the facade close the slot, and the narrowed claim is then `Grounded` over `v`; the choice of the criterion is the refiner's (MT-7, Formal Horizon Corollary (b)). It is done when that corollary names the case, or `M1` (iii) asks for more than the absence of a `Live` exclusion, with a bound test either way.
+
+## closed-stage-chain-cost
+
+**Bound what a request costs when many laws each read a further closed stage, or state that no bound holds.**
+
+**Next:** 2027-03-16
+**Class:** [unbounded-input-cost](problem-classes.md#unbounded-input-cost)
+
+For each reflection of a stage that has closed, `M1` (i) reads the links of that stage ([CORE-22](../spec/core.md#2-boundary-algebra--inquiry-state-dynamics.9) item 3), and reading them evaluates that stage. With `k` laws that each read a further closed stage, the time of a request about doubles with each one, as it did before CORE-22, because the evaluator reads the earlier stages again for each later one. At `k` = 12 one request took 19.8 s on the prototype of CORE-22 and 6.7 s on the kernel before it, and 8.8 s with the reachable set of each stage kept for the length of the request. It is done when the evaluator reads each closed stage once in an evaluation and the reachable sets are kept, with a test that bounds the growth in `k`, or `README.md` states that no bound holds.
 
 ## mutation-equivalence-evidence
 
@@ -493,15 +502,6 @@ It is done when a definition whose parents hold `⊥_B` is refused with the same
 **Class:** [stale-text](problem-classes.md#stale-text)
 
 The rule [`conventional-commits`](rules/agent-conduct.md#conventional-commits) lists the types `meta:`, `docs:`, `spec:`, `feat:`, `test:` and `chore:`, and the commits `4b6a6ef`, `b37bb6c`, `9959cc9` and `fa9b0ef` on `main` use `fix:`, which it does not list. Found by the review of the design of [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md). It is done when the rule lists `fix:` and what it covers, through the code-owner approval of `docs/rules/`, or says that the types it lists are the only ones.
-
-## generator-target-observations
-
-**Draw observations, laws and incompatibilities on refinement targets in the generators.**
-
-**Next:** 2027-02-23
-**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
-
-`test/random-refinements.ts` draws observations only on `B`, `⊤_B` and `C`, never on a refinement target, so neither the corpus nor the lean-pi differential exercises M1 (i)'s scope, the todo [`m1-law-scope-to-target`](#m1-law-scope-to-target) or the slot gate of [`2026-12-21-slot-closure`](records/2026-12-21-slot-closure.md). A kernel and Lean that diverge in M1 (i)'s scope or in the slot gate over a target are compared only once the generator observes on targets. Done when the generator draws observations, laws and incompatibilities on targets.
 
 ## slot-report-test-name
 
