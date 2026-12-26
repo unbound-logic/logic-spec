@@ -2503,6 +2503,7 @@ function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[]
       if (it.kind === "forall" && it.domainConstraint !== undefined && snap.isLive(b, "+", it)) {
         links.push({ from: end(b, "+", it.domainConstraint), to: end(b, "+", it.body) });
       }
+      // mutation-equivalent next-line ConditionalExpression `it.kind === "atom"` -> `true`: an item of another kind carries no relation, and `undefined` is native to no boundary, so no link comes of it.
       if (it.kind === "atom") {
         const native = all.filter((e) => bounds.refines(b, e) && bounds.hasNativeRelation(e, it.relation));
         for (const p of (["+", "-"] as const).filter((sign) => snap.isLive(b, sign, it))) {
