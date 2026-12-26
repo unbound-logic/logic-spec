@@ -27,6 +27,7 @@ import {
   type GroundDependency,
   type M1RefinementRequest,
 } from "../src/engine.ts";
+import { guardOf, type GuardId } from "../src/guards.ts";
 import { evaluateClassicalSpecialization } from "../src/specializations.ts";
 import {
   and,
@@ -44,6 +45,14 @@ import {
   snapshotItem,
   type Item,
 } from "../src/syntax.ts";
+import {
+  genRStar,
+  honest as prepareRefinement,
+  observation,
+  request as refinementRequest,
+  world as governedWorld,
+  type World as GovernedWorld,
+} from "./governed-world.ts";
 
 /** The reads of each field of a caller's object, by path from `$`. */
 type Reads = Map<string, number>;
@@ -777,4 +786,280 @@ test("no entry copies a caller's list by a method the list carries as its own, s
   assertOwningLikeHonest(classicalWorld, (e) => e.stage, classical, (e, a) =>
     evaluateClassicalSpecialization(e, "B", a.atoms, a.queries),
   );
+});
+
+// --- Items of unknown kind ------------------------------------------------------------------------
+
+// An item whose kind the grammar does not have (core.md §1 items 2 and 3), such as one read from
+// JSON with a misspelt kind, has no copy, so every entry refuses the request that holds it, wherever
+// in the request's items it stands, before it records anything (G74). The positions are computed
+// from one item of every kind, so a new kind brings its own.
+
+/** One item of every kind, its parts atoms of `relation`; tsc refuses the record while a kind is missing. */
+function oneOfEachKind(boundary: string, relation: string, handle: string): Readonly<Record<Item["kind"], Item>> {
+  const part = el(relation, handle);
+  const bound = el(relation, "x");
+  return {
+    atom: part,
+    bottom: bottom(),
+    equiv: equiv(boundary, handle, handle),
+    flip: flip(part),
+    and: and(part, part),
+    or: or(part, part),
+    implies: implies(part, part),
+    forall: forall("x", boundary, bound, bound),
+    exists: exists("x", boundary, bound, bound),
+    refl: refl(0, boundary, "+", part, 0),
+    ref: ref("r"),
+  };
+}
+
+/** A place where an item stands: its path of kinds and fields from the top, and the whole with `part` put there. */
+type Position = { readonly at: string; readonly put: (part: Item) => Item };
+
+/** The places of the items that `whole` holds as fields. */
+function partsOf(whole: Item): readonly Position[] {
+  return Object.entries(whole)
+    .filter(([, field]) => typeof field === "object" && "kind" in field)
+    .map(([key]) => ({ at: `${whole.kind}.${key}`, put: (part) => ({ ...whole, [key]: part }) as Item }));
+}
+
+/** The top, every part of an item of every kind, and every part of such an item that is itself a part of one. */
+function positionsIn(items: Readonly<Record<Item["kind"], Item>>): readonly Position[] {
+  const parts = Object.values(items).flatMap(partsOf);
+  const nested = parts.flatMap((outer) =>
+    parts.map((inner): Position => ({ at: `${outer.at} > ${inner.at}`, put: (part) => outer.put(inner.put(part)) })),
+  );
+  return [{ at: "top", put: (part) => part }, ...parts, ...nested];
+}
+
+/** An atom of the relation P but for its kind, which no item has. */
+const MISSPELT = { kind: "atomm", relation: "P", roles: [{ role: "el", handle: "n" }] } as unknown as Item;
+
+/** The message of G74 for a kind shown as `shown`; tsc refuses the record while a kind is missing. */
+function unknownKindMessage(shown: string): string {
+  const kinds: Readonly<Record<Item["kind"], true>> = {
+    atom: true,
+    bottom: true,
+    equiv: true,
+    flip: true,
+    and: true,
+    or: true,
+    implies: true,
+    forall: true,
+    exists: true,
+    refl: true,
+    ref: true,
+  };
+  return `An item of unknown kind ${shown}: the kind of an item is one of ${Object.keys(kinds).join(", ")} (core.md §1 items 2 and 3).`;
+}
+
+/** The guard and message `run` refuses with by a throw, or what it did instead. */
+function refusalOf(run: () => unknown): unknown {
+  try {
+    return { returned: run() };
+  } catch (error) {
+    return { guard: guardOf(error), message: (error as Error).message };
+  }
+}
+
+/** A public entry that takes an item, the guard that refuses an unknown kind there, and its check. */
+type ItemEntry = { readonly name: string; readonly guard: GuardId; readonly run: () => void };
+
+/**
+ * The entry `call`, checked in one world of `make`: it refuses the misspelt item in every position
+ * with `refusal`, the world then shows what it showed before, and the honest call, with the ids the
+ * refused calls named, does what it does in a world where no call was refused.
+ */
+function itemEntry<W>(
+  name: string,
+  make: () => W,
+  view: (w: W) => unknown,
+  positions: readonly Position[],
+  honest: Item,
+  call: (w: W, item: Item) => unknown,
+  refusal: { readonly guard: GuardId; readonly message: string } = { guard: "G74", message: unknownKindMessage('"atomm"') },
+): ItemEntry {
+  const run = (): void => {
+    const w = make();
+    const before = structuredClone(view(w));
+    const given = positions.map(({ at, put }) => [at, refusalOf(() => call(w, put(MISSPELT)))]);
+    assert.deepStrictEqual(given, positions.map(({ at }) => [at, refusal]));
+    assert.deepStrictEqual(view(w), before, "a refused call changed what the world shows");
+    const fresh = make();
+    assert.deepStrictEqual(outcome(() => call(w, honest)), outcome(() => call(fresh, honest)), "the honest call after the refused ones");
+    assert.deepStrictEqual(view(w), view(fresh), "the world after the honest call");
+  };
+  return { name, guard: refusal.guard, run };
+}
+
+const ON_B = positionsIn(oneOfEachKind("B", "P", "n"));
+const ON_R = positionsIn(oneOfEachKind("R", "Invertible", "2"));
+
+/** An entry of the inquiry engine, in a world where P(n) is observed on B. */
+function engineEntry(name: string, call: (e: InquiryEngine, item: Item) => unknown, honest: Item = el("Q", "n")): ItemEntry {
+  const make = (): InquiryEngine => {
+    const e = world();
+    e.observePositive("B", el("P", "n"), "w");
+    return e;
+  };
+  return itemEntry(name, make, (e) => sigmaView(e), ON_B, honest, call);
+}
+
+/** B ⊩+ P(n), cited as a Live ground. */
+const LIVE_P: ProofNode = { kind: "live-ground", boundary: "B", polarity: "+", item: el("P", "n") };
+
+/** The proof nodes that take an item as given rather than derive it, each holding `item` there. */
+const GIVEN_IN_PROOFS: Readonly<Record<string, (item: Item) => ProofNode>> = {
+  "live-ground.item": (item) => ({ kind: "live-ground", boundary: "B", polarity: "+", item }),
+  "implies-intro.antecedent": (antecedent) => ({ kind: "implies-intro", boundary: "B", assumptionId: "h", antecedent, body: LIVE_P }),
+  "or-intro.other": (other) => ({ kind: "or-intro", witness: LIVE_P, side: "left", other }),
+  "or-cover-intro.left": (left) => ({ kind: "or-cover-intro", boundary: "B", left, right: el("P", "n"), cellProofs: [] }),
+  "or-cover-intro.right": (right) => ({ kind: "or-cover-intro", boundary: "B", left: el("P", "n"), right, cellProofs: [] }),
+  "forall-intro.domainConstraint": (domainConstraint) => ({
+    kind: "forall-intro",
+    boundary: "B",
+    variable: "x",
+    domain: "B",
+    eigenvar: "e",
+    templateBody: el("P", "n"),
+    body: LIVE_P,
+    domainConstraint,
+    constraintAssumpId: "h",
+  }),
+  "ex-falso-bottom.target": (target) => ({ kind: "ex-falso-bottom", bottomProof: LIVE_P, target }),
+};
+
+/** An entry of the governed facade, in a world where the refinement R → R_star is admitted. */
+function facadeEntry(
+  name: string,
+  honest: Item,
+  call: (w: GovernedWorld, item: Item) => unknown,
+  positions: readonly Position[] = ON_R,
+  refusal?: { readonly guard: GuardId; readonly message: string },
+): ItemEntry {
+  const make = (): GovernedWorld => {
+    const w = governedWorld();
+    prepareRefinement(w);
+    w.cl.refineBoundary(refinementRequest());
+    return w;
+  };
+  return itemEntry(`the facade's ${name}`, make, (w) => observation(w.g), positions, honest, call, refusal);
+}
+
+const ITEM_ENTRIES: readonly ItemEntry[] = [
+  engineEntry("observePositive", (e, item) => e.observePositive("B", item, "o")),
+  engineEntry("observeNegative", (e, item) => e.observeNegative("B", item, "o")),
+  engineEntry("addIncompatibility, left", (e, item) => e.addIncompatibility("B", item, el("P", "n"), "c")),
+  engineEntry("addIncompatibility, right", (e, item) => e.addIncompatibility("B", el("P", "n"), item, "c")),
+  engineEntry("addStructuralCollapse", (e, item) => e.addStructuralCollapse("B", item, "c")),
+  engineEntry("recordTheorem, the theorem", (e, item) => e.recordTheorem("B", "+", item, "t", ["w"])),
+  engineEntry(
+    "recordTheorem, a ground",
+    (e, item) => e.recordTheorem("B", "+", el("Q", "n"), "t", ["w"], [{ boundary: "B", polarity: "+", item }]),
+    el("P", "n"),
+  ),
+  engineEntry("theoremRefusal, the theorem", (e, item) => e.theoremRefusal("B", "+", item, "t")),
+  engineEntry("theoremRefusal, a ground", (e, item) =>
+    e.theoremRefusal("B", "+", el("Q", "n"), "t", [{ boundary: "B", polarity: "+", item }]),
+  ),
+  engineEntry("closeSlot", (e, item) => e.closeSlot("B", item, "s"), forall("x", "B", el("P", "x"))),
+  engineEntry("evaluate", (e, item) => e.evaluate([item]).universe()),
+  engineEntry("evaluateAtStage", (e, item) => e.evaluateAtStage(1, [item]).universe()),
+  engineEntry("handleOutsideEveryDomain, the item", (e, item) => e.handleOutsideEveryDomain(item, [])),
+  engineEntry("handleOutsideEveryDomain, a ground", (e, item) =>
+    e.handleOutsideEveryDomain(el("P", "n"), [{ boundary: "B", polarity: "+", item }]),
+  ),
+  engineEntry("undeclaredBoundary", (e, item) => e.undeclaredBoundary([item])),
+  engineEntry("isReflectionWellScopedAtStage", (e, item) => e.isReflectionWellScopedAtStage(1, "B", item)),
+  itemEntry("refineBoundary, the universal", refinementWorld, refinementView, ON_R, forall("x", "R", el("Invertible", "x")), (e, item) =>
+    e.refineBoundary({ ...refinement("R_star"), originalUniversal: item }),
+  ),
+  itemEntry("refineBoundary, the criterion", refinementWorld, refinementView, ON_R, flip(el("AddId", "x")), (e, item) =>
+    e.refineBoundary({ ...refinement("R_star"), criterionItem: item }),
+  ),
+  ...Object.entries(GIVEN_IN_PROOFS).flatMap(([given, proof]) => [
+    engineEntry(`verifyDerivation, ${given}`, (e, item) => verifyDerivation(e, proof(item)), el("P", "n")),
+    engineEntry(`admitVerifiedDerivation, ${given}`, (e, item) => admitVerifiedDerivation(e, proof(item), "t"), el("P", "n")),
+  ]),
+  itemEntry("evaluateClassicalSpecialization, an atom", classicalWorld, (e) => sigmaView(e), ON_B, atom("A"), (e, item) =>
+    evaluateClassicalSpecialization(e, "B", [item], []),
+  ),
+  itemEntry("evaluateClassicalSpecialization, a query", classicalWorld, (e) => sigmaView(e), ON_B, atom("A"), (e, item) =>
+    evaluateClassicalSpecialization(e, "B", [atom("A")], [item]),
+  ),
+  facadeEntry("observePositive", el("Invertible", "2"), (w, item) => w.ob.observePositive("R", item, "o")),
+  facadeEntry("observeNegative", el("Invertible", "2"), (w, item) => w.ob.observeNegative("R", item, "o")),
+  facadeEntry("addIncompatibility, left", atom("Q"), (w, item) => w.reg.addIncompatibility("R", item, atom("P"), "c")),
+  facadeEntry("addIncompatibility, right", atom("Q"), (w, item) => w.reg.addIncompatibility("R", atom("P"), item, "c")),
+  facadeEntry("addStructuralCollapse", atom("Q"), (w, item) => w.reg.addStructuralCollapse("R", item, "c")),
+  facadeEntry("recordTheorem", el("Invertible", "2"), (w, item) =>
+    w.cl.recordTheorem({ kind: "or-intro", witness: { ...LIVE_P, boundary: "R", item: el("AddId", "0") } as ProofNode, side: "left", other: item }, "t"),
+  ),
+  facadeEntry("refineBoundary, the universal", refinementRequest().originalUniversal, (w, item) =>
+    w.cl.refineBoundary({ ...refinementRequest(), originalUniversal: item }),
+  ),
+  facadeEntry("refineBoundary, the criterion", refinementRequest().criterionItem, (w, item) =>
+    w.cl.refineBoundary({ ...refinementRequest(), criterionItem: item }),
+  ),
+  // The facade's closeSlot refuses every slot but one of a fixed shape before it asks the engine, so
+  // its own guard refuses the item there.
+  facadeEntry("closeSlot", genRStar(), (w, item) => w.reg.closeSlot("R_star", item, "s"), positionsIn(oneOfEachKind("R_star", "Invertible", "2")), {
+    guard: "G70",
+    message: "CloseSlot(R_star, u) is refused: u must be ∀(x : R_star) R(t̄), with no domain constraint and one atom as its body.",
+  }),
+  facadeEntry("status", el("Invertible", "2"), (w, item) => w.g.status("R", item)),
+  facadeEntry("narrowingProvenance", el("Invertible", "2"), (w, item) => w.g.narrowingProvenance("R", item)),
+];
+
+test("the positions an unknown kind is put in are the top, every part of every kind, and every part of such a part", () => {
+  const parts = [
+    "flip.inner",
+    "and.left",
+    "and.right",
+    "or.left",
+    "or.right",
+    "implies.antecedent",
+    "implies.consequent",
+    "forall.body",
+    "forall.domainConstraint",
+    "exists.body",
+    "exists.domainConstraint",
+    "refl.targetItem",
+  ];
+  const nested = parts.flatMap((outer) => parts.map((inner) => `${outer} > ${inner}`));
+  for (const positions of [ON_B, ON_R]) {
+    assert.deepStrictEqual(positions.map(({ at }) => at).sort(), ["top", ...parts, ...nested].sort());
+  }
+});
+
+for (const { name, guard, run } of ITEM_ENTRIES) {
+  test(`${name} refuses an item of unknown kind in every position (${guard}), and records nothing`, run);
+}
+
+test("snapshotItem names the kind it refuses, a string as JSON and any other value by its type, and reads it once", () => {
+  const hostile = {
+    toString: (): string => assert.fail("the refusal called toString"),
+    toJSON: (): string => assert.fail("the refusal called toJSON"),
+    [Symbol.toPrimitive]: (): string => assert.fail("the refusal called Symbol.toPrimitive"),
+  };
+  const shown: readonly (readonly [unknown, string])[] = [
+    ["atomm", '"atomm"'],
+    ["", '""'],
+    ['a"\n', '"a\\"\\n"'],
+    ["toString", '"toString"'],
+    [undefined, "undefined"],
+    [null, "object"],
+    [Symbol("atom"), "symbol"],
+    [1n, "bigint"],
+    [hostile, "object"],
+    [() => "atom", "function"],
+  ];
+  for (const [kind, as] of shown) {
+    const { value, reads } = shifting({ kind }, { "$.kind": "bottom" });
+    const refusal = refusalOf(() => snapshotItem(value as unknown as Item));
+    assert.deepStrictEqual(refusal, { guard: "G74", message: unknownKindMessage(as) });
+    assert.deepStrictEqual([...reads], [["$.kind", 1]]);
+  }
+  assert.deepStrictEqual(refusalOf(() => snapshotItem({} as unknown as Item)), { guard: "G74", message: unknownKindMessage("undefined") });
 });

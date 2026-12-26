@@ -5,7 +5,7 @@
  * Implements spec/core.md §1 items 1-3.
  */
 
-import { refused, type Refused } from "./guards.ts";
+import { guardError, refused, type Refused } from "./guards.ts";
 
 export type RoleArg = {
   readonly role: string;
@@ -174,16 +174,31 @@ export function ref(name: string): Item {
 }
 
 /**
+ * The end of a switch over the kinds of an item: refuses an item of a kind the grammar does not have
+ * (core.md §1 items 2 and 3), such as one read from JSON with a misspelt kind. Its parameter is
+ * `never`, so a switch that gives a kind no case fails to compile here. The message shows a string
+ * as JSON and any other value by its type alone, so that no code of the caller's runs to show it.
+ */
+function refuseUnknownKind(kind: never): never {
+  const given: unknown = kind;
+  const shown = typeof given === "string" ? JSON.stringify(given) : typeof given;
+  throw guardError("G74", `An item of unknown kind ${shown}: the kind of an item is one of atom, bottom, equiv, flip, and, or, implies, forall, exists, refl, ref (core.md §1 items 2 and 3).`);
+}
+
+/**
  * The kernel's own copy of a caller's item: every node and role list copied and frozen, each field
  * of each node read once, and an optional field left out when it reads as undefined. A transition
  * takes each item through it at entry and reads only the copy after, so what its guards check is
  * what it records, however the caller's object answers a second read, and no caller keeps a
  * reference into Σ. A list is copied by Array.from, never by a method the caller's array may carry
  * as its own, so each element is copied by the kernel, whatever that method would return; the
- * entries that take a caller's list of items copy it the same way.
+ * entries that take a caller's list of items copy it the same way. An item of unknown kind, at any
+ * depth, has no copy and is refused (G74): a domain constraint left out for it would read as none,
+ * and the quantifier would claim more than the caller did.
  */
 export function snapshotItem(item: Item): Item {
-  switch (item.kind) {
+  const kind = item.kind;
+  switch (kind) {
     case "atom": {
       const { relation, roles } = item;
       return Object.freeze({
@@ -250,6 +265,8 @@ export function snapshotItem(item: Item): Item {
     }
     case "ref":
       return Object.freeze({ kind: "ref", name: item.name });
+    default:
+      return refuseUnknownKind(kind);
   }
 }
 
