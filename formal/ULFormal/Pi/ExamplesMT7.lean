@@ -7,7 +7,7 @@ import ULFormal.Pi.Examples
 Decided instances of the `M1 + M2` check of `ULFormal.Pi.Refine` on the swan inquiry of
 `spec/worked-examples.md` §2, and states that meet the premises of `pi_mt7_non_erasure`. The
 states are here; the examples whose evaluation is slow are in `ULFormal.Pi.ExamplesMT7Downstream`
-and `ULFormal.Pi.ExamplesMT7Honest`, so that `lake build` checks them side by side. One example for
+and `ULFormal.Pi.ExamplesMT7Honest`, so that `lake build` checks them side by side. One instance for
 each link that M1(i) follows is in `ULFormal.Pi.ExamplesMT7Links` and
 `ULFormal.Pi.ExamplesMT7Between`.
 
