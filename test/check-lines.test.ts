@@ -224,6 +224,12 @@ test("method: a check that dev-method's runner would not run is a finding", () =
   assertOneFinding(checkValue("dev-method `rule-checks`", upgraded), "docs/rules/topic-one.md:10", /mirrors the runner of 1.11.0 only/);
   const unrun = { ...BASE, "package.json": BASE["package.json"]?.replace(" && npm run dev-method", "") ?? "" };
   assertOneFinding(checkValue("dev-method `rule-checks`", unrun), "docs/rules/topic-one.md:10", /CI does not run .dev-method\/1.11.0\/checks\/run.mjs/);
+  // The runner judges the tree only when it is not told to judge one description of a pull request.
+  const only = (step: string): string[] => checkValue("dev-method `rule-checks`", { ...unrun, ".github/workflows/extra.yml": `on: push\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${step}\n` });
+  for (const step of ["node .dev-method/1.11.0/checks/run.mjs", "node .dev-method/1.11.0/checks/run.mjs --scheduled"]) assert.deepEqual(only(step), [], step);
+  for (const args of ['--pull-request "$GITHUB_EVENT_PATH"', "--description draft.md", "--root elsewhere", "--other", '"$ARGS"', "--scheduled$X", "--scheduled --root elsewhere"]) {
+    assertOneFinding(only(`node .dev-method/1.11.0/checks/run.mjs ${args}`), "docs/rules/topic-one.md:10", /CI does not run .dev-method\/1.11.0\/checks\/run.mjs/);
+  }
   // The runner reads the frontmatter byte for byte: with CRLF line ends it reads no fields.
   const crlf = { ...BASE, ".dev-method/1.11.0/checks/rule-checks.md": front("principle: every-obligation-checked\nmodule: decisions").replace(/\n/g, "\r\n") };
   assertOneFinding(checkValue("dev-method `rule-checks`", crlf), "docs/rules/topic-one.md:10", /has no check rule-checks/);
@@ -1436,6 +1442,33 @@ test("workflows: only a job that a pull request, a push or the schedule runs, an
   for (const on of ["workflow_dispatch", "workflow_call", "[workflow_dispatch]", "\n  push:\n    branches: [main]", '\n  push:\n    tags: ["v*"]', "\n  pull_request:\n    paths: [src/**]", "\n  pull_request:\n    types: [opened]", "\n  schedule: []"]) {
     assert.ok(!runs(extra(on)), on);
   }
+  // A pull_request that lists GitHub's three default types, with any other, starts at least the runs one with no filter starts.
+  for (const types of ["[opened, synchronize, reopened]", "[opened, edited, reopened, synchronize]", '["opened", labeled, "synchronize", reopened]', "\n      - reopened\n      - opened\n      - synchronize"]) {
+    assert.ok(runs(extra(`\n  pull_request:\n    types: ${types}`)), types);
+  }
+  // Each activity type that GitHub documents may stand beside them, and nothing else.
+  for (const type of ["assigned", "unassigned", "labeled", "unlabeled", "opened", "edited", "closed", "reopened", "synchronize", "converted_to_draft", "locked", "unlocked", "enqueued", "dequeued", "milestoned", "demilestoned", "ready_for_review", "review_requested", "review_request_removed", "auto_merge_enabled", "auto_merge_disabled"]) {
+    assert.ok(runs(extra(`\n  pull_request:\n    types: [opened, synchronize, reopened, ${type}]`)), type);
+  }
+  for (const item of [" merged", " ''", "", " '!opened'", " ${{ github.event.action }}", " opened: x", " - edited", " Edited"]) {
+    assert.ok(!runs(extra(`\n  pull_request:\n    types:\n      - opened\n      - synchronize\n      - reopened\n      -${item}`)), item);
+  }
+  for (const [event, settings] of [
+    ["pull_request", "types: [synchronize, reopened]"],
+    ["pull_request", "types: [opened, reopened, edited]"],
+    ["pull_request", "types: [opened, edited, synchronize]"],
+    ["pull_request", "types: [Opened, synchronize, reopened]"],
+    ["pull_request", "types: opened"],
+    ["pull_request", "types: []"],
+    ["pull_request", "types:"],
+    ["pull_request", "types: [opened, synchronize, reopened]\n    branches: [main]"],
+    ["pull_request", "types: [opened, synchronize, reopened]\n    paths: [src/**]"],
+    ["pull_request", 'paths-ignore: ["**/*.md"]\n    types: [opened, synchronize, reopened]'],
+    ["pull_request_target", "types: [opened, synchronize, reopened]"],
+    ["push", "types: [opened, synchronize, reopened]"],
+  ] as const) {
+    assert.ok(!runs(extra(`\n  ${event}:\n    ${settings}`)), `${event}: ${settings}`);
+  }
   assert.ok(runs(extra("push", "    continue-on-error: false\n")));
   assert.ok(!runs(extra("push", "    continue-on-error: true\n")));
   assert.ok(!runs(extra("push", "", "        continue-on-error: true\n")));
@@ -1472,7 +1505,7 @@ test("YAML outside the subset the reader reads is a finding on its workflow", ()
 test("this repository's workflows are read, and CI runs what they name", () => {
   const reach = ciReach(fsTree(root));
   assert.deepEqual(reach.findings, []);
-  assert.deepEqual([...reach.workflows.keys()].sort(), ["formal.yml", "mutation-gate.yml", "mutation.yml", "scheduled.yml", "verify.yml"]);
+  assert.deepEqual([...reach.workflows.keys()].sort(), ["declaration.yml", "formal.yml", "mutation-gate.yml", "mutation.yml", "scheduled.yml", "verify.yml"]);
   for (const script of ["verify", "verify:docs", "test", "dev-method", "register-form"]) assert.ok(reach.scripts.has(script), script);
   assert.ok(!reach.scripts.has("mutation"), "npm run mutation is run by no workflow");
   // The tag step runs the release gate as `node scripts/release-gate.ts "$TAG"`: a node file is counted with an argument

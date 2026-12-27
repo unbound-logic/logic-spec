@@ -42,7 +42,10 @@
 // - a workflow of .github/workflows/ runs when its `on:` names pull_request or push with no filter
 //   (no branches, tags, paths or types), or schedule with a cron, or when a job of a workflow that
 //   runs calls it, `uses: ./.github/workflows/<name>.yml`, and its own `on:` names workflow_call;
-//   workflow_dispatch alone runs nothing;
+//   workflow_dispatch alone runs nothing. A pull_request whose one setting is a list of `types` that
+//   holds GitHub's three defaults, opened, synchronize and reopened, runs too: it starts wherever one
+//   with no filter does. A list that lacks one of them is a filter, and a list with an item that is
+//   none of the activity types GitHub documents does not count, whatever GitHub does with it;
 // - a job or step with `continue-on-error`, and the steps of a job that runs on no `ubuntu-` runner,
 //   run nothing this check counts;
 // - each `run:` block is parsed as bash, run as `bash -e`, and an npm script as `sh -c`. A command
@@ -55,7 +58,8 @@
 //   scripts, whose commands are read the same way; `-- <args>` are appended to the script's command;
 // - `node <file>` runs the file, from the step's working-directory, and `node --test <pattern>…` runs
 //   each file a pattern names or matches, `*` in its last segment only. Every option is read from an
-//   allowlist, which holds none that narrows the tests that run;
+//   allowlist, which holds none that narrows the tests that run. dev-method's runner counts only with
+//   no argument or `--scheduled` alone: with another it may judge no more than one description;
 // - a command with an assignment before it, a word with an expansion, and any command but node and
 //   npm run nothing this check counts; a form of YAML or bash it does not read, a shell function
 //   among them, is a finding on its file.
@@ -1091,7 +1095,7 @@ export interface Job {
 }
 
 export interface Workflow {
-  /** Whether a pull request, a push or the schedule runs it, with no filter. */
+  /** Whether a pull request, a push or the schedule runs it, with no filter that leaves a run out. */
   readonly runs: boolean;
   /** Whether another workflow may call it. */
   readonly callable: boolean;
@@ -1106,6 +1110,28 @@ const text = (y: Yaml | undefined, what: string): string | undefined => {
 // Whether a continue-on-error lets a failure pass: any value but none or `false`.
 const continues = (y: Yaml | undefined): boolean => y !== undefined && y !== "false";
 
+// The activity types on which GitHub starts a pull_request that lists none.
+const DEFAULT_TYPES = ["opened", "synchronize", "reopened"] as const;
+
+// Every activity type of pull_request, as GitHub's page "Events that trigger workflows" lists them
+// under pull_request (read 2026-12-27). A type that GitHub adds later is refused until it stands here.
+// https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request
+const PULL_REQUEST_TYPES: ReadonlySet<Yaml> = new Set<Yaml>([
+  ...["assigned", "unassigned", "labeled", "unlabeled", "opened", "edited", "closed", "reopened", "synchronize"],
+  ...["converted_to_draft", "locked", "unlocked", "enqueued", "dequeued", "milestoned", "demilestoned"],
+  ...["ready_for_review", "review_requested", "review_request_removed", "auto_merge_enabled", "auto_merge_disabled"],
+]);
+
+// Whether a pull_request with these settings starts wherever one with no filter does: it has none, or
+// only a list of types, each one of GitHub's, that holds every default. Any other setting, beside the
+// list or alone, is a filter.
+const unfiltered = (settings: Yaml): boolean => {
+  if (settings === "") return true;
+  if (!isMap(settings) || settings.size !== 1) return false;
+  const listed = settings.get("types");
+  return isList(listed) && DEFAULT_TYPES.every((type) => listed.includes(type)) && listed.every((type) => PULL_REQUEST_TYPES.has(type));
+};
+
 /** A workflow's triggers and jobs. `defaults:` and a step's `shell:`, which change how a step runs, throw. */
 export function readWorkflow(source: string): Workflow {
   const top = readYaml(source);
@@ -1118,7 +1144,9 @@ export function readWorkflow(source: string): Workflow {
     : isList(on)
       ? on.map((each) => [text(each, "an event") ?? "", ""] as const)
       : [[text(on, "on:") ?? "", ""]];
-  const runs = events.some(([event, settings]) => ((event === "pull_request" || event === "push") && settings === "") || (event === "schedule" && isList(settings) && settings.length > 0));
+  const runs = events.some(
+    ([event, settings]) => (event === "pull_request" && unfiltered(settings)) || (event === "push" && settings === "") || (event === "schedule" && isList(settings) && settings.length > 0),
+  );
   const jobs = new Map<string, Job>();
   const all = top.get("jobs");
   if (all !== undefined && !isMap(all)) throw new ReadError("jobs: that is not a mapping");
@@ -1657,7 +1685,11 @@ function nodeReaches(args: readonly Word[], cwd: string, tree: Tree): string[] {
     const script = rest[0];
     if (script === undefined || script.dynamic || script.text === "-" || /[*?[{]/.test(script.text)) return [];
     const file = fromRoot(cwd, script.text);
-    return file !== undefined && tree.file(file) !== undefined ? [file] : [];
+    if (file === undefined || tree.file(file) === undefined) return [];
+    // The runner judges the tree with these arguments alone; `--pull-request`, as declaration.yml
+    // gives it, judges one description, and no check of the tree.
+    if (file === RUNNER && rest.length > 1 && !(rest.length === 2 && rest[1]?.dynamic === false && rest[1].text === "--scheduled")) return [];
+    return [file];
   }
   // Every word after the options is a pattern: anything else is a form this check does not read.
   if (rest.length === 0 || rest.some((w) => w.dynamic || w.text.startsWith("-"))) return [];
