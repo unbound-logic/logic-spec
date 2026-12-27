@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// The dev-method conformance runner, version 1.10.0.
+// The dev-method conformance runner, version 1.11.0.
 //
 // From a project's root:
 //
-//   node .dev-method/1.10.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
+//   node .dev-method/1.11.0/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]
+//   node .dev-method/1.11.0/checks/run.mjs --pull-request <event file> | --description <draft> [--root <dir>]
 //
 // It reads dev-method.json, proves that the vendored copy beside it is the one
 // the project pinned, and runs the checks in this directory with the
@@ -21,6 +22,12 @@
 // pull request. Where dev-method.json's linkAnchors is "rendered", links-resolve
 // binds an anchor only to what GitHub and Forgejo render, and proves that every
 // anchor the namespace places in a file renders there and nowhere else in it.
+//
+// With --pull-request or --description it judges one description of a pull
+// request, and nothing else: the event file a forge gives a job, or a draft.
+// Such a run is for a project that lists the problem-records module. It proves
+// the vendored copy, reads what it needs of dev-method.json and starts no
+// engine, so it needs no installation and no git.
 //
 // Every check reads one tree. In a git work tree it is every file git does
 // not ignore: those it tracks, and those not yet added. Outside one, it is
@@ -54,6 +61,7 @@ import {
   DEFAULT_SKIPS,
   describeSource,
   hasShape,
+  isAnchorSlug,
   keysInOrder,
   keyWriting,
   lift,
@@ -64,6 +72,7 @@ import {
   VERSION,
   walkTree,
 } from './anchor-sources.mjs';
+import { classesIn, declares, readDeclaration, workflowDiffers } from './problem-records.mjs';
 
 const ENGINES = {
   'spec-guard': { name: '@spec-family/spec-guard', bin: 'bin/spec-guard.js', tested: '0.35.' },
@@ -140,10 +149,25 @@ const PREFIX = /^(?:[A-Z]{2,8}(?:-[A-Z]{1,2})?|[A-Z]-[A-Z]{1,2})$/;
 const NOT_BLANK = /\S/u;
 // The keys of each declaration the runner applies by accepts(), in any order.
 // An anchor source has one of two forms, which anchor-sources.mjs judges.
-const DECLARATION_KEYS = { labels: ['prefix', 'why'], productIds: ['prefixes', 'paths', 'why'], registers: ['definition', 'why'], anchorSources: [] };
+const DECLARATION_KEYS = { labels: ['prefix', 'why'], productIds: ['prefixes', 'paths', 'why'], registers: ['definition', 'why'], anchorSources: [], problemClasses: ['name', 'shared'], automatedAuthors: ['login', 'why'] };
 // The method's optional modules. An exception may name one, for one of its
 // parts only.
-const MODULES = ['decisions', 'brief', 'supply-chain-ledger', 'renovate', 'dependabot', 'quantities', 'mutation-testing'];
+const MODULES = ['decisions', 'brief', 'supply-chain-ledger', 'renovate', 'dependabot', 'quantities', 'mutation-testing', 'problem-records'];
+// The module whose check judges the Declaration of a pull request, and the keys
+// of dev-method.json that only it reads.
+const PROBLEMS = 'problem-records';
+const PROBLEM_KEYS = ['problemClasses', 'automatedAuthors'];
+// Where each forge reads its workflows, and the method's own workflow for it.
+const WORKFLOWS = [
+  { folder: '.github/workflows', vendored: 'problem-records.github.yml' },
+  { folder: '.forgejo/workflows', vendored: 'problem-records.forgejo.yml' },
+];
+const WORKFLOW = 'declaration.yml';
+// A todo's class, as docs/todo.md writes it after **Class:**: a slug in
+// backticks, a link whose text and anchor are the slug, or none and why.
+const CLASS_LINE = /^\*\*Class:\*\*/u;
+const CLASS_VALUES = [/^`([^`]+)`$/u, /^\[([^\]]+)\]\([^()\s#]+\.md#\1\)$/u];
+const NO_CLASS = /^none \(.*[\p{L}\p{N}].*\)$/u;
 // The keys of the one kind of exception that switches checks off.
 const SWITCHING_KEYS = ['rule', 'why', 'until'];
 // A decision record's or a topic document's slug: two or more words of
@@ -206,8 +230,12 @@ const fromRoot = (path) => posix(relative(root, path));
 
 let findings = 0;
 let broken = false;
-// The one namespace of anchor slugs, once namespace() has read it.
+// The one namespace of anchor slugs, once namespace() has read it, and the
+// shared problem classes, once sharedClasses() has.
 let namespaceRead;
+let sharedRead;
+// Whether this run judges one description, and nothing else.
+const judging = options['pull-request'] !== undefined || options.description !== undefined;
 // Every line the runner writes is one line: each control character, a line
 // break among them, and each line or paragraph separator in it is written as
 // \u and its four hex digits, so no value from dev-method.json or the tree
@@ -224,8 +252,9 @@ const cannot = (line) => {
 
 say(`dev-method ${VERSION} (${fromRoot(vendorDir) || '.'})`);
 
-// The one tree every check reads, said on every run.
-const tree = readTree();
+// The one tree every check reads, said on every run but one that judges a
+// description: that one reads no tree, only files it knows by name.
+const tree = judging ? undefined : readTree();
 
 // 1. dev-method.json, read as JSON. Its full shape is the dev-method-json
 //    check's to hold; the runner only needs to read what it acts on. When even
@@ -236,7 +265,7 @@ if (configFile === undefined) finish();
 const config = configFile.value;
 if (!hasShape(config)) {
   finding('dev-method.json does not have the shape the runner reads; the dev-method-json check says where');
-  runSpecGuard(checkDocs().filter((check) => check.name === ALWAYS));
+  if (!judging) runSpecGuard(checkDocs().filter((check) => check.name === ALWAYS));
   finish();
 }
 
@@ -252,7 +281,16 @@ if (findings > 0) finish();
 //    dev-method-json check runs, to say what is wrong with the pin.
 if (config.version !== VERSION) {
   finding(`dev-method.json pins ${config.version}, and this runner is ${VERSION}: vendor ${config.version} into .dev-method/${config.version}, or pin ${VERSION}`);
-  runSpecGuard(checkDocs().filter((check) => check.name === ALWAYS));
+  if (!judging) runSpecGuard(checkDocs().filter((check) => check.name === ALWAYS));
+  finish();
+}
+
+// 3a. Whether the runner applies the entries of dev-method.json: 4b says why
+//     it would not. A run that judges a description ends here.
+const keyProblem = keyWriting(configFile.text);
+const applied = keyProblem === undefined && keysInOrder(config);
+if (judging) {
+  judge();
   finish();
 }
 
@@ -307,10 +345,8 @@ for (const declared of config.externalIds ?? []) {
 //     A product ID's path must name a file or a directory of the one tree the
 //     checks read, letter for letter, as the walk lists it: never resolved
 //     through the file system, which on some disks ignores case.
-const keyProblem = keyWriting(configFile.text);
 if (keyProblem !== undefined) finding(`${ALWAYS}: dev-method.json  ${keyProblem}`);
 const declared = Object.keys(DECLARATION_KEYS).filter((key) => (config[key] ?? []).length > 0);
-const applied = keyProblem === undefined && keysInOrder(config);
 if (declared.length > 0 && !applied) {
   say(`- ${declared.join(', ')}: none applied, since the dev-method-json check refuses how dev-method.json is written`);
 }
@@ -321,7 +357,8 @@ const accepted = (key) => {
     const refused = accepts(key, entry);
     if (refused === undefined) kept.push(entry);
     else {
-      const does = { registers: 'refuses nothing', anchorSources: 'declares no anchor' }[key] ?? 'leaves out nothing';
+      const does =
+        { registers: 'refuses nothing', anchorSources: 'declares no anchor', problemClasses: 'names no class', automatedAuthors: 'passes nobody' }[key] ?? 'leaves out nothing';
       finding(`${ALWAYS}: dev-method.json  ${key}[${index}] ${JSON.stringify(entry)} is refused, so it ${does}: ${refused}`);
     }
   });
@@ -403,6 +440,28 @@ if (config.linkAnchors !== undefined && !renderedAnchors) {
   say('- linkAnchors: not applied, since the dev-method-json check refuses how dev-method.json writes it');
 }
 
+// 4f. The project's own problem classes and its automated authors are public
+//     too. Only the problem-records module reads them, so without it the keys
+//     are a finding. A class is an anchor of the project, named once.
+for (const key of PROBLEM_KEYS) {
+  if (config[key] !== undefined && !config.modules.includes(PROBLEMS)) {
+    finding(`${ALWAYS}: dev-method.json  ${key} is there and modules does not list ${PROBLEMS}, so nothing reads it`);
+  }
+}
+const ownClasses = new Set();
+if (config.modules.includes(PROBLEMS)) {
+  for (const own of accepted('problemClasses')) {
+    say(`- problem class ${JSON.stringify(own.name)}, shared class ${JSON.stringify(own.shared)}`);
+    const at = `${ALWAYS}: dev-method.json  problemClasses[${config.problemClasses.indexOf(own)}]`;
+    if (ownClasses.has(own.name)) finding(`${at} names ${JSON.stringify(own.name)}, which an entry above it names`);
+    else if (!namespace().steps.some(({ claim }) => claim?.slug === own.name && claim.file !== undefined)) {
+      finding(`${at} names ${JSON.stringify(own.name)}, which is no anchor of the project: no rule, todo, quantity or anchor its anchorSources declare has that name`);
+    }
+    ownClasses.add(own.name);
+  }
+  for (const author of accepted('automatedAuthors')) say(`- automated author ${JSON.stringify(author.login)}: ${JSON.stringify(author.why)}`);
+}
+
 // 5. The checks this project runs.
 const selected = [];
 for (const check of checkDocs()) {
@@ -447,7 +506,7 @@ finish();
 
 function parseArgs(argv) {
   const parsed = { scheduled: false };
-  const takesValue = new Set(['--root', '--engines', '--today']);
+  const takesValue = new Set(['--root', '--engines', '--today', '--pull-request', '--description']);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--scheduled') {
@@ -462,24 +521,26 @@ function parseArgs(argv) {
     }
   }
   if (parsed.today !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(parsed.today)) usage('--today is YYYY-MM-DD');
+  if (parsed['pull-request'] !== undefined && parsed.description !== undefined) usage('--pull-request and --description are two runs');
+  if (parsed.scheduled && (parsed['pull-request'] ?? parsed.description) !== undefined) usage('--scheduled judges the tree, and a description is judged alone');
   return parsed;
 }
 
 function usage(problem) {
-  process.stderr.write(`dev-method: ${problem}\nusage: node .dev-method/${VERSION}/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]\n`);
+  process.stderr.write(`dev-method: ${problem}\nusage: node .dev-method/${VERSION}/checks/run.mjs [--scheduled] [--engines <dir>] [--root <dir>] [--today YYYY-MM-DD]\n   or: node .dev-method/${VERSION}/checks/run.mjs --pull-request <event file> | --description <draft> [--root <dir>]\n`);
   process.exit(2);
 }
 
 function finish() {
   if (broken) {
-    say('! the run could not be completed, so it says nothing about conformance');
+    say(judging ? '! no description was judged, and that is no pass' : '! the run could not be completed, so it says nothing about conformance');
     process.exit(2);
   }
   if (findings > 0) {
-    say(`x the project does not conform to dev-method ${VERSION}`);
+    say(judging ? `x the description does not pass dev-method ${VERSION}` : `x the project does not conform to dev-method ${VERSION}`);
     process.exit(1);
   }
-  say(`ok the project conforms to dev-method ${VERSION}`);
+  say(judging ? `ok the description passes dev-method ${VERSION}; nothing else was judged` : `ok the project conforms to dev-method ${VERSION}`);
   process.exit(0);
 }
 
@@ -514,9 +575,9 @@ function switchesOff(exception) {
   return keys.length === SWITCHING_KEYS.length && SWITCHING_KEYS.every((key) => keys.includes(key)) && PRINCIPLES.includes(exception.rule);
 }
 
-// The one test of a label, a product ID declaration, a register or an anchor
-// source, by which the runner applies it and the dev-method-json check reports
-// it: undefined when it has the shape that check requires, or else what is
+// The one test of a label, a product ID declaration, a register, an anchor
+// source, a problem class or an automated author, by which the runner applies
+// it and the dev-method-json check reports it: undefined when it has the shape that check requires, or else what is
 // wrong with it. It reads the value as JSON reads it, as
 // schema/dev-method.schema.json does.
 function accepts(key, entry) {
@@ -542,6 +603,12 @@ function accepts(key, entry) {
   if (key === 'registers' && (typeof entry.definition !== 'string' || !/^\^[\s\S]/u.test(entry.definition))) {
     return 'its definition is not a regular expression that starts with ^ and holds more';
   }
+  if (key === 'problemClasses') {
+    if (!isAnchorSlug(entry.name)) return 'its name is not the slug of an anchor: two or more words of lowercase letters and digits joined by hyphens, 3 to 40 characters';
+    if (entry.shared !== 'none' && !sharedClasses().includes(entry.shared)) return 'its shared is no shared class of checks/problem-classes.md, and not none';
+    return undefined;
+  }
+  if (key === 'automatedAuthors' && (typeof entry.login !== 'string' || !/^\S+$/u.test(entry.login))) return 'its login is not an account\'s name, with no white space';
   if (typeof entry.why !== 'string' || !NOT_BLANK.test(entry.why)) return 'its why is blank';
   return undefined;
 }
@@ -1441,6 +1508,7 @@ function runnerHeld(name) {
   if (name === 'decision-records') recordNames(name);
   if (name === 'rule-dependencies') ruleDependencies(name);
   if (name === 'slugs-resolve') slugsResolve(name);
+  if (name === PROBLEMS) problemRecords(name);
 }
 
 // The headings of a register or a topic document that are entries: each
@@ -1734,13 +1802,13 @@ function sourceFiles(directory) {
 }
 
 // One namespace for every anchor slug: a slug names exactly one rule, todo,
-// quantity or principle in the tree, so a citation needs no path. A topic
+// quantity, principle or, with the problem-records module, shared class, so a citation needs no path. A topic
 // document's name is no anchor's. A decision record's slug names one record.
 // And every [[slug]] outside Markdown names one of them, or a decision record
 // by its whole name.
 // The one namespace of anchor slugs, read once, in order: each claim of a
-// slug, { claim: { slug, where, what, file, line } }, where a principle has no
-// file or line, and each problem a declared anchor source has, { problem }.
+// slug, { claim: { slug, where, what, file, line } }, where a principle and a
+// shared class have no file or line, and each problem a declared anchor source has, { problem }.
 // slugs-resolve claims and reports from it, and the agreement check of
 // links-resolve links to each claim with a file, so both read the same entries.
 function namespace() {
@@ -1749,6 +1817,9 @@ function namespace() {
   const claim = (entry, what) => steps.push({ claim: { slug: entry.slug, where: entry.where, what, file: entry.file, line: entry.line } });
   const problem = (text) => steps.push({ problem: text });
   for (const principle of PRINCIPLES) claim({ slug: principle, where: 'METHOD.md of dev-method' }, `the principle ${principle}`);
+  if (config.modules.includes(PROBLEMS)) {
+    for (const shared of sharedClasses()) claim({ slug: shared, where: 'checks/problem-classes.md of dev-method' }, `the shared class ${shared}`);
+  }
   for (const file of topicFiles()) {
     for (const entry of entryHeadings(`docs/rules/${file}`)) claim(entry, `the rule ${entry.slug}`);
   }
@@ -1841,7 +1912,7 @@ function slugsResolve(name) {
           const cited = match[1];
           if (!anchors.has(cited) && !recordNamesSeen.has(cited)) {
             finding(
-              `${name}: ${fromRoot(path)}:${index + 1}  [[${cited}]] names nothing: no rule, todo, quantity, principle, anchor the project declares or decision record has that name`,
+              `${name}: ${fromRoot(path)}:${index + 1}  [[${cited}]] names nothing: no rule, todo, quantity, principle, ${config.modules.includes(PROBLEMS) ? 'shared class, ' : ''}anchor the project declares or decision record has that name`,
             );
           }
         }
@@ -1855,6 +1926,146 @@ function slugsResolve(name) {
   }
   // What each anchor source read, so a review sees one that reads thousands, or none.
   for (const read of anchorReads) say(`- ${name} read ${count(read.count, 'anchor', 'anchors')} in ${read.file} by the ${read.shown}`);
+}
+
+// --- Problem records ------------------------------------------------------------
+
+// The shared classes of the vendored copy.
+function sharedClasses() {
+  sharedRead ??= classesIn(readFileSync(join(checksDir, 'problem-classes.md'), 'utf8'));
+  return sharedRead;
+}
+
+// The entries of docs/todo.md, and what their **Class:** lines say:
+// { problems: [{ line, says }], entries: [{ slug, classed }] }. A line in a
+// fence or a comment is none: topicLines() gives it no text. classes: the
+// slugs that are classes.
+function todoClasses(classes) {
+  const path = join(root, 'docs', 'todo.md');
+  const problems = [];
+  const entries = [];
+  if (!existsSync(path)) return { problems, entries };
+  const lines = topicLines(readFileSync(path, 'utf8'));
+  let entry;
+  let seen = false;
+  for (const { number, text, rule } of lines) {
+    if (rule !== entry?.slug) {
+      entry = { slug: rule, classed: false };
+      entries.push(entry);
+      seen = false;
+    }
+    if (!CLASS_LINE.test(text)) continue;
+    const value = text.replace(CLASS_LINE, '').trim();
+    const slug = CLASS_VALUES.map((form) => form.exec(value)?.[1]).find((each) => each !== undefined);
+    if (entry === undefined) problems.push({ line: number, says: 'is a class above the first entry' });
+    else if (seen) problems.push({ line: number, says: 'is a second class line in one entry' });
+    else if (!NO_CLASS.test(value) && !classes.has(slug)) problems.push({ line: number, says: 'names no class' });
+    else entry.classed = true;
+    seen = true;
+  }
+  return { problems, entries };
+}
+
+// What the problem-records module asks of the tree: the workflow that judges a
+// Declaration is the method's own, copied whole, in each folder a forge reads;
+// and a todo's **Class:** line names a class. No description is judged here.
+function problemRecords(name) {
+  const before = findings;
+  const tracked = trackedWorkflows();
+  if (tracked === undefined) return;
+  const held = WORKFLOWS.filter(({ folder }) => tracked.some((file) => file.startsWith(`${folder}/`) && /\.ya?ml$/.test(file)));
+  if (held.length === 0) {
+    finding(`${name}: no workflow judges a Declaration: neither ${WORKFLOWS.map(({ folder }) => `${folder}/${WORKFLOW}`).join(' nor ')} is tracked by git`);
+  }
+  for (const { folder, vendored } of held) {
+    const own = `${folder}/${WORKFLOW}`;
+    const path = join(root, ...own.split('/'));
+    if (!tracked.includes(own) || !existsSync(path) || !lstatSync(path).isFile()) {
+      finding(`${name}: ${folder} holds a workflow and no ${WORKFLOW} that git tracks: copy checks/${vendored} there`);
+      continue;
+    }
+    const line = workflowDiffers(readFileSync(join(checksDir, vendored), 'utf8'), readFileSync(path, 'utf8'));
+    if (line !== 0) finding(`${name}: ${own}:${line} is not the line of checks/${vendored}`);
+  }
+  const { problems, entries } = todoClasses(new Set([...sharedClasses(), ...ownClasses]));
+  for (const { line, says } of problems) finding(`${name}: docs/todo.md:${line} ${says}`);
+  const classed = entries.filter((entry) => entry.classed).length;
+  say(`- ${name}: docs/todo.md has ${count(classed, 'entry', 'entries')} with a **Class:** line and ${entries.length - classed} without`);
+  if (findings === before) say(`ok ${name}: the workflow is the method's, and every class line names a class`);
+  const judges = held.map(({ folder }) => `${folder}/${WORKFLOW}`).join(' and ');
+  say(`- ${name}: no description was judged here${judges === '' ? ', and no workflow judges one' : `: that is for ${judges}, at each pull request`}`);
+}
+
+// The files git tracks in the two workflow folders, or undefined where that
+// cannot be told, and the run cannot be completed.
+function trackedWorkflows() {
+  const git = spawnSync('git', ['-C', root, 'ls-files', '-z', '--', ...WORKFLOWS.map(({ folder }) => folder)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (git.error !== undefined || git.status !== 0) {
+    cannot(`${PROBLEMS}: git cannot say which workflows it tracks, so whether one judges a Declaration is unknown`);
+    return undefined;
+  }
+  return git.stdout.split('\0').filter((each) => each !== '');
+}
+
+// A run that judges one description. It reads the version, the modules and the
+// classes, which it has proved or accepted by now, the rules and the todos a
+// Declaration names, and the description; and it says nothing about the rest.
+function judge() {
+  const event = options['pull-request'];
+  if (!config.modules.includes(PROBLEMS)) {
+    cannot(`dev-method.json does not list the module ${PROBLEMS}, so there is no Declaration to judge`);
+    return;
+  }
+  if (!applied) {
+    finding(`${ALWAYS}: dev-method.json  ${keyProblem ?? 'does not have its keys, and only them, in the order the check requires'}, so the classes and the authors it names are not known`);
+    return;
+  }
+  const text = readInput(event ?? options.description, event === undefined ? '--description' : '--pull-request');
+  if (text === undefined) return;
+  let body = text;
+  if (event !== undefined) {
+    let request;
+    try {
+      request = JSON.parse(text)?.pull_request;
+    } catch {
+      cannot('--pull-request names a file that is not JSON, so it is no event of a forge');
+      return;
+    }
+    if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+      cannot('the event has no pull request, so there is no description to judge');
+      return;
+    }
+    body = request.body;
+    const login = request.user?.login;
+    const automated = (config.automatedAuthors ?? []).some((each) => accepts('automatedAuthors', each) === undefined && each.login === login);
+    if (automated && !declares(body)) {
+      say(`ok ${PROBLEMS}: ${JSON.stringify(login)} is an automated author of dev-method.json, whose pull requests need no Declaration`);
+      return;
+    }
+  }
+  const own = (config.problemClasses ?? []).filter((each) => accepts('problemClasses', each) === undefined).map((each) => each.name);
+  const classes = new Set([...sharedClasses(), ...own]);
+  const rules = new Set(topicFiles().flatMap((file) => entryHeadings(`docs/rules/${file}`).map((each) => each.slug)));
+  const todosWithClass = new Set(todoClasses(classes).entries.filter((entry) => entry.classed).map((entry) => entry.slug));
+  const { problems } = readDeclaration(body, { classes, rules, todos: todosWithClass });
+  for (const { line, says } of problems) finding(`${PROBLEMS}: ${line === 0 ? '' : `description line ${line}: `}${says}`);
+  if (problems.length === 0) say(`ok ${PROBLEMS}: the Declaration is well formed`);
+}
+
+// The text of a file a judging run was given, or undefined, and nothing was judged.
+function readInput(path, flag) {
+  if (path === '') {
+    cannot(`${flag} was given an empty path, so there is nothing to judge`);
+    return undefined;
+  }
+  try {
+    const bytes = readFileSync(resolve(path));
+    if (isUtf8(bytes)) return bytes.toString('utf8');
+    cannot(`${flag} names a file that is not UTF-8`);
+  } catch (error) {
+    cannot(`${flag} names a file that cannot be read: ${error.code ?? error.message}`);
+  }
+  return undefined;
 }
 
 function count(n, one, many) {

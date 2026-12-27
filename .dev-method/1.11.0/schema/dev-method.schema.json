@@ -26,15 +26,15 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "modules": {
-      "description": "The optional modules the project uses. Each adds what METHOD.md says it adds; decisions also adds the decision-records and rule-checks checks, and quantities the quantities check. mutation-testing adds no check of the method's: the project's own checks hold it.",
+      "description": "The optional modules the project uses. Each adds what METHOD.md says it adds; decisions also adds the decision-records and rule-checks checks, and quantities the quantities check. mutation-testing adds no check of the method's: the project's own checks hold it. problem-records adds the problem-records check, and the runs that judge a pull request's Declaration.",
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["decisions", "brief", "supply-chain-ledger", "renovate", "dependabot", "quantities", "mutation-testing"]
+        "enum": ["decisions", "brief", "supply-chain-ledger", "renovate", "dependabot", "quantities", "mutation-testing", "problem-records"]
       }
     },
     "exceptions": {
-      "description": "Every place the project departs from the method, each naming a principle, or a part of a principle or of a module. The runner prints every exception on every run. An exception of exactly rule, why and until switches off each check that holds its principle until the todo closes; one with a part switches off no check. dev-method-json and reconciliation hold no principle, so no exception switches them off.",
+      "description": "Every place the project departs from the method, each naming a principle, or a part of a principle or of a module. The runner prints every exception on every run. An exception of exactly rule, why and until switches off each check that holds its principle until the todo closes; one with a part switches off no check. dev-method-json, reconciliation and problem-records hold no principle, so no exception switches them off.",
       "type": "array",
       "items": {
         "type": "object",
@@ -60,7 +60,8 @@
               "renovate",
               "dependabot",
               "quantities",
-              "mutation-testing"
+              "mutation-testing",
+              "problem-records"
             ]
           },
           "part": {
@@ -240,6 +241,50 @@
     "linkAnchors": {
       "description": "How links-resolve binds a link's #anchor. Left out, as spec-graph binds it by default. rendered: only to what GitHub and Forgejo render, compared exactly, and every anchor the namespace places in a file must render there and nowhere else in it. Needs @spec-family/spec-graph 0.28.0 or newer.",
       "const": "rendered"
+    },
+    "problemClasses": {
+      "description": "The project's own problem classes, each with the shared class of the method it belongs to, so that a script counts one kind of problem across projects. Only with the problem-records module: without it the runner fails on the key. An entry's keys may come in any order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "shared"],
+        "properties": {
+          "name": {
+            "description": "The slug of an anchor of the project, a rule's, a todo's, a quantity's or one its anchorSources declare. The runner fails on a name that is none of them, and on one that is there twice.",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]*[a-z][a-z0-9]*)+$"
+          },
+          "shared": {
+            "description": "The shared class it belongs to, a third-level heading of checks/problem-classes.md, or none where it belongs to none. The runner fails on a slug that is no shared class.",
+            "type": "string",
+            "pattern": "^(?:none|[a-z][a-z0-9]*(?:-[a-z0-9]*[a-z][a-z0-9]*)+)$"
+          }
+        }
+      }
+    },
+    "automatedAuthors": {
+      "description": "The accounts whose pull requests need no Declaration, such as a bot that writes its own descriptions. The runner compares the login of the event's pull request exactly, and says that it passed the pull request for that reason. Only with the problem-records module: without it the runner fails on the key. An entry's keys may come in any order.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["login", "why"],
+        "properties": {
+          "login": {
+            "description": "The account's name as the forge writes it, with no white space, such as dependabot[bot].",
+            "type": "string",
+            "pattern": "^\\S+$"
+          },
+          "why": {
+            "description": "Why its pull requests need no Declaration, in a sentence a reviewer can check.",
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      }
     }
   }
 }

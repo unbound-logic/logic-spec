@@ -12,9 +12,12 @@ every file, and fails when:
 - **a slug names two things.** Rules, in every topic document, todos,
   quantities, the method's nine principles and the anchors a project declares
   share one namespace of anchor slugs: `pin-by-digest` cannot be both a rule
-  and a todo, and no rule may be called `verify-once`.
+  and a todo, and no rule may be called `verify-once`. With the module
+  `problem-records`, the shared classes of
+  [problem-classes](problem-classes.md) are in it too.
 - **a topic document has the name of an anchor.** A topic's slug is its file
-  name, and no rule, todo, quantity, principle or declared anchor has it.
+  name, and no rule, todo, quantity, principle, declared anchor or shared
+  class in the namespace has it.
 - **a declared anchor source holds something that is not an anchor.** A
   project declares its own anchors in `dev-method.json`'s `anchorSources`, a
   heading level or a table's first-column header in named Markdown files,
@@ -86,8 +89,10 @@ every file, and fails when:
   configuration and workflows, a slug is cited as `[[pin-by-digest]]`, or a
   decision record by its whole name, as `[[2026-11-11-vendor-the-checks]]`.
   Every such citation names a rule, a todo, a quantity, a principle, an
-  anchor the project declares or a record. In Markdown, a slug is cited by a link with its anchor, which
-  [links-resolve](links-resolve.md) holds.
+  anchor the project declares, a shared class in the namespace or a record.
+  In Markdown, a slug is cited by a link with its anchor, which
+  [links-resolve](links-resolve.md) holds; a shared class stands there in
+  backticks, since it is no anchor of the project.
 
 What it reads as a citation is `[[`, a slug of two words or more, and `]]`,
 so a single-word name in double brackets, such as a TOML table `[[package]]`

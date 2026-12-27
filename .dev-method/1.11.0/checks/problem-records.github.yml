@@ -1,0 +1,31 @@
+# Judges the Declaration of a pull request. Copied whole from
+# .dev-method/1.11.0/checks/problem-records.github.yml, whose document,
+# problem-records.md, says why each line stands. The runner refuses any other
+# line; a mark in angle brackets is replaced by the project's own value.
+name: declaration
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: declaration-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  declaration:
+    runs-on: <runner>
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@<commit> # <tag>
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@<commit> # <tag>
+        with:
+          node-version: 24
+      - run: |
+          ulimit -c 0
+          node .dev-method/1.11.0/checks/run.mjs --pull-request "$GITHUB_EVENT_PATH"
