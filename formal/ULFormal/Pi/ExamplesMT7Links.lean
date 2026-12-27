@@ -5,7 +5,7 @@ import ULFormal.Pi.ExamplesMT7
 
 One request, `RefineBoundary(⊤_B → Rest)` by `δ = ~FoundInLake7(x)` for the universal
 `∀(x : ⊤_B) White(x)`, on small states. It is admitted on `bare`, which adds no law
-(`bare_admitted`). Every other example adds one law or one record to `bare`, so that a refusal
+(`bare_admitted`). Each of the others adds one law or one record to `bare`, so that a refusal
 `circular` comes from that alone, and beside each refusal stands an admission of the same request
 with a law of the same kind that is no path to `+White` on `Rest`.
 
