@@ -36,7 +36,7 @@
   "problemClasses": [
     { "name": "time-of-check-guard", "shared": "checked-at-another-moment" },
     { "name": "statement-overclaims", "shared": "claim-without-evidence" },
-    { "name": "presentation-dependence", "shared": "verdict-by-chance" },
+    { "name": "presentation-dependence", "shared": "none" },
     { "name": "absence-read-as-verdict", "shared": "silence-as-success" },
     { "name": "spec-underspecified", "shared": "none" },
     { "name": "over-blocking", "shared": "guard-stops-good-work" },
