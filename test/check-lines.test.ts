@@ -15,8 +15,25 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The pin of the forge's answers as this checkout holds it, and the pinned answer of each call. */
 const PIN_TEXT = fs.readFileSync(new URL("../scripts/forge-answers.json", import.meta.url), "utf8");
-/** The bypass list of the ruleset main as the pin gives it, which every Check line naming a setting of main names. */
-const MAIN_BYPASS = bypassText("main", readPins(PIN_TEXT)) ?? assert.fail("the pin of the ruleset main cannot be read");
+/**
+ * The pin a made-up tree holds: this checkout's answers, with the version of each ruleset and the
+ * reading of its bypass list fixed here, so that a pin moved to a new version changes no test of them.
+ */
+const TREE_PIN = ((): string => {
+  const pin = JSON.parse(PIN_TEXT) as Record<string, { answer: Record<string, unknown>; bypass?: unknown }>;
+  for (const [call, version, held] of [
+    ["ruleset-main", "2026-11-29T10:10:31.940Z", "no actor"],
+    ["release-tags-create", "2026-12-12T18:41:18.021Z", "only `unbound-logic-agent`"],
+    ["release-tags-immutable", "2026-11-28T16:40:24.709Z", "no actor"],
+  ] as const) {
+    const entry = pin[call] ?? assert.fail(`the pin holds no ${call}`);
+    entry.answer["updated_at"] = version;
+    entry.bypass = { version, read: "2026-12-13", zone: "+08:00", held };
+  }
+  return `${canonical(pin)}\n`;
+})();
+/** The bypass list of the ruleset main as that pin gives it, which every Check line of a made-up tree naming a setting of main names. */
+const MAIN_BYPASS = bypassText("main", readPins(TREE_PIN)) ?? assert.fail("the pin of the ruleset main cannot be read");
 const PINNED = Object.fromEntries(Object.entries(JSON.parse(PIN_TEXT) as Record<string, { answer: unknown }>).map(([call, pin]) => [call, pin.answer])) as Record<ForgeCall, unknown>;
 
 /** A tree of the given files, of entries that are neither file nor directory, such as links, and of paths that cannot be read. */
@@ -52,7 +69,7 @@ function memTree(files: Readonly<Record<string, string>>, others: readonly strin
 const front = (fields: string): string => `---\n${fields}\n---\n# a check\n`;
 
 const BASE: Readonly<Record<string, string>> = {
-  [PIN_FILE]: PIN_TEXT,
+  [PIN_FILE]: TREE_PIN,
   ".github/workflows/ci.yml": `name: ci
 # A comment at the top.
 on:
@@ -295,7 +312,7 @@ test("forge: each setting holds on the pinned answer of its call, and every call
 
 /** The base tree with its pin edited: `edit` takes the parsed pin and returns the text to write, or changes the pin in place. */
 const withPin = (edit: (pin: Record<string, Json>) => string | void): Readonly<Record<string, string>> => {
-  const pin = JSON.parse(PIN_TEXT) as Record<string, Json>;
+  const pin = JSON.parse(TREE_PIN) as Record<string, Json>;
   const text = edit(pin);
   return { ...BASE, [PIN_FILE]: typeof text === "string" ? text : `${canonical(pin)}\n` };
 };
@@ -303,7 +320,7 @@ const HOLDS_FORGE = `forge \`main-requires-pull-request\`; unchecked: ${MAIN_BYP
 
 test("the pin: a Check line naming a forge setting needs the pin of every call, in canonical form, and no other", () => {
   assert.deepEqual(pinFindings(PIN_TEXT), []);
-  assert.deepEqual(checkValue(HOLDS_FORGE, withPin(() => PIN_TEXT.replace(/\r?\n/g, "\r\n"))), [], "a carriage return before a line end is no change");
+  assert.deepEqual(checkValue(HOLDS_FORGE, withPin(() => TREE_PIN.replace(/\n/g, "\r\n"))), [], "a carriage return before a line end is no change");
   const { [PIN_FILE]: _, ...gone } = BASE;
   assertOneFinding(checkValue(HOLDS_FORGE, gone), PIN_FILE, /^scripts\/forge-answers\.json: missing; it pins GitHub's answer to each call of FORGE_CALLS/);
   assert.deepEqual(checkValue("`npm run verify`", gone), [], "no forge holder, no pin needed");
