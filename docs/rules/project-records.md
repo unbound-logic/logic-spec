@@ -90,9 +90,11 @@ Grow the repository strictly as `[Decided]` (or stronger) decisions require; do 
 **The repository follows dev-method, pinned by digest and run in verify.**
 
 **Status:** active
-**Check:** `npm run dev-method`; `test/register-headings.test.ts`
+**Check:** `npm run dev-method`; `test/register-headings.test.ts`; dev-method `problem-records` (that the workflow `declaration` is the method's own and that each problem class named in the tree exists); unchecked: that no pull request merges while its check `declaration` is red, until the todo require-the-declaration, and that what a Declaration says is true, which the review reads
 
 logic-spec follows dev-method 1.11.0. `dev-method.json` pins it by version and by the sha256 of its `SHA256SUMS`, the copy in `.dev-method/1.11.0/` is the one its runner checks against those sums, `linkAnchors` is `rendered`, so the anchor of a link between documents the method reads binds only what GitHub and Forgejo render and every anchor the method places in a file renders there and nowhere else in it, and `npm run verify` runs the runner last, so the required checks `verify (22)` and `verify (24)` hold the method with no change of the ruleset; `dev-method.json` and `.dev-method/` are code-owner files, since an exception can switch a principle's checks off.
+
+The module `problem-records` is on, so the description of every pull request starts with a section `## Declaration`, in the form that `.dev-method/1.11.0/checks/problem-records.md` gives: for a fix the class of the problem, its root cause, what stops it now and where its siblings were looked for, and for any other change a line `Not a fix:` that says what it is. A class is one of the method's shared classes or one of [the register](../problem-classes.md). The workflow `.github/workflows/declaration.yml`, a copy of the method's own, judges the form at every push and every edit and reports the check `declaration`; `automatedAuthors` in `dev-method.json` exempts Dependabot alone. `node .dev-method/1.11.0/checks/run.mjs --description <file>` judges a draft before the pull request is opened. A red run is mended by an edit of the description: a run started again reads the description its event had.
 
 ## register-entries-take-slugs
 
