@@ -56,7 +56,7 @@ The Lean `BoundaryAlgebra` reads the boundaries, meets and witnessed covers as d
 
 MT-9 is the one result of `spec/metatheory.md` proved by a written proof alone, which the maintainer approved on 2026-11-26. MT-9b's `Proof:` says that Lean states no closure condition (C1)–(C7), so two readings of its part (c) are not proved: that the facts contain every record that (C5)–(C7) require, and that MT-9 applies to the state of (c). A design note comes first and is reviewed before any Lean is written. The expected shape: (C1)–(C7) as Lean conditions on the items of `U(Σ, Q)`; the state of MT-9b (c) shown to meet them; then MT-9 (1) and (2), with that state as the witness that they are not vacuous. The Lean statement will likely restate MT-9: `Π(Σ)` has no rule that introduces a conditional (`formal/ULFormal/Pi/Upper.lean`), so (C6) and (C7) read as conditions on records rather than as rules that derive, and the scope becomes the items of `U(Σ, Q)` rather than every closed level-`0` item.
 
-The work also covers MT-9's consequences (`v(~A) = v(A → ⊥)`, `A ∨ ~A`, vacuous explosion), CORE-13's Negation Collapse and its double-negation elimination, MT-9b's reading that every item `univ` builds is canonical, and CORE-14's "When no slot of `U(Σ, ∅)` is in `Collision`, no slot of a queried item is either", for which no Lean theorem exists. The change of MT-9's proof route is recorded.
+The work also covers MT-9's consequences (`v(~A) = v(A → ⊥)`, `A ∨ ~A`, vacuous explosion), CORE-13's Negation Collapse and its double-negation elimination, MT-9b's reading that every item `univ` builds is canonical, and CORE-14's "When no slot of `U(Σ, ∅)` is in `Collision`, no slot of a queried item is either", for which no Lean theorem exists. The change of MT-9's proof route is recorded. The same change takes the exception for MT-9 out of every place that states it: the abstract of `CITATION.cff` and the repository's description on GitHub, which both say "except for one written proof (MT-9)", and the sentences in `README.md` and at the head of `spec/metatheory.md` that rest MT-9 on its written proof.
 
 ## reduce-lean-build-memory
 
@@ -80,7 +80,7 @@ Done when the theorems state the same facts of `m1m2Verdict` and `livePattern`, 
 
 **Next:** after [reduce-lean-build-memory](#reduce-lean-build-memory)
 
-The `formal` check builds `formal/` and checks the axioms of each declaration (`formal/scripts/AxiomCheck.lean`), and nothing checks the built environment again. `lean4checker`, from the Lean FRO, replays every declaration through the kernel, which catches one that a metaprogram added without the kernel's check; an independent implementation, such as nanoda reading the export that `lean4export` writes, checks it a second time. Both run on GitHub runners, on pull requests that change `formal/` or on the scheduled run, as the measured cost decides. The replay checks again the examples that `decide +kernel` evaluates, so it waits for the build's memory. The change is to `.github/workflows/`, which the maintainer approves. Norman chose this on 2026-12-12.
+The `formal` check builds `formal/` and checks the axioms of each declaration (`formal/scripts/AxiomCheck.lean`), and nothing checks the built environment again. `lean4checker`, from the Lean FRO, replays every declaration through the kernel, which catches one that a metaprogram added without the kernel's check; an independent implementation, such as nanoda reading the export that `lean4export` writes, checks it a second time. Both run on GitHub runners, on pull requests that change `formal/` or on the scheduled run, as the measured cost decides. The replay checks again the examples that `decide +kernel` evaluates, so it waits for the build's memory. If [freeze-lean-statements](#freeze-lean-statements) brings in `lake comparator --paranoid` first, that step already runs second kernels for the theorems it names, and this entry covers the rest of the environment. The change is to `.github/workflows/`, which the maintainer approves. Norman chose this on 2026-12-12.
 
 ## prove-tested-core-claims
 
@@ -182,7 +182,7 @@ The final review of the pull request added one hypothesis to settle (L-3). GitHu
 
 **Make every script that is an entry know by construction whether node runs it: through a link, under `--preserve-symlinks-main`, or with an entry that names no path.**
 
-**Next:** 2027-01-10
+**Next:** 2027-01-12
 
 Code review r1 of the release gate on `spec-graph check --release` found that a script whose main guard compares `import.meta.url` with `pathToFileURL(path.resolve(process.argv[1]))` never runs its main when `process.argv[1]` reaches it through a symbolic link or a junction: node runs the real path of its entry, so the two never match, and the script exits 0 having done nothing. `scripts/register-form.ts` and `scripts/release-gate.ts` now compare real paths through `isMain`, which `scripts/register-form.ts` exports. `scripts/docs-only.ts:169` and `scripts/scheduled-alarm.ts:774` still hold the old guard.
 
@@ -205,7 +205,7 @@ The fix closes the class by construction, not one case at a time: either each co
 
 **Make the comment on `GFM_DELIMITER_ROW` give its reasons as examples, not as a closed list.**
 
-**Next:** 2027-01-10
+**Next:** 2027-01-12
 
 The comment on `GFM_DELIMITER_ROW` in `scripts/register-form.ts` says why the delimiter-row grammar holds more lines than GFM reads as a delimiter row: GFM reads one only under a paragraph line of as many cells, and not where a setext underline or an indentation of four spaces or more takes the line first. The verification of the review that asked for that clause found a reason it leaves out: under `a | b`, cmark-gfm reads `- | -` as a list item, since its list-item check runs before the table extension and a bullet item may interrupt a paragraph. That was read from cmark-gfm's source, not rendered on GitHub. Each claim of the clause stays true, but any closed list of reasons can miss another, so adding the list item is no fix. It is done when the clause gives its reasons as examples, such as "and not where another block, such as a setext underline, a list item or an indented line, takes the line first", or gives none.
 
@@ -213,7 +213,7 @@ The comment on `GFM_DELIMITER_ROW` in `scripts/register-form.ts` says why the de
 
 **Make `release-blockers-defined` and `scripts/register-form.ts` agree on a stray backtick in a link's text.**
 
-**Next:** 2027-01-10
+**Next:** 2027-01-12
 
 [`release-blockers-defined`](rules/release-process.md#release-blockers-defined) says a link's text is free of brackets and backslashes outside code spans, so by its words it admits a backtick that closes no code span. `PLAIN_LINK` in `scripts/register-form.ts` refuses one on purpose: its text is plain or code spans, because a stray backtick may pair with a later one on the line and turn the link into a code span. The gate is stricter than the rule there. That predates the case "a backtick in a link's text" of `test/register-form.test.ts`, which now pins the refusal. Changing the rule is the maintainer's decision; one wording is "its text free of brackets, backslashes and backticks outside code spans". It is done when the rule's words and the script refuse the same link texts.
 
@@ -290,10 +290,10 @@ The `scratchRoot()` helpers of `test/register-form.test.ts` and `test/release-ga
 The kernel, the oracle and the Lean evaluator implement the same rule text and are compared with one another, and mutation testing measures the tests against the kernel, so a rule that is wrong is wrong in each of them alike. Only the metatheorems of `spec/metatheory.md`, proved in Lean, check the rules against properties stated apart from them, and only for the properties they state. This entry adds properties of that kind, stated in the specification as metamorphic properties:
 
 - renaming relations, handles and boundaries leaves every verdict unchanged: for relations and handles, the property behind MT-7's Formal Horizon Corollary (b), which X1 and X2 of [`audit-m1-lawful-entailment-overblocking`](design-review.md#audit-m1-lawful-entailment-overblocking) rest on. A check of it confirms the horizon and does not catch X1 or X2. Renaming of bound variables is already checked, by `test/alpha-equivalent-items.test.ts` and the respelling of `test/differential-states.ts`, and an order-reversing renaming of boundary names is checked for the boundary registry's guard verdicts by `fuzz declared disjoint pairs under an order-reversing renaming of boundary names` in `test/property-fuzz.test.ts`, a property test bound to no claim, which [`2026-12-20-disjoint-pairs-read-unordered`](records/2026-12-20-disjoint-pairs-read-unordered.md) confirmed as a property the specification intends; this extends the check to the names of relations and handles, and to every verdict under a renaming of boundaries;
-- conservative extension: adding a boundary or an observation unrelated to a verdict leaves the existing verdicts unchanged;
+- conservative extension: adding a boundary or an observation unrelated to a verdict leaves the existing verdicts unchanged. It is known to fail through `⊥`, which two sets of observations can both name without sharing a relation ([`bottom-conflict-interference`](design-review.md#bottom-conflict-interference)). For observations and incompatibilities the property is therefore stated for two sets that share no relation and no name of a recursive definition, state no equivalence or reflection, and do not both name `⊥`, whenever the joined state can be evaluated; how far the condition on `⊥` can be relaxed depends on how that row is decided. The check draws two such sets at random over the same boundaries and compares each claim of one set that names a relation, alone and beside the other, in its status, its conflict and the authority of both polarities on every boundary. `⊥` itself is left out, since its value can change for the set that does not name it. The check counts the pairs it could evaluate, and it holds one example where both sets name `⊥` and a verdict changes, so that a change of the rules there is noticed;
 - every example of `spec/core.md` and `spec/worked-examples.md` runs and gives the verdict it states (the class of [`case-2a-grounding-steps`](#case-2a-grounding-steps)). The examples are already bound to tests by `@assert-count` ([`claim-status`](rules/claim-status.md)), which checks that a test exists, not what it asserts; this adds that each bound test asserts every verdict its example states.
 
-Before any of them becomes a check, it is first confirmed as a property the specification intends. Out of scope, as the design that follows `audit-m1-lawful-entailment-overblocking` audits them: the class "a guard reads the state once, at its transition, and a later transition changes that state", the replay invariant (on the final state, every admitted transition's guard passes or has an outstanding obligation), and the order independence of verdicts and obligations. The maintainer approved this entry on 2026-12-15, 「照修改版 (建議)」 ("go with the revised version (recommended)"), answering the Manager's revised plan for a class audit, which put these checks in a todo of their own. It is done when each property is either stated in the specification with a check that holds it, or set aside with the reason.
+Before any of them becomes a check, it is first confirmed as a property the specification intends. Out of scope for refinements, since `spec/` states it and tests hold it: that the checks which admit a refinement are read again in every later state (CORE-16), the replay invariant (on the final state, every admitted refinement passes its checks or has a standing obligation), and the agreement of the two orders of a refinement and another transition (MT-10; `test/order-agreement.test.ts`, `test/order-agreement-rest.test.ts`, `test/order-seeds.test.ts`). Out of scope for the other guards too: `test/guards/outcomes.ts` says what a later transition can do to each, and what is open there belongs to the class [`time-of-check-guard`](problem-classes.md#time-of-check-guard). The maintainer approved this entry on 2026-12-15, 「照修改版 (建議)」 ("go with the revised version (recommended)"), answering the Manager's revised plan for a class audit, which put these checks in a todo of their own. It is done when each property is either stated in the specification with a check that holds it, or set aside with the reason.
 
 ## check-tested-statements
 
@@ -320,7 +320,7 @@ Four rows read missing information as a definite verdict through an inherited cl
 **Next:** 2027-01-26
 **Class:** [spec-underspecified](problem-classes.md#spec-underspecified)
 
-Six rows record a case that `spec/` did not decide, which the kernel, the oracle or the Lean proofs then decided: [`audit-spec-kernel-coupling`](design-review.md#audit-spec-kernel-coupling), [`audit-oracle-readings-promotion`](design-review.md#audit-oracle-readings-promotion), [`audit-unexecuted-syntax`](design-review.md#audit-unexecuted-syntax), [`audit-status-obstruction-mismatch`](design-review.md#audit-status-obstruction-mismatch), [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy) and [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report). The clean-room oracle surfaces such a gap only when its author meets one, after the kernel has decided it. This entry proposes a step for a change that adds or changes a rule of `spec/`: before the kernel implements the rule, an author who has not read the kernel writes it as a line of the oracle or a Lean statement, logs each case the rule does not decide as a reading of `test/oracle/AMBIGUITIES.md`, and the maintainer settles each reading in `spec/` before the kernel's change merges. Which changes need the step, and who may read clean-room, is the maintainer's choice. It is done when the step is a rule of `docs/rules/` with its Check line, or the maintainer declines it with the reason.
+Six rows record a case that `spec/` did not decide, which the kernel, the oracle or the Lean proofs then decided: [`audit-spec-kernel-coupling`](design-review.md#audit-spec-kernel-coupling), [`audit-oracle-readings-promotion`](design-review.md#audit-oracle-readings-promotion), [`audit-unexecuted-syntax`](design-review.md#audit-unexecuted-syntax), [`audit-status-obstruction-mismatch`](design-review.md#audit-status-obstruction-mismatch), [`audit-free-handle-policy`](design-review.md#audit-free-handle-policy) and [`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report). The clean-room oracle surfaces such a gap only when its author meets one, after the kernel has decided it. The word itself needs the same care. It holds for the oracle's first version (`adcd186`), which was written from the specification without reading the kernel, though it already imported the item syntax and the boundary system from `src/`. The file has since been changed together with the kernel (`b17b595`, `91f6cdb`). This entry proposes a step for a change that adds or changes a rule of `spec/`: before the kernel implements the rule, an author who has not read the kernel writes it as a line of the oracle or a Lean statement, logs each case the rule does not decide as a reading of `test/oracle/AMBIGUITIES.md`, and the maintainer settles each reading in `spec/` before the kernel's change merges. Which changes need the step, and who may read clean-room, is the maintainer's choice. It is done when the step is a rule of `docs/rules/` with its Check line, or the maintainer declines it with the reason. Whichever is chosen, each place in `README.md`, `spec/`, `formal/`, `test/` and `docs/problem-classes.md` that calls the oracle clean-room then says so of its first version only, or uses a word that fits the maintained file; the ledger and the records keep the word where they describe the past.
 
 ## must-admit-corpus
 
@@ -796,3 +796,145 @@ The gate of [`mutation-diff-gate`](rules/mutation-runs.md#mutation-diff-gate) ru
 **Class:** [gate-trusts-its-input](problem-classes.md#gate-trusts-its-input)
 
 The test of the lists in `scripts/mutation/run-tests.test.mjs` asks `READS_SRC_TEXT` to name every test file whose text holds a call of `createProgram`, which it finds by a pattern, before it reads the file's imports ([`mutation-test-bounds`](rules/mutation-runs.md#mutation-test-bounds)). A comment counts as well: with `// a note on createProgram(` added to `test/item-key.test.ts`, which runs `src/`, the test fails and asks for that file on the list. An author who obeys takes it out of the mutation run, and the mutants that only it kills survive, unseen where a precise equivalence comment names them. Found by the review of the design of the change that added `REACHES_NO_SRC`. It is done when the test finds the call in the parsed file, as it reads the imports, and a test holds that a comment or a string with that word does not count and that a call does.
+
+## readme-file-list
+
+**Make README's list of source and test files complete, or cut it down to what a check can hold.**
+
+**Next:** 2027-02-16
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The section "Reference Kernel & Adversarial Test Suite" of `README.md` opens with a list that describes files one by one. `npm run spec-graph` fails for a path in it that the tree does not hold, but nothing fails for a file of the tree that the list leaves out. At `00f7a12` the list describes five of the ten files of `src/`; `governed.ts`, `guards.ts`, `plain-data.ts`, `rights.ts` and `transitions.ts` are missing. Of the 66 files `test/*.test.ts` it describes nine. A reader cannot tell a file that was left out on purpose from one that was forgotten. It is done when a test fails for a file of `src/` that the list does not name, and the tests are either held the same way or described by group, with no claim to be complete.
+
+## freeze-lean-statements
+
+**Make a changed statement of a ratified Lean theorem fail a check, also when only a definition it uses changed.**
+
+**Next:** 2027-01-26
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+`@assert-count` binds 318 Lean theorems of `formal/` to `spec/metatheory.md` by name, and `formal/scripts/AxiomCheck.lean` holds the axioms they use. A theorem whose statement is weakened under the same name, or whose definitions are, keeps every check green, and only the reviewer of that change stands against it. Lean's `lake comparator`, by the source of version 4.36.0, which this project uses, compares a theorem with a frozen statement, and compares every definition the statement uses, provided that the frozen file holds its own copy of those definitions instead of importing `ULFormal`. It has to be told which axioms are permitted, so it can allow `propext` and `Quot.sound` alone, and with `--paranoid` it runs second kernels. Its source was read; the tool was not run. It needs Linux with `bwrap`, and a job of its own, since the `formal` job already takes up to 30 of its 45 minutes. The theorems of the example files, 144 of the 318, stay out, since those files take most of the build's time. `AxiomCheck.lean` stays, because it covers every declaration. It is done when the theorems outside the example files that `spec/metatheory.md` cites for a `Proved` label are frozen in a file under `formal/`, whose changes need the maintainer's approval, and a pull request that weakens one of them, or a definition one of them uses, fails, shown once for each of the two; or when a trial shows that the tool cannot do this, and a record says what holds the statements instead.
+
+## lean-definitions-two-sided
+
+**For each Lean definition that only theorem statements use, prove what it amounts to, show a case it excludes, or write down why it needs neither; `LinkEdge` first.**
+
+**Next:** 2027-02-02
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+A definition that no computation uses can be narrowed by mistake, and the theorems stated with it stay provable while they say less. `LinkEdge` in `formal/ULFormal/Pi/MT7.lean` is the clearest case: MT-7 (2) says that the links of `Σ` lead from no signed literal of the criterion to one of the claim on the narrower boundary, and `LinkEdge` defines the steps of such a path, except the link that starts from the criterion itself, which `LinkReach` adds; `linkEdge_mem` proves that each such edge is among those the check computes, but no theorem proves the converse. By reading, the two agree today. At `308e18b` a script that matches names, not kept, found 398 definitions outside the example files, 107 of them used only in statements. Of the 107, 26 appear in an "if and only if" theorem and 8 in an example of a case they exclude; 43 appear only in examples of cases they admit, and 30 in none of these, among them `LinkEdge`, `LinkReach`, `Flow`, `State.Shrinks`, `Label.keeps`, `BoundaryAlgebra.CoversBelow`, `Blocked`, `NoIntro`, `InRun` and `Refine.Step`. The counts are approximate, and `formal/` has changed since, so they are taken again when this starts. The theorem for `LinkEdge` can merge alone, before the rest. It is done when `formal/README.md` holds a table that gives, for each definition used only in statements, its "if and only if" theorem, a decided example of a case it excludes, or the reason it needs neither, and a check fails for such a definition that the table does not name.
+
+## evaluator-from-spec-alone
+
+**Write an evaluator of `Π(Σ)` that shares no source file with the kernel, and compare it with the kernel and the oracle.**
+
+**Next:** 2027-02-09
+**Class:** [vacuous-evidence](problem-classes.md#vacuous-evidence)
+
+The oracle builds the program of item 14 on its own, but it imports the item syntax, with its substitution and its keys, from `src/syntax.ts`, and the boundary registry, with its meets, from `src/boundary.ts` (`test/oracle/pi-sigma.ts`). A mistake in what the oracle takes from them is therefore the same on both sides of the differential comparison, which cannot show it. The cover closure and the cover validity check of `src/boundary.ts` are not part of this, since the oracle has its own. The Lean evaluator has a syntax and a boundary algebra of its own, but each state reaches it through a translation that also reads `src/` (`test/formal/lean-pi.ts`), and some large cases are left out to keep the job within its time. This entry is a fourth evaluator. Its author writes it from `spec/` and has not read `src/` or the oracle, and it reads a state as plain data. An error found on either side is fixed where it is, and each case `spec/` does not decide is logged as a reading, as `test/oracle/AMBIGUITIES.md` does. Who writes it, in which language, and whether to start, is the maintainer's choice. It is done when the evaluator imports nothing from `src/` or `test/oracle/`, which a test holds; a record says who wrote it and what they were given to read; the state it reads holds only what was declared, and nothing that `src/boundary.ts` inferred; and it agrees with the kernel and the oracle on every state of the default differential seeds, or each difference has a ledger row. It is also done when the maintainer declines it with the reason.
+
+## pi-in-swi-prolog
+
+**Run the ground programs of the differential suites in SWI-Prolog and compare the well-founded model it computes with the oracle's.**
+
+**Next:** 2027-02-02
+**Class:** none (not a defect: a further check of a computation on which three implementations agree)
+
+The kernel, the oracle and Lean each compute the well-founded model with code of this project. SWI-Prolog computes well-founded semantics by tabling, with undefined results, and has nothing in common with that code. The oracle already writes out its ground program (`test_oracle_ground_program_export_matches_the_rows`). The run checks the computation of the model only: the grounding, which turns a state into rules, comes from the oracle, and a mistake there passes. [evaluator-from-spec-alone](#evaluator-from-spec-alone) covers the grounding. Whether it runs on every pull request or in the scheduled run is decided by its cost. It is done when, for every state of the default differential seeds that can be evaluated, each `rec`, `live`, `coll` and `obs` atom has the same value, true, undefined or false, in both, and the comparison fails for a program from which one rule that its model needs was removed.
+
+## weekly-fuzz-with-offset
+
+**Run the random suites every week, and once before each tag, on seeds that no earlier run has used.**
+
+**Next:** 2027-01-26
+**Class:** [differential-blind-spot](problem-classes.md#differential-blind-spot)
+
+`defaultSeeds` in `test/differential-states.ts` gives each suite the same seeds in every run, so the check of each pull request compares the same 520 random states again. `UL_FUZZ_MULTIPLIER` makes that list longer and starts it at the same place. `fuzz.yml` is started by hand; its last run was on 2026-12-23 at `308e18b` with the multiplier at 100, and 14 commits have changed `src/` between that commit and `00f7a12`. It runs five test files. Eight others that read one or both of the variables `UL_FUZZ_MULTIPLIER` and `UL_FUZZ_SEED` are not in it: `core-clauses`, `deduction`, `governed`, `m1-links`, `mt9b-valuations`, `order-agreement`, `order-agreement-rest` and `standing-admissibility`. Failures that the default seeds miss do occur: [`audit-query-conservativity-cycles`](design-review.md#audit-query-conservativity-cycles) showed only with the multiplier at 100, and the order agreement fails today with one known seed, a case that [correct-g43-outcome](#correct-g43-outcome) settles first. This entry adds an offset to the seeds and prints it, so that any run can be repeated. Three files make seeds, and the offset has to reach each: `test/differential-states.ts`, `test/property-fuzz.test.ts` and `test/deduction.test.ts`. The offset is chosen so that no two runs share a seed, the runs before a tag included, for instance as the run's number times the most seeds any run takes. The run takes the comparison with Lean as well, which `fuzz.yml` does not cover, in the job that [lean-pi-later-large-cases](#lean-pi-later-large-cases) adds. It is done when the weekly schedule runs every test file whose random cases either variable changes, which a test holds, on seeds that no earlier scheduled run has used, a failure opens an alarm issue that names the offset, a run with that offset repeats the failure, and a rule of `docs/rules/release-process.md` asks for one green run on the commit to be tagged.
+
+## why-not-live-report
+
+**Report why a record is not `Live`, and change no verdict.**
+
+**Next:** 2027-02-23
+**Class:** none (not a defect: a report the kernel does not have)
+
+A snapshot tells the authority of a record (`authorityOf`), the conflict on a claim (`conflictOf`), the derivations of a record (`allGrounds`) and what is to be revised (`revisionObligations`). It does not say which of these is the reason that a given record is `Quarantined` or `Undetermined`. The reason can lie on another boundary, below the one asked about, or several steps back in a derivation, and a user has to trace it by hand. This entry adds a report for one record: the conflicts on its claim at or below its boundary, settled or possible, and for each of its derivations the premises that are not `Live`, to be asked about in turn. It is done when, on every state of the default differential seeds, each present record that is not `Live` has a report with at least one reason, each reason in it is confirmed by the oracle, a `Live` record has none, and the results of `localStatus` and `authorityOf` are the same as before.
+
+## link-theorem-one-target
+
+**State and prove which known system the authority of `Π(Σ)` is, on one boundary.**
+
+**Next:** 2027-03-16
+**Class:** none (not a defect: a result not yet stated or proved)
+
+`docs/related-work.md` compares the calculus with other logics feature by feature, and no theorem ties `Π(Σ)` to one of them. The conjecture to try first has a single target: the logic programs with introspection in section 5 of C. V. Damásio and L. M. Pereira, "A paraconsistent semantics detecting contradiction support" (LPNMR 1997). On one boundary, each rule of item 14 is translated premise by premise. A premise that is a record becomes "the claim is derived"; a `Live` premise becomes "the claim is derived, and does not rest on a contradiction", which the paper writes `L, not C_d L`. The conjecture is that the stable models of the two programs then correspond. The well-founded models do not correspond, so the theorem is not to be stated on them: of 10,000 random programs 837 differ there, none with opposite verdicts, while the stable models agreed in all 9,997 that were compared. These programs were abstract, with a few atoms and one scope; none came from a state of the kernel, and nothing is proved. Two special cases should then follow: with record premises only, the translation in the same paper, and with `Live` premises only, the conservative reasoning of G. Wagner (IJCAI 1991), if his definitions are read under stable models too. Several boundaries, and the loss of authority upwards, are outside it. `ULFormal` has no definition of stable models yet, so the proof begins with one. It is done when the theorem is proved in Lean over `ULFormal.Pi` and `docs/related-work.md` cites it, or a counterexample from a state of the kernel is recorded there with what it rules out.
+
+## gate-on-agent-traces
+
+**Run the refinement gate on published traces of AI research agents, after writing down which result would count against it.**
+
+**Next:** 2027-03-23
+**Class:** none (not a defect: an experiment)
+
+The gate is meant to admit sound narrowings of a refuted claim and to refuse unsound ones, and every example it has been tried on was written by this project. A study of AI research agents ([arXiv 2604.18805](https://arxiv.org/abs/2604.18805)) reports that 68% of its traces ignore evidence and that 26% show a revision driven by a refutation, and its authors publish the traces, reports and annotations ([collection](https://huggingface.co/collections/jablonkagroup/corral), [code](https://github.com/lamalab-org/corral)). The files have not been opened for this entry; their licence is read first, and the maintainer approves the download. Before any trace is read, a record states how traces are chosen, who writes each revision as a `RefineBoundary` request and who judges, without seeing the gate's answer, whether the revision was sound, and which rates of sound revisions refused and of unsound ones admitted would count as a failure of the gate. The second rate cannot be asked to be zero: the gate reads the archive and cannot tell a fabricated record from an honest one (the Formal Horizon Corollary of MT-7 in `spec/metatheory.md`). A trace that cannot be written as a request is counted and not dropped. It is done when the merge commit of that record is older than the first commit that holds a trace or a request, and a second record gives the counts for every trace chosen, whatever they show, or says that the licence or the form of the files does not allow the experiment.
+
+## weigh-opposite-record-live-rule
+
+**When item 14, the oracle and the Lean proofs over `Π` change for another reason, weigh a `Live` rule that asks for no opposite record instead of no obstruction.**
+
+**Next:** 2027-03-30
+**Class:** none (not a defect: the maintainer kept the present reading on 2026-11-30)
+
+[`audit-wfs-collision-over-report`](design-review.md#audit-wfs-collision-over-report) records that `Π(Σ)` reports a possible conflict in some states where none of its stable models has one, and the maintainer kept that reading on 2026-11-30. A rule was measured at `308e18b` on 2026-12-23 that has fewer such reports: `live(B, p, A)` asks that no opposite record of `A` exists on `B` or below it, in place of `not obs(B, A)`. In 2,663 random states it changed 69, made no verdict weaker or opposite, and lowered the possible conflicts that no stable model has from 934 of 2,359 to 878 of 2,302; the stable models were the same in all 2,628 states where both could be enumerated. Of the 1,189 tests, 704 ran on the changed kernel and oracle: 13 failed, each because it states a value that the change alters or uses the over-report as its setup. The other 485 were not run. The rule would change item 14, the oracle and the Lean proofs over `Π`, and it reopens the decision of 2026-11-30, so it is not worth a change of its own. It does not repair [`bottom-conflict-interference`](design-review.md#bottom-conflict-interference). Whether it changes [`audit-theorem-tracking-erasure`](design-review.md#audit-theorem-tracking-erasure) or [`audit-request-item-in-own-check`](design-review.md#audit-request-item-in-own-check) was not measured. It is done when the maintainer adopts the rule in a change that touches item 14 for another reason, after the whole test suite has run on it, or declines it in a record.
+
+## correct-equivalence-reasons
+
+**Correct the `mutation-equivalent` comments whose reason is known to be false or incomplete, and test the two mutants among them that are not equivalent.**
+
+**Next:** 2027-01-26
+**Class:** [wrong-decision-premise](problem-classes.md#wrong-decision-premise)
+
+A `mutation-equivalent` comment takes a mutant out of the report, so its reason has to be true and complete. These are known to be false or incomplete, with the lines of `00f7a12`. They need not wait for the differential of [mutation-equivalence-evidence](#mutation-equivalence-evidence), which looks for the unknown ones.
+
+- `src/deduction.ts:1527` hides a mutant that is not equivalent, the one that drops `"live-ground"` from `PROOF_KINDS`. Its reason says that nothing lies beneath a cited ground, but `introducedItems` reads the cited item itself. With the mutant, a derivation that cites an item with an undeclared boundary below another step throws instead of being answered with `invalid-boundary`. `test/undeclared-boundaries.test.ts` cites such an item only as the whole derivation. One more assertion, which cites it below an `and-elim` step, was tried: it passes on the kernel and fails with the mutant.
+- `src/engine.ts:2266` says that two items with one key are the same item. Two spellings of one atom with its roles in another order have one key, and with the mutant `universe()` returns the spelling observed last instead of the first. No status changed in the case tried. Whether the first spelling is promised is decided here.
+- `src/deduction.ts:1528`, `1531`, `1532` and `1538` name two readers of `proofNodes` and leave out the third, `introducedItems`. `src/deduction.ts:1547` to `1550` say that `proofNodes` walks only accepted proofs, but `introducedItems` walks a proof before it is checked. `src/engine.ts:2275` and `2278` say that a domain only grows, and `2590` and `2768` to `2773` that the boundary system never undefines a boundary; `restore` can undo both, but guard `G72` refuses such a registry before the next evaluation, and that is the reason to give. By reading, the mutants of this item stay equivalent for a proof of the declared types.
+
+It is done when each of these comments gives a true and complete reason or is removed, and a test kills each of the first two mutants; or, for the second, the maintainer decides that the spelling is not promised, and [`precise-equivalence-comments`](rules/mutation-runs.md#precise-equivalence-comments) says how a difference of that kind is recorded.
+
+## correct-g43-outcome
+
+**Give guard `G43` the outcome it has when a later `Declare` makes a meet ambiguous, and bind the second file of the order agreement to MT-10.**
+
+**Next:** 2027-01-12
+**Class:** [wrong-decision-premise](problem-classes.md#wrong-decision-premise)
+
+`test/guards/outcomes.ts` lists what a later transition can do to each guard, and says of `G43`, which refuses an overlap whose meet is ambiguous or unknown, that nothing can: "registered meets only grow". The guard also reads meets that are inferred and not registered. When two boundaries have one common part, that part is their meet; when a later `Declare` adds a second, unrelated one, the meet is ambiguous. A refinement that is admitted when it comes before that `Declare` is refused when it comes after. `test/order-agreement.test.ts` and `test/order-agreement-rest.test.ts` both fail for this reason with `UL_FUZZ_SEED=994034345`, and pass with the default seeds, which do not reach it. In these cases the kernel refuses to evaluate the state in either order, as long as the evaluation needs that meet, so they show no wrong verdict; what is wrong is the outcome in the table.
+
+`spec/metatheory.md` binds the random cases of MT-10 (2) and (3) to `test/order-agreement.test.ts` alone. The other two thirds of these cases run in `test/order-agreement-rest.test.ts`, as `test_both_orders_of_a_pair_agree_over_the_other_random_cases`, which no claim binds. That is no defect of its own, since the cases run in every check; it is mended here because it concerns the same two files. The binding is a change of `spec/`, which the maintainer approves.
+
+It is done when the table gives `G43` an outcome that holds for every meet the guard reads and every transition it guards, both files pass with that seed and with `UL_FUZZ_MULTIPLIER` at 25, the case is a named case that runs with the default seeds, and MT-10 binds both files.
+
+## refresh-problem-classes
+
+**Bring the entries `time-of-check-guard`, `differential-blind-spot` and `guard-bypass-by-route` of the class register up to date, and reread what the others say is covered and planned.**
+
+**Next:** 2027-01-26
+**Class:** [stale-text](problem-classes.md#stale-text)
+
+The register says of each class what covers it now and what is planned, and a design that starts from it repeats what is out of date. At `00f7a12` three entries still describe the state before standing admissibility was built.
+
+- [`time-of-check-guard`](problem-classes.md#time-of-check-guard) says that an alias observed after an admitted refinement leaves the claim `Grounded` "with no obligation"; since CORE-16 the refinement then carries a standing obligation. It says that no generator draws the later step; `test/random-refinements.ts` now draws declarations, meets, covers, closures, withdrawals and theorems after a request, and `DECLARING_SUITE` in `test/differential-states.ts` declares boundaries, meets and covers after the inquiry has started. Of its plan, the audit exists for every guard (`test/guards/outcomes.ts`), and the replay invariant and the order agreement for refinements (CORE-16, MT-10).
+- [`differential-blind-spot`](problem-classes.md#differential-blind-spot) says the same of the generators, gives "none" as what is covered, and plans a test of what they reach. That test exists: `test/generator-coverage.test.ts` fails when no shared generator reaches a kind or a mode of transition.
+- [`guard-bypass-by-route`](problem-classes.md#guard-bypass-by-route) names that same audit as its plan.
+
+It is done when these entries say what is covered at the commit that changes them, and every other "Covered now" and "Planned" line has been read against the tree in the same change.
+
+## lean-words-in-verify
+
+**Run the word check of the Lean sources in `npm run verify` as well, so that it fails in seconds and not after the Lean build.**
+
+**Next:** 2027-02-02
+**Class:** none (not a defect: the check holds, and only comes late)
+
+`#check_sources` in `formal/scripts/AxiomCheck.lean` refuses certain words in every source file of `ULFormal`, comments included, such as `sorry` and `example`. It reads text only, but it runs in the `formal` job after the whole build. In December 2026 the word `example` in two comments cost a run of 14 minutes. The check in the `formal` job stays, since it is the one that is required. It is done when `npm run verify` refuses the same lines, and a test fails when the two disagree about a word or about which files are read.
