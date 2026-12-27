@@ -1,6 +1,7 @@
 // Tests of scripts/class-tags.ts, the check of the rules problem-class-tags and decisions-list-premises of
 // docs/rules/project-records.md. The real tree has no finding, and the list of the entries written before
-// the check is pinned by a literal sha256. Every other test writes a small tree to a temporary folder,
+// the check is pinned by a literal sha256. Two tests hold problemClasses of dev-method.json to the live
+// classes of the register. Every other test writes a small tree to a temporary folder,
 // passes the check a small list of its own, and compares the whole sorted list of `path:line: rule/sub`
 // it reports, not the messages, so that a test holds where a finding is and which one, and the same on
 // Windows and on the Linux runners. The base tree has no finding; each test changes it in one way.
@@ -199,6 +200,43 @@ test("the real tree has no finding", () => {
 test("the list of the entries written before the check is pinned by a literal sha256", () => {
   assert.equal(sha256(JSON.stringify(WRITTEN_BEFORE)), "cc7bf8aaa70e6a94e4497f3c91d7630e5942e574c63c3decc6edeebf4b32c7fa");
   assert.deepEqual([WRITTEN_BEFORE.todos.length, WRITTEN_BEFORE.rows.length, WRITTEN_BEFORE.records.length], [30, 89, 9]);
+});
+
+// The classes as dev-method.json names them.
+
+/**
+ * The live classes of a register that classTagFindings accepts, sorted: its level-3 headings are its
+ * classes and nothing else, and a class is live unless its section says what it was split into.
+ */
+function liveClasses(register: string): string[] {
+  return register
+    .split(/^### /m)
+    .slice(1)
+    .filter((section) => !/^- \*\*Split into:\*\* /m.test(section))
+    .map((section) => section.split(/\r?\n/, 1)[0] ?? "")
+    .sort();
+}
+
+/** problem-class-tags: problemClasses of dev-method.json names each live class of the register once, and nothing else. */
+function holdProblemClasses(config: string, register: string): void {
+  const { problemClasses } = JSON.parse(config) as { problemClasses?: { name: string }[] };
+  assert.deepEqual((problemClasses ?? []).map(({ name }) => name).sort(), liveClasses(register), `dev-method.json: problemClasses must name each live class of ${REG} once, and nothing else`);
+}
+
+test("dev-method.json names the shared class of each live class of the register, and of nothing else", () => {
+  const register = fs.readFileSync(path.join(REPO, REG), "utf8");
+  assert.ok(liveClasses(register).length > 0, "the register has a live class");
+  holdProblemClasses(fs.readFileSync(path.join(REPO, "dev-method.json"), "utf8"), register);
+});
+
+test("the comparison of problemClasses fails on a class that is missing, unknown, named twice or split", () => {
+  const register = "# Problem classes\n\n## Spec semantics\n\n### foo-bar\n\n**Foo.**\n\n### old-one\n\n**Old.**\n\n- **Split into:** [foo-bar](#foo-bar).\n\n## Evidence and text\n\n### baz-qux\n\n**Baz.**\n";
+  const config = (...names: string[]): string => JSON.stringify({ problemClasses: names.map((name) => ({ name, shared: "none" })) });
+  holdProblemClasses(config("foo-bar", "baz-qux"), register);
+  holdProblemClasses(config("baz-qux", "foo-bar"), register.replaceAll("\n", "\r\n"));
+  for (const wrong of [config("foo-bar"), config("foo-bar", "baz-qux", "not-there"), config("foo-bar", "baz-qux", "baz-qux"), config("foo-bar", "baz-qux", "old-one"), "{}"]) {
+    assert.throws(() => holdProblemClasses(wrong, register), /problemClasses must name each live class/, wrong);
+  }
 });
 
 // The base tree.
