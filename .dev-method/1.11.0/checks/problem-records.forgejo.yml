@@ -1,0 +1,32 @@
+# Judges the Declaration of a pull request. Copied whole from
+# .dev-method/1.11.0/checks/problem-records.forgejo.yml, whose document,
+# problem-records.md, says why each line stands. The runner refuses any other
+# line; a mark in angle brackets is replaced by the project's own value.
+name: declaration
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+concurrency:
+  group: declaration-${{ forgejo.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  declaration:
+    runs-on: <runner>
+    container:
+      image: <image>
+    timeout-minutes: 5
+    steps:
+      - env:
+          TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+        run: |
+          ulimit -c 0
+          git init -q .
+          git remote add origin "${{ forgejo.server_url }}/${{ forgejo.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${TOKEN}" fetch -q --no-tags --depth=1 origin "${{ forgejo.sha }}"
+          git checkout -q --detach FETCH_HEAD
+      - run: |
+          ulimit -c 0
+          node .dev-method/1.11.0/checks/run.mjs --pull-request "$GITHUB_EVENT_PATH"

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Renames a slug, and every citation of it, in one step. From a project's root:
 //
-//   node .dev-method/1.10.0/tools/rename-slug.mjs <document> <old-slug> <new-slug>
+//   node .dev-method/1.11.0/tools/rename-slug.mjs <document> <old-slug> <new-slug>
 //
 // <document> is the Markdown file that defines the slug: a register of the
 // method, a topic document in docs/rules/, docs/todo.md or docs/quantities.md,
@@ -24,15 +24,17 @@
 // **Depends on:** line writes it, while any other text, `old-slug` in
 // backticks included, stays as it is; every [[old-slug]] outside
 // Markdown, but a [[ that starts a line of a .toml or .lock file, which is
-// TOML; and, for a todo, the "until" of every exception in dev-method.json
-// that names it. It leaves no alias. Then it lists every other place the old
+// TOML; for a todo, the "until" of every exception in dev-method.json that
+// names it; and, for one of the project's own problem classes, its "name" in
+// problemClasses. It leaves no alias. Then it lists every other place the old
 // slug is still written as a word, for a person to look at: a mention that is
 // not a citation may be about something else.
 //
 // It refuses, and changes nothing, when the new slug is not an anchor slug,
 // when the document defines no such slug, or when the new slug already names
 // something: a rule, a todo, a quantity, a principle of the method, an anchor
-// the project declares, or a topic document. Before it writes any file, it
+// the project declares, a topic document or, where the project lists the
+// problem-records module, a shared class. Before it writes any file, it
 // reads the renamed document again as slugs-resolve reads it, and refuses
 // unless the new slug is read where the old one was and the old one is gone.
 // The links-resolve and slugs-resolve checks fail on any citation a rename
@@ -57,6 +59,7 @@ import {
   VERSION,
   walkTree,
 } from '../checks/anchor-sources.mjs';
+import { classesIn } from '../checks/problem-records.mjs';
 
 const PRINCIPLES = [
   'one-source-of-truth',
@@ -124,6 +127,7 @@ if (!existsSync(documentPath)) refuse(`${document} does not exist`);
 // The anchor sources, as the runner applies them, or a refusal where it would
 // apply none: [{ file, source }] for each file of each source that exists.
 const declared = [];
+let shared = [];
 const configPath = join(root, 'dev-method.json');
 if (existsSync(configPath)) {
   const bytes = readFileSync(configPath);
@@ -135,6 +139,9 @@ if (existsSync(configPath)) {
   }
   if (config === undefined || config === null || typeof config !== 'object' || Array.isArray(config)) {
     refuse('dev-method.json is not a JSON object in UTF-8, so the anchors the project declares cannot be told; the runner says what is wrong');
+  }
+  if (Array.isArray(config.modules) && config.modules.includes('problem-records')) {
+    shared = classesIn(readFileSync(new URL('../checks/problem-classes.md', import.meta.url), 'utf8'));
   }
   if (Object.hasOwn(config, 'anchorSources')) {
     const sources = config.anchorSources;
@@ -198,6 +205,7 @@ if (definedBy !== undefined) {
 
 // One namespace: the new slug may name nothing yet.
 if (PRINCIPLES.includes(newSlug)) refuse(`${newSlug} is a principle of the method; a slug names one thing in the tree`);
+if (shared.includes(newSlug)) refuse(`${newSlug} is a shared class of the method; a slug names one thing in the tree`);
 const rulesDirectory = join(root, 'docs', 'rules');
 const topics = existsSync(rulesDirectory) ? readdirSync(rulesDirectory).filter((file) => file.endsWith('.md')) : [];
 if (topics.includes(`${newSlug}.md`)) refuse(`docs/rules/${newSlug}.md is a topic document of that name; a slug names one thing in the tree`);
@@ -285,8 +293,11 @@ for (const path of files) {
         }),
       )
       .join('\n');
-    if (posix(relative(root, path)) === 'dev-method.json' && document === 'docs/todo.md') {
-      next = next.replace(new RegExp(`("until"\\s*:\\s*")${escaped}(")`, 'g'), (whole, before, after) => {
+    if (path === configPath) {
+      // Only a class of problemClasses has a "name", and only an exception has
+      // an "until", which names a todo.
+      const key = document === 'docs/todo.md' ? '(?:name|until)' : 'name';
+      next = next.replace(new RegExp(`("${key}"\\s*:\\s*")${escaped}(")`, 'g'), (whole, before, after) => {
         count += 1;
         return `${before}${newSlug}${after}`;
       });

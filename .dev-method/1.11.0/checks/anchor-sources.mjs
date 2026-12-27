@@ -29,7 +29,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path';
 
 // The method's version: the runner's, and the rename tool's beside it.
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 
 // A value from dev-method.json, printed on one line by the runner and the
 // tool: each control character, a line break among them, and each line or
@@ -47,7 +47,7 @@ export const isAnchorSlug = (slug) => typeof slug === 'string' && ANCHOR.test(sl
 
 // The keys of dev-method.json, in the order the dev-method-json check requires,
 // and those it may not leave out.
-export const KEYS = ['$schema', 'method', 'version', 'sha256', 'modules', 'exceptions', 'externalIds', 'labels', 'productIds', 'registers', 'ignoreFamilies', 'anchorSources', 'linkAnchors'];
+export const KEYS = ['$schema', 'method', 'version', 'sha256', 'modules', 'exceptions', 'externalIds', 'labels', 'productIds', 'registers', 'ignoreFamilies', 'anchorSources', 'linkAnchors', 'problemClasses', 'automatedAuthors'];
 export const REQUIRED_KEYS = ['method', 'version', 'sha256', 'modules', 'exceptions'];
 
 // A path a declaration names: from the root, with forward slashes, no . or ..
@@ -116,9 +116,9 @@ export function keysInOrder(value) {
 }
 
 // What the runner reads of dev-method.json must be there, with its type. A
-// label, a product ID declaration, a register and an anchor source need only
-// be objects in a list: accepts() judges the rest, and the dev-method-json
-// check reports with it. linkAnchors, where it is written, is a string, which
+// label, a product ID declaration, a register, an anchor source, a problem
+// class and an automated author need only be objects in a list: accepts()
+// judges the rest, and the dev-method-json check reports with it. linkAnchors, where it is written, is a string, which
 // the runner applies only as "rendered". Where this fails, the runner applies
 // nothing.
 export function hasShape(value) {
@@ -153,7 +153,9 @@ export function hasShape(value) {
       (Array.isArray(value.ignoreFamilies) &&
         value.ignoreFamilies.every((each) => each !== null && typeof each === 'object' && isString(each.family) && isString(each.why)))) &&
     optionalList(value.anchorSources) &&
-    (value.linkAnchors === undefined || isString(value.linkAnchors))
+    (value.linkAnchors === undefined || isString(value.linkAnchors)) &&
+    optionalList(value.problemClasses) &&
+    optionalList(value.automatedAuthors)
   );
 }
 
