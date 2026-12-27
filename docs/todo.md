@@ -144,17 +144,6 @@ Each proof gets an `@assert-count` binding in `spec/core.md`.
 
 The job `alarm` of `.github/workflows/scheduled.yml` reads the forge answers from a directory that `mktemp` makes new for each run and hands to `Decide` as a step output, so no answer of an earlier attempt is read. Two other inputs still come from fixed paths under `$RUNNER_TEMP`: the listing of runs (`--runs`, made by `mkdir -p`) and the mutation report (`--summary`, downloaded under `continue-on-error`). A fresh runner holds neither, but nothing makes them new by construction: a step that fails under `continue-on-error` would leave whatever an earlier attempt wrote there. Each should get its own `mktemp` directory through a step output, as the forge answers do, with a step test that runs the step twice in one `RUNNER_TEMP`.
 
-## require-the-declaration
-
-**Make the check `declaration` required on `main`, and move what counts four required checks.**
-
-**Next:** 2027-01-10
-**Class:** none (not a defect: the last step of adopting a module of the method)
-
-`.github/workflows/declaration.yml` judges the Declaration of every pull request ([`method-pinned-and-run`](rules/project-records.md#method-pinned-and-run)), and a red `declaration` blocks no merge until the ruleset `main` requires it. That waits until `main` holds the workflow and each open pull request has had its first run, which a push or an edit starts, since a required check that never reports holds the pull request. Then the maintainer adds `declaration` to the ruleset, with GitHub Actions as its source, and one pull request moves the rest: the pinned answer `scripts/forge-answers.json`, `REQUIRED_CHECKS` and what `main-requires-checks` says in `scripts/check-lines.ts`, the rule [`required-checks`](rules/merge-flow.md#required-checks), and the README's four required checks. The daily comparison of the forge settings is red from the change of the ruleset until that pull request merges.
-
-For the rule to name the job on its Check line, `scripts/check-lines.ts` must first count the workflow as one that CI runs. It reads a `pull_request` with `types` as filtered, whatever the list holds, and this workflow lists `opened`, `edited`, `reopened` and `synchronize`: GitHub's three defaults and one more, so it runs whenever an unfiltered one would.
-
 ## pin-main-branch-protection
 
 **Compare whether a branch protection rule of `main` requires a merge queue, if the job's token can read it.**
@@ -947,3 +936,30 @@ It is done when these entries say what is covered at the commit that changes the
 **Class:** none (not a defect: the check holds, and only comes late)
 
 `#check_sources` in `formal/scripts/AxiomCheck.lean` refuses certain words in every source file of `ULFormal`, comments included, such as `sorry` and `example`. It reads text only, but it runs in the `formal` job after the whole build. In December 2026 the word `example` in two comments cost a run of 14 minutes. The check in the `formal` job stays, since it is the one that is required. It is done when `npm run verify` refuses the same lines, and a test fails when the two disagree about a word or about which files are read.
+
+## schedule-without-cron
+
+**Count a workflow as run by the schedule only when each item of its `schedule` has a `cron` that gives a time.**
+
+**Next:** 2027-01-21
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`readWorkflow` in `scripts/check-lines.ts` counts a workflow as one that CI runs when its `schedule` is a list with at least one item, and never reads the items. So an item with no `cron`, or with an empty one, counts, and so does one whose `cron` is `~`, `null`, a list, a map or a word such as `never`. None of these names a time, and a Check line that names a job of such a workflow passes though nothing shows that the job ever runs. The one `schedule` of the tree, in `scheduled.yml`, has a `cron` in each item, so no rule rests on the gap today. A quoted empty text after `pull_request:` or `push:` counts as an event with no filter in the same way, since the reader of the workflows gives one value for it and for no value.
+
+It is done when a `schedule` counts only if each of its items is a map whose `cron` is text in the form of five fields that GitHub documents, with every other form refused by default; when a quoted empty text after an event is told from no value, or the comment on that reading says why it may count; and when a test that was seen to fail first holds each form named here.
+
+## unnamed-required-check
+
+**Refuse a pin whose rules of `main` require a check that `REQUIRED_CHECKS` does not name.**
+
+**Next:** 2027-01-28
+**Class:** [guard-bypass-by-route](problem-classes.md#guard-bypass-by-route)
+
+`pinFindings` in `scripts/check-lines.ts` asks that the pinned answers in `scripts/forge-answers.json` show each check of `REQUIRED_CHECKS`, and never the other way. A setting of the forge holds beside any further rule or check, which is meant, so when the ruleset `main` gets one more required check and the pin follows it, nothing is a finding, and `main-requires-checks` and the rule [`required-checks`](rules/merge-flow.md#required-checks) say less than `main` asks. The daily comparison of the forge settings sees the change until the pin holds it, and not after.
+
+Two cases need an answer before the check is written:
+
+- A check that only another ruleset requires, one of the organization for example, needs a way out. If `REQUIRED_CHECKS` leaves it out, the new check refuses the pin; if the list names it, `main-requires-checks` and `main-requires-up-to-date` fail, since both read only the ruleset `main`. The pin holds no such check today.
+- A second check of a name that the list holds, reported by another App, is a further requirement too, and a comparison of names alone lets it pass. The comparison takes the App as well.
+
+It is done when a pin that requires a check beyond the list is a finding that names the check and its App, whichever ruleset requires it, when a list of checks or an element of it that cannot be read is one too, when a check that only another ruleset requires has a written place where it passes, and when a test that was seen to fail first holds each of these.
