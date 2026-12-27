@@ -24,4 +24,4 @@ The rules in force are the topic documents of `docs/rules/`, one topic each; eve
 
 ## Method
 
-The repository follows dev-method 1.11.0, pinned in `dev-method.json`, and `npm run verify` runs its checks.
+The repository follows dev-method 1.11.0, pinned in `dev-method.json`, and `npm run verify` runs its checks. Every pull request's description starts with a `## Declaration`, as [`method-pinned-and-run`](docs/rules/project-records.md#method-pinned-and-run) says.

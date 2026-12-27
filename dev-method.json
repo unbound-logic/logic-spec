@@ -3,7 +3,7 @@
   "method": "Dancraft3746/dev-method",
   "version": "1.11.0",
   "sha256": "f0c47f778bdae9f581ced82351e0f71a818200b65fdef2ebbde7585b4d0ed096",
-  "modules": ["mutation-testing", "decisions"],
+  "modules": ["mutation-testing", "decisions", "problem-records"],
   "exceptions": [
     {
       "rule": "names-not-numbers",
@@ -32,5 +32,28 @@
     { "files": ["docs/design-review.md"], "firstColumn": "Key", "why": "the rows of the ledger's tables, each named by its key" },
     { "files": ["docs/problem-classes.md"], "heading": "###", "why": "the classes of the register of problem classes, each a level-3 heading that is its slug" }
   ],
-  "linkAnchors": "rendered"
+  "linkAnchors": "rendered",
+  "problemClasses": [
+    { "name": "time-of-check-guard", "shared": "checked-at-another-moment" },
+    { "name": "statement-overclaims", "shared": "claim-without-evidence" },
+    { "name": "presentation-dependence", "shared": "verdict-by-chance" },
+    { "name": "absence-read-as-verdict", "shared": "silence-as-success" },
+    { "name": "spec-underspecified", "shared": "none" },
+    { "name": "over-blocking", "shared": "guard-stops-good-work" },
+    { "name": "no-authority-model", "shared": "trusted-without-proof" },
+    { "name": "guard-bypass-by-route", "shared": "refusal-by-list" },
+    { "name": "out-of-sort-input", "shared": "trusted-without-proof" },
+    { "name": "key-not-injective", "shared": "key-names-two-things" },
+    { "name": "checker-diverges-from-pi", "shared": "two-sources-of-one-fact" },
+    { "name": "differential-blind-spot", "shared": "check-that-cannot-fail" },
+    { "name": "unbounded-input-cost", "shared": "bounds-not-stated" },
+    { "name": "vacuous-evidence", "shared": "check-that-cannot-fail" },
+    { "name": "example-not-executed", "shared": "check-that-cannot-fail" },
+    { "name": "stale-text", "shared": "two-sources-of-one-fact" },
+    { "name": "wrong-decision-premise", "shared": "claim-without-evidence" },
+    { "name": "gate-trusts-its-input", "shared": "trusted-without-proof" }
+  ],
+  "automatedAuthors": [
+    { "login": "dependabot[bot]", "why": "Dependabot opens the weekly updates of the npm packages and of the actions, by .github/dependabot.yml, and writes their descriptions itself" }
+  ]
 }
