@@ -321,6 +321,21 @@ test("the check of dev-method.json fails without rendered links or without the l
   assert.throws(() => holdLinkAnchors(without((c) => { for (const s of c.anchorSources) if (s.firstColumn === "Key") s.files = ["docs/other.md"]; })), /one anchor source reads the ledger's rows/);
 });
 
+/** The versions of the vendored dev-method that a text names by path, but the one dev-method.json pins; a text that names none is refused. */
+function otherVersions(text: string, config: string): string[] {
+  const { version } = JSON.parse(config) as { version: string };
+  const named = [...text.matchAll(/\.dev-method\/([^/\s]+)\//g)].map((match) => match[1] ?? "");
+  assert.ok(named.length > 0, "the text names the vendored copy");
+  return named.filter((name) => name !== version);
+}
+
+test("the pull request template names the vendored copy of the pinned version, and of no other", () => {
+  const template = fs.readFileSync(new URL(".github/pull_request_template.md", root), "utf8");
+  // method-pinned-and-run: no check of dev-method reads this file for the version it names.
+  assert.deepEqual(otherVersions(template, fs.readFileSync(new URL("dev-method.json", root), "utf8")), []);
+  assert.notDeepEqual(otherVersions(template, '{ "version": "0.0.0" }'), [], "a pin moved without the template is seen");
+});
+
 const AMBIGUITIES = "test/oracle/AMBIGUITIES.md";
 const LEDGER = "docs/design-review.md";
 const METATHEORY = "spec/metatheory.md";
