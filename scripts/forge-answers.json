@@ -152,6 +152,10 @@
             {
               "context": "formal",
               "integration_id": 15368
+            },
+            {
+              "context": "declaration",
+              "integration_id": 15368
             }
           ],
           "strict_required_status_checks_policy": true
@@ -169,9 +173,9 @@
       }
     ],
     "read": {
-      "at": "2026-12-12T19:57:47Z",
-      "by": "GITHUB_TOKEN",
-      "run": 49019252969
+      "at": "2026-12-28T00:06:00Z",
+      "by": "unbound-logic-agent",
+      "run": null
     }
   },
   "ruleset-main": {
@@ -243,6 +247,10 @@
               {
                 "context": "formal",
                 "integration_id": 15368
+              },
+              {
+                "context": "declaration",
+                "integration_id": 15368
               }
             ],
             "strict_required_status_checks_policy": true
@@ -256,18 +264,18 @@
       "source": "unbound-logic/logic-spec",
       "source_type": "Repository",
       "target": "branch",
-      "updated_at": "2026-11-29T10:10:31.940Z"
+      "updated_at": "2026-12-28T00:04:50.644Z"
     },
     "bypass": {
       "held": "no actor",
-      "read": "2026-12-13",
-      "version": "2026-11-29T10:10:31.940Z",
+      "read": "2026-12-28",
+      "version": "2026-12-28T00:04:50.644Z",
       "zone": "+08:00"
     },
     "read": {
-      "at": "2026-12-13T04:14:53Z",
-      "by": "GITHUB_TOKEN",
-      "run": 49065574585
+      "at": "2026-12-28T00:06:00Z",
+      "by": "unbound-logic-agent",
+      "run": null
     }
   }
 }

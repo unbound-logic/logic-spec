@@ -562,7 +562,7 @@ const REPO_MERGE_METHODS = "the repository's merge methods";
 export const ACTIONS_APP_ID = 15368;
 
 /** The checks a pull request to main must pass. */
-export const REQUIRED_CHECKS = ["verify (22)", "verify (24)", "mutation gate", "formal"] as const;
+export const REQUIRED_CHECKS = ["verify (22)", "verify (24)", "mutation gate", "formal", "declaration"] as const;
 
 /** The tags the release rulesets cover. */
 const RELEASE_TAGS = "refs/tags/v*";
@@ -695,7 +695,7 @@ const FORGE_WRITTEN: Readonly<Record<string, ForgeSetting>> = {
     alsoUnseen: [],
   },
   "main-requires-checks": {
-    says: "a pull request merges only when verify (22), verify (24), mutation gate and formal pass, each reported by GitHub Actions",
+    says: "a pull request merges only when verify (22), verify (24), mutation gate, formal and declaration pass, each reported by GitHub Actions",
     ruleset: "main",
     conditions: atLeastOne(
       REQUIRED_CHECKS.map((context) => ({
