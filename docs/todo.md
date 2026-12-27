@@ -577,6 +577,15 @@ The guard comments of `src/guards.ts` cite `core:N`, and each insertion above sh
 
 `G65` (`src/governed.ts:239` at `a0095fb`) and `G70` (`:250`, `:255`, `:267` at `a0095fb`) interpolate a boundary id as `${d}`, which converts caller data: `{ a: 1 }` reads as "[object Object]", and `["T"]` reads as `T`, the same conversion to a property key that `this.#targets[d]` does. A probe found no state change and no party code run: `closeDomain(["T"], …)` gives `G65` naming the refinement target "T", `closeSlot(["T"], …)` and `closeSlot(["V"], …)` give `G70` naming `T` and `V`, and `closeDomain(["U"], …)` reaches the kernel, whose `G01` says 'Unknown boundary "U".'; all the same on `main` and through the plain-data walk. Found by the coordinator's review of the design of the facade's plain-data entry, which makes `G64` interpolate only a string. It is done when each facade refusal that interpolates a caller's value does so only when `typeof` gives `"string"`, with a fixed text otherwise, and a test asserts the fixed text for an array id and an object id at each site. A kernel message such as `G01` still renders the id, since the facade passes a non-string id on; refusing that id is `facade-entry-out-of-sort-shapes`.
 
+## cover-closure-size
+
+**Bound the number of covers in the closure of the covers, or state that no bound holds.**
+
+**Next:** 2027-03-16
+**Class:** [unbounded-input-cost](problem-classes.md#unbounded-input-cost)
+
+`BoundarySystem.witnessedCoversOf` (`src/boundary.ts`) answers from the closure of the verified covers under Identity, Meet-Stability and Transitivity. Guard `G53` refuses a cover of more than 16 cells, but nothing bounds the number of covers. A boundary covered by n cells, each covered by two parts, has 2^n + 1 covers in the closure, so each further covered cell about doubles them: 17 at four cells and 257 at eight. A further level of covers about squares them: where every cover has two cells, the boundary at the top has 2, 5, 26 and 677 covers at one to four levels. Both stop there: at nine such cells, and at five levels, a composed cover has more than 16 cells and `G53` refuses the closure. Covers of one cell are not stopped: ten cells, each covered by one part, give 1025 covers, and four cells, each at the head of a chain of seven one-cell covers, give 4097. The registry builds the closure once until it changes, so an evaluation builds it once, but that one build grows with the number of covers. The first question to answer is whether the composed covers add anything, since gluing is itself repeated to a fixed point. That they add nothing is an idea from reading the code, and it is untested. It is done when the closure no longer holds covers that add nothing, with a test that bounds its growth in the number of covered cells and of levels, or `README.md` states that no bound holds.
+
 ## item-key-atom-quadratic
 
 **Key an atom in one sorted pass over its roles.**
