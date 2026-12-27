@@ -514,6 +514,28 @@ function test_a_call_cut_off_at_any_write_leaves_no_other_contents_under_a_state
   }
 }
 
+function test_a_call_cut_off_at_any_write_leaves_no_closure_of_other_covers(): void {
+  // The meet ⊥_B of Q and V makes {O} a cover of V, by Meet-Stability of {P, Q} ▷ T. It is two writes, and a
+  // call cut off between them has made the first.
+  const start = (): BoundarySystem => {
+    const b = new BoundarySystem();
+    b.defineBoundary("T");
+    for (const id of ["P", "Q", "V"]) b.defineBoundary(id, { parents: ["T"] });
+    b.defineBoundary("O", { parents: ["P", "V"] });
+    b.registerCover("T", ["P", "Q"]);
+    assert.deepEqual(b.witnessedCoversOf("V"), [["V"]]);
+    return b;
+  };
+  let changed = 0;
+  for (let k = 0, b = start(); cutAtWrite(() => b.defineMeet("Q", "V", BOT_BOUNDARY), k) !== undefined; b = start(), k++) {
+    const covers = b.witnessedCoversOf("V");
+    assert.deepEqual(covers, b.clone().witnessedCoversOf("V"), `cut off at write ${k}`);
+    if (covers.length > 1) changed++;
+  }
+  // Not vacuous: a call was cut off after it had changed the covers.
+  assert.ok(changed > 0);
+}
+
 function test_a_copy_shares_no_set_with_the_registry_it_copies(): void {
   const restored = (b: BoundarySystem): BoundarySystem => {
     const c = new BoundarySystem();
@@ -741,6 +763,7 @@ test("an inquiry reads on from a snapshot made past the state it read", test_an_
 test("a restore that fails changes nothing", test_a_restore_that_fails_changes_nothing);
 test("a call cut off leaves no other contents under a state", test_a_call_cut_off_leaves_no_other_contents_under_a_state);
 test("a call cut off at any write leaves no other contents under a state", test_a_call_cut_off_at_any_write_leaves_no_other_contents_under_a_state);
+test("a call cut off at any write leaves no closure of other covers", test_a_call_cut_off_at_any_write_leaves_no_closure_of_other_covers);
 test("a copy shares no set with the registry it copies", test_a_copy_shares_no_set_with_the_registry_it_copies);
 test("changing an answer on covers changes no later answer", test_changing_an_answer_on_covers_changes_no_later_answer);
 test("restore replaces what the registry held under the same names", test_restore_replaces_what_the_registry_held_under_the_same_names);
