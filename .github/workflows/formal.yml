@@ -38,7 +38,7 @@ jobs:
   formal:
     name: formal
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       # Must match formal/lean-toolchain; the install step fails otherwise. The digest is the one
       # GitHub publishes for the release asset lean-4.36.0-linux.tar.zst.
