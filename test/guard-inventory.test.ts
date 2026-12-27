@@ -429,7 +429,7 @@ function test_every_field_of_a_registry_is_copied_and_restored(): void {
     ts.forEachChild(n, walk);
   };
   walk(body("#copy"));
-  assert.deepEqual(fields.filter((f) => !named.has(f)), ["#upCache"], "#copy fills every field but the up-set cache, which a copy starts without");
+  assert.deepEqual(fields.filter((f) => !named.has(f)), ["#upCache", "#coverClosure"], "#copy fills every field but the up-set cache and the kept closure of the covers, which a copy starts without");
 }
 
 function test_every_guard_has_a_site_and_off_path_guards_are_unreachable(): void {
