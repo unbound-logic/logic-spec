@@ -67,7 +67,9 @@ const INDIRECT_CALLS: Record<string, string> = {
 const RELAY_THROWS: Record<string, string> = {
   "engine.ts|InquiryEngine.refineBoundary|throw verdict.cause.error;":
     "rethrows the error an evaluation raised, which carries its own guard",
-  "engine.ts|groundProgram|throw error;": "rethrows what bounds.meetStatus threw, a G43 site of boundary.ts",
+  "engine.ts|meetIn|throw error;": "rethrows what bounds.meetStatus threw, a G43 site of boundary.ts",
+  "engine.ts|coversForEvidence|throw error;":
+    "rethrows a kernel fault witnessedCoversOf raised; its refusals are GuardErrors and leave the identity covers",
   "engine.ts|InquiryEngine.theoremRefusal|throw error;":
     "rethrows a kernel fault #checkTheorem raised; its refusals are GuardErrors and are returned",
   "governed.ts|crossed|throw crossing(error);": "rethrows what a kernel call threw as a fresh error with its guard (relayedError)",

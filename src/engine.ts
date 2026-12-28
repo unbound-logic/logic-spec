@@ -12,7 +12,25 @@
  */
 
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus, type RegistryState } from "./boundary.ts";
-import { loggedKind, type Act } from "./gate.ts";
+import {
+  CONTESTS,
+  isEvidenceAct,
+  least,
+  loggedKind,
+  namesAny,
+  NO_PROGRAM,
+  programsOf,
+  reflectionValues,
+  scopeOf,
+  SETTLES,
+  SPEAKS,
+  theoremInstances,
+  type Act,
+  type Judged,
+  type Programs,
+  type Rows,
+  type Scope,
+} from "./gate.ts";
 import type { TransitionKind, TransitionLogEntry } from "./transitions.ts";
 import {
   and,
@@ -88,6 +106,18 @@ export type RuleInstance = {
   readonly rule: RuleName;
   readonly conclusion: GroundDependency;
   readonly premises: readonly GroundDependency[];
+};
+
+/** A rule instance as the gate reads it (core.md §2 item 7, CORE-23), whether or not it fires. */
+export type GradedRule = {
+  readonly rule: RuleName;
+  /** How many of the programs EV ⊆ Π′ ⊆ ALL hold it: 3 for all of them, 2 for the last two, 1 for ALL alone. */
+  readonly programs: Programs;
+  readonly conclusion: GroundDependency;
+  /** The premises it must have. */
+  readonly premises: readonly GroundDependency[];
+  /** Its choices of premises: one alternative of each must hold. */
+  readonly choices: readonly (readonly (readonly GroundDependency[])[])[];
 };
 
 export type Provenance =
@@ -1905,6 +1935,37 @@ export class InquiryEngine {
 
   /** The well-founded model of Π(Σ) at the stage of `record` with `extraItems` as Q. */
   #report(record: StageRecord, extraItems: readonly Item[]): ReturnType<typeof evaluatePi> {
+    return evaluatePi(this.#input(record, extraItems));
+  }
+
+  /**
+   * What is settled, certain and possible at the closed stage of `record` with `item` as the query, for a
+   * check that has reached it through a reflection (CORE-23). It is worked out once in a check.
+   */
+  #setsAt(check: Check, record: StageRecord, item: Item): EvidenceSets {
+    const { sets } = stageReading(check, record);
+    const kept = sets.get(alphaKey(item));
+    if (kept !== undefined) {
+      return kept;
+    }
+    const input = this.#input(record, [item], check);
+    const made = setsOf(input, groundProgram(input));
+    sets.set(alphaKey(item), made);
+    return made;
+  }
+
+  /**
+   * Whether the evidence has closed `stage` for the state of `record`: one of its acts came at that stage
+   * or later, and before that state (CORE-23). A stage holds the acts that made it.
+   */
+  #closedByEvidence(stage: number, record: StageRecord, targets: ReadonlySet<string>): boolean {
+    return [...this.#stageArchive.values()].some(
+      (r) => r.stage > stage && r.stage <= record.stage && r.acts.some((act) => isEvidenceAct(act, targets)),
+    );
+  }
+
+  /** The input of Π(Σ) at the stage of `record` with `extraItems` as Q, for `check` with what the gate asks of it. */
+  #input(record: StageRecord, extraItems: readonly Item[], check?: Check): PiInput {
     const bounds = record.boundarySnapshot;
     const boundaries = bounds.nonEmptyBoundaries();
     // An evaluation is an entry point like the transitions: it refuses a query member that names a
@@ -1916,14 +1977,14 @@ export class InquiryEngine {
       throw guardError("G01", `The query names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare at stage ${record.stage} (core.md §5 item 14).`,
       );
     }
-    const universe = buildUniverse(bounds, boundaries, [
-      ...record.trackedItems.values(),
-      ...extraItems,
-    ]);
+    // For the gate a recorded theorem also tracks the reflections that its derivation introduced (CORE-23).
+    const introduced = check === undefined ? [] : [...record.theorems.values()].flatMap((t) => t.introducedReflections);
+    const tracked = [...record.trackedItems.values(), ...introduced.map(({ item }) => item)];
+    const universe = buildUniverse(bounds, boundaries, [...tracked, ...extraItems]);
 
     // Structural reflection values (item 3): a stage-indexed reflection on a frozen earlier
     // stage receives the value its target judgment has there; other reflections receive none.
-    const reflectionValues: { readonly item: Item; readonly polarity: Polarity }[] = [];
+    const values: PiInput["reflectionValues"][number][] = [];
     for (const it of universe) {
       // mutation-equivalent next-line LogicalOperator `it.kind !== "refl" || it.targetStage === undefined` -> `it.kind !== "refl" && it.targetStage === undefined`: the next check skips the same items: an item without a stage, as every item other than a reflection is, fails Number.isInteger(it.targetStage).
       // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: the next check skips the same items: an item without a stage, as every item other than a reflection is, fails Number.isInteger(it.targetStage).
@@ -1952,6 +2013,14 @@ export class InquiryEngine {
       if (priorRecord === undefined) {
         continue;
       }
+      if (check !== undefined) {
+        // The gate reads the judgment in what is settled, certain and possible at the stage (CORE-23).
+        const { settled, certain, possible } = this.#setsAt(check, priorRecord, it.targetItem);
+        const read = { settled: judgedIn(settled, it), certain: judgedIn(certain, it), possible: judgedIn(possible, it) };
+        const closed = this.#closedByEvidence(it.targetStage, record, check.scope.targets);
+        values.push(...reflectionValues(it.targetStatus, read, closed).map((value) => ({ item: it, ...value })));
+        continue;
+      }
       const priorSnap = this.#evaluateRecord(priorRecord, [it.targetItem]);
       // A record whose authority is Undetermined at its stage gives the reflection no value, so the
       // reflection stays Open (core.md §1 item 3; audit-reflection-authority-flattening).
@@ -1965,15 +2034,15 @@ export class InquiryEngine {
         it.targetStatus !== undefined
           ? priorSnap.localStatus(it.targetBoundary, it.targetItem) === it.targetStatus
           : priorSnap.isLive(it.targetBoundary, it.targetPolarity, it.targetItem);
-      reflectionValues.push({ item: it, polarity: holds ? "+" : "-" });
+      values.push({ item: it, polarity: holds ? "+" : "-" });
     }
 
-    return evaluatePi({
+    return {
       bounds,
       boundaries,
       universe,
       // Stratified queries (item 14, Atoms): U(Σ, ∅) of the stage evaluated.
-      lowerKeys: new Set(buildUniverse(bounds, boundaries, [...record.trackedItems.values()]).map(alphaKey)),
+      lowerKeys: new Set(buildUniverse(bounds, boundaries, tracked).map(alphaKey)),
       observations: [...record.baseObservations.values()],
       baseObservations: record.baseObservations,
       theorems: [...record.theorems.values()],
@@ -1981,8 +2050,9 @@ export class InquiryEngine {
       collapses: record.structuralCollapses,
       closedDomains: record.closedDomains,
       closedSlots: record.closedSlots,
-      reflectionValues,
-    });
+      reflectionValues: values,
+      gate: check === undefined ? undefined : gateReading(check, record, extraItems),
+    };
   }
 
   #evaluateRecord(
@@ -1993,29 +2063,12 @@ export class InquiryEngine {
   ): EvaluationSnapshot {
     const bounds = record.boundarySnapshot;
     const report = this.#report(record, extraItems);
-    const { boundaries, universe } = report;
+    const { boundaries } = report;
     const probe = new EvaluationSnapshot(report);
     const overlapObligations: OverlapObligation[] = [];
-    // mutation-equivalent next-line EqualityOperator `i < boundaries.length` -> `i <= boundaries.length`: with i at the length, the inner loop starts past the end and runs no pass.
-    for (let i = 0; i < boundaries.length; i++) {
-      // mutation-equivalent next-line EqualityOperator `j < boundaries.length` -> `j <= boundaries.length`: with j at the length, right is undefined, which has no records, so the pair crosses no item and is skipped.
-      for (let j = i + 1; j < boundaries.length; j++) {
-        const left = boundaries[i] as string;
-        const right = boundaries[j] as string;
-        // The overlap of a pair is needed only when the pair holds opposite present records (item 14).
-        const crossed = universe.filter(
-          (item) =>
-            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
-            (probe.hasRecord(left, "+", item) && probe.hasRecord(right, "-", item)) ||
-            // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
-            (probe.hasRecord(left, "-", item) && probe.hasRecord(right, "+", item)),
-        );
-        if (crossed.length === 0 || bounds.meetStatus(left, right).kind !== "unknown") {
-          continue;
-        }
-        for (const item of crossed) {
-          overlapObligations.push({ left, right, itemKey: itemKey(item) });
-        }
+    for (const { left, right, items } of crossedPairs(probe, boundaries)) {
+      if (bounds.meetStatus(left, right).kind === "unknown") {
+        overlapObligations.push(...items.map((item) => ({ left, right, itemKey: itemKey(item) })));
       }
     }
     const coverObligations: CoverObligation[] = [];
@@ -2197,13 +2250,36 @@ export class InquiryEngine {
     return { fired: firedInstances(report), links: linksOf(view, new EvaluationSnapshot(report)) };
   }
 
-  /** What M1(i) reads for `req`: the criterion, the current state, and the items it queries there. */
-  #askedNow(
+  /**
+   * The current state as CORE-23 reads it for `req` (core.md §2 item 7): the rule instances, each with the
+   * programs that hold it, and what they settle, make certain and leave possible; `unclaimed` is the same
+   * without the rules that conclude a `+` record of the universal of `req`. No guard reads this: it is there
+   * for the tests of that claim.
+   */
+  evidenceReading(
     req: M1RefinementRequest,
-  ): { readonly criterion: Item; readonly view: StageRecord; readonly queried: readonly Item[] } {
+  ): { readonly rules: readonly GradedRule[]; readonly sets: EvidenceSets; readonly unclaimed: EvidenceSets } {
+    const { request, view, queried } = this.#askedNow(req);
+    const scope = scopeOf(view.boundarySnapshot, request.fromBoundary, request.toBoundary);
+    const input = this.#input(view, queried, { scope, stages: new Map() });
+    const program = groundProgram(input);
+    return {
+      rules: program.instances.map((inst) => gradedRule(input, inst)),
+      sets: setsOf(input, program),
+      unclaimed: setsOf(input, program, request.originalUniversal),
+    };
+  }
+
+  /** What M1(i) reads for `req`: the request, its criterion, the current state, and the items it queries there. */
+  #askedNow(req: M1RefinementRequest): {
+    readonly request: M1RefinementRequest;
+    readonly criterion: Item;
+    readonly view: StageRecord;
+    readonly queried: readonly Item[];
+  } {
     const request = snapshotRefinementRequest(req);
     this.#syncBoundaries();
-    return { criterion: request.criterionItem, view: this.#currentView(), queried: queriedBy(this.boundaries, request) };
+    return { request, criterion: request.criterionItem, view: this.#currentView(), queried: queriedBy(this.boundaries, request) };
   }
 
   /** Both callers pass the kernel's own copies of the item and of the authentication, made before the sync. */
@@ -2423,8 +2499,84 @@ type PiInput = {
   readonly closedDomains: ReadonlySet<string>;
   /** The alphaKeys of the universals of the slot closures in force. */
   readonly closedSlots: ReadonlySet<string>;
-  readonly reflectionValues: readonly { readonly item: Item; readonly polarity: Polarity }[];
+  /** The values of the reflections, each with the programs of CORE-23 that hold it when the gate reads them. */
+  readonly reflectionValues: readonly { readonly item: Item; readonly polarity: Polarity; readonly programs?: Programs }[];
+  /** What the gate asks beside Π(Σ, Q); without it every rule instance is one of Π(Σ, Q). */
+  readonly gate?: GateReading | undefined;
 };
+
+/** The registries and the items by which CORE-23 places the rule instances of one stage (src/gate.ts). */
+type GateReading = {
+  readonly targets: Scope["targets"];
+  /** The targets left out that the stage declares. */
+  readonly leftOut: Scope["leftOut"];
+  /** The registry of the stage without them, the same object when there are none. */
+  readonly without: BoundarySystem;
+  /** The registry of the stage, in which every cover stands that no boundary but a target refutes. */
+  readonly standing: BoundarySystem;
+  /** The alphaKeys of the items of the evidence. */
+  readonly evidenceKeys: ReadonlySet<string>;
+  /** The alphaKeys of the items that EV may read. */
+  readonly readableKeys: ReadonlySet<string>;
+};
+
+/** What a check of a request keeps of one stage: its registries, and the sets of each item asked of it. */
+type StageReading = Pick<GateReading, "leftOut" | "without" | "standing"> & { readonly sets: Map<string, EvidenceSets> };
+
+/**
+ * One check of a request (CORE-23): its refinement targets, and what it has read of each stage. No stage
+ * changes while it runs, so each is read once.
+ */
+type Check = { readonly scope: Scope; readonly stages: Map<StageRecord, StageReading> };
+
+/** What `check` keeps of the stage of `record`, made when it is first asked. */
+function stageReading({ scope, stages }: Check, record: StageRecord): StageReading {
+  const kept = stages.get(record);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const bounds = record.boundarySnapshot;
+  // A target that the stage does not declare yet is left out of nothing there.
+  const leftOut = new Set(bounds.nonEmptyBoundaries().filter((b) => scope.leftOut.has(b)));
+  const made: StageReading = {
+    leftOut,
+    without: leftOut.size === 0 ? bounds : bounds.withoutBoundaries(leftOut),
+    standing: bounds.withCoversStanding(scope.targets),
+    sets: new Map(),
+  };
+  stages.set(record, made);
+  return made;
+}
+
+/** What CORE-23 asks of the registry and the items of `record` when `check` reads it with `query`. */
+function gateReading(check: Check, record: StageRecord, query: readonly Item[]): GateReading {
+  const { leftOut, without, standing } = stageReading(check, record);
+  const bounds = record.boundarySnapshot;
+  const keysOf = (roots: readonly Item[]): ReadonlySet<string> =>
+    new Set(buildUniverse(bounds, bounds.nonEmptyBoundaries(), roots).map((it) => alphaKey(it)));
+  // An item of the evidence: one that an observation, an incompatibility or a collapse has named on a
+  // boundary that is not left out, when it names no such boundary itself; its parts, and ⊥.
+  const evidence: Item[] = [bottom()];
+  const others: Item[] = [];
+  for (const [key, on] of record.namedOn) {
+    const item = record.trackedItems.get(key)!;
+    (namesAny(item, leftOut) || [...on].every((b) => leftOut.has(b)) ? others : evidence).push(item);
+  }
+  const evidenceKeys = keysOf(evidence);
+  // EV may also read what the query asks, unless an act has tracked it that gives no evidence.
+  const otherKeys = keysOf(others);
+  const asked = [...keysOf(query.filter((it) => !namesAny(it, leftOut)))].filter((key) => !otherKeys.has(key));
+  return { targets: check.scope.targets, leftOut, without, standing, evidenceKeys, readableKeys: new Set([...evidenceKeys, ...asked]) };
+}
+
+/** The records of a reflection's judgment in one reading of its stage. */
+function judgedIn(snap: EvaluationSnapshot, { targetBoundary, targetPolarity, targetItem }: ReflectionItem): Judged {
+  return {
+    plus: snap.hasRecord(targetBoundary, "+", targetItem),
+    minus: snap.hasRecord(targetBoundary, "-", targetItem),
+    live: snap.isLive(targetBoundary, targetPolarity, targetItem),
+  };
+}
 
 /**
  * A premise of a rule instance. `live` marks a `Live` premise (live atom); otherwise it is a
@@ -2454,6 +2606,8 @@ type Instance = {
   readonly coverCells: readonly string[] | null;
   /** Witness enumeration takes one derivation per instance instead of every combination. */
   readonly firstOnly: boolean;
+  /** The programs of CORE-23 that hold the instance; an instance of Π(Σ, Q) alone is in all of them. */
+  readonly programs: Programs;
 };
 
 type ReflectionItem = Extract<Item, { kind: "refl" }>;
@@ -2552,6 +2706,41 @@ function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[]
 /** Hard bound on witnessing entries; exceeding it is reported, never truncated (G6). */
 const MAX_PROVENANCE_ENTRIES = 250_000;
 
+/** The meet of two declared boundaries as the Scoped Cut reads it, or the message of its ambiguity. */
+function meetIn(bounds: BoundarySystem, b1: string, b2: string): MeetStatus | { readonly kind: "ambiguous"; readonly message: string } {
+  try {
+    return bounds.meetStatus(b1, b2);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // mutation-equivalent next-line StringLiteral `"Ambiguous meet"` -> `""`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
+    // mutation-equivalent next-line BlockStatement `{ throw error; }` -> `{}`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
+    // mutation-equivalent next-line ConditionalExpression `!message.startsWith("Ambiguous meet")` -> `false`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
+    if (!message.startsWith("Ambiguous meet")) {
+      throw error;
+    }
+    return { kind: "ambiguous", message };
+  }
+}
+
+/**
+ * The covers of each of `boundaries` that EV may glue over in `bounds`, the registry without the
+ * targets left out. An ambiguous meet there licenses nothing in EV (CORE-23): when one keeps the covers
+ * from being judged, each boundary has its identity cover alone.
+ */
+function coversForEvidence(
+  bounds: BoundarySystem,
+  boundaries: readonly string[],
+): ReadonlyMap<string, readonly (readonly string[])[]> {
+  try {
+    return new Map(boundaries.map((b) => [b, bounds.witnessedCoversOf(b)] as const));
+  } catch (error) {
+    if (!(error instanceof GuardError)) {
+      throw error;
+    }
+    return new Map(boundaries.map((b) => [b, [[b]]] as const));
+  }
+}
+
 /** A two-valued reading of a program's atoms, with the conflicts and the obstructed slots it gives. */
 type Interpretation = {
   readonly truth: Uint8Array;
@@ -2562,9 +2751,12 @@ type Interpretation = {
 /** What groundProgram makes: the instances, the numbering of the slots and of the atoms, and Γ. */
 type GroundProgram = ReturnType<typeof groundProgram>;
 
-/** Ground Π(Σ) over 𝔅(Σ) × U(Σ, Q) (spec/core.md §5 item 14): its rule instances as clauses, and Γ over them. */
+/**
+ * Ground Π(Σ) over 𝔅(Σ) × U(Σ, Q) (spec/core.md §5 item 14): its rule instances as clauses, and Γ over
+ * them. For the gate it grounds ALL of CORE-23, each instance with the programs that hold it.
+ */
 function groundProgram(input: PiInput) {
-  const { bounds, boundaries, universe } = input;
+  const { bounds, boundaries, universe, gate } = input;
   const nb = boundaries.length;
   const nu = universe.length;
   const nS = nb * nu;
@@ -2582,6 +2774,31 @@ function groundProgram(input: PiInput) {
    */
   const feedsBack = (a: number | undefined, slots: readonly number[]): boolean =>
     lowerItem(a) && slots.some((s) => !lowerItem(s % nu));
+
+  // ------------------------------------------------------------ what the gate reads of a rule (CORE-23)
+  const isLeftOut = (name: string): boolean => gate !== undefined && gate.leftOut.has(name);
+  const rows: Rows | undefined =
+    gate === undefined
+      ? undefined
+      : {
+          leftOut: boundaries.map(isLeftOut),
+          evidence: universe.map((it) => gate.evidenceKeys.has(alphaKey(it))),
+          readable: universe.map((it) => gate.readableKeys.has(alphaKey(it))),
+          tracked: lower,
+        };
+  // What a rule rests on in the registry counts in EV when it holds without the targets left out too.
+  const without = gate?.without ?? bounds;
+  /** The programs in which `sub ⊑ sup`, an order of 𝔅(Σ), licenses a rule. */
+  const orderCounts = (sub: string, sup: string): Programs =>
+    without === bounds || (!isLeftOut(sub) && !isLeftOut(sup) && without.refines(sub, sup)) ? SETTLES : SPEAKS;
+  /** The programs in which `meet`, the meet of a pair in 𝔅(Σ), licenses a rule. */
+  const meetCounts = (b1: string, b2: string, meet: string): Programs => {
+    if (without === bounds) {
+      return SETTLES;
+    }
+    const there = isLeftOut(b1) || isLeftOut(b2) ? undefined : meetIn(without, b1, b2);
+    return there?.kind === "overlap" && there.meet === meet ? SETTLES : SPEAKS;
+  };
   const boundaryOf = (s: number): string => boundaries[Math.floor(s / nu)] ?? BOT_BOUNDARY;
   const itemOf = (s: number): Item => {
     const it = universe[s % nu];
@@ -2621,6 +2838,7 @@ function groundProgram(input: PiInput) {
   // An unknown overlap (core.md §2 item 4) licenses no Scoped Cut.
   const MEET_UNKNOWN = -3;
   const meetTable = new Int32Array(nb * nb);
+  const meetPrograms = new Map<number, Programs>();
   const meetErrors = new Map<number, string>();
   // Scoped Cut instances over an ambiguous pair, left out of the program until shown needed.
   // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded string names no antecedent or conditional slot, so the check of the ambiguous cuts reads undefined atoms and throws for none of them.
@@ -2631,20 +2849,14 @@ function groundProgram(input: PiInput) {
     for (let b2 = 0; b2 < nb; b2++) {
       const n1 = boundaries[b1] ?? BOT_BOUNDARY;
       const n2 = boundaries[b2] ?? BOT_BOUNDARY;
-      let status: MeetStatus;
-      try {
-        status = bounds.meetStatus(n1, n2);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        // mutation-equivalent next-line StringLiteral `"Ambiguous meet"` -> `""`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
-        // mutation-equivalent next-line BlockStatement `{ throw error; }` -> `{}`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
-        // mutation-equivalent next-line ConditionalExpression `!message.startsWith("Ambiguous meet")` -> `false`: meetStatus throws for two defined non-empty boundaries only when their meet is ambiguous (boundary.ts), so every error caught here starts with "Ambiguous meet".
-        if (!message.startsWith("Ambiguous meet")) {
-          throw error;
-        }
+      const status = meetIn(bounds, n1, n2);
+      if (status.kind === "ambiguous") {
         meetTable[b1 * nb + b2] = MEET_AMBIGUOUS;
-        meetErrors.set(b1 * nb + b2, message);
+        meetErrors.set(b1 * nb + b2, status.message);
         continue;
+      }
+      if (status.kind === "overlap") {
+        meetPrograms.set(b1 * nb + b2, meetCounts(n1, n2, status.meet));
       }
       meetTable[b1 * nb + b2] =
         // mutation-equivalent next-line ConditionalExpression `status.kind === "overlap"` -> `true`: a disjoint or unknown status has no meet, so bIndex.get(undefined) falls back to MEET_BOTTOM, which the Scoped Cut skips exactly as it skips MEET_UNKNOWN.
@@ -2660,11 +2872,26 @@ function groundProgram(input: PiInput) {
     }
   }
 
-  // The witnessed covers of item 5.
-  const coversOf: { readonly names: readonly string[]; readonly cells: readonly number[] }[][] =
+  // The witnessed covers of item 5. For the gate they are followed by the covers that stand while no
+  // boundary but a target refutes them, which only contest (CORE-23).
+  const cellsKey = (names: readonly string[]): string => JSON.stringify([...names].sort());
+  const evidenceCovers =
+    without === bounds ? undefined : coversForEvidence(without, boundaries.filter((b) => !isLeftOut(b)));
+  const gradedCoversOf = (b: string): { readonly names: readonly string[]; readonly programs: Programs }[] => {
+    const witnessed = bounds.witnessedCoversOf(b);
+    const known = new Set(witnessed.map((names) => cellsKey(names)));
+    const settling = evidenceCovers === undefined ? known : new Set((evidenceCovers.get(b) ?? []).map((names) => cellsKey(names)));
+    const standing = (gate?.standing.witnessedCoversOf(b) ?? []).filter((names) => !known.has(cellsKey(names)));
+    return [
+      ...witnessed.map((names) => ({ names, programs: settling.has(cellsKey(names)) ? SETTLES : SPEAKS } as const)),
+      ...standing.map((names) => ({ names, programs: CONTESTS } as const)),
+    ];
+  };
+  const coversOf: { readonly names: readonly string[]; readonly cells: readonly number[]; readonly programs: Programs }[][] =
     boundaries.map((b) =>
-      bounds.witnessedCoversOf(b).map((names) => ({
+      gradedCoversOf(b).map(({ names, programs }) => ({
         names,
+        programs,
         cells: names.map((c) => {
           const i = bIndex.get(c);
           // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: witnessedCoversOf returns only covers whose cells are defined non-empty boundaries (boundary.ts), all of them in 𝔅(Σ), so the cell always has an index.
@@ -2697,7 +2924,25 @@ function groundProgram(input: PiInput) {
     readonly coverCells?: readonly string[];
     readonly firstOnly?: boolean;
     readonly choices?: readonly (readonly (readonly (Prem | undefined)[])[])[];
+    /** The programs of CORE-23 in which what the rule rests on beside its premises counts, for a rule that rests on something. */
+    readonly basis?: Programs | undefined;
   };
+
+  /**
+   * The programs that hold an instance of `rule` that concludes on slot `to`. Π(Σ, Q) has it unless it
+   * feeds a queried item back; the gate reads the table of CORE-23.
+   */
+  const programsWith = (
+    rule: RuleName,
+    { basis, choices = [] }: Pick<InstanceSpec, "basis" | "choices">,
+    to: number,
+    premises: readonly number[],
+  ): Programs =>
+    rows === undefined
+      ? feedsBack(to % nu, premises)
+        ? NO_PROGRAM
+        : SETTLES
+      : programsOf(rows, rule, basis, to, premises, choices.flat(2).map((pr) => pr?.slot));
 
   /**
    * Add one instance with conclusion (b, p, a). A conclusion or a premise outside U(Σ, Q) has
@@ -2723,7 +2968,8 @@ function groundProgram(input: PiInput) {
     }
     // The premises of a choice (the disjuncts on the cells of ∨ by cover, the instances of ∀ generic
     // and ∃ exclusion) are sub-items or instances of the conclusion, which U(Σ, ∅) holds with it.
-    if (feedsBack(a, concrete.map((pr) => pr.slot))) {
+    const programs = programsWith(spec.rule, spec, slotOf(b, a), concrete.map((pr) => pr.slot));
+    if (programs === NO_PROGRAM) {
       return;
     }
     const choices: (readonly Prem[])[][] = [];
@@ -2763,6 +3009,7 @@ function groundProgram(input: PiInput) {
       tag: spec.tag ?? null,
       coverCells: spec.coverCells ?? null,
       firstOnly: spec.firstOnly ?? false,
+      programs,
     });
   };
   const allB = boundaries.map((_, i) => i);
@@ -2779,9 +3026,11 @@ function groundProgram(input: PiInput) {
   }
 
   // Theorem: record premises are the base records it requires, Live premises the grounds; it fires
-  // only while every cover its derivation used is witnessed (core.md §5 item 14).
+  // only while every cover its derivation used is witnessed (core.md §5 item 14). For the gate it may
+  // contest while every one of them stands (CORE-23).
   for (const thm of input.theorems) {
-    if (!thm.requiredCovers.every((c) => input.bounds.isWitnessedCover(c.boundary, c.cells))) {
+    const witnessed = thm.requiredCovers.every((c) => bounds.isWitnessedCover(c.boundary, c.cells));
+    if (!witnessed && (gate === undefined || !thm.requiredCovers.every((c) => gate.standing.isWitnessedCover(c.boundary, c.cells)))) {
       continue;
     }
     const prems: (Prem | undefined)[] = [];
@@ -2805,15 +3054,19 @@ function groundProgram(input: PiInput) {
     if (!complete) {
       continue;
     }
-    for (const dep of thm.requiredGrounds) {
+    // A ground on a boundary outside 𝔅(Σ) has no atom, so the instance does not exist.
+    const ground = (dep: GroundDependency): Prem | undefined => {
       const db = bIndex.get(dep.boundary);
-      // mutation-equivalent next-line ConditionalExpression `db === undefined` -> `false`: recordTheorem tracks the theorem's item and its grounds' items, and Retract and Withdraw untrack nothing, so all lie in U(Σ, ∅); for a ground on a boundary outside 𝔅(Σ), lv(undefined, …) then gives a premise on slot NaN, whose row NaN % nu is no row of U(Σ, ∅), so emit drops the instance through feedsBack, as it drops one with an undefined premise.
-      prems.push(db === undefined ? undefined : lv(db, dep.polarity, idx(dep.item)));
+      return db === undefined ? undefined : lv(db, dep.polarity, idx(dep.item));
+    };
+    const introduced = gate === undefined ? [] : thm.introducedReflections;
+    for (const { grounds, basis } of theoremInstances(thm.requiredGrounds, introduced)) {
+      emit(bIndex.get(thm.boundary), thm.polarity, idx(thm.item), [...prems, ...grounds.map(ground)], {
+        rule: "theorem",
+        tag: `@thm:${thm.theoremId}`,
+        basis: witnessed ? basis : least(basis, CONTESTS),
+      });
     }
-    emit(bIndex.get(thm.boundary), thm.polarity, idx(thm.item), prems, {
-      rule: "theorem",
-      tag: `@thm:${thm.theoremId}`,
-    });
   }
 
   // Structural: (B, -, ⊥) on every B; a collapse on its own B; t ≈_B t; reflection values.
@@ -2841,6 +3094,7 @@ function groundProgram(input: PiInput) {
         rule: "refl-eval",
         origin: "structural",
         structural: "refl-eval",
+        basis: rv.programs,
       });
     }
   }
@@ -2854,9 +3108,10 @@ function groundProgram(input: PiInput) {
       if (sub === b) {
         continue;
       }
+      const basis = orderCounts(boundaries[sub]!, boundaries[b]!);
       for (let a = 0; a < nu; a++) {
         for (const p of POLARITIES) {
-          emit(sub, p, a, [rec(b, p, a)], { rule: "down" });
+          emit(sub, p, a, [rec(b, p, a)], { rule: "down", basis });
         }
       }
     }
@@ -2934,6 +3189,7 @@ function groundProgram(input: PiInput) {
           for (const cover of coversOf[b] ?? []) {
             emit(b, "+", a, [], {
               rule: "or-cover",
+              basis: cover.programs,
               coverCells: cover.names,
               firstOnly: true,
               choices: cover.cells.map((c) =>
@@ -2985,8 +3241,14 @@ function groundProgram(input: PiInput) {
             if (m === MEET_AMBIGUOUS) {
               // An instance that would conclude over U(Σ, ∅) from a queried conditional does not exist,
               // so it needs no meet (item 14, Atoms).
+              // The boundary of its conclusion is not known and settles nothing about whether it exists.
               // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
-              if (antecedent !== undefined && !feedsBack(consequent, [slotOf(b1, antecedent), slotOf(b2, a)])) {
+              // mutation-equivalent next-line ConditionalExpression `consequent !== undefined` -> `true`: the consequent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
+              if (
+                antecedent !== undefined &&
+                consequent !== undefined &&
+                programsWith("mp", {}, slotOf(b1, consequent), [slotOf(b1, antecedent), slotOf(b2, a)]) !== NO_PROGRAM
+              ) {
                 ambiguousCuts.push({
                   key: b1 * nb + b2,
                   antecedent: slotOf(b1, antecedent),
@@ -2995,7 +3257,7 @@ function groundProgram(input: PiInput) {
               }
               continue;
             }
-            emit(m, "+", consequent, [lv(b1, "+", antecedent), lv(b2, "+", a)], { rule: "mp" });
+            emit(m, "+", consequent, [lv(b1, "+", antecedent), lv(b2, "+", a)], { rule: "mp", basis: meetPrograms.get(b1 * nb + b2) });
           }
         }
         for (const b of allB) {
@@ -3018,7 +3280,11 @@ function groundProgram(input: PiInput) {
       case "forall":
       case "exists": {
         const constraint = item.domainConstraint;
+        // The handles that EV sees in the domain: those it has without the targets left out.
+        const seen = new Set((isLeftOut(item.domain) ? [] : without.handlesOf(item.domain)).map((h) => h.id));
+        const handleCounts = (h: string): Programs => (seen.has(h) ? SETTLES : SPEAKS);
         const instancesOf = bounds.handlesOf(item.domain).map((h) => ({
+          basis: handleCounts(h.id),
           body: idx(substituteHandle(item.body, item.variable, h.id)),
           delta:
             constraint !== undefined
@@ -3032,24 +3298,27 @@ function groundProgram(input: PiInput) {
         const closedAll = item.domain !== BOT_BOUNDARY && (input.closedDomains.has(item.domain) || input.closedSlots.has(alphaKey(item)));
         // The provenance names the closure of the domain when there is one, else the slot closure of this universal.
         const closureTag = closed ? `@closure:${item.domain}` : `@slot-closure:${alphaKey(item)}`;
+        // In EV only the closure of the whole domain enumerates it, and none of a target's (CORE-23).
+        const enumeration = closed && gate?.targets.has(item.domain) !== true && seen.size === instancesOf.length ? SETTLES : SPEAKS;
         for (const b of allB) {
           const plusDelta = (delta: number | undefined): (Prem | undefined)[] =>
             constraint !== undefined ? [lv(b, "+", delta)] : [];
           if (item.kind === "forall") {
-            for (const { body, delta } of instancesOf) {
-              emit(b, "+", body, [lv(b, "+", a), ...plusDelta(delta)], { rule: "forall-elim" });
+            for (const { body, delta, basis } of instancesOf) {
+              emit(b, "+", body, [lv(b, "+", a), ...plusDelta(delta)], { rule: "forall-elim", basis });
               emit(
                 b,
                 "-",
                 a,
                 // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only by recAtom, liveAtom and polIndex, which read every value but "+" as "-".
                 [rec(b, "-", body), ...plusDelta(delta)],
-                { rule: "forall-counter" },
+                { rule: "forall-counter", basis },
               );
             }
             if (closedAll) {
               emit(b, "+", a, [], {
                 rule: "forall-generic",
+                basis: enumeration,
                 tag: closureTag,
                 firstOnly: true,
                 choices: instancesOf.map(({ body, delta }) =>
@@ -3061,16 +3330,16 @@ function groundProgram(input: PiInput) {
               });
             }
           } else {
-            for (const { body, delta } of instancesOf) {
-              emit(b, "+", a, [lv(b, "+", body), ...plusDelta(delta)], { rule: "exists-intro" });
+            for (const { body, delta, basis } of instancesOf) {
+              emit(b, "+", a, [lv(b, "+", body), ...plusDelta(delta)], { rule: "exists-intro", basis });
             }
             if (closed) {
               emit(b, "-", a, [], {
                 rule: "exists-excl",
+                basis: enumeration,
                 tag: closureTag,
                 firstOnly: true,
                 choices: instancesOf.map(({ body, delta }) =>
-                  // mutation-equivalent next-line ConditionalExpression `constraint !== undefined` -> `true`: without a constraint the second alternative names lv(b, "-", undefined), which is undefined, so emit drops it and keeps the one alternative built otherwise.
                   constraint !== undefined
                     // mutation-equivalent next-line StringLiteral `"-"` -> `""`: a premise's polarity is read only through recAtom, liveAtom and polIndex, which read every polarity other than "+" as "-".
                     ? [[rec(b, "-", body)], [lv(b, "-", delta)]]
@@ -3104,8 +3373,9 @@ function groundProgram(input: PiInput) {
     const right = idx(c.right);
     const tag = `@incompat:${itemKey(c.left)}⊥${itemKey(c.right)}`;
     for (const sub of subsOfName(c.boundary)) {
-      emit(sub, "-", right, [lv(sub, "+", left)], { rule: "incompat", tag });
-      emit(sub, "-", left, [lv(sub, "+", right)], { rule: "incompat", tag });
+      const basis = orderCounts(boundaries[sub]!, c.boundary);
+      emit(sub, "-", right, [lv(sub, "+", left)], { rule: "incompat", tag, basis });
+      emit(sub, "-", left, [lv(sub, "+", right)], { rule: "incompat", tag, basis });
     }
   }
 
@@ -3128,6 +3398,7 @@ function groundProgram(input: PiInput) {
         rule: "equiv-refl",
         origin: "structural",
         structural: "equiv-refl",
+        basis: !isLeftOut(d) && without.isAdmissibleHandle(d, item.left) ? SETTLES : SPEAKS,
       });
     }
     // mutation-equivalent next-line ConditionalExpression `item.left !== item.right` -> `true`: for t ≈ t the symmetric item is the item itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
@@ -3157,6 +3428,7 @@ function groundProgram(input: PiInput) {
       if (!bounds.hasNativeRelation(d, r.item.relation)) {
         continue;
       }
+      const native = !isLeftOut(d) && without.hasNativeRelation(d, r.item.relation) ? SETTLES : SPEAKS;
       r.item.roles.forEach((role, position) => {
         if (role.handle !== item.left) {
           return;
@@ -3170,8 +3442,9 @@ function groundProgram(input: PiInput) {
           ),
         );
         for (const b of subs) {
+          const basis = least(native, orderCounts(boundaries[b]!, d));
           for (const p of POLARITIES) {
-            emit(b, p, target, [lv(b, "+", a), lv(b, p, r.a)], { rule: "congruence" });
+            emit(b, p, target, [lv(b, "+", a), lv(b, p, r.a)], { rule: "congruence", basis });
           }
         }
       });
@@ -3194,7 +3467,7 @@ function groundProgram(input: PiInput) {
             p,
             a,
             cover.cells.map((c) => lv(c, p, a)),
-            { rule: "cover-glue", coverCells: cover.names, firstOnly: true },
+            { rule: "cover-glue", basis: cover.programs, coverCells: cover.names, firstOnly: true },
           );
         }
       }
@@ -3217,9 +3490,14 @@ function groundProgram(input: PiInput) {
   const guards: number[] = [];
   const bodyStart: number[] = [0];
   const bodyAtoms: number[] = [];
-  const addClause = (head: number, body: readonly number[], guard: number): void => {
+  // For each clause the programs that hold its instance, and the item of a `+` conclusion, else -1.
+  const held: number[] = [];
+  const claims: number[] = [];
+  const addClause = ({ programs, p, slot }: Instance, head: number, body: readonly number[], guard: number): void => {
     heads.push(head);
     guards.push(guard);
+    held.push(programs);
+    claims.push(p === "+" ? slot % nu : -1);
     for (const x of body) {
       bodyAtoms.push(x);
     }
@@ -3232,21 +3510,23 @@ function groundProgram(input: PiInput) {
       const auxRec = atomCount++;
       const auxLive = atomCount++;
       for (const alt of alternatives) {
-        addClause(auxRec, alt.map(premRecAtom), -1);
-        addClause(auxLive, alt.map(premLiveAtom), -1);
+        addClause(inst, auxRec, alt.map(premRecAtom), -1);
+        addClause(inst, auxLive, alt.map(premLiveAtom), -1);
       }
       recBody.push(auxRec);
       liveBody.push(auxLive);
     }
     // rec(B, p, A) ← rec(P) for P ∈ R, live(P) for P ∈ L
-    addClause(recAtom(inst.p, inst.slot), recBody, -1);
+    addClause(inst, recAtom(inst.p, inst.slot), recBody, -1);
     // live(B, p, A) ← live(P) for P ∈ R ∪ L, not obs(B, A)
-    addClause(liveAtom(inst.p, inst.slot), liveBody, inst.slot);
+    addClause(inst, liveAtom(inst.p, inst.slot), liveBody, inst.slot);
   }
 
   const nClauses = heads.length;
   const headArr = Int32Array.from(heads);
   const guardArr = Int32Array.from(guards);
+  const heldArr = Uint8Array.from(held);
+  const claimArr = Int32Array.from(claims);
   const startArr = Int32Array.from(bodyStart);
   const bodyArr = Int32Array.from(bodyAtoms);
   // Occurrence lists (compressed): the clauses in whose body each atom appears.
@@ -3270,8 +3550,11 @@ function groundProgram(input: PiInput) {
     }
   }
 
-  /** Least model of the program with each `not obs(s)` read as false where assumedObs[s] = 1. */
-  const leastModel = (assumedObs: Uint8Array): Uint8Array => {
+  /**
+   * Least model of the program with each `not obs(s)` read as false where assumedObs[s] = 1, by the
+   * instances that `from` programs or more hold and that conclude no `+` record of the item `muted`.
+   */
+  const leastModel = (assumedObs: Uint8Array, from: Programs, muted: number | undefined): Uint8Array => {
     const truth = new Uint8Array(atomCount);
     const remaining = new Int32Array(nClauses);
     const stack = new Int32Array(atomCount);
@@ -3287,6 +3570,10 @@ function groundProgram(input: PiInput) {
       const guard = guardArr[c] ?? -1;
       // mutation-equivalent next-line ConditionalExpression `guard >= 0` -> `true`: a clause without a guard has -1, and assumedObs[-1] is undefined, never 1.
       if (guard >= 0 && assumedObs[guard] === 1) {
+        remaining[c] = -1;
+        continue;
+      }
+      if (heldArr[c]! < from || claimArr[c] === muted) {
         remaining[c] = -1;
         continue;
       }
@@ -3314,9 +3601,19 @@ function groundProgram(input: PiInput) {
     return truth;
   };
 
-  /** Γ(J): the least model under J's obs atoms, extended with its coll and obs atoms. */
-  const gamma = (assumedObs: Uint8Array): Interpretation => {
-    const truth = leastModel(assumedObs);
+  // A conflict obstructs in EV along the orders that hold without the targets left out (CORE-23).
+  const settledSubsOf =
+    without === bounds
+      ? subsOf
+      : subsOf.map((subs, b) => subs.filter((sub) => orderCounts(boundaries[sub]!, boundaries[b]!) === SETTLES));
+
+  /**
+   * Γ(J): the least model under J's obs atoms, extended with its coll and obs atoms, of the program that
+   * `from` names (CONTESTS for ALL, SPEAKS for Π′, SETTLES for EV), without the rules that conclude a
+   * `+` record of the item `muted` when there is one. Without a gate the three are Π(Σ, Q).
+   */
+  const gamma = (assumedObs: Uint8Array, from: Programs, muted?: number): Interpretation => {
+    const truth = leastModel(assumedObs, from, muted);
     const coll = new Uint8Array(nS);
     // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass writes coll[nS], past the end of the typed array, which ignores it.
     for (let s = 0; s < nS; s++) {
@@ -3324,10 +3621,11 @@ function groundProgram(input: PiInput) {
     }
     // obs(B, A) ← coll(B', A) for every B' ∈ 𝔅(Σ) with B' ⊑ B (⊑ reflexive).
     const obs = new Uint8Array(nS);
-    // mutation-equivalent next-line EqualityOperator `b < nb` -> `b <= nb`: subsOf[nb] is undefined, so the extra pass iterates the empty fallback.
+    const below = from === SETTLES ? settledSubsOf : subsOf;
+    // mutation-equivalent next-line EqualityOperator `b < nb` -> `b <= nb`: below[nb] is undefined, so the extra pass iterates the empty fallback.
     for (let b = 0; b < nb; b++) {
-      // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
-      for (const sub of subsOf[b] ?? []) {
+      // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: below holds a list for every index of 𝔅(Σ), so the fallback is never used.
+      for (const sub of below[b] ?? []) {
         for (let a = 0; a < nu; a++) {
           if (coll[sub * nu + a] === 1) {
             obs[b * nu + a] = 1;
@@ -3356,7 +3654,34 @@ function groundProgram(input: PiInput) {
     }
   };
 
-  return { instances, nS, boundaryOf, itemOf, atomCount, recAtom, liveAtom, gamma, refuseAmbiguousCuts };
+  return { instances, nS, boundaryOf, itemOf, idx, atomCount, recAtom, liveAtom, gamma, refuseAmbiguousCuts };
+}
+
+/** The codes of a program's atoms: true in `under`, undefined in `over` alone, false in neither. */
+function codesOf(
+  { nS, recAtom, liveAtom }: GroundProgram,
+  under: Interpretation,
+  over: Interpretation,
+): Pick<PiReport, "rec" | "live" | "coll" | "obs"> {
+  const code = (u: Uint8Array, o: Uint8Array, i: number): number =>
+    u[i] === 1 ? TRUE : o[i] === 1 ? UNDEFINED : FALSE;
+  const recCodes: [Uint8Array, Uint8Array] = [new Uint8Array(nS), new Uint8Array(nS)];
+  const liveCodes: [Uint8Array, Uint8Array] = [new Uint8Array(nS), new Uint8Array(nS)];
+  const collCodes = new Uint8Array(nS);
+  const obsCodes = new Uint8Array(nS);
+  // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass writes index nS of each code array, past its end, which a typed array ignores.
+  for (let s = 0; s < nS; s++) {
+    recCodes[0][s] = code(under.truth, over.truth, recAtom("+", s));
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: recAtom reads every polarity other than "+" as "-".
+    recCodes[1][s] = code(under.truth, over.truth, recAtom("-", s));
+    liveCodes[0][s] = code(under.truth, over.truth, liveAtom("+", s));
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: liveAtom reads every polarity other than "+" as "-".
+    liveCodes[1][s] = code(under.truth, over.truth, liveAtom("-", s));
+    collCodes[s] = code(under.coll, over.coll, s);
+    obsCodes[s] = code(under.obs, over.obs, s);
+  }
+
+  return { rec: recCodes, live: liveCodes, coll: collCodes, obs: obsCodes };
 }
 
 /**
@@ -3365,7 +3690,7 @@ function groundProgram(input: PiInput) {
  */
 function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly Instance[] } {
   const program = groundProgram(input);
-  const { nS, atomCount, recAtom, liveAtom, gamma } = program;
+  const { nS, atomCount, gamma } = program;
 
   // Alternating fixpoint: under rises from ∅ to the true atoms, over = Γ(under) falls to the
   // atoms that are true or undefined.
@@ -3374,7 +3699,7 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     coll: new Uint8Array(nS),
     obs: new Uint8Array(nS),
   };
-  let over = gamma(under.obs);
+  let over = gamma(under.obs, CONTESTS);
   program.refuseAmbiguousCuts(over);
 
   const sameTruth = (x: Uint8Array, y: Uint8Array): boolean => {
@@ -3398,12 +3723,12 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
       // mutation-equivalent next-line StringLiteral `"G53"` -> `""`: each round before the fixpoint adds an atom to under, so the loop stops within atomCount + 1 rounds, below the bound, which therefore never throws.
       throw guardError("G53", `Π(Σ): the alternating fixpoint did not converge within ${maxRounds} rounds.`);
     }
-    const next = gamma(over.obs);
+    const next = gamma(over.obs, CONTESTS);
     if (sameTruth(next.truth, under.truth)) {
       break;
     }
     under = next;
-    over = gamma(under.obs);
+    over = gamma(under.obs, CONTESTS);
   }
   // mutation-equivalent next-line ConditionalExpression `x < atomCount` -> `false`: the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
   // mutation-equivalent next-line EqualityOperator `x < atomCount` -> `x <= atomCount`: the extra pass reads past the end of both truth arrays, where under.truth[x] === 1 fails, and below it the alternating fixpoint keeps under within over, since Γ is antitone, so this internal check never finds an atom to report.
@@ -3419,34 +3744,84 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     }
   }
 
-  const code = (u: Uint8Array, o: Uint8Array, i: number): number =>
-    u[i] === 1 ? TRUE : o[i] === 1 ? UNDEFINED : FALSE;
-  const recCodes: [Uint8Array, Uint8Array] = [new Uint8Array(nS), new Uint8Array(nS)];
-  const liveCodes: [Uint8Array, Uint8Array] = [new Uint8Array(nS), new Uint8Array(nS)];
-  const collCodes = new Uint8Array(nS);
-  const obsCodes = new Uint8Array(nS);
-  // mutation-equivalent next-line EqualityOperator `s < nS` -> `s <= nS`: the extra pass writes index nS of each code array, past its end, which a typed array ignores.
-  for (let s = 0; s < nS; s++) {
-    recCodes[0][s] = code(under.truth, over.truth, recAtom("+", s));
-    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: recAtom reads every polarity other than "+" as "-".
-    recCodes[1][s] = code(under.truth, over.truth, recAtom("-", s));
-    liveCodes[0][s] = code(under.truth, over.truth, liveAtom("+", s));
-    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: liveAtom reads every polarity other than "+" as "-".
-    liveCodes[1][s] = code(under.truth, over.truth, liveAtom("-", s));
-    collCodes[s] = code(under.coll, over.coll, s);
-    obsCodes[s] = code(under.obs, over.obs, s);
-  }
-
+  const codes = codesOf(program, under, over);
   return {
     instances: program.instances,
     boundaries: input.boundaries,
     universe: input.universe,
-    rec: recCodes,
-    live: liveCodes,
-    coll: collCodes,
-    obs: obsCodes,
-    ...witnessingEntries(program, recCodes, liveCodes, obsCodes),
+    ...codes,
+    ...witnessingEntries(program, codes.rec, codes.live, codes.obs),
   };
+}
+
+/** What the gate reads of a state (core.md §2 item 7, CORE-23): the records that are settled, certain and possible. */
+export type EvidenceSets = {
+  readonly settled: EvaluationSnapshot;
+  readonly certain: EvaluationSnapshot;
+  readonly possible: EvaluationSnapshot;
+};
+
+/**
+ * The three sets of CORE-23 over `program`, made from `input`. K, what is settled, is the least fixpoint
+ * of K ↦ Γ_EV(Γ_ALL(K)), U = Γ_ALL(K) is what is possible, and C = Γ_Π′(U) what is certain. The meets that
+ * the request needs are asked with every rule of ALL, and one that is ambiguous throws. With `muted`, an
+ * item of the universe, the sets are those without the rules that conclude a `+` record of it.
+ */
+function setsOf({ bounds, boundaries, universe }: PiInput, program: GroundProgram, muted?: Item): EvidenceSets {
+  const { nS, gamma } = program;
+  const claim = muted === undefined ? undefined : program.idx(muted);
+  let conflicts: Uint8Array = new Uint8Array(nS);
+  let possible = gamma(conflicts, CONTESTS, claim);
+  if (muted === undefined) {
+    program.refuseAmbiguousCuts(possible);
+  }
+  let settled = gamma(possible.obs, SETTLES, claim);
+  // Γ is antitone, so two of its steps only add: each round obstructs a slot more, and there are nS of them.
+  while (settled.obs.some((x, s) => x !== conflicts[s])) {
+    conflicts = settled.obs;
+    possible = gamma(conflicts, CONTESTS, claim);
+    settled = gamma(possible.obs, SETTLES, claim);
+  }
+  const read = (set: Interpretation): EvaluationSnapshot =>
+    new EvaluationSnapshot({ boundaries, universe, ...codesOf(program, set, set), entries: [], liveEntryIds: new Set() });
+  const sets = { settled: read(settled), certain: read(gamma(possible.obs, SPEAKS, claim)), possible: read(possible) };
+  if (muted === undefined) {
+    for (const { left, right } of crossedPairs(sets.possible, boundaries)) {
+      bounds.meetStatus(left, right);
+    }
+  }
+  return sets;
+}
+
+/**
+ * The pairs of boundaries that hold opposite present records in `snap`, each with the items they hold them
+ * on. The overlap of a pair is needed only then (core.md §5 item 14).
+ */
+function crossedPairs(
+  snap: EvaluationSnapshot,
+  boundaries: readonly string[],
+): readonly { readonly left: string; readonly right: string; readonly items: readonly Item[] }[] {
+  const universe = snap.universe();
+  const pairs: { readonly left: string; readonly right: string; readonly items: readonly Item[] }[] = [];
+  // mutation-equivalent next-line EqualityOperator `i < boundaries.length` -> `i <= boundaries.length`: with i at the length, the inner loop starts past the end and runs no pass.
+  for (let i = 0; i < boundaries.length; i++) {
+    // mutation-equivalent next-line EqualityOperator `j < boundaries.length` -> `j <= boundaries.length`: with j at the length, right is undefined, which has no records, so the pair crosses no item and is skipped.
+    for (let j = i + 1; j < boundaries.length; j++) {
+      const left = boundaries[i] as string;
+      const right = boundaries[j] as string;
+      const crossed = universe.filter(
+        (item) =>
+          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
+          (snap.hasRecord(left, "+", item) && snap.hasRecord(right, "-", item)) ||
+          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
+          (snap.hasRecord(left, "-", item) && snap.hasRecord(right, "+", item)),
+      );
+      if (crossed.length > 0) {
+        pairs.push({ left, right, items: crossed });
+      }
+    }
+  }
+  return pairs;
 }
 
 /** The entries that witness the true atoms of `program`, read by the codes of its rec, live and obs atoms. */
@@ -3742,17 +4117,37 @@ function witnessingEntries(
   return { entries, liveEntryIds };
 }
 
+/** The judgment of a conclusion or a premise, by its slot and its polarity. */
+function judgmentAt(
+  { boundaries, universe }: Pick<PiReport, "boundaries" | "universe">,
+  { slot, p }: Pick<Prem, "slot" | "p">,
+): GroundDependency {
+  return {
+    boundary: boundaries[Math.floor(slot / universe.length)]!,
+    polarity: polIndex(p) === 0 ? "+" : "-",
+    item: universe[slot % universe.length]!,
+  };
+}
+
+/** A rule instance of the gate's program as its reader sees it. */
+function gradedRule(input: PiInput, { rule, programs, slot, p, prems, choices }: Instance): GradedRule {
+  const judgments = (premises: readonly Prem[]): readonly GroundDependency[] => premises.map((pr) => judgmentAt(input, pr));
+  return {
+    rule,
+    programs,
+    conclusion: judgmentAt(input, { slot, p }),
+    premises: judgments(prems),
+    choices: choices.map((alternatives) => alternatives.map(judgments)),
+  };
+}
+
 /**
  * The rule instances of `report` that fire: every premise holds, and one alternative of each choice.
  * A premise's polarity is read through polIndex, as witnessingEntries reads it.
  */
 function firedInstances(report: ReturnType<typeof evaluatePi>): readonly RuleInstance[] {
-  const { boundaries, universe, rec, live } = report;
-  const judgment = ({ slot, p }: { readonly slot: number; readonly p: Polarity }): GroundDependency => ({
-    boundary: boundaries[Math.floor(slot / universe.length)]!,
-    polarity: polIndex(p) === 0 ? "+" : "-",
-    item: universe[slot % universe.length]!,
-  });
+  const { rec, live } = report;
+  const judgment = (at: Pick<Prem, "slot" | "p">): GroundDependency => judgmentAt(report, at);
   const holds = (pr: Prem): boolean => (pr.live ? live : rec)[polIndex(pr.p)][pr.slot] === TRUE;
   return report.instances.flatMap((inst) => {
     const met = inst.choices.map((alternatives) => alternatives.filter((alt) => alt.every(holds)));
