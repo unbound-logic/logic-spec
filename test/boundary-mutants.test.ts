@@ -487,6 +487,35 @@ function test_cover_signatures_keep_cell_names_apart(): void {
   assert.equal(b.isWitnessedCover("T", ["a", "bc"]), false);
 }
 
+function test_a_boundary_declared_without_parents_has_top_as_its_parent(): void {
+  const b = new BoundarySystem();
+  assert.deepEqual(b.declaredParents(TOP_BOUNDARY), []);
+  const before = b.state;
+  b.defineBoundary("B");
+  assert.deepEqual(b.declaredParents("B"), [TOP_BOUNDARY]);
+  // The edit names the parent too.
+  assert.deepEqual(b.namedEditsSince(before), [{ kind: "declare-boundary", names: ["B", TOP_BOUNDARY] }]);
+}
+
+function test_a_derived_cover_is_asked_for_no_ambiguous_meet_while_covers_stand(): void {
+  // {C1, C2} ▷ B and {D1, D2} ▷ C2 give {C1, D1, D2} ▷ B. No cell of it is known to overlap S, a
+  // sub-boundary of B, and D1 ⊓ S is ambiguous (X and Y); C2 overlaps S in M.
+  const b = new BoundarySystem();
+  b.defineBoundary("B");
+  for (const name of ["C1", "C2", "S"]) {
+    b.defineBoundary(name, { parents: ["B"] });
+  }
+  b.defineBoundary("D1", { parents: ["C2"] });
+  b.defineBoundary("D2", { parents: ["C2"] });
+  b.registerCover("B", ["C1", "C2"]);
+  b.registerCover("C2", ["D1", "D2"]);
+  b.defineBoundary("M", { parents: ["S", "C2"] });
+  b.defineBoundary("X", { parents: ["S", "D1", "M"] });
+  b.defineBoundary("Y", { parents: ["S", "D1", "M"] });
+  b.defineMeet("S", "C2", "M");
+  assert.deepEqual(coverSet(b.withCoversStanding(new Set(["M"])).witnessedCoversOf("B")), ["B", "C1,C2", "C1,D1,D2"]);
+}
+
 test("reserved names and redefinition are refused", test_reserved_names_and_redefinition_are_refused);
 test("every entry point refuses an undefined boundary", test_every_entry_point_refuses_an_undefined_boundary);
 test("native relations are inherited from every parent", test_native_relations_are_inherited_from_every_parent);
@@ -511,3 +540,5 @@ test("base change reaches single-cell covers and covers holding their target", t
 test("closure runs until no pass adds a cover", test_closure_runs_until_no_pass_adds_a_cover);
 test("cover closure refuses covers above sixteen cells", test_cover_closure_refuses_covers_above_sixteen_cells);
 test("cover signatures keep cell names apart", test_cover_signatures_keep_cell_names_apart);
+test("a boundary declared without parents has ⊤_B as its parent", test_a_boundary_declared_without_parents_has_top_as_its_parent);
+test("a derived cover is asked for no ambiguous meet while covers stand", test_a_derived_cover_is_asked_for_no_ambiguous_meet_while_covers_stand);
