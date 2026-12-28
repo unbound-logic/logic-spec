@@ -122,6 +122,12 @@ open ULFormal ULFormal.Examples
 #check_axioms mt1_negated_atoms_false mt1_negated_atoms_unsupported
 -- Characterizations the statements rest on.
 #check_axioms GUS_unfounded mem_gamma leastModel_isModel leastModel_least IsWFM.of_wfsValue
+-- One fixpoint over two programs: no loosening, and what an addition can change.
+#check_axioms settled_spec settled_sub_true notFalse_sub_possible certain_sub_true settled_self
+  possible_self settled_oneWay possible_oneWay certain_oneWay certain_added
+  contesting_readings nonvacuous_no_loosening nonvacuous_oneWay
+-- The same over the atoms of `P`, when `P'` has rules outside them.
+#check_axioms Derivable.anti_on settled_within settled_true_on notFalse_possible_on certain_true_on
 -- Non-vacuity witnesses and examples.
 #check_axioms nonvacuous_cycle_false nonvacuous_underivable_false nonvacuous_unsupported_false
   nonvacuous_negated_atoms_false nonvacuous_negated_atoms_unsupported
@@ -317,6 +323,25 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   reflState_checked nonvacuous_reflection_value
 
 open ULFormal.Pi in
+-- The three programs of the gate of RefineBoundary and Π(Σ, Q): which lies within which.
+#check_axioms loop_mono foldl_add_le univ_mono_roots univ_sub_withOwn State.Within.instances
+  evidenceAlg_covers evidencePart_within instances_speaks instRulesContesting_mem settles_sub_speaks
+  speaks_sub_contests pi_sub_contests silenced_mono
+
+open ULFormal.Pi in
+-- The items and the instances that the gate adds to those of Π(Σ, Q).
+#check_axioms univ_withOwn_sub grown_univ Grown.equiv_mem Grown.shape Grown.inside Grown.outside
+
+open ULFormal.Pi in
+-- No loosening: over the items of Π(Σ, Q), what is certain in the three programs is true there, and what
+-- is not false there is possible.
+#check_axioms LiveAll.mem LiveAll.bare LiveAll.recAll own_item_rules gluing_rules LiveAll.live
+  RecAll.record mem_thmInsts_withOwn Grown.source Grown.spread Grown.theorem_rule prems_split
+  Grown.head_derived obs_heads speaks_derivesWithin noLoosening settled_true_pi
+  nonvacuous_grown_univ nonvacuous_recAll speaks_of_liveAll liveAll_of_speaks certain_of_speaks
+  nonvacuous_grown_spread nonvacuous_grown_inside nonvacuous_settled_true nonvacuous_noLoosening
+
+open ULFormal.Pi in
 -- MT-7 read for the transitions model: RefineBoundary, the M1 + M2 check and downstream states.
 #check_axioms BoundaryAlgebra.Grows.refl BoundaryAlgebra.Grows.trans State.tracked_sub Step.grows
   Step.tracked_sub Step.keeps_observation Step.refinements_sub Reach.grows Reach.tracked_sub
@@ -324,13 +349,20 @@ open ULFormal.Pi in
   m1m2_of_verdict
 
 open ULFormal.Pi in
--- MT-7 (1), Non-Erasure, and the statuses it reads.
+-- MT-7 (1), Non-Erasure, and the statuses it reads; the revision obligations.
 #check_axioms pi_refuted_iff mem_instances_of_base canon_mem_univ pi_counterexample_refutes
-  pi_mt7_non_erasure refinementObligations_iff
+  pi_mt7_non_erasure State.keptOf_ok refinementObligations_iff refinementObligations_of_true
+
+open ULFormal.Pi in
+-- MT-7 (2)–(5): what the check reads from the three programs of the gate (CORE-23).
+#check_axioms gateRead_possible gateRead_certain silence_certain NoLoosening.true_possible
+  NoLoosening.false_of_not_possible NoLoosening.true_of_certain RecordedTheorem.inForce_loosened
+  canon_mem_univ_of_query gateRead_covers
 
 open ULFormal.Pi in
 -- MT-7 (2)–(5): the conditions the M1 + M2 check admits on, and the links that M1(i) follows.
-#check_axioms withValues_eq_none preRefusal_none Item.lits_atoms mem_litAtoms linkMoves_mem
+#check_axioms withValues_eq_none withRead_eq_none preRefusal_none parentsRefusal_none
+  Item.lits_atoms mem_litAtoms linkMoves_mem
   linkEdge_mem linkStep_sub touchStep_sub touches_mem linkReach_mem
   m1iRefusal_none m1iiRefusal_none m1iiiRefusal_none m1ivRefusal_none m1m2_sound
 
@@ -339,12 +371,13 @@ open ULFormal.Pi ULFormal.Pi.Examples in
 -- a downstream state for (1), and a bare extensional excision.
 #check_axioms lake_refused lake_admitted honest_law_admitted honest_proxy_admitted honest_patterns
   afterRefine_downstream nonvacuous_non_erasure afterRefine_collision excision_named_refused
+  lake'_closed₀ lake'_closedBind lake'_closedProbes
   nonvacuous_m1m2_sound owed_downstream owed_obligations nonvacuous_refinement_obligation
 
 open ULFormal.Pi ULFormal.Pi.Examples in
 -- MT-7 (2) examples: a request refused through each kind of link of CORE-22, and admitted without
 -- it; a path as a term, and M1(i) met and not met.
-#check_axioms bare_admitted conditional_refused conditional_admitted onTarget_refused
+#check_axioms bare_admitted bare_closed conditional_refused conditional_admitted onTarget_refused
   constrained_refused constrained_admitted incompatible_refused incompatible_admitted
   incompatible'_refused incompatible'_admitted nonvacuous_linkReach conditional_not_met
   nonvacuous_nonCircular cell_refused belowTarget_admitted congruence_refused congruence_admitted
@@ -352,6 +385,14 @@ open ULFormal.Pi ULFormal.Pi.Examples in
   closedReflection_refused closedReflection_admitted reflectionAhead_refused
   reflectionAhead_admitted stageless_admitted reflectionThrough_refused
   reflectionThrough_admitted
+
+open ULFormal.Pi ULFormal.Pi.Examples in
+-- What the gate reads (CORE-23): certain beside possible, two parents, a stage without an evaluation, an
+-- ambiguous meet, what a proof introduces, and an obligation that is true in Π(Σ, Q).
+#check_axioms certain_beside_possible contested_unbound twoParents_refused twoParents_unread
+  oneParent_admitted failedStage_refused failedStage_admitted crossedMeet_refused crossedMeet_admitted
+  introducedReflection_refused introducedReflection_admitted introducedIdentity_admitted
+  requiredIdentity_refused owing_closed nonvacuous_obligation_of_true
 
 open ULFormal.Pi in
 -- The sort check of a request, which the M1 + M2 check runs before the others.
@@ -472,6 +513,7 @@ open ULFormal.ND.ExamplesChained in
   deriv_covers obs_live_slot bases_named state_checked nonvacuous_check_chained
   nonvacuous_recordOf_chained nonvacuous_thmChained_of_admitted derivK_admitted derivK_covers
   basesK_named thmK_ne grownAlg_keeps grown_checked nonvacuous_kernel_record_chained
+  derivOwn_admitted recordOf_own
 
 #check_all_axioms
 

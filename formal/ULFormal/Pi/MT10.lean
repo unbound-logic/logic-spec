@@ -19,15 +19,16 @@ of a recorded refinement `r` is `standingRefusal σ r`, the verdict of the admis
   the record of refinements.
 * **(1)** (`pi_mt10_admission`). A refinement admitted on a state that records no copy of its
   request stands right after its admission.
-* **(2)** (`pi_mt10_run`). After any labels applied as functions, the standing verdict of `r` is
-  the verdict of `r` on the state the same labels give with every refinement by `r`'s request
-  removed (`Label.eraseRequest`).
+* **(2)** (`pi_mt10_run`). After any labels applied as functions, from a state that records no copy
+  of `r`'s request, the standing verdict of `r` is the verdict of `r` on the state the same labels
+  give with every refinement by `r`'s request removed (`Label.eraseRequest`).
 * **(3)** (`pi_mt10_order_admitted`, `pi_mt10_order_admitted_refused`,
   `pi_mt10_order_refused_admitted`). The three cases of a transition `t` other than a refinement,
-  applied before or after `r`. The conclusions hold of the functions, so the premises on which
+  applied before or after `r`; the last two start from a state that records no copy of `r`'s request.
+  The conclusions hold of the functions, so the premises on which
   order admits `r` are not needed except to say which state each order reaches.
 * **(4)** (`pi_mt10_standing_sound`). A standing verdict of none gives `M1M2Conditions` on the state
-  with `r`'s request erased.
+  with `r`'s request erased, by `NoLoosening` as in `m1m2_sound`.
 * **(5)** (`pi_mt10_permute`). A run ends in the state that its labels other than refinements give,
   with the requests of its refinements appended in their order (`Label.run_split`); so two runs
   with the same labels other than refinements, in the same order, and the same requests, in the
@@ -36,9 +37,9 @@ of a recorded refinement `r` is `standingRefusal σ r`, the verdict of the admis
   a list.
 * **Provenance** (`mem_narrowingProvenance`, `narrowingProvenance_complete`). The provenance of a
   narrowed slot lists exactly the recorded refinements whose provisional slot it is, each with its
-  standing verdict and its revision obligations (`mem_refinementObligations`); so every standing
-  obligation and every revision obligation of a record appears at the record's slot
-  (`standing_in_provenance`, `obligation_in_provenance`).
+  standing verdict and its revision obligations (`mem_refinementObligations` of
+  `ULFormal.Pi.MT7`); so every standing obligation and every revision obligation of a record appears
+  at the record's slot (`standing_in_provenance`, `obligation_in_provenance`).
 
 Only `Refinement.sameRequest_self` and `State.noCopy_of_not_mem` read what the request key is.
 -/
@@ -62,9 +63,9 @@ inductive Label (N : Type) where
   | collapse (c : Collapse N)
   | close (d : N)
   | closeSlot (d : N) (u : Item N)
-  | declare (A' : BoundaryAlgebra N)
+  | declare (A' : BoundaryAlgebra N) (ts : List N := [])
   | recordTheorem (t : RecordedTheorem N)
-  | reflect (vs : List (Pol × Item N)) (ls : List (Lit N × Item N))
+  | reflect (vs : List (Pol × Item N)) (ls : List (Lit N × Item N)) (gs : Refinement N → Gate N)
 
 /-- The transition applied as a function, with its guard unchecked. -/
 def Label.apply : Label N → State N → State N
@@ -76,9 +77,9 @@ def Label.apply : Label N → State N → State N
   | .collapse c, σ => { σ with collapses := σ.collapses ++ [c] }
   | .close d, σ => { σ with closed := σ.closed ++ [d] }
   | .closeSlot d u, σ => { σ with slotClosed := σ.slotClosed ++ [(d, u)] }
-  | .declare A', σ => { σ with alg := A' }
+  | .declare A' ts, σ => { σ with alg := A', targets := σ.targets ++ ts }
   | .recordTheorem t, σ => { σ with theorems := σ.theorems ++ [t] }
-  | .reflect vs ls, σ => { σ with reflections := vs, reflectionLinks := ls }
+  | .reflect vs ls gs, σ => { σ with reflections := vs, reflectionLinks := ls, gate := gs }
 
 /-- Whether the label is a refinement. -/
 def Label.isRefine : Label N → Bool
@@ -184,7 +185,7 @@ variable [DecidableEq N] [Ord N]
 boundary algebra of a `Declare`; the other transitions have none in the model. -/
 def Label.premise : Label N → State N → Prop
   | .refine r, σ => m1m2 σ r = true
-  | .declare A', σ => σ.alg.Grows A'
+  | .declare A' _, σ => σ.alg.Grows A'
   | _, _ => True
 
 /-- A label whose premise holds is a step. -/
@@ -198,9 +199,9 @@ theorem Label.step {l : Label N} {σ : State N} (h : l.premise σ) : Step σ (l.
   | collapse c => exact .collapse σ c
   | close d => exact .close σ d
   | closeSlot d u => exact .closeSlot σ d u
-  | declare A' => exact .declare σ A' h
+  | declare A' ts => exact .declare σ A' ts h
   | recordTheorem t => exact .recordTheorem σ t
-  | reflect vs ls => exact .reflect σ vs ls
+  | reflect vs ls gs => exact .reflect σ vs ls gs
 
 /-- Every step is a label whose premise holds. -/
 theorem Step.label {σ σ' : State N} (h : Step σ σ') : ∃ l : Label N, l.premise σ ∧ l.apply σ = σ' := by
@@ -213,9 +214,9 @@ theorem Step.label {σ σ' : State N} (h : Step σ σ') : ∃ l : Label N, l.pre
   | collapse c => exact ⟨.collapse c, trivial, rfl⟩
   | close d => exact ⟨.close d, trivial, rfl⟩
   | closeSlot d u => exact ⟨.closeSlot d u, trivial, rfl⟩
-  | declare A' h => exact ⟨.declare A', h, rfl⟩
+  | declare A' ts h => exact ⟨.declare A' ts, h, rfl⟩
   | recordTheorem t => exact ⟨.recordTheorem t, trivial, rfl⟩
-  | reflect vs ls => exact ⟨.reflect vs ls, trivial, rfl⟩
+  | reflect vs ls gs => exact ⟨.reflect vs ls gs, trivial, rfl⟩
 
 /-- Every premise of a run holds, each on the state its label starts from. -/
 def Label.Admits : List (Label N) → State N → Prop
@@ -397,12 +398,14 @@ theorem pi_mt10_run {σ : State N} {r : Refinement N} (hn : σ.NoCopy r) (ls : L
   rw [Label.unrefine_run, State.unrefine_of_noCopy hn]
 
 omit [DecidableEq N] [Ord N] in
-/-- **MT-10 (3), admitted in both orders**: the two states are equal. -/
+/-- **MT-10 (3), admitted in both orders**, for a transition `t` other than a refinement: the two states
+are equal. -/
 theorem pi_mt10_order_admitted {t : Label N} (ht : t.isRefine = false) (σ : State N)
     (r : Refinement N) : t.apply (σ.refine r) = (t.apply σ).refine r :=
   Label.refine_apply ht σ r
 
-/-- **MT-10 (3), admitted first and refused after with `c`**: with `r` admitted first, the state
+/-- **MT-10 (3), admitted first and refused after with `c`**, for a transition `t` other than a
+refinement, from a state that records no copy of `r`'s request: with `r` admitted first, the state
 with `r` erased is the state with `t` first, and the standing verdict of `r` is `c`. -/
 theorem pi_mt10_order_admitted_refused {σ : State N} {r : Refinement N} {t : Label N}
     {c : Refusal N} (hn : σ.NoCopy r) (ht : t.isRefine = false)
@@ -417,9 +420,10 @@ theorem pi_mt10_order_admitted_refused {σ : State N} {r : Refinement N} {t : La
   rw [he, hc]
 
 omit [Ord N] in
-/-- **MT-10 (3), refused first and admitted after**: the state with `t` first is the state with `r`
-first and `r`'s record added; erasing the record gives the state with `r` first back, and the two
-track the same items. -/
+/-- **MT-10 (3), refused first and admitted after**, for a transition `t` other than a refinement, from a
+state that records no copy of `r`'s request: the state with `t` first is the state with `r` first and
+`r`'s record added; erasing the record gives the state with `r` first back, and the two track the same
+items. -/
 theorem pi_mt10_order_refused_admitted {σ : State N} {r : Refinement N} {t : Label N}
     (hn : σ.NoCopy r) (ht : t.isRefine = false) :
     ((t.apply σ).refine r).unrefine r = t.apply σ ∧
@@ -429,10 +433,13 @@ theorem pi_mt10_order_refused_admitted {σ : State N} {r : Refinement N} {t : La
     State.unrefine_of_noCopy (hn.apply ht)]
 
 /-- **MT-10 (4).** A standing verdict of none gives the conditions of M1 and M2 on the state with
-`r`'s request erased. -/
-theorem pi_mt10_standing_sound {σ : State N} {r : Refinement N} (h : standingRefusal σ r = none) :
-    M1M2Conditions (σ.unrefine r) r := by
-  apply m1m2_sound
+`r`'s request erased. `NoLoosening` is asked of `σ` itself, for the two query sets of M1, and not of the
+state with the request erased: the programs read no record. -/
+theorem pi_mt10_standing_sound {σ : State N} {r : Refinement N}
+    (hB : NoLoosening σ r (r.bindQuery σ.alg)) (hS : NoLoosening σ r (r.probes σ.alg))
+    (h : standingRefusal σ r = none) : M1M2Conditions (σ.unrefine r) r := by
+  refine m1m2_sound (σ := σ.unrefine r) ⟨hB.certain_true, hB.notFalse_possible⟩
+    ⟨hS.certain_true, hS.notFalse_possible⟩ ?_
   unfold standingRefusal at h
   unfold m1m2
   rw [h]
@@ -445,37 +452,6 @@ end Claims
 section Provenance
 
 variable [DecidableEq N] [Ord N]
-
-/-- The revision obligations of the record `r` in `σ`, the handles `v ∈ Dom(B')` whose `δ(v)` is
-`Live -` on `B`, with the query set of M1(iv) (the third component of a provenance entry). -/
-def State.owed (σ : State N) (r : Refinement N) : List N :=
-  match evalPi σ (r.bindQuery σ.alg) with
-  | .error _ => []
-  | .ok P => r.owedIn (wfs P) σ.alg
-
-theorem mem_refinementObligations {σ : State N} {r : Refinement N} {v : N} :
-    (r, v) ∈ refinementObligations σ ↔ r ∈ σ.refinements ∧ v ∈ σ.owed r := by
-  unfold refinementObligations State.owed
-  rw [List.mem_flatMap]
-  constructor
-  · rintro ⟨r', hr', hm⟩
-    cases hP : evalPi σ (r'.bindQuery σ.alg) with
-    | error _ => rw [hP] at hm; exact nomatch hm
-    | ok P =>
-      rw [hP] at hm
-      dsimp only at hm
-      obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
-      cases he
-      rw [hP]
-      exact ⟨hr', hv'⟩
-  · rintro ⟨hr, hv⟩
-    refine ⟨r, hr, ?_⟩
-    cases hP : evalPi σ (r.bindQuery σ.alg) with
-    | error _ => rw [hP] at hv; exact nomatch hv
-    | ok P =>
-      rw [hP] at hv
-      dsimp only at hv ⊢
-      exact List.mem_map.mpr ⟨v, hv, rfl⟩
 
 theorem mem_standingObligations {σ : State N} {r : Refinement N} {c : Refusal N} :
     (r, c) ∈ standingObligations σ ↔ r ∈ σ.refinements ∧ standingRefusal σ r = some c := by
@@ -499,7 +475,8 @@ theorem narrowingProvenance_eq (σ : State N) (b : N) (a : Item N) :
           fun r => (r, standingRefusal σ r, σ.owed r) := rfl
 
 /-- **The provenance of a narrowed slot** lists exactly the recorded refinements whose provisional
-slot it is, each with its standing verdict and its revision obligations. -/
+slot it is, each with its standing verdict and its revision obligations (`State.owed`, none while they
+cannot be read). -/
 theorem mem_narrowingProvenance {σ : State N} {b : N} {a : Item N} {r : Refinement N}
     {c : Option (Refusal N)} {vs : List N} :
     (r, c, vs) ∈ narrowingProvenance σ b a ↔

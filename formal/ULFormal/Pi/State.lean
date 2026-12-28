@@ -36,12 +36,22 @@ structure Ground (N : Type) where
   item : Item N
   deriving DecidableEq, Repr
 
+/-- What the proof of a theorem introduces without a premise that says it (CORE-23). -/
+inductive Introduced (N : Type) where
+  /-- A reflection with the polarity it was read with, or an identity `t ≈_B t` for a handle `t`. -/
+  | ground (g : Ground N)
+  /-- The identity `x ≈_B x` for a variable `x` over `D`: one for each handle that `D` has when it is
+  read. -/
+  | over (b d : N)
+  deriving Repr
+
 /-- A recorded theorem (item 14, Theorem row; the kernel's `recordTheorem`): its conclusion
 `(B, p, A)`, the base observations it names, the grounds it requires, and the covers
 `(B', cells)` its derivation used. Its record premises are the records of the named observations
 and its `Live` premises the grounds; it is in force while every named observation is in `G±` and
 every named cover is witnessed. Lean does not model the proof checker that admits it (item 11):
-the record is data of `Σ`, as an observation is. -/
+the record is data of `Σ`, as an observation is. `own` are the reflections and the identities that
+its proof introduces: `Π(Σ)` does not read them (CORE-23). -/
 structure RecordedTheorem (N : Type) where
   b : N
   p : Pol
@@ -49,6 +59,7 @@ structure RecordedTheorem (N : Type) where
   bases : List (Observation N)
   grounds : List (Ground N)
   covers : List (N × List N)
+  own : List (Introduced N) := []
   deriving Repr
 
 /-- An incompatibility `A ⊥_B C` in `C_B`. -/
@@ -77,6 +88,27 @@ structure Refinement (N : Type) where
   target : N
   criterion : Item N
   deriving DecidableEq, Repr
+
+/-- What the kernel hands over for one check of a request, beside `Σ` itself (CORE-23): two readings of
+the registry and the values that the reflections of closed stages have in each program of the gate.
+All of it is data, as `State.reflections` is: that it is right for its registry and its stages is
+compared with the kernel and not proved. -/
+structure Gate (N : Type) where
+  /-- The registry without the refinement targets that the check leaves out. -/
+  without : BoundaryAlgebra N
+  /-- The registry with the covers that only a refinement target, or nothing, refutes: of it the gate
+  reads `covers` and `witnessed` alone. -/
+  loose : BoundaryAlgebra N
+  /-- The values that may settle a conflict. -/
+  settling : List (Pol × Item N)
+  /-- The values that may speak for a request. -/
+  speaking : List (Pol × Item N)
+  /-- The values that may contest a request. -/
+  contesting : List (Pol × Item N)
+  /-- The reflections on a stage that no act of the evidence has closed. -/
+  unclosed : List (Item N)
+  /-- The reflections on a stage that has no evaluation. -/
+  failed : List (Item N)
 
 /-- An inquiry state `Σ` as `Π(Σ)` reads it. -/
 structure State (N : Type) where
@@ -111,6 +143,17 @@ structure State (N : Type) where
   transition removes one. `Π(Σ)` does not read them (CORE-18); the obligations against them do
   (`refinementObligations`, `standingObligations`). -/
   refinements : List (Refinement N) := []
+  /-- The boundaries declared as refinement targets. `Π(Σ)` does not read them; the gate of
+  `RefineBoundary` does (CORE-23). -/
+  targets : List N := []
+  /-- The boundary of each item that a retracted observation or a withdrawn constraint left in
+  `history`, by which the gate tells whether a past act spoke of a refinement target. An item of
+  `history` that stands in no pair is tracked and is no item of the evidence. -/
+  historyOn : List (N × Item N) := []
+  /-- The data of the gate for each request. The default leaves no boundary out: both registries are
+  that of `Σ`, each program has the values of `reflections`, and no stage is open or failed. -/
+  gate : Refinement N → Gate N :=
+    fun _ => ⟨alg, alg, reflections, reflections, reflections, [], []⟩
 
 variable {N : Type}
 

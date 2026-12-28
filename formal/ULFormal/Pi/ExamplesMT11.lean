@@ -29,7 +29,7 @@ set_option maxRecDepth 8192
 
 /-- A recorded theorem `+∀(x : Swan) White(x)` on `Swan`, with no bases, grounds or covers. The
 Lean model's `recordTheorem` takes any theorem (MT-11 Scope). -/
-def whiteThm : RecordedTheorem Nat := ⟨1, .pos, allWhite, [], [], []⟩
+def whiteThm : RecordedTheorem Nat := ⟨1, .pos, allWhite, [], [], [], []⟩
 
 /-- `lake'` refined by the proxy. -/
 def lakeRefined : State Nat := lake'.refine proxyReq
@@ -47,12 +47,12 @@ theorem lake_refine_step : StepK (some .refine) lake' lakeRefined :=
 /-- A run of the claimant's kinds from `lake'`: `refine`, `recordTheorem`, `reflect`. -/
 theorem lakeRun : ReachBy Claimant lake' lakeReflected :=
   .tail (.tail (.tail (.refl lake') lake_refine_step trivial)
-    (.recordTheorem lakeRefined whiteThm) trivial) (.reflect lakeRecorded [] []) trivial
+    (.recordTheorem lakeRefined whiteThm) trivial) (.reflect lakeRecorded [] [] lakeRecorded.gate) trivial
 
 /-- The run of `lakeRun` after its refinement: `recordTheorem`, `reflect`. -/
 theorem lakeRefinedRun : ReachBy Claimant lakeRefined lakeReflected :=
   .tail (.tail (.refl lakeRefined) (.recordTheorem lakeRefined whiteThm) trivial)
-    (.reflect lakeRecorded [] []) trivial
+    (.reflect lakeRecorded [] [] lakeRecorded.gate) trivial
 
 /-- (0) on the refinement step of `lakeRun`. -/
 theorem nonvacuous_mt11_step :

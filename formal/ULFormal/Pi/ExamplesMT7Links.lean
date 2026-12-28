@@ -1,4 +1,5 @@
 import ULFormal.Pi.ExamplesMT7
+import ULFormal.Pi.GateNoLoosening
 
 /-!
 # Examples for MT-7 (2): the links that M1(i) follows
@@ -143,6 +144,11 @@ theorem conditional_not_met : ¬ M1M2Conditions (aliasOn 0) linkReq := fun h =>
   h.nonCircular.2 _ (wfsInterp_isWFM _) (.pos, .rel 10) (List.mem_singleton_self _)
     nonvacuous_linkReach
 
+/-- `bare` meets what `noLoosening` asks of a state, for both query sets of M1. -/
+theorem bare_closed :
+    universeClosed (bareWith []) [] = true ∧ universeClosed (bareWith []) linkQuery = true ∧
+      universeClosed (bareWith []) (linkReq.probes restAlg) = true := by decide +kernel
+
 /-- M1(i) read off the admission on `bare`: no literal of the claim is reached on `Rest`, although `δ`
 starts a path there. -/
 theorem nonvacuous_nonCircular :
@@ -151,7 +157,9 @@ theorem nonvacuous_nonCircular :
       ¬ LinkReach (bareWith []) linkQuery (wfsInterp (pi (bareWith []) linkQuery)) linkReq.criterion
         (linkReq.dst, (.pos, .rel 10)) :=
   ⟨.start (List.mem_cons_of_mem _ (List.mem_singleton_self _)) (List.mem_singleton_self _),
-    (m1m2_sound (m1m2_of_verdict bare_admitted)).nonCircular.2 _ (wfsInterp_isWFM _) (.pos, .rel 10)
-      (List.mem_singleton_self _)⟩
+    (m1m2_sound (noLoosening bare_closed.1 bare_closed.2.1 rfl rfl)
+      (noLoosening bare_closed.1 bare_closed.2.2 rfl rfl)
+      (m1m2_of_verdict bare_admitted)).nonCircular.2 _ (wfsInterp_isWFM _)
+      (.pos, .rel 10) (List.mem_singleton_self _)⟩
 
 end ULFormal.Pi.Examples

@@ -9,7 +9,7 @@ The premises of the theorems of `ULFormal.Pi.MT10` met on the states of
 `lake_refused`).
 
 * **(1) and (4).** The proxy admitted on `lake'` stands right after its admission, and so meets
-  every condition the check reads on `lake'` (`nonvacuous_standing_at_admission`,
+  the conditions of `M1M2Conditions` on `lake'` (`nonvacuous_standing_at_admission`,
   `nonvacuous_standing_sound`).
 * **(2).** The standing verdict after the refinement and a `Retract` is the verdict of the proxy on
   the `Retract` alone (`nonvacuous_run`).
@@ -44,10 +44,12 @@ theorem nonvacuous_standing_at_admission : standingRefusal (lake'.refine proxyRe
   pi_mt10_admission (lake'_noCopy _) (m1m2_of_verdict lake_admitted)
 
 /-- (4): a standing verdict of none, so the conditions of M1 and M2 on the state with the proxy
-erased. -/
+erased. `noLoosening` gives the premises: a refinement changes nothing that it asks of a state. -/
 theorem nonvacuous_standing_sound :
     M1M2Conditions ((lake'.refine proxyReq).unrefine proxyReq) proxyReq :=
-  pi_mt10_standing_sound nonvacuous_standing_at_admission
+  pi_mt10_standing_sound (σ := lake'.refine proxyReq)
+    (noLoosening lake'_closed₀ lake'_closedBind rfl rfl)
+    (noLoosening lake'_closed₀ lake'_closedProbes rfl rfl) nonvacuous_standing_at_admission
 
 /-- (2): the proxy, then the `Retract` of `-FoundInLake7(swan_101)` (position 3). -/
 theorem nonvacuous_run :
