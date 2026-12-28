@@ -88,7 +88,7 @@ export const DATA_GUARD = "G66" as const satisfies GuardId;
  * `excluded` or `kept`, the ids of the inherited handles to leave out or to keep. The facade builds
  * the filter from the ids itself, so no function of a party runs inside it.
  */
-export type DataBoundaryConfig = Omit<BoundaryConfig, "handleFilter"> & {
+export type DataBoundaryConfig = Omit<BoundaryConfig, "handleFilter" | "refinementTarget"> & {
   readonly excluded?: readonly string[];
   readonly kept?: readonly string[];
 };

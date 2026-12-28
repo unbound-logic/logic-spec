@@ -55,6 +55,8 @@ export type BoundaryConfig = {
   readonly nativeRelations?: readonly string[];
   readonly handles?: readonly HandleSpec[];
   readonly handleFilter?: (handle: HandleSpec) => boolean;
+  /** Marks the boundary as a refinement target, for good: what a claimant declares to narrow a claim to (CORE-23). */
+  readonly refinementTarget?: boolean;
 };
 
 /**
@@ -67,11 +69,12 @@ export type BoundaryConfig = {
  * the caller's at every call, whichever function a read of the field returns.
  */
 export function snapshotBoundaryConfig(config: BoundaryConfig): Omit<BoundaryConfig, "handleFilter"> {
-  const { parents, nativeRelations, handles } = config;
+  const { parents, nativeRelations, handles, refinementTarget } = config;
   return Object.freeze({
     ...(parents === undefined ? {} : { parents: Object.freeze([...parents]) }),
     ...(nativeRelations === undefined ? {} : { nativeRelations: Object.freeze([...nativeRelations]) }),
     ...(handles === undefined ? {} : { handles: Object.freeze(Array.from(handles, snapshotHandleSpec)) }),
+    ...(refinementTarget === undefined ? {} : { refinementTarget }),
   });
 }
 
@@ -135,9 +138,16 @@ class DisjointPairs {
 
   /** A set of its own with the same pairs. */
   copy(): DisjointPairs {
+    return this.without(new Set());
+  }
+
+  /** A set of its own with the pairs that name no member of `gone`. */
+  without(gone: ReadonlySet<string>): DisjointPairs {
     const copy = new DisjointPairs();
     for (const [key, pair] of this.#pairs) {
-      copy.#pairs.set(key, pair);
+      if (!pair.some((b) => gone.has(b))) {
+        copy.#pairs.set(key, pair);
+      }
     }
     return copy;
   }
@@ -159,7 +169,31 @@ function coverSignature(cells: readonly string[]): string {
  */
 export type RegistryState = {
   readonly version: number;
-  readonly made: { readonly kind: TransitionKind; readonly from: RegistryState } | undefined;
+  readonly made: (RegistryEdit & { readonly from: RegistryState }) | undefined;
+};
+
+/** One edit of a registry: its kind, and the boundaries it names, the one it declares among them. */
+export type RegistryEdit = { readonly kind: TransitionKind; readonly names: readonly string[] };
+
+/** How a registry judges the covers it holds (core.md §2 item 5). */
+type CoverReading = {
+  /** Whether a registered cover witnesses while no sub-boundary refutes it, so an unverified one too. */
+  readonly standing: boolean;
+  /** The sub-boundaries that no cover is asked about. */
+  readonly unasked: ReadonlySet<string>;
+};
+
+/**
+ * What a registry holds, as far as a registry made from it can differ. What it works out from that, the
+ * closure of its covers above all, is no part of it, so no registry can be given another's.
+ */
+type Contents = {
+  readonly defined: Set<string>;
+  readonly parents: Map<string, Set<string>>;
+  readonly disjointPairs: DisjointPairs;
+  readonly explicitMeets: Map<string, string>;
+  readonly registeredCovers: Map<string, RegisteredCover>;
+  readonly coverReading: CoverReading;
 };
 
 /** A state no edit made: every new registry starts in one of its own. */
@@ -181,6 +215,10 @@ export class BoundarySystem {
   #handles = new Map<string, Map<string, HandleSpec>>();
   #registeredCovers = new Map<string, RegisteredCover>();
   #coverCounter = 0;
+  /** The boundaries declared as refinement targets. A mark is never taken away. */
+  #refinementTargets = new Set<string>();
+  /** Every registry but one that withCoversStanding made judges its covers as item 5 says. */
+  #coverReading: CoverReading = { standing: false, unasked: new Set() };
   /**
    * The state this registry is in, with the edits that led to it, so an inquiry can stage them and tag
    * the Declare stage it records (core.md §2 item 7). A clone and a restored registry are in the same
@@ -196,9 +234,8 @@ export class BoundarySystem {
    * answers change without an edit is not seen. Only witnessedCoversOf reads the closure, and it answers
    * copies, so no caller holds an array of it.
    *
-   * #copy hands none on, though the copy is in the same state: defineMeet writes a meet into its copy
-   * without an edit, so a registry in that state can have other contents, and a closure handed on would
-   * not be the closure of what the copy holds. A copy builds its own when it is first asked.
+   * #copy hands none on: #derive puts other contents into the copy it takes, and a closure handed on would
+   * not be the closure of what that copy then holds. A copy builds its own when it is first asked.
    */
   #coverClosure: { built?: ReadonlyMap<string, readonly (readonly string[])[]> } = {};
 
@@ -240,8 +277,72 @@ export class BoundarySystem {
       copy.#registeredCovers.set(id, { id, target: cover.target, cells: [...cover.cells] });
     }
     copy.#coverCounter = this.#coverCounter;
+    copy.#refinementTargets = new Set(this.#refinementTargets);
+    copy.#coverReading = this.#coverReading;
     copy.#state = this.#state;
     return copy;
+  }
+
+  /**
+   * Another registry, which holds `changed` in place of what this one holds. It is changed before any
+   * other code has it and is in a state of its own, so nothing worked out for this registry, by its
+   * object or by its state, is read as if it were the other's.
+   */
+  #derive(changed: Partial<Contents>): BoundarySystem {
+    const made = this.#copy();
+    made.#defined = changed.defined ?? made.#defined;
+    made.#parents = changed.parents ?? made.#parents;
+    made.#disjointPairs = changed.disjointPairs ?? made.#disjointPairs;
+    made.#explicitMeets = changed.explicitMeets ?? made.#explicitMeets;
+    made.#registeredCovers = changed.registeredCovers ?? made.#registeredCovers;
+    made.#coverReading = changed.coverReading ?? made.#coverReading;
+    made.#state = unmadeState();
+    return made;
+  }
+
+  /**
+   * This registry without the boundaries `gone` (CORE-23). A boundary below one of them stays below what
+   * that one was declared below. A cover, a disjoint pair and a registered meet that name one go with it,
+   * and an order that only the meets that go give goes with them. What was registered on the strength of
+   * such an order goes too: a cover with a cell that no longer refines what it covers, and a meet that no
+   * longer refines both boundaries of its pair, until nothing more goes. So what is left could be registered
+   * as it stands: no meets give one another's orders in a ring, however long, since no two boundaries refine
+   * each other.
+   */
+  withoutBoundaries(gone: ReadonlySet<string>): BoundarySystem {
+    const above = (parents: Iterable<string>): string[] =>
+      [...parents].flatMap((p) => (gone.has(p) ? above(this.#parents.get(p)!) : [p]));
+    let made = this.#derive({
+      defined: new Set([...this.#defined].filter((b) => !gone.has(b))),
+      parents: new Map([...this.#parents].filter(([b]) => !gone.has(b)).map(([b, parents]) => [b, new Set(above(parents))])),
+      disjointPairs: this.#disjointPairs.without(gone),
+      explicitMeets: new Map(
+        [...this.#explicitMeets].filter(([pair, meet]) => ![...(JSON.parse(pair) as [string, string]), meet].some((b) => gone.has(b))),
+      ),
+      registeredCovers: new Map([...this.#registeredCovers].filter(([, { target, cells }]) => ![target, ...cells].some((b) => gone.has(b)))),
+    });
+    // A meet that goes can take the order of another one with it. A cover gives no order, so the covers come last.
+    for (let kept = made.#meetsBelowTheirPairs(); kept.size < made.#explicitMeets.size; kept = made.#meetsBelowTheirPairs()) {
+      made = made.#derive({ explicitMeets: kept });
+    }
+    return made.#derive({
+      registeredCovers: new Map([...made.#registeredCovers].filter(([, { target, cells }]) => cells.every((c) => made.refines(c, target)))),
+    });
+  }
+
+  /** The registered meets that refine both boundaries of their pair, as registration asks (core.md §2 item 4). */
+  #meetsBelowTheirPairs(): Map<string, string> {
+    return new Map(
+      [...this.#explicitMeets].filter(([pair, meet]) => (JSON.parse(pair) as [string, string]).every((b) => this.refines(meet, b))),
+    );
+  }
+
+  /**
+   * This registry, in which every registered cover witnesses that no sub-boundary outside `unasked`
+   * refutes, an unverified one too (CORE-23): the covers that still stand.
+   */
+  withCoversStanding(unasked: ReadonlySet<string>): BoundarySystem {
+    return this.#derive({ coverReading: { standing: true, unasked } });
   }
 
   /**
@@ -266,6 +367,8 @@ export class BoundarySystem {
     this.#handles = copy.#handles;
     this.#registeredCovers = copy.#registeredCovers;
     this.#coverCounter = copy.#coverCounter;
+    this.#refinementTargets = copy.#refinementTargets;
+    this.#coverReading = copy.#coverReading;
     this.#upCache = copy.#upCache;
     this.#coverClosure = copy.#coverClosure;
     this.#state = copy.#state;
@@ -371,10 +474,13 @@ export class BoundarySystem {
       }
     }
 
-    this.#edit("declare-boundary", () => {
+    this.#edit("declare-boundary", [id, ...parentList], () => {
       this.#parents.set(id, new Set(parentList));
       this.#nativeRelations.set(id, rels);
       this.#handles.set(id, handleMap);
+      if (declared.refinementTarget) {
+        this.#refinementTargets.add(id);
+      }
       // Last: no reader looks up an entry of a boundary, ⊤_B and ⊥_B aside, that is not in #defined.
       this.#defined.add(id);
     });
@@ -386,28 +492,36 @@ export class BoundarySystem {
    * edit makes, frozen, on the state it was made on; then the sets. So however far a call gets, no
    * state it began in has other contents.
    */
-  #edit(kind: TransitionKind, write: () => void): void {
+  #edit(kind: TransitionKind, names: readonly string[], write: () => void): void {
     this.#upCache.clear();
     this.#coverClosure = {};
-    this.#state = Object.freeze({ version: this.#state.version + 1, made: Object.freeze({ kind, from: this.#state }) });
+    this.#state = Object.freeze({
+      version: this.#state.version + 1,
+      made: Object.freeze({ kind, names: Object.freeze([...names]), from: this.#state }),
+    });
     write();
   }
 
+  /** The kinds of the edits that namedEditsSince tells. */
+  editsSince(state: RegistryState): readonly TransitionKind[] {
+    return this.namedEditsSince(state).map(({ kind }) => kind);
+  }
+
   /**
-   * The kinds of the edits that lead from `state` to the state this registry is in, in order; none
-   * when it is in `state` itself. When `state` is neither that state nor among those that led to it,
+   * The edits that lead from `state` to the state this registry is in, in order; none when it is in
+   * `state` itself. When `state` is neither that state nor among those that led to it,
    * restore put this registry behind `state` or on another history, so what `state` held may be
    * gone, and the question is refused whatever edits followed (core.md §2 item 7).
    */
-  editsSince(state: RegistryState): readonly TransitionKind[] {
-    const kinds: TransitionKind[] = [];
+  namedEditsSince(state: RegistryState): readonly RegistryEdit[] {
+    const edits: RegistryEdit[] = [];
     for (let at = this.#state; at !== state; at = at.made.from) {
       if (at.made === undefined) {
         throw guardError("G72", "The boundary system was put back behind a state already read; restore it to that state, or to one made from it, before the next transition or evaluation (core.md §2 item 7).");
       }
-      kinds.push(at.made.kind);
+      edits.push({ kind: at.made.kind, names: at.made.names });
     }
-    return kinds.reverse();
+    return edits.reverse();
   }
 
   /** The state this registry is in, for editsSince. */
@@ -425,7 +539,7 @@ export class BoundarySystem {
     this.#assertDefined(a);
     this.#assertDefined(b);
     this.#assertCanBeDisjoint(a, b);
-    this.#edit("declare-disjointness", () => {
+    this.#edit("declare-disjointness", [a, b], () => {
       this.#disjointPairs.add(a, b);
     });
   }
@@ -458,13 +572,12 @@ export class BoundarySystem {
     // below both a and b is inferred to lie below meetId. Refuse the meet when an inferred
     // refinement breaks domain or kind monotonicity (item 6) or puts a boundary below two disjoint
     // ones. That is judged on a copy, which nothing else sees.
-    const candidate = this.#copy();
-    candidate.#explicitMeets.set(key, meetId);
+    const candidate = this.#derive({ explicitMeets: new Map([...this.#explicitMeets, [key, meetId]]) });
     const problem = candidate.#inferredRefinementProblem();
     if (problem !== undefined) {
       throw guardError("G29", `Cannot register "${meetId}" as the meet of "${a}" and "${b}": ${problem}`);
     }
-    this.#edit("declare-meet", () => {
+    this.#edit("declare-meet", [a, b, meetId], () => {
       if (meetId === BOT_BOUNDARY && a !== BOT_BOUNDARY && b !== BOT_BOUNDARY) {
         this.#disjointPairs.add(a, b);
       }
@@ -649,6 +762,22 @@ export class BoundarySystem {
     return [...this.#defined].filter((x) => x !== BOT_BOUNDARY);
   }
 
+  /** Whether `id` was declared as a refinement target. */
+  isRefinementTarget(id: string): boolean {
+    return this.#refinementTargets.has(id);
+  }
+
+  /** The boundaries declared as refinement targets, in the order of their declarations. */
+  refinementTargets(): readonly string[] {
+    return [...this.#refinementTargets];
+  }
+
+  /** The parents `id` was declared with, each once: none for ⊤_B and ⊥_B. */
+  declaredParents(id: string): readonly string[] {
+    this.#assertDefined(id);
+    return [...this.#parents.get(id)!];
+  }
+
   /** True when b is non-empty and admits no strictly smaller non-empty sub-boundary. */
   isAtomic(b: string): boolean {
     // mutation-equivalent next-line CallExpression `this.#assertDefined(b);` -> `;`: nonEmptySubBoundaries(b) below throws the same error for an undefined b.
@@ -689,7 +818,7 @@ export class BoundarySystem {
       throw guardError("G03", `Cover identifier "${coverId}" is already registered.`);
     }
     const cover = { id: coverId, target, cells: nonEmptyCells };
-    this.#edit("declare-cover", () => {
+    this.#edit("declare-cover", [target, ...cover.cells], () => {
       this.#coverCounter = counter;
       this.#registeredCovers.set(cover.id, cover);
     });
@@ -698,10 +827,11 @@ export class BoundarySystem {
 
   /** Withdraw(c) for a cover: remove the registered cover `id`; false when none is registered. */
   withdrawCover(id: string): boolean {
-    if (!this.#registeredCovers.has(id)) {
+    const cover = this.#registeredCovers.get(id);
+    if (cover === undefined) {
       return false;
     }
-    this.#edit("withdraw-cover", () => {
+    this.#edit("withdraw-cover", [cover.target, ...cover.cells], () => {
       this.#registeredCovers.delete(id);
     });
     return true;
@@ -753,6 +883,9 @@ export class BoundarySystem {
     const unverified: string[] = [];
     let undecided: { readonly sub: string; readonly cell: string; readonly candidates: readonly string[] } | undefined;
     for (const sub of this.nonEmptySubBoundaries(target)) {
+      if (this.#coverReading.unasked.has(sub)) {
+        continue;
+      }
       let overlap = false;
       let unknown = false;
       let ambiguous: { readonly cell: string; readonly candidates: readonly string[] } | undefined;
@@ -834,7 +967,7 @@ export class BoundarySystem {
       // invalid, which an ambiguous pair never decides (item 14, Role).
       // mutation-equivalent next-line StringLiteral `"invalidity"` -> `""`: #assessCover only asks whether the mode is "full", so any other mode judges as "invalidity" does.
       const validity = this.#assessCover(b, cells, registered ? "full" : "invalidity").kind;
-      if (validity === "invalid" || (registered && validity === "unverified")) {
+      if (validity === "invalid" || (registered && validity === "unverified" && !this.#coverReading.standing)) {
         // mutation-equivalent next-line CallExpression `bRejected.add(sig);` -> `;`: only registered covers are ever rejected, each once, and a derived cover with the same cells would be rejected again by the same verdict, since validity depends only on the target and the cells.
         bRejected.add(sig);
         // mutation-equivalent next-line BooleanLiteral `false` -> `true`: only registered covers are ever rejected (a derived cover is valid, core.md §2 item 5), and the loop that registers them ignores the result.
@@ -906,6 +1039,10 @@ export class BoundarySystem {
             const pulled = [
               ...new Set(statuses.flatMap((st) => (st.kind === "overlap" ? [st.meet] : []))),
             ];
+            // A cover is asked about no such boundary, so it can have no cell there, and then it covers nothing of it.
+            if (pulled.length === 0 && this.#coverReading.unasked.has(sub)) {
+              continue;
+            }
             // mutation-equivalent next-line ConditionalExpression `pulled.length === 0` -> `false`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: admit keeps no invalid cover, so with no cell of unknown overlap some cell overlaps sub, a non-empty sub-boundary of b, and pulled is never empty.
             if (pulled.length === 0) {
