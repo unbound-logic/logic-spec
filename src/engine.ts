@@ -2552,11 +2552,18 @@ function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[]
 /** Hard bound on witnessing entries; exceeding it is reported, never truncated (G6). */
 const MAX_PROVENANCE_ENTRIES = 250_000;
 
-/**
- * Ground Π(Σ) over 𝔅(Σ) × U(Σ, Q), compute its well-founded model, and build the entries
- * that witness its true atoms (spec/core.md §5 item 14). No snapshot keeps the instances.
- */
-function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly Instance[] } {
+/** A two-valued reading of a program's atoms, with the conflicts and the obstructed slots it gives. */
+type Interpretation = {
+  readonly truth: Uint8Array;
+  readonly coll: Uint8Array;
+  readonly obs: Uint8Array;
+};
+
+/** What groundProgram makes: the instances, the numbering of the slots and of the atoms, and Γ. */
+type GroundProgram = ReturnType<typeof groundProgram>;
+
+/** Ground Π(Σ) over 𝔅(Σ) × U(Σ, Q) (spec/core.md §5 item 14): its rule instances as clauses, and Γ over them. */
+function groundProgram(input: PiInput) {
   const { bounds, boundaries, universe } = input;
   const nb = boundaries.length;
   const nu = universe.length;
@@ -2578,11 +2585,11 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
   const boundaryOf = (s: number): string => boundaries[Math.floor(s / nu)] ?? BOT_BOUNDARY;
   const itemOf = (s: number): Item => {
     const it = universe[s % nu];
-    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
-    // mutation-equivalent next-line ConditionalExpression `it === undefined` -> `false`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
+    // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: every slot read here lies below nS, so s % nu always indexes an item of the universe.
+    // mutation-equivalent next-line ConditionalExpression `it === undefined` -> `false`: every slot read here lies below nS, so s % nu always indexes an item of the universe.
     if (it === undefined) {
-      // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, slot ${s} out of range.` `` -> ``` `` ```: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
-      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: every slot evaluatePi reads lies below nS, so s % nu always indexes an item of the universe.
+      // mutation-equivalent next-line StringLiteral `` `Π(Σ): internal error, slot ${s} out of range.` `` -> ``` `` ```: every slot read here lies below nS, so s % nu always indexes an item of the universe.
+      // mutation-equivalent next-line StringLiteral `"G54"` -> `""`: every slot read here lies below nS, so s % nu always indexes an item of the universe.
       throw guardError("G54", `Π(Σ): internal error, slot ${s} out of range.`);
     }
     return it;
@@ -3307,11 +3314,6 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     return truth;
   };
 
-  type Interpretation = {
-    readonly truth: Uint8Array;
-    readonly coll: Uint8Array;
-    readonly obs: Uint8Array;
-  };
   /** Γ(J): the least model under J's obs atoms, extended with its coll and obs atoms. */
   const gamma = (assumedObs: Uint8Array): Interpretation => {
     const truth = leastModel(assumedObs);
@@ -3336,6 +3338,35 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     return { truth, coll, obs };
   };
 
+  /**
+   * A Scoped Cut instance over an ambiguous pair needs the meet when its Live premises are true in
+   * `most`, the least model read with every obs atom false and without such instances (item 14, Role):
+   * otherwise it can never fire, and its conclusion boundary decides nothing.
+   */
+  const refuseAmbiguousCuts = (most: Interpretation): void => {
+    for (const cut of ambiguousCuts) {
+      if (
+        most.truth[liveAtom("+", cut.antecedent)] === 1 &&
+        most.truth[liveAtom("+", cut.conditional)] === 1
+      ) {
+        // mutation-equivalent next-line StringLiteral `"ambiguous meet"` -> `""`: every ambiguous cut's key was stored in meetErrors when its meet threw, so the fallback is never used.
+        throw guardError("G43", `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
+        );
+      }
+    }
+  };
+
+  return { instances, nS, boundaryOf, itemOf, atomCount, recAtom, liveAtom, gamma, refuseAmbiguousCuts };
+}
+
+/**
+ * The well-founded model of Π(Σ) over 𝔅(Σ) × U(Σ, Q), with the entries that witness its true atoms
+ * (spec/core.md §5 item 14). No snapshot keeps the instances.
+ */
+function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly Instance[] } {
+  const program = groundProgram(input);
+  const { nS, atomCount, recAtom, liveAtom, gamma } = program;
+
   // Alternating fixpoint: under rises from ∅ to the true atoms, over = Γ(under) falls to the
   // atoms that are true or undefined.
   let under: Interpretation = {
@@ -3344,20 +3375,7 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     obs: new Uint8Array(nS),
   };
   let over = gamma(under.obs);
-
-  // A Scoped Cut instance over an ambiguous pair needs the meet when its Live premises are true in
-  // the least model read with every obs atom false and without such instances (item 14, Role):
-  // otherwise it can never fire, and its conclusion boundary decides nothing.
-  for (const cut of ambiguousCuts) {
-    if (
-      over.truth[liveAtom("+", cut.antecedent)] === 1 &&
-      over.truth[liveAtom("+", cut.conditional)] === 1
-    ) {
-      // mutation-equivalent next-line StringLiteral `"ambiguous meet"` -> `""`: every ambiguous cut's key was stored in meetErrors when its meet threw, so the fallback is never used.
-      throw guardError("G43", `Π(Σ): Scoped Cut needs the meet of "${boundaryOf(cut.antecedent)}" and "${boundaryOf(cut.conditional)}", which is ambiguous (${meetErrors.get(cut.key) ?? "ambiguous meet"}).`,
-      );
-    }
-  }
+  program.refuseAmbiguousCuts(over);
 
   const sameTruth = (x: Uint8Array, y: Uint8Array): boolean => {
     // mutation-equivalent next-line EqualityOperator `i < x.length` -> `i <= x.length`: both arrays have the same length, so x[length] and y[length] are both undefined and equal.
@@ -3419,7 +3437,25 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     obsCodes[s] = code(under.obs, over.obs, s);
   }
 
-  // ------------------------------------------------------------ witnessing entries
+  return {
+    instances: program.instances,
+    boundaries: input.boundaries,
+    universe: input.universe,
+    rec: recCodes,
+    live: liveCodes,
+    coll: collCodes,
+    obs: obsCodes,
+    ...witnessingEntries(program, recCodes, liveCodes, obsCodes),
+  };
+}
+
+/** The entries that witness the true atoms of `program`, read by the codes of its rec, live and obs atoms. */
+function witnessingEntries(
+  { instances, nS, boundaryOf, itemOf }: GroundProgram,
+  recCodes: PiReport["rec"],
+  liveCodes: PiReport["live"],
+  obsCodes: PiReport["obs"],
+): Pick<PiReport, "entries" | "liveEntryIds"> {
   const entries: GroundEntry[] = [];
   const entryLeaves: (readonly string[])[] = [];
   const entryLive: boolean[] = [];
@@ -3467,6 +3503,7 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     });
   };
 
+  // The keys of the premises that the round has given an entry.
   // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: runPhase empties fresh before each round, so the seeded element is never read.
   const fresh: number[] = [];
   const addEntry = (inst: Instance, deps: readonly number[], phase: 1 | 2): void => {
@@ -3561,7 +3598,7 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     if (live) {
       (liveByKey[k] ??= []).push(index);
     }
-    fresh.push(index);
+    fresh.push(k);
   };
 
   /** Derive entries from one instance with the current entries (phase 1: Live only). */
@@ -3641,16 +3678,9 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
       }
       mark.fill(0);
       const next: number[] = [];
-      for (const e of fresh) {
-        const entry = entries[e];
-        // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
-        // mutation-equivalent next-line ConditionalExpression `entry === undefined` -> `false`: only indexes of entries already pushed reach this lookup, so the entry is always defined and the fallback is never used.
-        if (entry === undefined) {
-          continue;
-        }
-        const s = slotOf(bIndex.get(entry.boundary) ?? 0, idx(entry.item) ?? 0);
+      for (const k of fresh) {
         // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the seeded string is no instance index: mark has no element under it, so runPhase never queues it.
-        for (const i of instancesByPrem[s * 2 + polIndex(entry.polarity)] ?? []) {
+        for (const i of instancesByPrem[k] ?? []) {
           // mutation-equivalent next-line ConditionalExpression `mark[i] === 0` -> `true`: an instance queued twice in one round is tried twice with the same entries, and the dedup key cuts the repeat.
           if (mark[i] === 0) {
             mark[i] = 1;
@@ -3709,22 +3739,12 @@ function evaluatePi(input: PiInput): PiReport & { readonly instances: readonly I
     }
   });
 
-  return {
-    instances,
-    boundaries,
-    universe,
-    rec: recCodes,
-    live: liveCodes,
-    coll: collCodes,
-    obs: obsCodes,
-    entries,
-    liveEntryIds,
-  };
+  return { entries, liveEntryIds };
 }
 
 /**
  * The rule instances of `report` that fire: every premise holds, and one alternative of each choice.
- * A premise's polarity is read through polIndex, as evaluatePi reads it.
+ * A premise's polarity is read through polIndex, as witnessingEntries reads it.
  */
 function firedInstances(report: ReturnType<typeof evaluatePi>): readonly RuleInstance[] {
   const { boundaries, universe, rec, live } = report;
