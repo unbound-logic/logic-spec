@@ -75,9 +75,12 @@ export class Rng {
   }
 }
 
+/** The two variables that change what the random suites play. */
+export type SeedVariables = { readonly UL_FUZZ_SEED?: string | undefined; readonly UL_FUZZ_MULTIPLIER?: string | undefined };
+
 /** Seeds for one suite; a single UL_FUZZ_SEED replaces them, UL_FUZZ_MULTIPLIER scales them. */
-export function suiteSeeds(suiteId: number, defaultCount: number): { readonly seeds: number[]; readonly replay: boolean } {
-  const seedEnv = process.env.UL_FUZZ_SEED;
+export function suiteSeeds(suiteId: number, defaultCount: number, env: SeedVariables = process.env): { readonly seeds: number[]; readonly replay: boolean } {
+  const seedEnv = env.UL_FUZZ_SEED;
   if (seedEnv !== undefined && seedEnv.trim() !== "") {
     const parsed = Number.parseInt(seedEnv.trim(), 10);
     if (!Number.isNaN(parsed)) {
@@ -85,7 +88,7 @@ export function suiteSeeds(suiteId: number, defaultCount: number): { readonly se
     }
   }
   let mult = 1;
-  const multEnv = process.env.UL_FUZZ_MULTIPLIER;
+  const multEnv = env.UL_FUZZ_MULTIPLIER;
   if (multEnv !== undefined && multEnv.trim() !== "") {
     const parsed = Number.parseFloat(multEnv.trim());
     if (Number.isFinite(parsed) && parsed > 0) {

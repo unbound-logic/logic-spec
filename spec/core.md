@@ -228,6 +228,7 @@ Every normative item below carries one label from the claim status ladder of [`c
      <!-- @assert-count target="test/governed.test.ts" symbol="function test_a_slot_closure_is_granted_whatever_the_refinements_standing" min="1" reason="A slot closure is granted and kept whatever the refinement's current standing" -->
      <!-- @assert-count target="test/governed.test.ts" symbol="function test_only_plain_data_crosses_in" min="1" reason="Only plain data crosses in, refused before the gate with one fixed message" -->
      <!-- @assert-count target="test/refinement-targets.test.ts" symbol="function test_a_refused_declaration_leaves_no_mark" min="1" reason="Item 3: a declaration that the inquiry refuses leaves no mark of a refinement target" -->
+     <!-- @assert-count target="test/claimant-acts.test.ts" symbol="function test_a_target_declared_through_the_facade_changes_no_answer" min="1" reason="Item 3: a target declared through the facade under ⊤_B changes no answer" -->
      <!-- @assert-count target="test/refinement-targets.test.ts" symbol="function test_a_copy_of_the_registry_holds_the_marks" min="1" reason="Item 3: a copy of the registry holds the marks of its refinement targets" -->
      <!-- @assert-count target="test/refinement-targets.test.ts" symbol="function test_a_registry_put_back_before_the_declaration_holds_no_mark" min="1" reason="Item 3: a registry put back to a state before the declaration holds no mark of the target" -->
      <!-- @assert-count target="test/refinement-targets.test.ts" symbol="function test_a_name_taken_back_can_be_declared_as_an_ordinary_boundary" min="1" reason="Item 3: a name whose declaration was undone by putting the registry back can be declared again as an ordinary boundary" -->
@@ -337,6 +338,10 @@ Every normative item below carries one label from the claim status ladder of [`c
      <!-- @assert-count target="test/evidence-settles.test.ts" symbol="function test_a_request_is_refused_when_a_stage_it_reads_has_no_evaluation" min="1" reason="Item 8: an error of ALL on a closed stage refuses the request that reads a reflection on that stage" -->
      <!-- @assert-count target="test/evidence-settles.test.ts" symbol="function test_a_request_is_refused_when_the_state_has_no_evaluation" min="1" reason="Item 8: a state that itself needs an ambiguous meet admits no request" -->
      <!-- @assert-count target="test/evidence-settles.test.ts" symbol="function test_a_request_past_the_limit_of_provenance_entries_is_refused" min="1" reason="Item 8: past the limit of provenance entries the request is refused and recorded nowhere" -->
+     <!-- @assert-count target="test/claimant-acts.test.ts" symbol="function test_an_act_of_the_claimant_turns_no_refusal_into_an_admission" min="1" reason="Item 9 on random states: a theorem, a refinement target that adds no handle to Dom(⊤_B), a refinement or a slot closure turns no refusal into an admission except in the ways CORE-23 states" -->
+     <!-- @assert-count target="test/claimant-acts.test.ts" symbol="function test_a_target_that_adds_a_handle_to_the_top_domain_ends_a_closure_of_it" min="1" reason="Item 9: a target that adds a handle to Dom(⊤_B) ends a closure of ⊤_B, so it is not among the acts compared" -->
+     <!-- @assert-count target="test/claimant-acts.test.ts" symbol="function test_a_target_that_lists_handles_that_are_there_changes_no_answer" min="1" reason="Item 9: a target that lists only handles that are there changes no answer" -->
+     <!-- @assert-count target="test/claimant-acts.test.ts" symbol="function test_what_a_declaration_added_counts_though_another_boundary_has_the_handle_later" min="1" reason="Item 9: what counts is what the declaration added, though another boundary has the handle later" -->
 
 ---
 
