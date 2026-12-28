@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@spec-family/spec-graph": "0.32.1",
-    "@spec-family/spec-guard": "0.37.0",
+    "@spec-family/spec-guard": "0.39.0",
     "@stryker-mutator/core": "10.2.0",
     "@types/node": "^26.6.12",
     "typescript": "^6.0.3"
