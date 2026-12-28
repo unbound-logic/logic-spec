@@ -9,7 +9,9 @@
  * WitnessCover, collapses, CloseDomain, Withdraw, recorded theorems and admitted derivations.
  * `RefineWorld` applies them to an `InquiryEngine` and keeps what the Lean state description needs:
  * the observations with their identifiers and whether each is in force, the constraints in force,
- * the items Σ tracks, the theorems, and the admitted refinements with the variable of each criterion
+ * the items Σ tracks and those that observations and constraints named, the acts of the admitted
+ * transitions with their stages, the theorems with the grounds their proofs introduced, and the
+ * admitted refinements with the variable of each criterion
  * (a refinement tracks nothing, CORE-18). `kernelRefine` reads the kernel's answer to a
  * request as a verdict of `ULFormal.Pi.Verdict`; `RefineWorld.attempt` reads any step's verdict,
  * with the guard of a refusal.
@@ -42,11 +44,13 @@ import {
   type CoverDependency,
   type EngineOptions,
   type GroundDependency,
+  type IntroducedGround,
   type LocalStatus,
   type M1RefinementRequest,
   type M1Result,
   type StandingRefusalCode,
 } from "../src/engine.ts";
+import type { Act } from "../src/gate.ts";
 import { GuardError, guardOf, type GuardId } from "../src/guards.ts";
 import { and, atom, bottom, equiv, exists, flip, forall, implies, or, substituteHandle, type Item, type Polarity } from "../src/syntax.ts";
 import type { Rng } from "./differential-states.ts";
@@ -67,6 +71,7 @@ export type Verdict =
   | "unwitnessedProxy"
   | "unboundCriterion"
   | "linkNotClosed"
+  | "targetParents"
   | "evalError";
 
 const VIOLATION: Record<Extract<M1Result, { ok: false }>["violation"], Verdict> = {
@@ -98,6 +103,7 @@ const STANDING_CODE: Partial<Record<Verdict, StandingRefusalCode>> = {
   notSubBoundary: "pre-not-sub-boundary",
   outsideDomains: "pre-outside-domains",
   undeclaredBoundary: "pre-undeclared-boundary",
+  targetParents: "pre-target-parents",
   evalError: "evaluation-error",
   ...Object.fromEntries(Object.entries(VIOLATION).map(([code, verdict]) => [verdict, code])),
 };
@@ -120,9 +126,9 @@ export function criterionInstance(req: M1RefinementRequest, h: string): Item {
 }
 
 /**
- * The kernel's verdict on a request. The three refusals before M2 throw (a target that is not a
- * non-empty sub-boundary, a handle outside `Dom(⊤_B)`, an undeclared boundary); any other throw is
- * an `evalError`, which no comparison expects.
+ * The kernel's verdict on a request. The four refusals before M2 that throw are told by their
+ * messages (a target that is not a non-empty sub-boundary, a handle outside `Dom(⊤_B)`, an undeclared
+ * boundary, a refinement target with more than one parent); any other throw is an `evalError`.
  */
 export function kernelRefine(engine: InquiryEngine, req: M1RefinementRequest): KernelAnswer {
   let result: M1Result;
@@ -136,7 +142,9 @@ export function kernelRefine(engine: InquiryEngine, req: M1RefinementRequest): K
         ? "outsideDomains"
         : /RefineBoundary names the boundary/.test(message)
           ? "undeclaredBoundary"
-          : "evalError";
+          : /has more than one parent, so nothing can be read beside it/.test(message)
+            ? "targetParents"
+            : "evalError";
     const guard = guardOf(error);
     const code = STANDING_CODE[verdict];
     return { verdict, message, ...(code !== undefined ? { code } : {}), ...(guard !== undefined ? { guard } : {}) };
@@ -158,6 +166,8 @@ export type DeclareEdit =
       readonly keep?: readonly string[];
       readonly handles?: readonly HandleSpec[];
       readonly nativeRelations?: readonly string[];
+      /** Whether it is declared as a refinement target (CORE-23). */
+      readonly refinementTarget?: boolean;
     }
   | { readonly op: "disjoint"; readonly a: string; readonly b: string }
   | { readonly op: "meet"; readonly a: string; readonly b: string; readonly meet: string }
@@ -212,7 +222,12 @@ export type RecordedTheoremStep = {
   readonly bases: readonly string[];
   readonly grounds: readonly GroundDependency[];
   readonly covers: readonly CoverDependency[];
+  /** The grounds that its proof introduced itself; none for a theorem recorded as given. */
+  readonly introduced: readonly IntroducedGround[];
 };
+
+/** An act of an admitted transition, as the engine keeps it, with the stage that it made. */
+export type StagedAct = { readonly stage: number; readonly act: Act };
 
 const ADMITTED: StepVerdict = { kind: "admitted" };
 const NOOP: StepVerdict = { kind: "noop" };
@@ -231,6 +246,7 @@ function declare(bs: BoundarySystem, edit: DeclareEdit): void {
         ...(keep !== undefined ? { handleFilter: (h: HandleSpec) => keep.includes(h.id) } : {}),
         ...(edit.handles !== undefined ? { handles: edit.handles } : {}),
         ...(edit.nativeRelations !== undefined ? { nativeRelations: edit.nativeRelations } : {}),
+        ...(edit.refinementTarget !== undefined ? { refinementTarget: edit.refinementTarget } : {}),
       });
       return;
     }
@@ -243,6 +259,20 @@ function declare(bs: BoundarySystem, edit: DeclareEdit): void {
     case "cover":
       bs.registerCover(edit.target, edit.cells, edit.id);
       return;
+  }
+}
+
+/** The act of a Declare, with the boundaries it names. */
+function declareAct(edit: DeclareEdit): Act {
+  switch (edit.op) {
+    case "boundary":
+      return { kind: "declare-boundary", names: [edit.id, ...(edit.parents ?? [])] };
+    case "disjoint":
+      return { kind: "declare-disjointness", names: [edit.a, edit.b] };
+    case "meet":
+      return { kind: "declare-meet", names: [edit.a, edit.b, edit.meet] };
+    case "cover":
+      return { kind: "declare-cover", names: [edit.target, ...edit.cells] };
   }
 }
 
@@ -277,12 +307,28 @@ export class RefineWorld {
    * observation's item and a withdrawn constraint's items stay, and a refinement adds none.
    */
   readonly tracked: Item[] = [];
+  /**
+   * Those of them that an observation, an incompatibility or a collapse named, retracted or withdrawn
+   * ones too, each with the boundary it was named on; the items of a theorem are not among them.
+   */
+  readonly historyOn: { readonly boundary: string; readonly item: Item }[] = [];
+  /**
+   * The acts of the admitted transitions, in order. The kernel keeps its own and has no reader for them,
+   * so the stages that the evidence closed are worked out from these.
+   */
+  readonly acts: StagedAct[] = [];
+  /** What a Withdraw of each constraint, cover or closure not withdrawn does, by its identifier. */
+  readonly #withdrawals = new Map<string, Act>();
   readonly theorems: RecordedTheoremStep[] = [];
   readonly refinements: AdmittedRefinement[] = [];
 
   constructor(boundaries: BoundarySystem, options: EngineOptions = {}) {
     this.boundaries = boundaries;
     this.engine = new InquiryEngine(boundaries, options);
+    // A cover registered before the inquiry can be withdrawn in it.
+    for (const { id, target, cells } of boundaries.registeredCovers()) {
+      this.#withdrawals.set(id, { kind: "withdraw-cover", names: [target, ...cells] });
+    }
   }
 
   /**
@@ -317,7 +363,8 @@ export class RefineWorld {
         }
         this.observed.push({ baseId, id, boundary: step.boundary, polarity: step.polarity, item: step.item });
         this.current.add(baseId);
-        this.tracked.push(step.item);
+        this.#name(step.boundary, step.item);
+        this.#act({ kind: step.polarity === "+" ? "observe-positive" : "observe-negative" });
         return { verdict: ADMITTED };
       }
       case "retract": {
@@ -326,12 +373,14 @@ export class RefineWorld {
           return { verdict: NOOP };
         }
         this.current.delete(baseId);
+        this.#act({ kind: "retract" });
         return { verdict: ADMITTED };
       }
       case "incompatibility": {
         const id = this.engine.addIncompatibility(step.boundary, step.left, step.right, step.id);
         this.incompatibilities.push({ id, boundary: step.boundary, left: step.left, right: step.right });
-        this.tracked.push(step.left, step.right);
+        this.#name(step.boundary, step.left, step.right);
+        this.#act({ kind: "constrain-incompatibility" }, id, { kind: "withdraw-incompatibility" });
         return { verdict: ADMITTED };
       }
       case "request": {
@@ -340,27 +389,40 @@ export class RefineWorld {
           return { verdict: refusalOf(answer), answer };
         }
         this.refinements.push({ request: step.request, variable: bindVariable(step.request) });
+        this.#act({ kind: "refine-boundary" });
         return { verdict: ADMITTED, answer };
       }
-      case "declare":
+      case "declare": {
         declare(this.boundaries, step.edit);
-        // The engine records the Declare as a stage of its own now, not at the next transition.
-        void this.engine.stage;
+        // Reading the stage here makes the engine record the Declare as a stage of its own now, not at the next transition.
+        const act = declareAct(step.edit);
+        if (step.edit.op === "cover") {
+          this.#act(act, step.edit.id, { kind: "withdraw-cover", ...(act.names !== undefined ? { names: act.names } : {}) });
+        } else {
+          this.#act(act);
+        }
         return { verdict: ADMITTED };
-      case "witness":
+      }
+      case "witness": {
         this.engine.witnessCover(step.target, step.cells, step.id);
+        const names = [step.target, ...step.cells];
+        this.#act({ kind: "witness-cover", names }, step.id, { kind: "withdraw-cover", names });
         return { verdict: ADMITTED };
+      }
       case "collapse":
         this.engine.addStructuralCollapse(step.boundary, step.item, step.id);
         this.collapses.push({ id: step.id, boundary: step.boundary, item: step.item });
-        this.tracked.push(step.item, implies(step.item, bottom()));
+        this.#name(step.boundary, step.item, implies(step.item, bottom()));
+        this.#act({ kind: "constrain-collapse" }, step.id, { kind: "withdraw-collapse" });
         return { verdict: ADMITTED };
       case "close":
         this.engine.closeDomain(step.domain, step.id);
+        this.#act({ kind: "close-domain", names: [step.domain] }, step.id, { kind: "withdraw-closure", names: [step.domain] });
         return { verdict: ADMITTED };
       case "close-slot": {
         const id = this.engine.closeSlot(step.domain, step.item, step.id);
         this.slotClosures.push({ id, domain: step.domain, item: step.item, handles: handleSet(this.boundaries, step.domain) });
+        this.#act({ kind: "close-slot" }, id, { kind: "withdraw-slot-closure" });
         return { verdict: ADMITTED };
       }
       case "withdraw": {
@@ -379,12 +441,16 @@ export class RefineWorld {
         if (k >= 0) {
           this.slotClosures.splice(k, 1);
         }
+        const act = this.#withdrawals.get(step.id);
+        assert.ok(act !== undefined, `the withdrawn "${step.id}" is one that a step of this world made`);
+        this.#withdrawals.delete(step.id);
+        this.#act(act);
         return { verdict: ADMITTED };
       }
       case "theorem": {
         const covers = step.covers ?? [];
         this.engine.recordTheorem(step.boundary, step.polarity, step.item, step.id, step.bases, step.grounds, covers);
-        this.#recordTheorem({ id: step.id, boundary: step.boundary, polarity: step.polarity, item: step.item, bases: step.bases, grounds: step.grounds, covers });
+        this.#recordTheorem({ id: step.id, boundary: step.boundary, polarity: step.polarity, item: step.item, bases: step.bases, grounds: step.grounds, covers, introduced: [] });
         return { verdict: ADMITTED };
       }
       case "derive": {
@@ -400,6 +466,7 @@ export class RefineWorld {
           bases: result.requiredBaseIds,
           grounds: result.requiredGrounds,
           covers: result.requiredCovers ?? [],
+          introduced: result.introducedGrounds ?? [],
         });
         return { verdict: ADMITTED };
       }
@@ -409,6 +476,21 @@ export class RefineWorld {
   #recordTheorem(t: RecordedTheoremStep): void {
     this.theorems.push(t);
     this.tracked.push(t.item, ...t.grounds.map((g) => g.item));
+    this.#act({ kind: "record-theorem" });
+  }
+
+  /** Σ tracks `items`, which an observation or a constraint named on `boundary`. */
+  #name(boundary: string, ...items: readonly Item[]): void {
+    this.tracked.push(...items);
+    this.historyOn.push(...items.map((item) => ({ boundary, item })));
+  }
+
+  /** Keep the act of the transition just admitted, and what a Withdraw of `id` will do when it made one to withdraw. */
+  #act(act: Act, id?: string, withdrawal?: Act): void {
+    this.acts.push({ stage: this.engine.stage, act });
+    if (id !== undefined && withdrawal !== undefined) {
+      this.#withdrawals.set(id, withdrawal);
+    }
   }
 
   /** The observations in force. */
