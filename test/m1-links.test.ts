@@ -12,10 +12,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BoundarySystem, TOP_BOUNDARY, type HandleSpec } from "../src/boundary.ts";
-import { InquiryEngine, type Link, type LocalStatus, type M1RefinementRequest, type RuleName } from "../src/engine.ts";
+import { admitVerifiedDerivation, verifyDerivation, type ProofNode } from "../src/deduction.ts";
+import { InquiryEngine, type GroundDependency, type Link, type LocalStatus, type M1RefinementRequest, type RuleName } from "../src/engine.ts";
 import { GovernedInquiry } from "../src/governed.ts";
 import { guardOf } from "../src/guards.ts";
-import { and, bottom, computeItemLevel, equiv, exists, flip, forall, implies, itemKey, or, ref, refl, reflStatus, signedLiterals, substituteHandle, type Item, type Polarity } from "../src/syntax.ts";
+import { and, bottom, computeItemLevel, equiv, exists, flip, forall, implies, itemKey, or, ref, refl, reflStatus, signedLiterals, type Item, type Polarity } from "../src/syntax.ts";
 import { Rng, suiteSeeds } from "./differential-states.ts";
 import { evaluatePi } from "./oracle/pi-sigma.ts";
 import { KNOWN, play, predicate, randomLinkCase, randomNotKnownCase, type Known, type LinkCase, type Predicate } from "./random-links.ts";
@@ -177,6 +178,75 @@ function test_a_theorem_links_while_its_cover_is_witnessed(): void {
   assert.deepEqual(judge(together(onACover, (e) => e.withdraw("cover"))), CLEAR);
 }
 
+const onB = (item: Item): GroundDependency => ({ boundary: "B", polarity: "+", item });
+const cite = (item: Item, baseId?: string): ProofNode => ({ kind: "live-ground", ...onB(item), ...(baseId === undefined ? {} : { baseId }) });
+const assumed = (assumptionId: string): ProofNode => ({ kind: "assume", assumptionId, boundary: "B" });
+const admit = (proof: ProofNode, id: string): Laws => (e) => {
+  const r = admitVerifiedDerivation(e, proof, id);
+  assert.ok(r.ok, r.ok ? "" : r.reason);
+};
+
+function test_a_theorem_links_from_a_reflection_its_proof_introduces(): void {
+  // Marked(h) is on record from stage 3, which is where the reflection reads it.
+  const marked = refl(0, "W", "+", Marked("h"), 3);
+  const either = or(implies(marked, A("h")), A("h"));
+  const law: Laws = (e) => e.observePositive("B", either, "l");
+  const claimBy = (premise: ProofNode): ProofNode => ({
+    kind: "or-elim",
+    disjunction: cite(either),
+    leftAssumpId: "l",
+    leftBranch: { kind: "implies-elim", conditional: assumed("l"), premise },
+    rightAssumpId: "r",
+    rightBranch: assumed("r"),
+  });
+  const theorem = admit(claimBy({ kind: "refl-intro", boundary: "B", reflItem: marked }), "t");
+  assert.deepEqual(judge(law), CLEAR, "the law without the theorem");
+  assert.deepEqual(judge(together(law, theorem)), LINKED);
+  // A reflection that the proof introduces and then drops is one of what it introduces all the same.
+  const pair: ProofNode = { kind: "and-intro", left: claimBy({ kind: "refl-intro", boundary: "B", reflItem: marked }), right: { kind: "refl-intro", boundary: "B", reflItem: marked } };
+  assert.deepEqual(judge(together(law, admit({ kind: "and-elim", pair, side: "left" }, "t"))), LINKED);
+}
+
+/** `k ≈_B k ∧ (A(h) → A(h))`, by a proof of its first part. */
+const withTautology = (left: ProofNode): ProofNode => ({
+  kind: "and-intro",
+  left,
+  right: { kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: A("h"), body: assumed("a") },
+});
+const IDENTITY: ProofNode = { kind: "equiv-refl", boundary: "B", term: "k" };
+/** A criterion with an equality in it; nothing records `A` of a handle that stays. */
+const markedAndSame = ask({ criterion: (x) => and(Marked(x), equiv("B", x, x)) });
+
+function test_a_theorem_does_not_link_from_an_identity_its_proof_introduces(): void {
+  assert.deepEqual(judge(admit(withTautology(IDENTITY), "t"), markedAndSame), CLEAR);
+  // Over a variable too, which stands for each handle of its domain.
+  const each: ProofNode = {
+    kind: "forall-intro",
+    boundary: "B",
+    variable: "x",
+    domain: "B",
+    eigenvar: "y",
+    templateBody: equiv("B", "x", "x"),
+    body: { kind: "equiv-refl", boundary: "B", term: "y" },
+  };
+  assert.deepEqual(judge(admit(withTautology(each), "t"), markedAndSame), CLEAR);
+}
+
+function test_a_theorem_links_from_an_identity_it_cites(): void {
+  const same = equiv("B", "k", "k");
+  const record: Laws = (e) => e.observePositive("B", same, "s");
+  const cited: Readonly<Record<string, Laws>> = {
+    "from a theorem": together(admit(IDENTITY, "s"), admit(withTautology(cite(same)), "t")),
+    "from a record": together(record, admit(withTautology(cite(same)), "t")),
+    "from an observation it names": together(record, admit(withTautology(cite(same, "s")), "t")),
+    "beside the same one introduced": together(record, admit({ kind: "and-intro", left: IDENTITY, right: withTautology(cite(same)) }, "t")),
+  };
+  for (const [name, laws] of Object.entries(cited)) {
+    assert.deepEqual(judge(laws, markedAndSame), LINKED, name);
+    assert.deepEqual(judge(laws), CLEAR, `${name}, without the equality in the criterion`);
+  }
+}
+
 function test_a_link_on_the_target_is_seen_from_the_parent_and_from_a_grandparent(): void {
   const link = LINKS["conditional"]!;
   for (const from of ["M", "B", "W"]) {
@@ -208,12 +278,12 @@ function test_what_leads_nowhere_links_nothing(): void {
     "a claim that leads to the criterion": (e) => e.observePositive("T", implies(A("h"), Marked("h")), "l"),
     "a constrained existential": (e) => e.observePositive("T", exists("y", "W", A("y"), Marked("y")), "l"),
     "a conditional that is contradicted": (e) => {
-      e.observePositive("T", implies(Marked("h"), A("h")), "l1");
-      e.observeNegative("T", implies(Marked("h"), A("h")), "l2");
+      e.observePositive("M", implies(Marked("h"), A("h")), "l1");
+      e.observeNegative("M", implies(Marked("h"), A("h")), "l2");
     },
     "a constrained universal that is contradicted": (e) => {
-      e.observePositive("T", forall("y", "W", A("y"), Marked("y")), "l1");
-      e.observeNegative("T", forall("y", "W", A("y"), Marked("y")), "l2");
+      e.observePositive("M", forall("y", "W", A("y"), Marked("y")), "l1");
+      e.observeNegative("M", forall("y", "W", A("y"), Marked("y")), "l2");
     },
     "a congruence of a boundary below": (e) => {
       e.observePositive("T", implies(Marked("h"), equiv("C1", "h", "k")), "l");
@@ -513,7 +583,7 @@ function test_a_law_on_what_was_not_known_is_a_link(): void {
 function test_what_the_criterion_takes_away_is_no_link(): void {
   // The claim has a ground of its own, and an objection that the criterion contradicts.
   const objection = and(flip(Marked("h")), P("h"));
-  for (const at of ["T", "B"]) {
+  for (const at of ["M", "B"]) {
     const freed: Laws = (e) => {
       e.observePositive(at, R("h"), "r");
       e.observePositive(at, implies(R("h"), A("h")), "ra");
@@ -532,17 +602,23 @@ function test_what_the_criterion_takes_away_is_no_link(): void {
     e.observePositive("W", notQ("h"), "qh");
   };
   assert.deepEqual(judge(law, ask({ criterion: notQ }), refuted), CLEAR);
-  // A law of the criterion, in conflict until +δ(k) contradicts the objection: a link once it is Live.
+  // A law of the criterion in a conflict that the evidence settles, until an observation of it is
+  // retracted; and one that recorded theorems alone contest, which settle nothing (CORE-23).
   const alias = implies(Marked("k"), A("k"));
-  const contradicted: Laws = (e) => {
+  const settled: Laws = (e) => {
+    e.observePositive("B", alias, "l");
+    e.observeNegative("B", alias, "against");
+  };
+  assert.deepEqual(judge(settled), CLEAR);
+  assert.deepEqual(judge(together(settled, (e) => void e.retract("against"))), LINKED);
+  const contested: Laws = (e) => {
     e.observePositive("B", alias, "l");
     e.observePositive("B", Z("k"), "z");
     e.recordTheorem("B", "-", alias, "t1", [], [{ boundary: "B", polarity: "+", item: Z("k") }]);
     e.recordTheorem("B", "-", Z("k"), "t2", [], [{ boundary: "B", polarity: "+", item: Marked("k") }]);
   };
-  assert.deepEqual(judge(contradicted), CLEAR);
-  const free = together(contradicted, (e) => e.observePositive("B", Marked("k"), "mk"));
-  assert.deepEqual(judge(free), LINKED);
+  assert.deepEqual(judge(contested), LINKED);
+  assert.deepEqual(judge(together(contested, (e) => e.observePositive("B", Marked("k"), "mk"))), LINKED);
 }
 
 /** A claim narrowed from `B` to `T` by `Marked` and from there to `T2` by `Other`, or at once by both. */
@@ -641,31 +717,184 @@ const TAKES_APART: Readonly<Record<RuleName, readonly number[]>> = {
 const WITHOUT_PREMISES: ReadonlySet<RuleName> = new Set<RuleName>(["bottom-excl", "struct-imposs", "refl-eval", "equiv-refl", "base"]);
 const MAY_HAVE_NONE: ReadonlySet<RuleName> = new Set<RuleName>(["theorem", "forall-generic", "exists-excl"]);
 
-/** Every premise of every rule instance that fires in what M1 (i) reads for `request`, against its links. */
-function checkCoverage(e: InquiryEngine, request: M1RefinementRequest, seen: Set<RuleName>, where: string): void {
-  const { fired, links } = e.firedInstancesAndLinks(request);
+/** Whether a kind of proof has a sub-proof, in a field of its own or in one for each cell. */
+type HasSubProof<Node> = true extends { [Field in keyof Node]-?: NonNullable<Node[Field]> extends ProofNode | readonly { proof: ProofNode }[] ? true : false }[keyof Node]
+  ? true
+  : false;
+
+/** Each kind of proof, with whether it has a sub-proof. A kind without a row does not compile. */
+const HAS_SUB_PROOF: { readonly [Node in ProofNode as Node["kind"]]: HasSubProof<Node> } = {
+  "live-ground": false,
+  assume: false,
+  "equiv-refl": false,
+  "refl-intro": false,
+  "weaken-boundary": true,
+  "implies-intro": true,
+  "implies-elim": true,
+  "and-intro": true,
+  "and-elim": true,
+  "or-intro": true,
+  "or-cover-intro": true,
+  "or-elim": true,
+  "cover-glue": true,
+  "forall-intro": true,
+  "forall-elim": true,
+  "exists-intro": true,
+  "exists-elim": true,
+  "flip-intro": true,
+  "flip-elim": true,
+  "equiv-subst": true,
+  "ex-falso-bottom": true,
+};
+
+function test_every_kind_of_proof_has_a_row(): void {
+  const without = Object.entries(HAS_SUB_PROOF).filter(([, has]) => !has);
+  assert.deepEqual(without.map(([kind]) => kind), ["live-ground", "assume", "equiv-refl", "refl-intro"]);
+}
+
+/**
+ * Each kind of proof, with what it reports to the theorem: the item that it concludes, as cited or as
+ * introduced, or nothing of its own. A kind without a row does not compile. No kind introduces an identity
+ * of two names: `equiv-refl` takes one term, and `equiv-subst` rewrites a relation, never an identity.
+ */
+const REPORTS: Readonly<Record<ProofNode["kind"], "cited" | "introduced" | "nothing">> = {
+  "live-ground": "cited",
+  "equiv-refl": "introduced",
+  "refl-intro": "introduced",
+  assume: "nothing",
+  "weaken-boundary": "nothing",
+  "implies-intro": "nothing",
+  "implies-elim": "nothing",
+  "and-intro": "nothing",
+  "and-elim": "nothing",
+  "or-intro": "nothing",
+  "or-cover-intro": "nothing",
+  "or-elim": "nothing",
+  "cover-glue": "nothing",
+  "forall-intro": "nothing",
+  "forall-elim": "nothing",
+  "exists-intro": "nothing",
+  "exists-elim": "nothing",
+  "flip-intro": "nothing",
+  "flip-elim": "nothing",
+  "equiv-subst": "nothing",
+  "ex-falso-bottom": "nothing",
+};
+
+/** `proof` and every proof within it. */
+const proofsIn = (proof: ProofNode): readonly ProofNode[] => [
+  proof,
+  ...Object.values(proof).flatMap((field: unknown) =>
+    Array.isArray(field)
+      ? field.flatMap((cell: { proof: ProofNode }) => proofsIn(cell.proof))
+      : typeof field === "object" && field !== null && (field as ProofNode).kind in REPORTS
+        ? proofsIn(field as ProofNode)
+        : [],
+  ),
+];
+
+function test_every_kind_of_proof_reports_what_its_row_says(): void {
+  const [p, marked] = [cite(P("h")), cite(Marked("h"))];
+  const [either, conditional, same] = [or(P("h"), Q("h")), implies(P("h"), Q("h")), equiv("B", "h", "k")];
+  const [some, every, notZ] = [exists("x", "B", P("x")), forall("x", "B", Q("x")), flip(Z("h"))];
+  const evidence: Laws = (e) => {
+    [P("h"), Marked("h"), either, conditional, same, some, every, notZ].forEach((item, i) => e.observePositive("B", item, `o${i}`));
+    e.observeNegative("B", Z("k"), "z");
+    e.witnessCover("T", ["C1", "C2"], "cover");
+  };
+  const cellProofs = ["C1", "C2"].map((cell) => ({ cell, proof: { kind: "weaken-boundary", proof: p, toBoundary: cell } as const }));
+  const from = (antecedent: Item, body: ProofNode): ProofNode => ({ kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent, body });
+  /** For each kind, a small proof with one of it. */
+  const proofs: Readonly<Record<ProofNode["kind"], ProofNode>> = {
+    "live-ground": p,
+    "equiv-refl": IDENTITY,
+    "refl-intro": { kind: "refl-intro", boundary: "B", reflItem: refl(0, "B", "+", P("h"), 1) },
+    assume: from(Z("h"), assumed("a")),
+    "weaken-boundary": { kind: "weaken-boundary", proof: p, toBoundary: "T" },
+    "implies-intro": from(Z("h"), p),
+    "implies-elim": { kind: "implies-elim", conditional: cite(conditional), premise: p },
+    "and-intro": { kind: "and-intro", left: p, right: marked },
+    "and-elim": { kind: "and-elim", pair: { kind: "and-intro", left: p, right: marked }, side: "left" },
+    "or-intro": { kind: "or-intro", witness: p, side: "left", other: Z("h") },
+    "or-cover-intro": { kind: "or-cover-intro", boundary: "T", left: P("h"), right: Z("h"), cellProofs },
+    "or-elim": { kind: "or-elim", disjunction: cite(either), leftAssumpId: "l", leftBranch: marked, rightAssumpId: "r", rightBranch: marked },
+    "cover-glue": { kind: "cover-glue", boundary: "T", item: P("h"), cellProofs },
+    "forall-intro": { kind: "forall-intro", boundary: "B", variable: "x", domain: "B", eigenvar: "y", templateBody: P("h"), body: p },
+    "forall-elim": { kind: "forall-elim", universal: cite(every), term: "h" },
+    "exists-intro": { kind: "exists-intro", witnessTerm: "h", variable: "x", domain: "B", templateBody: P("x"), witnessProof: p },
+    "exists-elim": { kind: "exists-elim", existential: cite(some), witnessVar: "w", assumptionId: "a", body: marked },
+    "flip-intro": { kind: "flip-intro", inner: { kind: "live-ground", boundary: "B", polarity: "-", item: Z("k") } },
+    "flip-elim": { kind: "flip-elim", inner: cite(notZ) },
+    "equiv-subst": { kind: "equiv-subst", equivProof: cite(same), targetProof: p, direction: "left-to-right" },
+    "ex-falso-bottom": from(bottom(), { kind: "ex-falso-bottom", bottomProof: assumed("a"), target: Z("h") }),
+  };
+  const written = (grounds: readonly GroundDependency[]): readonly string[] =>
+    [...new Set(grounds.map(({ boundary, polarity, item }) => `${boundary} ${polarity}${itemKey(item)}`))].sort();
+  for (const kind of Object.keys(REPORTS) as ProofNode["kind"][]) {
+    const e = played(new InquiryEngine(regimes(), { monotoneOnly: true }), [evidence]);
+    const within = proofsIn(proofs[kind]);
+    assert.ok(within.some((node) => node.kind === kind), kind);
+    const concluded = (report: "cited" | "introduced"): readonly string[] =>
+      written(
+        within.filter((node) => REPORTS[node.kind] === report).map((node) => {
+          const r = verifyDerivation(e, node);
+          assert.ok(r.ok, `${kind}: ${node.kind} does not stand alone`);
+          return r;
+        }),
+      );
+    const [cites, introduces] = [concluded("cited"), concluded("introduced")];
+    const r = verifyDerivation(e, proofs[kind], "UL-Intuitionistic");
+    assert.ok(r.ok, `${kind}: ${r.ok ? "" : r.reason}`);
+    assert.deepEqual([written(r.requiredGrounds), written(r.introducedGrounds ?? [])], [cites, introduces], kind);
+    if (kind === "ex-falso-bottom") {
+      continue; // verified and never recorded (core.md §3 item 10)
+    }
+    admit(proofs[kind], "t")(e);
+    // What contests by a theorem needs what it cites alone; what speaks needs what it introduces as well (CORE-23).
+    const instances = e.evidenceReading(ask()).rules.filter(({ rule }) => rule === "theorem").map(({ premises }) => written(premises));
+    assert.deepEqual(instances, introduces.length === 0 ? [cites] : [cites, [...cites, ...introduces].sort()], `${kind}, on record`);
+  }
+}
+
+/**
+ * Every premise of every rule instance that fires in what M1 (i) reads for `request`, against its links.
+ * One premise has no link: an identity `t ≈_B t` that the proof of a theorem introduces (CORE-23). `cited`
+ * says how many premises of the theorems of the state come before what a proof introduces, all of them by
+ * default, and `reads` which of the links the check reads.
+ */
+function checkCoverage(
+  e: InquiryEngine,
+  request: M1RefinementRequest,
+  seen: Set<RuleName>,
+  where: string,
+  { cited = Infinity, reads = () => true }: { readonly cited?: number; readonly reads?: (link: Link) => boolean } = {},
+): void {
+  const { fired, links: found } = e.firedInstancesAndLinks(request);
+  const links = found.filter(reads);
   const bs = e.boundaries;
   const all = bs.nonEmptyBoundaries();
-  // The instances are those that fire: they conclude the records of the evaluation and no others, from records.
+  // The instances are those that fire: they conclude the possible records and no others, from possible records (CORE-23).
   const node = (boundary: string, polarity: Polarity, item: Item): string => `${boundary} ${polarity}${itemKey(item)}`;
-  const { originalUniversal, criterionItem, fromBoundary } = request;
-  const snap = e.evaluate([originalUniversal, ...bs.handlesOf(fromBoundary).map((h) => substituteHandle(criterionItem, "x", h.id))]);
+  const snap = e.evidenceReading(request).sets.possible;
   const records = all.flatMap((b) => snap.universe().flatMap((it) => POLARITIES.filter((p) => snap.hasRecord(b, p, it)).map((p) => node(b, p, it))));
   assert.deepEqual(new Set(fired.map(({ conclusion: c }) => node(c.boundary, c.polarity, c.item))), new Set(records), where);
   for (const { rule, premises } of fired) {
     assert.ok(premises.every((p) => snap.hasRecord(p.boundary, p.polarity, p.item)), `${where} ${rule}: a premise that is no record`);
     assert.ok(MAY_HAVE_NONE.has(rule) || (premises.length === 0) === WITHOUT_PREMISES.has(rule), `${where} ${rule}: ${premises.length} premises`);
   }
-  // Moves: down to every boundary below, and from a cell to the boundary it covers.
+  // Moves: down to every boundary below, and from a cell to the boundary it covers, while the cover stands.
+  const standingCovers = bs.withCoversStanding(new Set([...bs.refinementTargets(), request.toBoundary]));
   const moves = new Map(
     all.map((from) => {
       const reached = new Set([from]);
       for (const b of reached) {
-        all.filter((c) => bs.refines(c, b) || bs.witnessedCoversOf(c).some((cells) => cells.includes(b))).forEach((c) => reached.add(c));
+        all.filter((c) => bs.refines(c, b) || standingCovers.witnessedCoversOf(c).some((cells) => cells.includes(b))).forEach((c) => reached.add(c));
       }
       return [from, reached] as const;
     }),
   );
+  const introducedIdentity = (rule: RuleName, i: number, { item }: GroundDependency): boolean =>
+    rule === "theorem" && i >= cited && item.kind === "equiv" && item.left === item.right;
   const contains = (some: ReadonlySet<string>, others: ReadonlySet<string>): boolean => [...others].every((l) => some.has(l));
   for (const { rule, conclusion, premises } of fired) {
     seen.add(rule);
@@ -679,11 +908,42 @@ function checkCoverage(e: InquiryEngine, request: M1RefinementRequest, seen: Set
         return contains(new Set(taken.flatMap((k) => [...k.to.literals])), to);
       };
       assert.ok(
-        kept || [...from].every(linked),
+        kept || introducedIdentity(rule, i, premise) || [...from].every(linked),
         `${where} ${rule}, premise ${i}: (${premise.boundary}, ${premise.polarity}${itemKey(premise.item)}) to (${conclusion.boundary}, ${conclusion.polarity}${itemKey(conclusion.item)})`,
       );
     });
   }
+}
+
+function test_of_the_premises_of_a_theorem_only_an_introduced_identity_has_no_link(): void {
+  // The law has every literal that `A(h) → A(h)` has, and no other.
+  const [same, tautology] = [equiv("B", "h", "h"), implies(A("h"), A("h"))];
+  const seen = refl(1, "W", "+", Marked("h"), 3);
+  const theorem = (cites: readonly Item[], introduces: readonly Item[], item = tautology): Laws => (e) => {
+    e.recordTheorem("B", "+", item, "t", [], cites.map(onB), [], introduces.map(onB));
+  };
+  const check = (laws: Laws, cited: number, reads: (link: Link) => boolean = () => true) => (): void =>
+    checkCoverage(inquiry(refuteA, excise, laws), ask(), new Set(), "a theorem", { cited, reads });
+  /** No link that starts from an identity on `B`, or from a reflection. */
+  const noneFrom = (literal: string) => (link: Link): boolean => !link.from.literals.has(literal);
+  const [noIdentity, noReflection] = [noneFrom("+≈_B"), noneFrom("+⊩Marked")];
+  const fails = (rule: string, premise: number) => (error: unknown): boolean =>
+    error instanceof assert.AssertionError && error.message.startsWith(`a theorem ${rule}, premise ${premise}: `);
+
+  // An identity that the proof introduces: no link, whether the conclusion keeps it, and beside a cited ground.
+  assert.doesNotThrow(check(theorem([], [same]), 0));
+  assert.doesNotThrow(check(theorem([], [same], and(same, tautology)), 0));
+  assert.doesNotThrow(check(theorem([Marked("h")], [same]), 1));
+  assert.throws(check(theorem([], [same]), Infinity), fails("theorem", 0), "it has none, so the check must know that it is introduced");
+  // One that the theorem cites and a reflection that the proof introduces each have a link, and the check misses it.
+  assert.doesNotThrow(check(theorem([same], []), 1));
+  assert.throws(check(theorem([same], []), 1, noIdentity), fails("theorem", 0));
+  assert.doesNotThrow(check(theorem([], [seen]), 0));
+  assert.throws(check(theorem([], [seen]), 0, noReflection), fails("theorem", 0));
+  // An identity is a premise of other rules too, and there it links.
+  const law: Laws = (e) => e.observePositive("B", implies(same, P("k")), "law");
+  assert.doesNotThrow(check(together(theorem([], [same]), law), 0));
+  assert.throws(check(together(theorem([], [same]), law), 0, noIdentity), fails("mp", 0));
 }
 
 function test_every_premise_of_every_rule_is_a_link_a_move_or_kept(): void {
@@ -799,6 +1059,9 @@ test("CORE-22: each link kind refuses the request after it and flags the record 
 test("CORE-22: a link on the target is seen from the parent and from a grandparent", test_a_link_on_the_target_is_seen_from_the_parent_and_from_a_grandparent);
 test("CORE-22: laws that lead nowhere link nothing", test_what_leads_nowhere_links_nothing);
 test("CORE-22: a recorded theorem links while its cover is witnessed", test_a_theorem_links_while_its_cover_is_witnessed);
+test("CORE-23: a theorem links from a reflection that its proof introduces", test_a_theorem_links_from_a_reflection_its_proof_introduces);
+test("CORE-23: a theorem does not link from an identity that its proof introduces", test_a_theorem_does_not_link_from_an_identity_its_proof_introduces);
+test("CORE-23: a theorem links from an identity that it cites", test_a_theorem_links_from_an_identity_it_cites);
 test("CORE-22: the signed literals of every kind of item", test_signed_literals_of_every_kind);
 test("CORE-22: the constraint of a universal counts with both signs", test_the_constraint_of_a_universal_counts_with_both_signs);
 test("M1 (i): every literal of the claim is a goal", test_the_claims_own_literals_are_the_goal);
@@ -809,6 +1072,9 @@ test("CORE-22: what the criterion touches reads the queried items", test_what_th
 test("CORE-22: a law on what was not known is a link", test_a_law_on_what_was_not_known_is_a_link);
 test("CORE-22: what the criterion takes away on a boundary is no link", test_what_the_criterion_takes_away_is_no_link);
 test("CORE-22: a narrowing in several steps is judged step by step", test_a_narrowing_in_several_steps_is_judged_step_by_step);
+test("every kind of proof has a row", test_every_kind_of_proof_has_a_row);
+test("every kind of proof reports to its theorem what its row says", test_every_kind_of_proof_reports_what_its_row_says);
+test("CORE-22: of the premises of a theorem, only an identity that its proof introduces has no link", test_of_the_premises_of_a_theorem_only_an_introduced_identity_has_no_link);
 test("CORE-22: every premise of every rule is a link, a move or kept", test_every_premise_of_every_rule_is_a_link_a_move_or_kept);
 test("CORE-22: no semantic alias passes on random states", test_no_semantic_alias_passes_on_random_states);
 test("CORE-22: no alias through a reflection passes on random states", test_no_alias_through_a_reflection_passes_on_random_states);

@@ -124,4 +124,5 @@ export const GUARD_OUTCOMES: Record<GuardId, Outcome> = {
   G72: unaffected("monotone"), // the edits behind the registry's state, which every transition only adds to; restore is no transition.
   G73: unaffected("readsRequestOnly"), // what the request's own handle filter did to the registry while the call ran.
   G74: unaffected("readsRequestOnly"), // the kinds of the request's own items.
+  G75: replayed,
 };

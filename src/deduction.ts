@@ -7,8 +7,8 @@
  * Bridges verified derivations back into InquiryEngine with full base-leaf provenance.
  */
 
-import { BOT_BOUNDARY, type BoundarySystem } from "./boundary.ts";
-import { type CoverDependency, type EvaluationSnapshot, type GroundDependency, type InquiryEngine } from "./engine.ts";
+import { BOT_BOUNDARY, isAdmissibleTerm, type BoundarySystem } from "./boundary.ts";
+import { type CoverDependency, type EvaluationSnapshot, type GroundDependency, type InquiryEngine, type IntroducedGround } from "./engine.ts";
 import {
   and,
   collectAllIdentifiers,
@@ -185,11 +185,12 @@ export type DerivationResult =
       /** The covers the derivation uses (or-cover-intro, cover-glue); set by verifyDerivation. */
       readonly requiredCovers?: readonly CoverDependency[];
       /**
-       * The reflections that the derivation introduces by refl-intro, each with the value it has; set by
-       * verifyDerivation when there are any. They are no grounds of the theorem in Π(Σ): only the gate
-       * of RefineBoundary reads them (core.md §2 item 7, CORE-23).
+       * The reflections that the derivation introduces by refl-intro, each with the value it has, and the
+       * identities that it introduces by equiv-refl; set by verifyDerivation when there are any. They are
+       * no grounds of the theorem in Π(Σ): only the gate of RefineBoundary reads them (core.md §2 item 7,
+       * CORE-23).
        */
-      readonly introducedReflections?: readonly GroundDependency[];
+      readonly introducedGrounds?: readonly IntroducedGround[];
     }
   | Refused<{ readonly ok: false; readonly violation: ProofViolation; readonly reason: string }>;
 
@@ -208,15 +209,16 @@ function mergeSorted(...lists: readonly (readonly string[])[]): readonly string[
   return [...out].sort();
 }
 
-function mergeGroundDeps(
-  ...lists: readonly (readonly GroundDependency[])[]
-): readonly GroundDependency[] {
+function mergeGroundDeps<Ground extends IntroducedGround>(
+  ...lists: readonly (readonly Ground[])[]
+): readonly Ground[] {
   const seen = new Set<string>();
-  const out: GroundDependency[] = [];
+  const out: Ground[] = [];
   for (const list of lists) {
     for (const dep of list) {
       // JSON keeps two dependencies apart whatever characters their names hold (audit-composite-key-collision).
-      const k = JSON.stringify([dep.boundary, dep.polarity, alphaKey(dep.item)]);
+      // Two variables of one name are told apart by their domains.
+      const k = JSON.stringify([dep.boundary, dep.polarity, alphaKey(dep.item), dep.over?.domain]);
       if (!seen.has(k)) {
         seen.add(k);
         out.push(dep);
@@ -249,19 +251,6 @@ function undeclaredCellRefusal(boundaries: BoundarySystem, cells: readonly strin
     return undefined;
   }
   return refused("G35", { ok: false, violation: "invalid-boundary", reason: `Cover cell "${cell}" must be defined and non-empty.` });
-}
-
-function isAdmissibleTerm(
-  boundaries: BoundarySystem,
-  term: string,
-  domain: string,
-  eigenScope: ReadonlyMap<string, string>,
-): boolean {
-  const eigenDom = eigenScope.get(term);
-  if (eigenDom !== undefined) {
-    return boundaries.refines(eigenDom, domain);
-  }
-  return boundaries.isAdmissibleHandle(domain, term);
 }
 
 /**
@@ -312,8 +301,8 @@ function verifyRoot(
   stateHandles: ReadonlySet<string>,
   mode: DeductionMode,
   rootNode: ProofNode,
-  /** Receives the reflection that each refl-intro step introduces, with its value. */
-  introduced: GroundDependency[],
+  /** Receives each reflection of a refl-intro, with its value, and each identity of an equiv-refl. */
+  introduced: IntroducedGround[],
 ): DerivationResult {
   const boundaries = engine.boundaries;
 
@@ -1195,11 +1184,12 @@ function verifyRoot(
             reason: `Term "${node.term}" is not admissible in "${node.boundary}".`,
           });
         }
+        const identity = { boundary: node.boundary, polarity: "+", item: equiv(node.boundary, node.term, node.term) } as const;
+        const domain = eigenScope.get(node.term);
+        introduced.push(domain === undefined ? identity : { ...identity, over: { variable: node.term, domain } });
         return {
           ok: true,
-          boundary: node.boundary,
-          polarity: "+",
-          item: equiv(node.boundary, node.term, node.term),
+          ...identity,
           requiredBaseIds: [],
           requiredGrounds: [],
         };
@@ -1529,13 +1519,13 @@ function verifySnapshot(engine: InquiryEngine, proof: ProofNode, mode: Deduction
     }
   }
   const stateHandles = engine.mentionedHandles();
-  const introduced: GroundDependency[] = [];
+  const introduced: IntroducedGround[] = [];
   const res = verifyRoot(engine, snapshot, stateHandles, mode, proof, introduced);
   if (!res.ok) {
     return res;
   }
-  const introducedReflections = mergeGroundDeps(introduced);
-  return { ...res, requiredCovers: coversUsed(proof), ...(introducedReflections.length > 0 ? { introducedReflections } : {}) };
+  const introducedGrounds = mergeGroundDeps(introduced);
+  return { ...res, requiredCovers: coversUsed(proof), ...(introducedGrounds.length > 0 ? { introducedGrounds } : {}) };
 }
 
 const PROOF_KINDS = new Set<string>([
@@ -1668,7 +1658,7 @@ export function admitVerifiedDerivation(
   // UL-Minimal or an identifier already used, is verified but not admitted (core.md §3 item 12).
   // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
   const covers = res.requiredCovers ?? [];
-  const introduced = res.introducedReflections ?? [];
+  const introduced = res.introducedGrounds ?? [];
   const refusal = engine.theoremRefusal(res.boundary, res.polarity, res.item, theoremId, res.requiredGrounds, covers, introduced);
   if (refusal !== undefined) {
     return refused("G57", {

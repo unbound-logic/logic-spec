@@ -55,6 +55,8 @@ const INDIRECT_CALLS: Record<string, string> = {
     "BoundaryConfig.handleFilter: client code, or a filter governed.ts builds from handle ids, which no party function reaches; no other src file passes one (checked below)",
   "engine.ts:this.#keptOf":
     "EvaluationSnapshot#keptOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
+  "engine.ts:this.#ownWordAsideOf":
+    "EvaluationSnapshot#ownWordAsideOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
   "engine.ts:this.#standingOf":
     "EvaluationSnapshot#standingOf: the engine passes an arrow of engine.ts (InquiryEngine.#evaluateRecord), a client that builds a snapshot passes its own; both are address-taken or outside src",
   "engine.ts:next": "reachable's next: reachable is not exported, and every value passed is an arrow of engine.ts (checked below)",

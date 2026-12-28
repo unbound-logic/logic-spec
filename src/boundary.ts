@@ -1206,3 +1206,21 @@ export class BoundarySystem {
     return res;
   }
 }
+
+/**
+ * Whether `domain` admits `term`: a variable of `eigenScope`, by the domain it ranges over, or a handle.
+ * The proof checker asks it of the terms of a derivation, and the engine of an identity that a theorem
+ * introduces.
+ */
+export function isAdmissibleTerm(
+  boundaries: BoundarySystem,
+  term: string,
+  domain: string,
+  eigenScope: ReadonlyMap<string, string>,
+): boolean {
+  const eigenDom = eigenScope.get(term);
+  if (eigenDom !== undefined) {
+    return boundaries.refines(eigenDom, domain);
+  }
+  return boundaries.isAdmissibleHandle(domain, term);
+}
