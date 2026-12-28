@@ -184,6 +184,12 @@ export type DerivationResult =
       readonly requiredGrounds: readonly GroundDependency[];
       /** The covers the derivation uses (or-cover-intro, cover-glue); set by verifyDerivation. */
       readonly requiredCovers?: readonly CoverDependency[];
+      /**
+       * The reflections that the derivation introduces by refl-intro, each with the value it has; set by
+       * verifyDerivation when there are any. They are no grounds of the theorem in Π(Σ): only the gate
+       * of RefineBoundary reads them (core.md §2 item 7, CORE-23).
+       */
+      readonly introducedReflections?: readonly GroundDependency[];
     }
   | Refused<{ readonly ok: false; readonly violation: ProofViolation; readonly reason: string }>;
 
@@ -306,6 +312,8 @@ function verifyRoot(
   stateHandles: ReadonlySet<string>,
   mode: DeductionMode,
   rootNode: ProofNode,
+  /** Receives the reflection that each refl-intro step introduces, with its value. */
+  introduced: GroundDependency[],
 ): DerivationResult {
   const boundaries = engine.boundaries;
 
@@ -1362,10 +1370,12 @@ function verifyRoot(
           targetStatus !== undefined
             ? priorSnap.localStatus(targetBoundary, targetItem) === targetStatus
             : priorSnap.isLive(targetBoundary, targetPolarity, targetItem);
+        const polarity = holds ? "+" : "-";
+        introduced.push({ boundary: node.boundary, polarity, item: node.reflItem });
         return {
           ok: true,
           boundary: node.boundary,
-          polarity: holds ? "+" : "-",
+          polarity,
           item: node.reflItem,
           requiredBaseIds: [],
           requiredGrounds: [],
@@ -1519,8 +1529,13 @@ function verifySnapshot(engine: InquiryEngine, proof: ProofNode, mode: Deduction
     }
   }
   const stateHandles = engine.mentionedHandles();
-  const res = verifyRoot(engine, snapshot, stateHandles, mode, proof);
-  return res.ok ? { ...res, requiredCovers: coversUsed(proof) } : res;
+  const introduced: GroundDependency[] = [];
+  const res = verifyRoot(engine, snapshot, stateHandles, mode, proof, introduced);
+  if (!res.ok) {
+    return res;
+  }
+  const introducedReflections = mergeGroundDeps(introduced);
+  return { ...res, requiredCovers: coversUsed(proof), ...(introducedReflections.length > 0 ? { introducedReflections } : {}) };
 }
 
 const PROOF_KINDS = new Set<string>([
@@ -1653,7 +1668,8 @@ export function admitVerifiedDerivation(
   // UL-Minimal or an identifier already used, is verified but not admitted (core.md §3 item 12).
   // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: verifyDerivation sets requiredCovers on every accepted result, so the fallback is never used.
   const covers = res.requiredCovers ?? [];
-  const refusal = engine.theoremRefusal(res.boundary, res.polarity, res.item, theoremId, res.requiredGrounds, covers);
+  const introduced = res.introducedReflections ?? [];
+  const refusal = engine.theoremRefusal(res.boundary, res.polarity, res.item, theoremId, res.requiredGrounds, covers, introduced);
   if (refusal !== undefined) {
     return refused("G57", {
       ok: false,
@@ -1669,6 +1685,7 @@ export function admitVerifiedDerivation(
     res.requiredBaseIds,
     res.requiredGrounds,
     covers,
+    introduced,
   );
   return res;
 }

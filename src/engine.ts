@@ -12,6 +12,7 @@
  */
 
 import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus, type RegistryState } from "./boundary.ts";
+import { loggedKind, type Act } from "./gate.ts";
 import type { TransitionKind, TransitionLogEntry } from "./transitions.ts";
 import {
   and,
@@ -666,6 +667,8 @@ type RecordedTheorem = {
   readonly requiredBaseIds: readonly string[];
   readonly requiredGrounds: readonly GroundDependency[];
   readonly requiredCovers: readonly CoverDependency[];
+  /** The reflections its derivation introduced: no grounds in Π(Σ), and read by the gate only (src/gate.ts). */
+  readonly introducedReflections: readonly GroundDependency[];
 };
 
 type StructuralCollapse = { readonly id: string; readonly boundary: string; readonly item: Item };
@@ -745,6 +748,13 @@ type StageRecord = {
    * structural collapse B ⊓ [A] = ⊥_B. A recorded refinement adds nothing (CORE-18).
    */
   readonly trackedItems: ReadonlyMap<string, Item>;
+  /**
+   * For each tracked item, by its itemKey, the boundaries on which an observation, an incompatibility
+   * or a collapse has named it. An item that only theorems named has no entry, and neither has ⊥.
+   */
+  readonly namedOn: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The acts of the transition that made the stage, none for the first one (src/gate.ts). */
+  readonly acts: readonly Act[];
   readonly boundarySnapshot: BoundarySystem;
 };
 
@@ -792,6 +802,8 @@ export class InquiryEngine {
   #boundaryState: RegistryState;
   readonly #refinements: RecordedRefinement[] = [];
   readonly #trackedItems = new Map<string, Item>();
+  /** The boundaries on which the evidence has named each tracked item, as a stage record keeps them. */
+  readonly #namedOn = new Map<string, ReadonlySet<string>>();
   readonly #stageArchive = new Map<number, StageRecord>();
   readonly #history: TransitionLogEntry[] = [];
   #stage = 0;
@@ -801,7 +813,7 @@ export class InquiryEngine {
     this.#boundaryState = boundaries.state;
     this.monotoneOnly = options.monotoneOnly ?? false;
     this.#track(bottom());
-    this.#captureStage();
+    this.#captureStage([]);
   }
 
   get stage(): number {
@@ -820,9 +832,15 @@ export class InquiryEngine {
     return [...this.#history];
   }
 
-  /** Log the transition that made the current stage. */
-  #log(text: string, kinds: readonly [TransitionKind, ...TransitionKind[]]): void {
-    this.#history.push({ text: `Σ${this.#stage}:${text}`, kinds, modes: this.monotoneOnly ? ["monotone-only"] : [] });
+  /** Enter the stage that a transition with these acts makes: log it, and archive the state it leaves. */
+  #enterStage(text: string, acts: readonly [Act, ...Act[]]): void {
+    this.#stage += 1;
+    const [first, ...rest] = acts;
+    const kind = loggedKind(first);
+    const others = new Set(rest.map(loggedKind));
+    others.delete(kind);
+    this.#history.push({ text: `Σ${this.#stage}:${text}`, kinds: [kind, ...others], modes: this.monotoneOnly ? ["monotone-only"] : [] });
+    this.#captureStage(acts);
   }
 
   /**
@@ -841,7 +859,7 @@ export class InquiryEngine {
    * `boundaries`, the registry itself, and `monotoneOnly`, an option fixed at construction.
    */
   #syncBoundaries(): void {
-    const [first, ...rest] = new Set(this.boundaries.editsSince(this.#boundaryState));
+    const [first, ...rest] = this.boundaries.namedEditsSince(this.#boundaryState);
     if (first === undefined) {
       return;
     }
@@ -870,9 +888,7 @@ export class InquiryEngine {
         this.#constraintKinds.delete(id);
       }
     }
-    this.#stage += 1;
-    this.#log("Declare(boundaries)", [first, ...rest]);
-    this.#captureStage();
+    this.#enterStage("Declare(boundaries)", [first, ...rest]);
   }
 
   /**
@@ -975,6 +991,7 @@ export class InquiryEngine {
   /**
    * Record an externally verified natural-deduction theorem back into Σ
    * anchored to any underlying base leaf IDs so Quarantine and Retract propagate cleanly.
+   * `introducedReflections` are the reflections its derivation introduced; no status reads them.
    */
   recordTheorem(
     boundary: string,
@@ -984,14 +1001,16 @@ export class InquiryEngine {
     requiredBaseIds: readonly string[] = [],
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
+    introducedReflections: readonly GroundDependency[] = [],
   ): void {
     // The kernel's own copies, each read once: what #checkTheorem checks is what the record keeps.
     const theorem = snapshotItem(item);
     const baseIds = Object.freeze([...requiredBaseIds]);
     const grounds = Object.freeze(Array.from(requiredGrounds, snapshotGroundDependency));
     const covers = Object.freeze(Array.from(requiredCovers, snapshotCoverDependency));
+    const introduced = Object.freeze(Array.from(introducedReflections, snapshotGroundDependency));
     this.#syncBoundaries();
-    this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers);
+    this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers, introduced);
     this.#usedTheoremIds.add(theoremId);
     this.#track(theorem);
     for (const dep of grounds) {
@@ -1005,10 +1024,9 @@ export class InquiryEngine {
       requiredBaseIds: baseIds,
       requiredGrounds: grounds,
       requiredCovers: covers,
+      introducedReflections: introduced,
     });
-    this.#stage += 1;
-    this.#log(`Theorem${polarity}(${boundary}, ${itemKey(theorem)}, ${theoremId})`, ["record-theorem"]);
-    this.#captureStage();
+    this.#enterStage(`Theorem${polarity}(${boundary}, ${itemKey(theorem)}, ${theoremId})`, [{ kind: "record-theorem" }]);
   }
 
   /**
@@ -1024,14 +1042,16 @@ export class InquiryEngine {
     theoremId: string,
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
+    introducedReflections: readonly GroundDependency[] = [],
   ): string | undefined {
     // The same copies recordTheorem checks, so the verdict is the one it would reach.
     const theorem = snapshotItem(item);
     const grounds = Array.from(requiredGrounds, snapshotGroundDependency);
     const covers = Array.from(requiredCovers, snapshotCoverDependency);
+    const introduced = Array.from(introducedReflections, snapshotGroundDependency);
     this.#syncBoundaries();
     try {
-      this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers);
+      this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers, introduced);
     } catch (error) {
       // Every refusal #checkTheorem throws is a GuardError, so the reason returned is a guard's
       // message; anything else is a kernel fault and propagates.
@@ -1051,6 +1071,7 @@ export class InquiryEngine {
     theoremId: string,
     requiredGrounds: readonly GroundDependency[],
     requiredCovers: readonly CoverDependency[],
+    introducedReflections: readonly GroundDependency[],
   ): void {
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G35", polarity === "+"
@@ -1068,7 +1089,7 @@ export class InquiryEngine {
       throw guardError("G32", `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
       );
     }
-    this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [item, ...requiredGrounds.map((dep) => dep.item)]);
+    this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [item, ...[...requiredGrounds, ...introducedReflections].map((dep) => dep.item)]);
     // So do the covers it requires, target and cells, which every evaluation judges.
     const declared = new Set(this.boundaries.nonEmptyBoundaries());
     for (const cover of requiredCovers) {
@@ -1224,9 +1245,7 @@ export class InquiryEngine {
     }
     const deleted = this.#baseObservations.delete(baseId);
     if (deleted) {
-      this.#stage += 1;
-      this.#log(`Retract(${baseId})`, ["retract"]);
-      this.#captureStage();
+      this.#enterStage(`Retract(${baseId})`, [{ kind: "retract" }]);
     }
     return deleted;
   }
@@ -1252,12 +1271,10 @@ export class InquiryEngine {
     }
     this.#refuseUndeclaredBoundary("Incompatibility", [left, right]);
     const id = this.#claimConstraintId(constraintId, "incompatibility");
-    this.#track(left);
-    this.#track(right);
+    this.#track(left, boundary);
+    this.#track(right, boundary);
     this.#incompatibilities.push({ id, boundary, left, right });
-    this.#stage += 1;
-    this.#log(`Constrain(${itemKey(left)} ⊥_${boundary} ${itemKey(right)})`, ["constrain-incompatibility"]);
-    this.#captureStage();
+    this.#enterStage(`Constrain(${itemKey(left)} ⊥_${boundary} ${itemKey(right)})`, [{ kind: "constrain-incompatibility" }]);
     return id;
   }
 
@@ -1281,12 +1298,10 @@ export class InquiryEngine {
     }
     this.#refuseUndeclaredBoundary("Structural collapse", [item]);
     const id = this.#claimConstraintId(constraintId, "collapse");
-    this.#track(item);
-    this.#track(implies(item, bottom()));
+    this.#track(item, boundary);
+    this.#track(implies(item, bottom()), boundary);
     this.#structuralCollapses.push({ id, boundary, item });
-    this.#stage += 1;
-    this.#log(`Collapse(${boundary} ⊓ [${itemKey(item)}] = ⊥_B)`, ["constrain-collapse"]);
-    this.#captureStage();
+    this.#enterStage(`Collapse(${boundary} ⊓ [${itemKey(item)}] = ⊥_B)`, [{ kind: "constrain-collapse" }]);
     return id;
   }
 
@@ -1302,9 +1317,7 @@ export class InquiryEngine {
     const id = this.#nextConstraintId(constraintId);
     this.boundaries.registerCover(target, cellList, id);
     this.#recordConstraintId(id, "cover");
-    this.#stage += 1;
-    this.#log(`WitnessCover({${cellList.join(", ")}} ▷ ${target})`, ["witness-cover"]);
-    this.#captureStage();
+    this.#enterStage(`WitnessCover({${cellList.join(", ")}} ▷ ${target})`, [{ kind: "witness-cover", names: [target, ...cellList] }]);
     return id;
   }
 
@@ -1323,9 +1336,7 @@ export class InquiryEngine {
     const handles = handleSignature(this.boundaries, domain);
     const id = this.#claimConstraintId(constraintId, "closure");
     this.#closures.set(id, { domain, handles });
-    this.#stage += 1;
-    this.#log(`CloseDomain(${domain})`, ["close-domain"]);
-    this.#captureStage();
+    this.#enterStage(`CloseDomain(${domain})`, [{ kind: "close-domain", names: [domain] }]);
     return id;
   }
 
@@ -1355,9 +1366,7 @@ export class InquiryEngine {
     const handles = handleSignature(this.boundaries, domain);
     const id = this.#claimConstraintId(constraintId, "slot-closure");
     this.#slotClosures.set(id, { domain, item, key: alphaKey(item), handles });
-    this.#stage += 1;
-    this.#log(`CloseSlot(${domain}, ${itemKey(item)})`, ["close-slot"]);
-    this.#captureStage();
+    this.#enterStage(`CloseSlot(${domain}, ${itemKey(item)})`, [{ kind: "close-slot" }]);
     return id;
   }
 
@@ -1420,6 +1429,7 @@ export class InquiryEngine {
     if (kind === undefined) {
       return false;
     }
+    let act: Act = { kind: WITHDRAW_KIND[kind] };
     switch (kind) {
       case "incompatibility": {
         const i = this.#incompatibilities.findIndex((c) => c.id === constraintId);
@@ -1432,14 +1442,20 @@ export class InquiryEngine {
         break;
       }
       case "closure":
+        act = { ...act, names: [this.#closures.get(constraintId)!.domain] };
         this.#closures.delete(constraintId);
         break;
       case "slot-closure":
+        act = { kind: "withdraw-slot-closure" };
         this.#slotClosures.delete(constraintId);
         break;
-      case "cover":
+      case "cover": {
+        // A cover that the registry has withdrawn by itself tells no names, so the act counts as naming a target.
+        const cover = this.boundaries.registeredCovers().find((c) => c.id === constraintId);
+        act = { ...act, names: cover === undefined ? undefined : [cover.target, ...cover.cells] };
         this.boundaries.withdrawCover(constraintId);
         break;
+      }
       // mutation-equivalent next-line ConditionalExpression `default: {…}` -> `default:`: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
       // mutation-equivalent next-line BlockStatement `{…}` -> `{}`: unreachable, since only #recordConstraintId writes #constraintKinds, from a parameter typed ConstraintKind, and tsc refuses this switch unless a case above takes each ConstraintKind.
       default: {
@@ -1451,9 +1467,7 @@ export class InquiryEngine {
       }
     }
     this.#constraintKinds.delete(constraintId);
-    this.#stage += 1;
-    this.#log(`Withdraw(${constraintId})`, [WITHDRAW_KIND[kind]]);
-    this.#captureStage();
+    this.#enterStage(`Withdraw(${constraintId})`, [act]);
     return true;
   }
 
@@ -1564,9 +1578,7 @@ export class InquiryEngine {
       criterionItem: request.criterionItem,
       criterionVariable: verdict.bindVar,
     });
-    this.#stage += 1;
-    this.#log(`RefineBoundary(${request.fromBoundary} → ${request.toBoundary})`, ["refine-boundary"]);
-    this.#captureStage();
+    this.#enterStage(`RefineBoundary(${request.fromBoundary} → ${request.toBoundary})`, [{ kind: "refine-boundary" }]);
     return {
       ok: true,
       fromBoundary: request.fromBoundary,
@@ -2223,13 +2235,11 @@ export class InquiryEngine {
       );
     }
     this.#refuseUndeclaredBoundary("Observation", [item]);
-    this.#track(item);
+    this.#track(item, boundary);
     const key = itemKey(item);
     this.#usedBaseIds.add(baseId);
     this.#baseObservations.set(baseId, { baseId, boundary, polarity, item, key });
-    this.#stage += 1;
-    this.#log(`Observe${polarity}(${boundary}, ${key}, ${baseId})`, [polarity === "+" ? "observe-positive" : "observe-negative"]);
-    this.#captureStage();
+    this.#enterStage(`Observe${polarity}(${boundary}, ${key}, ${baseId})`, [{ kind: polarity === "+" ? "observe-positive" : "observe-negative" }]);
   }
 
   #isDefinedNonEmptyBoundary(bounds: BoundarySystem, boundary: string): boolean {
@@ -2244,7 +2254,7 @@ export class InquiryEngine {
     }
   }
 
-  #captureStage(): void {
+  #captureStage(acts: readonly Act[]): void {
     this.#stageArchive.set(this.#stage, {
       stage: this.#stage,
       baseObservations: new Map(this.#baseObservations),
@@ -2255,17 +2265,25 @@ export class InquiryEngine {
       closedSlots: this.#closedSlots(this.boundaries),
       refinements: [...this.#refinements],
       trackedItems: new Map(this.#trackedItems),
+      namedOn: new Map(this.#namedOn),
+      acts,
       boundarySnapshot: this.boundaries.clone(),
     });
     this.#boundaryState = this.boundaries.state;
   }
 
-  /** Track an item named by a transition; it stays tracked after a Retract (item 14). */
-  #track(item: Item): void {
+  /**
+   * Track an item named by a transition; it stays tracked after a Retract (item 14). `boundary` is the
+   * one on which an observation, an incompatibility or a collapse names it; a theorem gives none.
+   */
+  #track(item: Item, boundary?: string): void {
     const key = itemKey(item);
     // mutation-equivalent next-line ConditionalExpression `!this.#trackedItems.has(key)` -> `true`: setting a key the map already holds keeps its position, and items with one key are the same item, so the map lists the same items in the same order.
     if (!this.#trackedItems.has(key)) {
       this.#trackedItems.set(key, item);
+    }
+    if (boundary !== undefined) {
+      this.#namedOn.set(key, new Set([...(this.#namedOn.get(key) ?? []), boundary]));
     }
   }
 }
