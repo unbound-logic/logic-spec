@@ -28,6 +28,15 @@ Before a `v*` tag, a `diff` run from the previous tag must report no unexplained
 
 Before a `v*` tag, a `full` run on the commit to be tagged also reports no unexplained survivor and no `Timeout`, beside the `diff` run from the previous tag, which is part 4's other half.
 
+## fuzz-green-before-tag
+
+**Before a tag, one run of the `fuzz` workflow on the commit to be tagged is green.**
+
+**Status:** active
+**Check:** unchecked: the person who tags starts the run on the commit to be tagged and reads its result
+
+The checks of a pull request run each property test on a short list of seeds, the same ones every time. A case that few states show, such as an unusual order of transitions, appears only among many seeds. The `fuzz` workflow runs the same tests on more of them ([`.github/workflows/fuzz.yml`](../../.github/workflows/fuzz.yml)). Decided by [`2026-12-28-the-evidence-settles`](../records/2026-12-28-the-evidence-settles.md).
+
 ## release-target-syntax
 
 **A row's status cell may name the release it must close before.**
