@@ -759,6 +759,43 @@ function test_the_sets_of_a_closed_stage_are_computed_once_for_one_request(): vo
   }
 }
 
+/** The boundary, the polarity and the item of a judgment as one text. */
+const judged = ({ boundary, polarity, item }: GradedRule["conclusion"]): string => `${boundary} ${polarity} ${itemKey(item)}`;
+
+function test_no_instance_draws_a_judgment_from_itself(): void {
+  const e = inquiry((b) => void b.registerCover("B", ["B1", "B2"]));
+  observe(e, "B", "+", P);
+  observe(e, "B", "+", equiv("B", "u", "v"));
+  observe(e, "B", "+", same("v"));
+  const { rules } = e.evidenceReading(request());
+  const from = (rule: RuleName, conclusion: Judgment): readonly (readonly string[])[] =>
+    rulesFor(rules, rule, conclusion).map(({ premises }) => premises.map(judged)).sort();
+  const p = itemKey(P);
+  // Each of the three rules has instances here, over an order, over a cover and over an identity.
+  assert.deepEqual(from("down", ["B1", "+", P]), [[`B + ${p}`], [`${TOP_BOUNDARY} + ${p}`]]);
+  assert.deepEqual(from("cover-glue", ["B", "+", P]), [[`B1 + ${p}`, `B2 + ${p}`]]);
+  assert.deepEqual(from("equiv-sym", ["B", "+", equiv("B", "v", "u")]), [[`B + ${itemKey(equiv("B", "u", "v"))}`]]);
+  // A boundary refines itself, covers itself and v ≈ v is its own mirror image, and none of it is an instance.
+  const own = rules.filter(({ conclusion, premises }) => premises.some((premise) => judged(premise) === judged(conclusion)));
+  for (const rule of ["down", "cover-glue", "equiv-sym"] as const) {
+    assert.deepEqual(own.filter((r) => r.rule === rule).map((r) => judged(r.conclusion)), [], rule);
+  }
+}
+
+function test_a_disjunction_of_an_item_with_itself_leaves_no_choice(): void {
+  const e = inquiryWith(or(A, A), or(P, A));
+  const { rules } = e.evidenceReading(request());
+  const parts = (item: Item): readonly unknown[] =>
+    rulesFor(rules, "or-cover", ["B", "+", item]).map(({ premises, choices }) => [
+      premises.map(judged),
+      choices.map((alternatives) => alternatives.map((alternative) => alternative.map(judged))),
+    ]);
+  const [a, p] = [`B + ${itemKey(A)}`, `B + ${itemKey(P)}`];
+  // B is its own only cover, so each disjunction has one instance on B.
+  assert.deepEqual(parts(or(A, A)), [[[a], []]]);
+  assert.deepEqual(parts(or(P, A)), [[[], [[[p], [a]]]]]);
+}
+
 test("CORE-23: the registry without a boundary keeps the orders through it and nothing that names it", test_the_registry_without_a_boundary_keeps_what_does_not_name_it);
 test("CORE-23: without a refinement target a cover goes when one of its cells no longer refines what it covers", test_a_cover_goes_with_the_order_of_a_cell);
 test("CORE-23: without a refinement target a registered meet goes when it no longer refines both boundaries of its pair", test_a_meet_goes_with_the_order_to_either_boundary_of_its_pair);
@@ -793,3 +830,5 @@ test("CORE-23: an ambiguous meet that the reading needs is asked for", test_the_
 test("CORE-23: on random states what EV derives Π′ derives, what Π′ derives over the items of Π(Σ, Q) that program derives, and what Π(Σ, Q) derives ALL derives", test_the_programs_lie_in_each_other_on_random_states);
 test("CORE-23: a kind of rule that has no row may only contest", test_a_kind_of_rule_without_a_row_may_only_contest);
 test("the three sets of a closed stage are computed once for one request", test_the_sets_of_a_closed_stage_are_computed_once_for_one_request);
+test("no instance of an order, a cover or an identity draws a judgment from itself", test_no_instance_draws_a_judgment_from_itself);
+test("a disjunction of an item with itself has its premise and leaves no choice", test_a_disjunction_of_an_item_with_itself_leaves_no_choice);

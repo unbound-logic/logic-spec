@@ -119,6 +119,7 @@ const assume = (assumptionId: string, boundary = "B"): ProofNode => ({ kind: "as
 /** Each rule that introduces an item, with a proof whose introduced item names the boundary `name`. */
 const introducing: readonly (readonly [string, (name: string) => ProofNode, DeductionMode?])[] = [
   ["live-ground", (name) => live("B", forall("x", name, P("x")))],
+  ["live-ground under another rule", (name) => ({ kind: "flip-intro", inner: live("B", forall("x", name, P("x"))) })],
   ["implies-intro", (name) => ({ kind: "implies-intro", boundary: "B", assumptionId: "a", antecedent: forall("x", name, P("x")), body: assume("a") })],
   ["or-intro", (name) => ({ kind: "or-intro", witness: live("B", P("d1")), side: "left", other: forall("x", name, P("x")) })],
   [

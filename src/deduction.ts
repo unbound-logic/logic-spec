@@ -1529,18 +1529,17 @@ function verifySnapshot(engine: InquiryEngine, proof: ProofNode, mode: Deduction
 }
 
 const PROOF_KINDS = new Set<string>([
-  // mutation-equivalent next-line StringLiteral `"live-ground"` -> `""`: a live-ground step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
-  // mutation-equivalent next-line StringLiteral `"assume"` -> `""`: an assume step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
+  // mutation-equivalent next-line StringLiteral `"assume"` -> `""`: introducedItems, coversUsed and the ex-falso check of admission read no assume node, and it has no premises, so it does not matter whether proofNodes visits it.
   "live-ground", "assume", "weaken-boundary", "implies-intro", "implies-elim", "and-intro", "and-elim",
   "or-intro", "or-cover-intro", "or-elim", "cover-glue", "forall-intro", "forall-elim", "exists-intro",
-  // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: an equiv-refl step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
-  // mutation-equivalent next-line StringLiteral `"refl-intro"` -> `""`: a refl-intro step has no premises, so proofNodes finds no cover or ex-falso step beneath one, whether or not it descends into it.
+  // mutation-equivalent next-line StringLiteral `"equiv-refl"` -> `""`: introducedItems, coversUsed and the ex-falso check of admission read no equiv-refl node, and it has no premises, so it does not matter whether proofNodes visits it.
+  // mutation-equivalent next-line StringLiteral `"refl-intro"` -> `""`: introducedItems, coversUsed and the ex-falso check of admission read no refl-intro node, and it has no premises, so it does not matter whether proofNodes visits it.
   "exists-elim", "flip-intro", "flip-elim", "equiv-refl", "equiv-subst", "refl-intro", "ex-falso-bottom",
 ]);
 
 /** Every proof node of `proof`, depth first. */
 function proofNodes(proof: ProofNode): ProofNode[] {
-  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded string has no kind, so neither coversUsed nor the ex-falso check of admission matches it.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: a seeded string has no kind, so none of introducedItems, coversUsed and the ex-falso check of admission matches it.
   const out: ProofNode[] = [];
   const visit = (node: ProofNode): void => {
     out.push(node);
@@ -1549,10 +1548,10 @@ function proofNodes(proof: ProofNode): ProofNode[] {
         for (const el of value) {
           // mutation-equivalent next-line LogicalOperator `el !== null && typeof el === "object"` -> `el !== null || typeof el === "object"`: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
           // mutation-equivalent next-line LogicalOperator `el !== null && typeof el === "object" && "proof" in el` -> `el !== null && typeof el === "object" || "proof" in el`: cellProofs, the only array field of a proof node, holds objects with a proof, so a weaker test matches the same elements.
-          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object" && "proof" in el` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
-          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object"` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
-          // mutation-equivalent next-line ConditionalExpression `el !== null` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
-          // mutation-equivalent next-line ConditionalExpression `typeof el === "object"` -> `true`: proofNodes walks only accepted proofs, whose cover rules read cp.cell and checked cp.proof of every element, so each element is an object with a proof.
+          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object" && "proof" in el` -> `true`: cellProofs, the only array field of a proof of the declared types, holds objects with a proof, so every element passes the test.
+          // mutation-equivalent next-line ConditionalExpression `el !== null && typeof el === "object"` -> `true`: cellProofs, the only array field of a proof of the declared types, holds objects with a proof, so every element passes the test.
+          // mutation-equivalent next-line ConditionalExpression `el !== null` -> `true`: cellProofs, the only array field of a proof of the declared types, holds objects with a proof, so every element passes the test.
+          // mutation-equivalent next-line ConditionalExpression `typeof el === "object"` -> `true`: cellProofs, the only array field of a proof of the declared types, holds objects with a proof, so every element passes the test.
           if (el !== null && typeof el === "object" && "proof" in el) {
             visit((el as { readonly proof: ProofNode }).proof);
           }

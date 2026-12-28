@@ -127,7 +127,7 @@ function configOf(config: DataBoundaryConfig = {}): BoundaryConfig {
     throw guardError("G66", "A boundary config names at most one of excluded, kept and handles.");
   }
   const out = idsOf(excluded ?? []);
-  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: keep is read only when kept is defined, where kept ?? [] is kept, so the fallback is never read.
+  // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: for a config of the declared types, keep is read only when kept is a list, where kept ?? [] is kept, so the fallback is never read.
   const keep = idsOf(kept ?? []);
   return { ...declared, handleFilter: (handle: HandleSpec) => (kept === undefined ? out[handle.id] !== true : keep[handle.id] === true) };
 }

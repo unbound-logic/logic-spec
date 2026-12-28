@@ -805,9 +805,9 @@ function standingObligations(r: RecordedRefinement, verdict: GuardVerdict): read
  * variable bound, as `∀(x : B) δ(x)`, so a criterion read under another variable name is the same.
  * alphaKey also reads an atom's roles in any order, which Lean's record keeps (request-identity-role-order).
  */
-// mutation-equivalent next-line BlockStatement `{ return JSON.stringify([…]); }` -> `{}`: recordedRequestKey only chooses the records #standingOf erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
+// mutation-equivalent next-line BlockStatement `{ return JSON.stringify([…]); }` -> `{}`: recordedRequestKey only chooses the records #standingVerdict erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
 function recordedRequestKey(r: RecordedRefinement): string {
-  // mutation-equivalent next-line ArrayDeclaration `[…]` -> `[]`: recordedRequestKey only chooses the records #standingOf erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
+  // mutation-equivalent next-line ArrayDeclaration `[…]` -> `[]`: recordedRequestKey only chooses the records #standingVerdict erases; a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever are erased.
   return JSON.stringify([
     r.fromBoundary,
     r.toBoundary,
@@ -3170,7 +3170,6 @@ function groundProgram(input: PiInput) {
       if (alternatives.length === 0) {
         return;
       }
-      // mutation-equivalent next-line ConditionalExpression `alternatives.length === 1` -> `false`: a requirement with one alternative behaves alike as premises or as a choice: the program gets an auxiliary atom with that single body, every instance with choices is first-only, and none mixes requirements of one and two alternatives, so the witness search picks the same entries in the same order.
       if (alternatives.length === 1) {
         // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the branch runs only when alternatives has one element, so the fallback is never used.
         concrete.push(...(alternatives[0] ?? []));
@@ -3285,8 +3284,6 @@ function groundProgram(input: PiInput) {
   for (const b of allB) {
     // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: subsOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
     for (const sub of subsOf[b] ?? []) {
-      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: a heredity instance from a record to itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
-      // mutation-equivalent next-line ConditionalExpression `sub === b` -> `false`: a heredity instance from a record to itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
       if (sub === b) {
         continue;
       }
@@ -3373,7 +3370,6 @@ function groundProgram(input: PiInput) {
               coverCells: cover.names,
               firstOnly: true,
               choices: cover.cells.map((c) =>
-                // mutation-equivalent next-line ConditionalExpression `left === right` -> `false`: for A ∨ A the two alternatives are the same premise, so the auxiliary atom and the first witness the search takes are those of the single alternative.
                 left === right ? [[lv(c, "+", left)]] : [[lv(c, "+", left)], [lv(c, "+", right)]],
               ),
             });
@@ -3581,7 +3577,6 @@ function groundProgram(input: PiInput) {
         basis: !isLeftOut(d) && without.isAdmissibleHandle(d, item.left) ? SETTLES : SPEAKS,
       });
     }
-    // mutation-equivalent next-line ConditionalExpression `item.left !== item.right` -> `true`: for t ≈ t the symmetric item is the item itself: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
     if (item.left !== item.right) {
       const swapped = idx(equiv(d, item.right, item.left));
       for (const b of allB) {
@@ -3635,8 +3630,6 @@ function groundProgram(input: PiInput) {
   for (const b of allB) {
     // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: coversOf holds a list for every index of 𝔅(Σ), so the fallback is never used.
     for (const cover of coversOf[b] ?? []) {
-      // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: gluing the identity cover derives a record of B from that same record: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
-      // mutation-equivalent next-line ConditionalExpression `cover.cells.length === 1 && cover.cells[0] === b` -> `false`: gluing the identity cover derives a record of B from that same record: the instance derives its own premise: it adds no atom to the least model, and its entries repeat their dependency's leaves, which the dedup key already holds.
       if (cover.cells.length === 1 && cover.cells[0] === b) {
         continue;
       }
@@ -3956,7 +3949,7 @@ function setsOf({ bounds, boundaries, universe }: PiInput, program: GroundProgra
     program.refuseAmbiguousCuts(possible);
   }
   let settled = gamma(possible.obs, SETTLES, claim);
-  // Γ is antitone, so two of its steps only add: each round obstructs a slot more, and there are nS of them.
+  // Γ is antitone, so a round, which applies it twice, only adds: each round obstructs a slot more, and there are nS slots.
   while (settled.obs.some((x, s) => x !== conflicts[s])) {
     conflicts = settled.obs;
     possible = gamma(conflicts, CONTESTS, claim);

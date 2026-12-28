@@ -887,18 +887,21 @@ The gate is meant to admit sound narrowings of a refuted claim and to refuse uns
 
 ## correct-equivalence-reasons
 
-**Correct the `mutation-equivalent` comments whose reason is known to be false or incomplete, and test the two mutants among them that are not equivalent.**
+**Correct the `mutation-equivalent` comments whose reason is known to be false or incomplete, and test the mutant among them that is not equivalent, or decide that what it changes is not promised.**
 
 **Next:** 2027-01-26
 **Class:** [wrong-decision-premise](problem-classes.md#wrong-decision-premise)
 
-A `mutation-equivalent` comment takes a mutant out of the report, so its reason has to be true and complete. These are known to be false or incomplete, with the lines of `00f7a12`. They need not wait for the differential of [mutation-equivalence-evidence](#mutation-equivalence-evidence), which looks for the unknown ones.
+A `mutation-equivalent` comment takes a mutant out of the report, so its reason has to be true and complete. These are known to be false or incomplete, with the lines as of 2026-12-28. They need not wait for the differential of [mutation-equivalence-evidence](#mutation-equivalence-evidence), which looks for the unknown ones.
 
-- `src/deduction.ts:1527` hides a mutant that is not equivalent, the one that drops `"live-ground"` from `PROOF_KINDS`. Its reason says that nothing lies beneath a cited ground, but `introducedItems` reads the cited item itself. With the mutant, a derivation that cites an item with an undeclared boundary below another step throws instead of being answered with `invalid-boundary`. `test/undeclared-boundaries.test.ts` cites such an item only as the whole derivation. One more assertion, which cites it below an `and-elim` step, was tried: it passes on the kernel and fails with the mutant.
-- `src/engine.ts:2266` says that two items with one key are the same item. Two spellings of one atom with its roles in another order have one key, and with the mutant `universe()` returns the spelling observed last instead of the first. No status changed in the case tried. Whether the first spelling is promised is decided here.
-- `src/deduction.ts:1528`, `1531`, `1532` and `1538` name two readers of `proofNodes` and leave out the third, `introducedItems`. `src/deduction.ts:1547` to `1550` say that `proofNodes` walks only accepted proofs, but `introducedItems` walks a proof before it is checked. `src/engine.ts:2275` and `2278` say that a domain only grows, and `2590` and `2768` to `2773` that the boundary system never undefines a boundary; `restore` can undo both, but guard `G72` refuses such a registry before the next evaluation, and that is the reason to give. By reading, the mutants of this item stay equivalent for a proof of the declared types.
+- `src/engine.ts:2491` says that two items with one key are the same item. Two spellings of one atom with its roles in another order have one key, and with the mutant `universe()` returns the spelling observed last instead of the first. No status changed in the case tried. Whether the first spelling is promised is decided here.
+- `src/engine.ts:2503` and `2506` say that a domain only grows, and `3014` and `3223` to `3228` that the boundary system never undefines a boundary; `restore` can undo both, but guard `G72` refuses such a registry before the next evaluation, and that is the reason to give.
+- `src/engine.ts:3094` and `3097` say that every premise of a rule is a sub-item, an instance, a delta or a rewrite of an item of the universe. They leave out the grounds of a theorem: those it requires are tracked, and those its derivation introduced are roots of the universe wherever the gate reads them.
+- `src/engine.ts:2108` to `2110`, `2122` and `2123` name `isReflectionWellScopedAtStage`, where the code calls `#reflectionWellScoped`, which that method wraps. The reasons hold; the name is out of date.
 
-It is done when each of these comments gives a true and complete reason or is removed, and a test kills each of the first two mutants; or, for the second, the maintainer decides that the spelling is not promised, and [`precise-equivalence-comments`](rules/mutation-runs.md#precise-equivalence-comments) says how a difference of that kind is recorded.
+By reading, the mutants of the last three points are equivalent.
+
+It is done when each of these comments gives a true and complete reason or is removed, and a test kills the mutant of the first; or, for that one, the maintainer decides that the spelling is not promised, and [`precise-equivalence-comments`](rules/mutation-runs.md#precise-equivalence-comments) says how a difference of that kind is recorded.
 
 ## correct-g43-outcome
 

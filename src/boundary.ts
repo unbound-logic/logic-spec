@@ -240,7 +240,6 @@ export class BoundarySystem {
   #coverClosure: { built?: ReadonlyMap<string, readonly (readonly string[])[]> } = {};
 
   constructor() {
-    // mutation-equivalent next-line CallExpression `this.#parents.set(TOP_BOUNDARY, new Set());` -> `;`: the parent set of ⊤_B is never read: every up-set holds ⊤_B from the start (#computeUp), so the climb never reaches its parents, and clone copies only the entries there are.
     this.#parents.set(TOP_BOUNDARY, new Set());
     this.#parents.set(BOT_BOUNDARY, new Set());
     this.#nativeRelations.set(TOP_BOUNDARY, new Set());
@@ -384,7 +383,6 @@ export class BoundarySystem {
     if (this.#defined.has(id)) {
       throw guardError("G03", `Boundary "${id}" is already defined.`);
     }
-    // mutation-equivalent next-line ArrayDeclaration `[TOP_BOUNDARY]` -> `[]`: no parents and the one parent ⊤_B define the same boundary: no pair of parents to check, #computeUp holds ⊤_B in every up-set either way, ⊤_B declares no native relation, and the stored parent set is read only by #computeUp's climb, where ⊤_B adds nothing.
     const parentList = declared.parents ?? [TOP_BOUNDARY];
     for (const p of parentList) {
       this.#assertDefined(p);
@@ -913,7 +911,6 @@ export class BoundarySystem {
     if (invalid.length > 0) {
       return { kind: "invalid", witnesses: invalid };
     }
-    // mutation-equivalent next-line ConditionalExpression `mode === "full"` -> `true`: only a derived cover is judged in "invalidity" mode, and a derived cover leaves no sub-boundary undecided: base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5, covers derived from valid registered covers are valid).
     if (undecided !== undefined && mode === "full") {
       throw guardError("G21", `Ambiguous meet for "${undecided.cell}" and "${undecided.sub}": candidates [${undecided.candidates.join(", ")}]; judging the cover of "${target}" needs it. Call defineMeet() or declareDisjoint().`,
       );
@@ -951,7 +948,6 @@ export class BoundarySystem {
       covers.set(b, new Map([[coverSignature([b]), [b]]]));
       rejected.set(b, new Set());
     }
-    // mutation-equivalent next-line BooleanLiteral `false` -> `true`: a derived cover judged as a registered one gets the same verdict, valid, since base change and transitivity keep, for each sub-boundary, a cell it overlaps (core.md §2 item 5); only the registered covers below pass the flag.
     const admit = (b: string, cells: readonly string[], registered = false): boolean => {
       const bCovers = covers.get(b)!;
       const bRejected = rejected.get(b)!;
@@ -968,9 +964,9 @@ export class BoundarySystem {
       // mutation-equivalent next-line StringLiteral `"invalidity"` -> `""`: #assessCover only asks whether the mode is "full", so any other mode judges as "invalidity" does.
       const validity = this.#assessCover(b, cells, registered ? "full" : "invalidity").kind;
       if (validity === "invalid" || (registered && validity === "unverified" && !this.#coverReading.standing)) {
-        // mutation-equivalent next-line CallExpression `bRejected.add(sig);` -> `;`: only registered covers are ever rejected, each once, and a derived cover with the same cells would be rejected again by the same verdict, since validity depends only on the target and the cells.
+        // mutation-equivalent next-line CallExpression `bRejected.add(sig);` -> `;`: a cover judged again is rejected again. While covers stand, only an invalid one is rejected, which depends on the target and the cells alone; while they do not, only a registered one is, and no derived cover has its cells, since a derived cover is valid (core.md §2 item 5).
         bRejected.add(sig);
-        // mutation-equivalent next-line BooleanLiteral `false` -> `true`: only registered covers are ever rejected (a derived cover is valid, core.md §2 item 5), and the loop that registers them ignores the result.
+        // mutation-equivalent next-line BooleanLiteral `false` -> `true`: the loop that registers the covers ignores the result, and for a derived cover, which can be rejected where covers stand, it only asks for one more pass: the rejection is noted above, so it comes once.
         return false;
       }
       bCovers.set(sig, cells);
@@ -1014,14 +1010,14 @@ export class BoundarySystem {
           // Axiom 3 (Meet-Stability), once per cover: the base change to every non-empty B' ⊑ b. A
           // cell whose overlap with B' is unknown may hold part of B', so it blocks the base change.
           const key = JSON.stringify([b, coverSignature(cover)]);
-          // mutation-equivalent next-line ConditionalExpression `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `false`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
-          // mutation-equivalent next-line LogicalOperator `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `baseChanged.has(key) && cover.length === 1 && cover[0] === b`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
+          // mutation-equivalent next-line ConditionalExpression `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `false`: a repeated base change pulls back the covers of the first time, each already present or already rejected, and that of the identity cover {b} to B' is {B'}, already present; admit changes nothing for any of them.
+          // mutation-equivalent next-line LogicalOperator `baseChanged.has(key) || (cover.length === 1 && cover[0] === b)` -> `baseChanged.has(key) && cover.length === 1 && cover[0] === b`: a repeated base change pulls back the covers of the first time, each already present or already rejected, and that of the identity cover {b} to B' is {B'}, already present; admit changes nothing for any of them.
           // mutation-equivalent next-line ConditionalExpression `cover.length === 1 && cover[0] === b` -> `false`: the base change of the identity cover {b} to B' is {B'}, the identity cover already present.
-          // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: a repeated base change pulls back the covers admitted the first time, and that of the identity cover {b} to B' is {B'}, already present; admit finds each and changes nothing.
+          // mutation-equivalent next-line BlockStatement `{ continue; }` -> `{}`: a repeated base change pulls back the covers of the first time, each already present or already rejected, and that of the identity cover {b} to B' is {B'}, already present; admit changes nothing for any of them.
           if (baseChanged.has(key) || (cover.length === 1 && cover[0] === b)) {
             continue;
           }
-          // mutation-equivalent next-line CallExpression `baseChanged.add(key);` -> `;`: a repeated base change pulls back the covers admitted the first time, which admit finds already present.
+          // mutation-equivalent next-line CallExpression `baseChanged.add(key);` -> `;`: a repeated base change pulls back the covers of the first time, which admit finds already present or already rejected.
           baseChanged.add(key);
           for (const sub of this.nonEmptySubBoundaries(b)) {
             // mutation-equivalent next-line ConditionalExpression `sub === b` -> `false`: every cell refines b, so the base change to b itself is the cover itself, already present.
