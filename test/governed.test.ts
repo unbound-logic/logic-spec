@@ -1159,11 +1159,11 @@ function test_a_slot_closure_is_granted_whatever_the_refinements_standing(): voi
   assert.equal(w.g.status("R_star", nonzero), "Grounded");
 }
 
-// CORE-21 bounds a conclusion's record, not M1: a checked theorem tracks its conclusion, and tracking
-// U = ∀(y : B ⊓ [Marked(y)]) ~Q(y) closes a possible conflict on -Marked(v), the record that M1(iii)
-// and M1(iv) read on the kept handle v (core.md §2 item 7, M1; audit-theorem-tracking-erasure). The
-// record that refutes the claim is no part of it and stays.
-function test_a_recorded_theorem_can_change_a_verdict_of_m1(): void {
+// CORE-23: a checked theorem tracks its conclusion, and tracking U = ∀(y : B ⊓ [Marked(y)]) ~Q(y) closes
+// a possible conflict on -Marked(v), the record that M1(iii) and M1(iv) read on the kept handle v. Only
+// the evidence settles a conflict, so the exclusion of v still speaks against the request (core.md §2
+// item 7, M1). The record that refutes the claim is no part of it and stays.
+function test_a_recorded_theorem_excuses_no_kept_handle(): void {
   const el = (relation: string) => (handle: string): Item => atom(relation, [{ role: "el", handle }]);
   const [A, Marked, Q] = [el("A"), el("Marked"), el("Q")] as const;
   const claimOn = (boundary: string): Item => forall("x", boundary, A("x"));
@@ -1207,33 +1207,31 @@ function test_a_recorded_theorem_can_change_a_verdict_of_m1(): void {
   assert.equal(without.g.status("T", claimOn("T")), "Open");
   assert.equal(without.g.status("B", claimOn("B")), "Excluded");
 
-  // The theorem first: admitted with nothing flagged, the slot closes, and the claim is Grounded on T
-  // over the kept handle v, which the criterion excludes by an observation in force.
+  // The theorem first: refused as without it, the slot has no refinement to answer, and the claim stays
+  // Open on T.
   const before = build();
   excluded(before);
   assert.equal(before.cl.recordTheorem(tautology, "taut").ok, true);
-  assert.equal(answer(before), "ok");
-  assert.deepEqual(standing(before), []);
-  assert.equal(before.reg.closeSlot("T", claimOn("T"), "slot"), "slot");
-  assert.equal(before.g.status("T", claimOn("T")), "Grounded");
+  assert.equal(answer(before), "M1-unwitnessed-proxy");
+  assert.deepEqual(close(before), { guard: SLOT_GUARD, message: notAnswered("T", "B", "A") });
+  assert.equal(before.g.status("T", claimOn("T")), "Open");
   assert.equal(before.g.status("B", claimOn("B")), "Excluded");
 
-  // The request first: the exclusion of v flags the refinement, and the theorem takes that away.
+  // The request first: the exclusion of v flags the refinement, and the theorem takes nothing of that away.
   const after = build();
   assert.equal(answer(after), "ok");
   excluded(after);
   assert.deepEqual(standing(after), ["M1-unwitnessed-proxy"]);
   assert.equal(after.cl.recordTheorem(tautology, "taut").ok, true);
-  assert.deepEqual(standing(after), []);
+  assert.deepEqual(standing(after), ["M1-unwitnessed-proxy"]);
   assert.equal(after.g.status("B", claimOn("B")), "Excluded");
 }
 
-// CORE-18 fixes what a request leaves in Σ, not what it does to its own check. M1(iii) and M1(iv) read
-// δ in one query with the items of the request, and where Σ holds an undetermined slot, here P(v) and
-// Q(v) once the claimant's own tautology Z → Z tracks Z, an item of the request can tie δ(v) to it:
-// -δ(v) is then not Live in that query (core.md §2 item 7, M1; audit-request-item-in-own-check). The
-// observed -Marked(v) stays in force in Σ.
-function test_an_item_of_the_request_can_change_a_verdict_of_m1(): void {
+// CORE-23: M1(iii) and M1(iv) read δ in one query with the items of the request, and where Σ holds an
+// undetermined slot, here P(v) and Q(v) once the claimant's own tautology Z → Z tracks Z, an item of the
+// request can tie δ(v) to it. An item that the query brings settles no conflict, so -δ(v), which the
+// observed -Marked(v) gives, still speaks against the request (core.md §2 item 7, M1).
+function test_an_item_of_the_request_excuses_no_kept_handle(): void {
   const el = (relation: string) => (handle: string): Item => atom(relation, [{ role: "el", handle }]);
   const [A, Marked, P, Q] = [el("A"), el("Marked"), el("P"), el("Q")] as const;
   const claimOn = (boundary: string): Item => forall("x", boundary, A("x"));
@@ -1284,18 +1282,16 @@ function test_an_item_of_the_request_can_change_a_verdict_of_m1(): void {
   excluded(flagged);
   assert.deepEqual(standing(flagged), ["M1-unwitnessed-proxy"]);
 
-  // The criterion with the item, in either order: admitted, nothing flagged, the slot closes, and the
-  // claim is Grounded on T over v. The exclusion itself stays in force on B.
+  // The criterion with the item: the same in either order. The exclusion stays in force on B.
   for (const first of ["exclusion", "request"]) {
     const w = build();
     if (first === "exclusion") excluded(w);
-    assert.equal(answer(w, carrying), "ok", first);
+    assert.equal(answer(w, carrying), first === "exclusion" ? "M1-unwitnessed-proxy" : "ok", first);
     if (first === "request") excluded(w);
-    assert.deepEqual(standing(w), [], first);
+    assert.deepEqual(standing(w), first === "exclusion" ? [] : ["M1-unwitnessed-proxy"], first);
     assert.equal(w.g.status("B", Marked("v")), "Excluded", first);
     assert.equal(w.g.status("B", claimOn("B")), "Excluded", first);
-    assert.equal(w.reg.closeSlot("T", claimOn("T"), "slot"), "slot", first);
-    assert.equal(w.g.status("T", claimOn("T")), "Grounded", first);
+    assert.equal(w.g.status("T", claimOn("T")), "Open", first);
   }
 }
 
@@ -1383,7 +1379,7 @@ function bareCall(b: BoundarySystem, e: InquiryEngine, method: HandleMethod, arg
     case "declareBoundary":
       return synced(b.defineBoundary(a[0]!, bareConfig(a[1])));
     case "declareRefinementTarget":
-      return synced(b.defineBoundary(a[0]!, bareConfig({ parents: [a[1]!], excluded: a[2]! })));
+      return synced(b.defineBoundary(a[0]!, { ...bareConfig({ parents: [a[1]!], excluded: a[2]! }), refinementTarget: true }));
     case "declareDisjoint":
       return synced(b.declareDisjoint(a[0]!, a[1]!));
     case "defineMeet":
@@ -1657,8 +1653,8 @@ test("a theorem is recorded only through a checked proof", test_a_theorem_is_rec
 test("a Declare the engine refuses is rolled back", test_a_declare_the_engine_refuses_is_rolled_back);
 test("a refinement target is closed only slot by slot", test_a_refinement_target_is_closed_only_slot_by_slot);
 test("a slot closure is granted whatever the refinement's standing", test_a_slot_closure_is_granted_whatever_the_refinements_standing);
-test("a recorded theorem can change a verdict of M1, and not the refutation of the claim", test_a_recorded_theorem_can_change_a_verdict_of_m1);
-test("an item that the request brings can change a verdict of M1", test_an_item_of_the_request_can_change_a_verdict_of_m1);
+test("a recorded theorem excuses no kept handle that the criterion excludes", test_a_recorded_theorem_excuses_no_kept_handle);
+test("an item that the request brings excuses no kept handle that the criterion excludes", test_an_item_of_the_request_excuses_no_kept_handle);
 test("X3, X4 and X5 are out of the claimant's reach", test_x3_x4_and_x5_are_out_of_the_claimants_reach);
 test("ℝ → ℝ* is admitted with the bare engine's verdicts", test_r_to_r_star_is_admitted_with_the_bare_engines_verdicts);
 test("random runs agree with the bare engine", test_random_runs_agree_with_the_bare_engine);

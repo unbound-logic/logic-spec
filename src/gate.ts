@@ -85,6 +85,11 @@ export function scopeOf(bounds: BoundarySystem, from: string, to: string): Scope
   return { targets, leftOut: new Set([...targets].filter((b) => !bounds.refines(from, b))) };
 }
 
+/** A refinement target of `scope` that `bounds` declares below more than one parent, or undefined when there is none. */
+export function targetWithParents(bounds: BoundarySystem, { targets }: Scope): string | undefined {
+  return [...targets].find((b) => bounds.declaredParents(b).length > 1);
+}
+
 /** Whether `item` names one of `boundaries`, at any depth. */
 export const namesAny = (item: Item, boundaries: ReadonlySet<string>): boolean =>
   [...collectBoundaryRefs(item)].some((b) => boundaries.has(b));
@@ -172,7 +177,10 @@ export type Rows = {
   readonly leftOut: readonly boolean[];
   /** Whether each item is an evidence item: one the evidence tracks, or a part of one. */
   readonly evidence: readonly boolean[];
-  /** Whether EV may read each item: an evidence item, or one of the query that the claimant's acts do not taint. */
+  /**
+   * Whether EV may read each item: an evidence item, or one that the query holds as, or as a part of, an item
+   * that names no boundary left out, and that nothing or only theorems track.
+   */
   readonly readable: readonly boolean[];
   /** Whether Σ tracks each item, or an item it is a part of; every other item is one of the query. */
   readonly tracked: readonly boolean[];
@@ -196,7 +204,8 @@ export function programsOf(
   let held = mostOf(rule, basis);
   if (tracked[item] && fixed.some((s) => !tracked[s % items])) {
     // CORE-18: an item of the query supplies no record to an item Σ tracks. It may contest over one that
-    // is no evidence item, since only the claimant's own acts track that.
+    // is no evidence item: only a theorem tracks that, or an act on a target left out or on an item that
+    // names one.
     if (evidence[item]) {
       return NO_PROGRAM;
     }
@@ -209,8 +218,9 @@ export function programsOf(
 
 /**
  * The instances of a recorded theorem, each with the programs in which its grounds count. `required` are
- * the grounds that the theorem requires, `introduced` the reflections that its own derivation introduced:
- * those are grounds of what speaks for a request, and what contests one does without them.
+ * the grounds that the theorem requires, `introduced` the reflections and the identities that its own
+ * derivation introduced: those are grounds of what speaks for a request, and what contests one does without
+ * them.
  */
 export function theoremInstances<Ground>(
   required: readonly Ground[],

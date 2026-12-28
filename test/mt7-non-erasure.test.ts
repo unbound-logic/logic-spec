@@ -424,9 +424,9 @@ function undeterminedAt(v: string, tracksZ: Item): InquiryEngine {
 
 // M2 queries the universal. Here the criterion carries an item that takes the authority of +(S(w) ∧ S(w))
 // away, on which the refutation of the universal rests, as the domain constraint of its instance or as
-// its antecedent. A domain constraint counts with both polarities, so M1 (i) refuses the first request
-// (CORE-22), where M2 would refuse it before if it queried the criterion. The second universal has S
-// with the other polarity than the criterion, so they share no literal.
+// its antecedent. M1 (i) refuses both requests (CORE-22), where M2 would refuse them before if it queried
+// the criterion: a domain constraint counts with both polarities, and what contests the refutation of
+// the second universal is a law that links the criterion to it (CORE-23).
 function test_m2_queries_no_item_of_the_criterion(): void {
   const e = undeterminedAt("w", or(R("u"), Z));
   e.observePositive("X", S("w"), "sw");
@@ -436,16 +436,18 @@ function test_m2_queries_no_item_of_the_criterion(): void {
   const request = (criterion: Item, universal: Item) => fixtureRequest(and(R("x"), or(criterion, R("x"))), universal);
   const constrained = request(item, forall("x", "X", A("x"), twice("x")));
   const conditional = request(flip(item), forall("x", "X", implies(twice("x"), A("x"))));
-  for (const [r, expected] of [[constrained, "M1-circular"], [conditional, "ok"]] as const) {
+  for (const r of [constrained, conditional]) {
     assert.equal(queried(e, r, []).localStatus("X", r.originalUniversal), "Excluded");
     assert.equal(queried(e, r, ["b", "w", "u"]).localStatus("X", r.originalUniversal), "Open");
-    assert.equal(outcome(e.refineBoundary(r)), expected);
+    assert.equal(outcome(e.refineBoundary(r)), "M1-circular");
     assert.deepEqual(standing(e), []);
   }
 }
 
 // M1 (iii) queries the universal and δ of the handles of B'. Here only δ(w), of the excised w, carries
-// an item that takes the authority of the witness +δ(u) away.
+// an item that takes the authority of the witness +δ(u) away, so M1 (iii) would refuse if it queried
+// δ(w). M1 (iv), which comes after it and queries δ of every handle of Dom(B), does refuse: what δ(w)
+// brings contests its own exclusion there (CORE-23).
 function test_m1_iii_queries_no_criterion_instance_of_an_excised_handle(): void {
   const e = undeterminedAt("u", or(S("u"), Z));
   e.observePositive("X", R("w"), "rw");
@@ -456,15 +458,14 @@ function test_m1_iii_queries_no_criterion_instance_of_an_excised_handle(): void 
   const witness = criterionInstance(request, "u");
   assert.ok(queried(e, request, ["b", "u"]).isLive("X", "+", witness));
   assert.ok(!queried(e, request, ["b", "w", "u"]).isLive("X", "+", witness));
-  assert.equal(outcome(e.refineBoundary(request)), "ok");
+  assert.equal(outcome(e.refineBoundary(request)), "M1-unbound-criterion");
   assert.deepEqual(standing(e), []);
 }
 
 // The revision obligations query δ of every handle of Dom(B), the excised ones included. Here δ(w), of
-// the excised w, carries an item that takes the authority of -δ(b) away, so nothing is owed on the kept
-// b; the standing verdict, whose M1 (iii) does not query δ(w), still reads the exclusion. That an item
-// of the request can do so is audit-request-item-in-own-check.
-function test_revision_obligations_query_the_criterion_instance_of_an_excised_handle(): void {
+// the excised w, carries an item that takes the authority of -δ(b) away. An item of the query settles no
+// conflict, so the kept b is owed as it is without that item (CORE-23).
+function test_the_criterion_instance_of_an_excised_handle_takes_no_revision_obligation_away(): void {
   const item = forall("y", "X", implies(R("x"), twice("y")), flip(Q("y")));
   const owed = (criterion: Item): readonly [string[], string[]] => {
     const e = undeterminedAt("b", or(S("u"), Z));
@@ -476,7 +477,7 @@ function test_revision_obligations_query_the_criterion_instance_of_an_excised_ha
     return [e.evaluate().refinementObligations().map((o) => o.handle), standing(e)];
   };
   assert.deepEqual(owed(twice("x")), [["b"], ["M1-unwitnessed-proxy"]]);
-  assert.deepEqual(owed(and(twice("x"), or(item, twice("x")))), [[], ["M1-unwitnessed-proxy"]]);
+  assert.deepEqual(owed(and(twice("x"), or(item, twice("x")))), [["b"], ["M1-unwitnessed-proxy"]]);
 }
 
 // M1 (iv) queries δ of every handle of Dom(B). With δ(x) = ~R(x), +R(h) gives -δ(h) and nothing tracks
@@ -525,4 +526,4 @@ test("CORE-18: an admission changes a status only through the stage it opens", t
 test("CORE-18: M2 queries no item of the criterion", test_m2_queries_no_item_of_the_criterion);
 test("CORE-18: M1 (iii) queries no criterion instance of an excised handle", test_m1_iii_queries_no_criterion_instance_of_an_excised_handle);
 test("CORE-18: M1 (iv) and its obligations query the criterion instance of every handle", test_m1_iv_and_its_obligations_query_the_criterion_instance_of_every_handle);
-test("CORE-18: the revision obligations query the criterion instance of an excised handle", test_revision_obligations_query_the_criterion_instance_of_an_excised_handle);
+test("CORE-23: the criterion instance of an excised handle takes no revision obligation away", test_the_criterion_instance_of_an_excised_handle_takes_no_revision_obligation_away);

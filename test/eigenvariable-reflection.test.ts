@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
 import { admitVerifiedDerivation, verifyDerivation, type DeductionMode, type DerivationResult, type ProofNode } from "../src/deduction.ts";
 import { InquiryEngine } from "../src/engine.ts";
-import { and, atom, exists, flip, forall, itemKey, refl, reflStatus, type Item } from "../src/syntax.ts";
+import { guardOf } from "../src/guards.ts";
+import { and, atom, equiv, exists, flip, forall, itemKey, refl, reflStatus, type Item } from "../src/syntax.ts";
 
 // audit-eigenvariable-reflection (review of 2026-11-30, F-1): a reflection value is read from a frozen
 // stage, where an eigenvariable or witness variable has no record, so it is the value of a handle
@@ -266,9 +267,79 @@ function test_admission_refuses_a_theorem_naming_a_handle_outside_every_domain()
   assert.equal(e.stage, before + 1);
 }
 
+function test_a_theorem_introduces_only_what_a_derivation_can(): void {
+  const admitting = (id: string) => ({ id, criterion: `I(${id})`, kind: "structural" as const });
+  const b = new BoundarySystem();
+  b.defineBoundary("B", { nativeRelations: ["P"], handles: [admitting("a"), admitting("b")] });
+  b.defineBoundary("Part", { parents: ["B"], handleFilter: ({ id }) => id === "a" });
+  b.defineBoundary("None", { parents: ["B"], handleFilter: () => false });
+  b.defineBoundary("D", { handles: [admitting("c")] });
+  const e = new InquiryEngine(b);
+  e.observePositive("B", P("a"), "w1");
+  type Form = { readonly on?: string; readonly polarity?: "+" | "-"; readonly item: Item; readonly over?: readonly [variable: string, domain: string] };
+  const introduce = (id: string, { on = "B", polarity = "+", item, over }: Form) => (): void =>
+    e.recordTheorem("B", "+", Q, id, [], [], [], [
+      { boundary: on, polarity, item, ...(over === undefined ? {} : { over: { variable: over[0], domain: over[1] } }) },
+    ]);
+  const same = (term: string, boundary = "B"): Item => equiv(boundary, term, term);
+  const refused: Readonly<Record<string, readonly ["G32" | "G01", Form]>> = {
+    "a handle of no domain": ["G32", { item: same("zzz") }],
+    "a handle of another domain": ["G32", { item: same("c") }],
+    "a variable without its domain": ["G32", { item: same("x") }],
+    "a variable that does not occur": ["G32", { item: same("a"), over: ["x", "B"] }],
+    "a variable that does not occur, beside a handle of no domain": ["G32", { item: same("zzz"), over: ["x", "None"] }],
+    "a variable over a domain that the boundary does not hold": ["G32", { item: same("x"), over: ["x", "D"] }],
+    "the name of a handle over such a domain": ["G32", { item: same("a"), over: ["a", "D"] }],
+    "a variable over an undeclared domain": ["G01", { item: same("x"), over: ["x", "Nowhere"] }],
+    "a variable over ⊥_B": ["G01", { item: same("x"), over: ["x", BOT_BOUNDARY] }],
+    "an identity of an undeclared boundary": ["G01", { item: same("a", "Nowhere") }],
+    "an identity of ⊥_B": ["G01", { item: same("a", BOT_BOUNDARY) }],
+    "an identity on a boundary other than its own": ["G32", { on: "Part", item: same("a") }],
+    "an identity on an undeclared boundary": ["G32", { on: "Nowhere", item: same("a") }],
+    "an excluded identity": ["G32", { polarity: "-", item: same("a") }],
+    "an equality of two handles": ["G32", { item: equiv("B", "a", "b") }],
+    "an equality of a variable and a handle": ["G32", { item: equiv("B", "x", "a"), over: ["x", "B"] }],
+    "an equality of a handle and a variable": ["G32", { item: equiv("B", "a", "x"), over: ["x", "B"] }],
+    "an atom": ["G32", { item: P("a") }],
+    "an atom of a variable": ["G32", { item: P("x"), over: ["x", "B"] }],
+    "an identity within another item": ["G32", { item: flip(same("a")) }],
+    "an identity under a quantifier": ["G32", { item: forall("x", "B", same("x")) }],
+    "a reflection over a variable": ["G32", { item: reflP("a"), over: ["x", "B"] }],
+    "a reflection on an undeclared boundary": ["G32", { on: "Nowhere", item: reflP("a") }],
+    "a reflection on ⊥_B": ["G32", { on: BOT_BOUNDARY, item: reflP("a") }],
+  };
+  const before = e.stage;
+  for (const [name, [guard, form]] of Object.entries(refused)) {
+    assert.throws(introduce("thm", form), (error) => guardOf(error) === guard, name);
+  }
+  assert.throws(introduce("thm", { item: same("x"), over: ["x", "D"] }), /^Error: Theorem "thm" introduces B ⊩\+ \(x ≈_B x\) over x : D, which no derivation introduces/);
+  assert.throws(introduce("thm", { polarity: "-", item: same("a") }), /introduces B ⊩- \(a ≈_B a\), which no derivation/);
+  assert.equal(e.stage, before);
+  const accepted: Readonly<Record<string, Form>> = {
+    "a handle that the boundary admits": { item: same("a") },
+    "a variable over the boundary": { item: same("x"), over: ["x", "B"] },
+    "a variable over a boundary below it": { item: same("x"), over: ["x", "Part"] },
+    "a variable over a boundary below it that holds no handle": { item: same("x"), over: ["x", "None"] },
+    "a variable with the name of a handle": { item: same("b"), over: ["b", "Part"] },
+    "a handle on ⊤_B, which admits those of every domain": { on: TOP_BOUNDARY, item: same("c", TOP_BOUNDARY) },
+    "a reflection": { item: reflP("a") },
+    "a reflection of an item of any handle, on another boundary": { on: "D", polarity: "-", item: reflP("zzz") },
+  };
+  for (const [name, form] of Object.entries(accepted)) {
+    assert.doesNotThrow(introduce(name, form), name);
+  }
+  assert.equal(e.stage, before + Object.keys(accepted).length);
+  assert.equal(e.mentionedHandles().has("x"), false);
+
+  // A reflection has a value for an item of any handle, so a derivation may introduce one and drop it.
+  const pair: ProofNode = { kind: "and-intro", left: ground(P("a")), right: reflIntro(openP("zzz")) };
+  assert.equal(outcome(admitVerifiedDerivation(frozen(), { kind: "and-elim", pair, side: "left" }, "thm_dropped")), "accepted");
+}
+
 test("refl-intro refuses a reflection naming a scoped variable", test_refl_intro_refuses_a_reflection_naming_a_scoped_variable);
 test("live-ground refuses a reflection naming a scoped variable", test_live_ground_refuses_a_reflection_naming_a_scoped_variable);
 test("schematic proofs keep concrete reflections and reflection-free grounds", test_schematic_proofs_keep_concrete_reflections_and_reflection_free_grounds);
 test("reflection attacks leave UL-Minimal collision-free", test_reflection_attacks_leave_ul_minimal_collision_free);
 test("the witness variable escapes into no required ground", test_the_witness_variable_escapes_into_no_required_ground);
 test("admission refuses a theorem naming a handle outside every domain", test_admission_refuses_a_theorem_naming_a_handle_outside_every_domain);
+test("a theorem introduces only what a derivation can", test_a_theorem_introduces_only_what_a_derivation_can);

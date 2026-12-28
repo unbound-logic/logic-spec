@@ -115,9 +115,9 @@ import {
 // slow runner or a share of placed mutants that slows the tests stretches with them (full run
 // 47761414203, whose shard 7 took 40 s for its dry run against 17 to 29 s for the others).
 
-// The slowest files, in this order at the end: differential alone takes about as long as all the
-// others together, and property-fuzz is the next slowest.
-const LAST = ["test/property-fuzz.test.ts", "test/differential.test.ts"];
+// The slowest files, in this order at the end: the slowest limit test of
+// CORE-23, property-fuzz, and differential, which is the slowest.
+const LAST = ["test/evidence-limits.test.ts", "test/property-fuzz.test.ts", "test/differential.test.ts"];
 
 // The test files that check the text of src/, by a TypeScript program built over it; this command
 // leaves them out, and `npm test` and CI run them as any other. In Stryker's sandbox that text is

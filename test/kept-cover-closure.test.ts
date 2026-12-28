@@ -6,10 +6,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BOT_BOUNDARY, BoundarySystem } from "../src/boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, type HandleSpec } from "../src/boundary.ts";
 import { InquiryEngine } from "../src/engine.ts";
 import { guardOf } from "../src/guards.ts";
-import { atom } from "../src/syntax.ts";
+import { atom, forall } from "../src/syntax.ts";
 
 /** A registry that counts the calls of nonEmptySubBoundaries on it: a build of the closure makes some for every registered cover. */
 class Counting extends BoundarySystem {
@@ -29,8 +29,8 @@ class Counting extends BoundarySystem {
 const HANDLES = [{ id: "0", criterion: "c", kind: "structural" }] as const;
 
 /** T covered by n regions R0, R1, ..., each covered by two parts; the regions, and the parts of each, are disjoint. */
-function register<B extends BoundarySystem>(b: B, n: number): B {
-  b.defineBoundary("T", { handles: HANDLES });
+function register<B extends BoundarySystem>(b: B, n: number, handles: readonly HandleSpec[] = HANDLES): B {
+  b.defineBoundary("T", { handles });
   const regions = Array.from({ length: n }, (_, i) => `R${i}`);
   for (const [i, r] of regions.entries()) {
     b.defineBoundary(r, { parents: ["T"] });
@@ -204,6 +204,57 @@ function test_an_evaluation_builds_one_closure(): void {
   }
 }
 
+/**
+ * How many closures use builds, on every registry. A request also asks copies of the registry, which are
+ * plain ones, so this counts on the class: the reads of the covers in the course of which
+ * nonEmptySubBoundaries is called, which a read of a kept closure never does.
+ */
+function buildsOf(use: () => unknown): number {
+  const { nonEmptySubBoundaries, witnessedCoversOf } = BoundarySystem.prototype;
+  let calls = 0;
+  let builds = 0;
+  BoundarySystem.prototype.nonEmptySubBoundaries = function (target) {
+    calls++;
+    return nonEmptySubBoundaries.call(this, target);
+  };
+  BoundarySystem.prototype.witnessedCoversOf = function (target) {
+    const before = calls;
+    const covers = witnessedCoversOf.call(this, target);
+    if (calls > before) builds++;
+    return covers;
+  };
+  try {
+    use();
+  } finally {
+    Object.assign(BoundarySystem.prototype, { nonEmptySubBoundaries, witnessedCoversOf });
+  }
+  return builds;
+}
+
+function test_the_closures_of_one_request_do_not_grow_with_the_boundaries(): void {
+  const on = (relation: string, handle: string) => atom(relation, [{ role: "r", handle }]);
+  for (const n of [1, 2, 4]) {
+    // Each region has a second split, which divides its part b. N excludes the counterexample c.
+    const b = register(new BoundarySystem(), n, ["c", "h"].map((id) => ({ id, criterion: "I", kind: "contingent" })));
+    for (let i = 0; i < n; i++) {
+      for (const half of ["b1", "b2"]) b.defineBoundary(`R${i}${half}`, { parents: [`R${i}b`] });
+      b.declareDisjoint(`R${i}b1`, `R${i}b2`);
+      b.registerCover(`R${i}`, [`R${i}a`, `R${i}b1`, `R${i}b2`]);
+    }
+    b.defineBoundary("N", { parents: ["R0a"], handleFilter: (h) => h.id !== "c" });
+    const e = new InquiryEngine(b);
+    e.observeNegative("T", on("A", "c"), "ac");
+    e.observeNegative("T", on("M", "c"), "mc");
+    e.observePositive("T", on("M", "h"), "mh");
+    // One of the registry itself, one of the registry without N, and one with every cover that stands.
+    const builds = buildsOf(() => {
+      const { ok } = e.refineBoundary({ fromBoundary: "T", toBoundary: "N", originalUniversal: forall("x", "T", on("A", "x")), targetRelation: "A", criterionItem: on("M", "x"), criterionVariable: "x" });
+      assert.ok(ok);
+    });
+    assert.equal(builds, 3, `${n} regions`);
+  }
+}
+
 test("every edit drops the kept closure", test_every_edit_drops_the_kept_closure);
 test("restore replaces the kept closure", test_restore_replaces_the_kept_closure);
 test("a copy starts without the closure of the registry it copies", test_a_copy_starts_without_the_closure_of_the_registry_it_copies);
@@ -211,3 +262,4 @@ test("a refused build keeps nothing", test_a_refused_build_keeps_nothing);
 test("an edit during a build leaves nothing kept", test_an_edit_during_a_build_leaves_nothing_kept);
 test("writing to an answer changes no later answer", test_writing_to_an_answer_changes_no_later_answer);
 test("an evaluation builds one closure, however many boundaries are covered", test_an_evaluation_builds_one_closure);
+test("the closures one request builds do not grow with the number of covered boundaries", test_the_closures_of_one_request_do_not_grow_with_the_boundaries);

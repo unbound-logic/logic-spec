@@ -11,7 +11,7 @@
  * model; they explain records and never decide them.
  */
 
-import { BOT_BOUNDARY, BoundarySystem, TOP_BOUNDARY, type MeetStatus, type RegistryState } from "./boundary.ts";
+import { BOT_BOUNDARY, BoundarySystem, isAdmissibleTerm, TOP_BOUNDARY, type MeetStatus, type RegistryState } from "./boundary.ts";
 import {
   CONTESTS,
   isEvidenceAct,
@@ -24,6 +24,7 @@ import {
   scopeOf,
   SETTLES,
   SPEAKS,
+  targetWithParents,
   theoremInstances,
   type Act,
   type Judged,
@@ -201,8 +202,16 @@ export type M1Result =
       readonly ok: true;
       readonly fromBoundary: string;
       readonly toBoundary: string;
-      /** The status of the universal on `fromBoundary` that M2 read, before the refinement; it can differ after. */
+      /**
+       * The status the universal is reported with on `fromBoundary` before the refinement; it can differ
+       * after. It counts the universal's own word, which M2 leaves out.
+       */
       readonly originalStatusBefore: LocalStatus;
+      /**
+       * Present when M2 found the universal refuted only by leaving its own word out: its status was
+       * neither `Excluded` nor `Collision`, yet what else is recorded refutes it (core.md §2 item 7, CORE-23).
+       */
+      readonly refutedWithoutItsOwnWord?: true;
     }
   | Refused<{
       readonly ok: false;
@@ -213,9 +222,14 @@ export type M1Result =
 /**
  * The refusals before M2 that `refineBoundary` throws rather than returns: the target is not a
  * non-empty sub-boundary of the original boundary, a handle lies in no domain of 𝔅(Σ), a boundary
- * lies outside 𝔅(Σ) (core.md §2 item 7). A standing verdict reports them as values.
+ * lies outside 𝔅(Σ), a refinement target has more than one parent (core.md §2 item 7). A standing
+ * verdict reports them as values.
  */
-export type RefinementPreCheckCode = "pre-not-sub-boundary" | "pre-outside-domains" | "pre-undeclared-boundary";
+export type RefinementPreCheckCode =
+  | "pre-not-sub-boundary"
+  | "pre-outside-domains"
+  | "pre-undeclared-boundary"
+  | "pre-target-parents";
 
 /**
  * The code of a standing refinement obligation: every refusal the admission of a refinement can
@@ -246,6 +260,11 @@ export type NarrowingProvenanceEntry = {
   readonly request: M1RefinementRequest;
   readonly standing: readonly StandingRefinementObligation[];
   readonly kept: readonly RefinementObligation[];
+  /**
+   * Present when the checks admit the request here, and M2 finds its universal refuted only by leaving
+   * its own word out (CORE-23): the status of the universal is then neither `Excluded` nor `Collision`.
+   */
+  readonly refutedWithoutItsOwnWord?: true;
 };
 
 /**
@@ -286,6 +305,8 @@ type SnapshotObligations = {
   readonly cover?: readonly CoverObligation[];
   readonly refinements?: readonly RecordedRefinement[];
   readonly standing?: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
+  /** Whether the checks admit one record's request, its universal refuted only without its own word. */
+  readonly ownWordAside?: (r: RecordedRefinement) => boolean;
 };
 
 /**
@@ -303,8 +324,8 @@ export type RecordedRefinement = {
 };
 
 /**
- * A revision obligation against an admitted refinement (core.md §2 item 7, M1): a handle kept in
- * the refined boundary now carries `Live -δ(handle)` on the original boundary.
+ * A revision obligation against an admitted refinement (core.md §2 item 7, M1): for a handle kept in
+ * the refined boundary, `Live -δ(handle)` is now possible on the original boundary (CORE-23).
  */
 export type RefinementObligation = {
   readonly fromBoundary: string;
@@ -335,6 +356,26 @@ export type GroundDependency = {
 export function snapshotGroundDependency(dep: GroundDependency): GroundDependency {
   const { boundary, polarity, item } = dep;
   return Object.freeze({ boundary, polarity, item: snapshotItem(item) });
+}
+
+/**
+ * A reflection or an identity `t ≈_B t` that a derivation introduces (core.md §2 item 7, CORE-23). An
+ * identity over a variable in scope names that variable with its domain, and counts once for each handle
+ * that the variable stands for.
+ */
+export type IntroducedGround = GroundDependency & {
+  readonly over?: { readonly variable: string; readonly domain: string };
+};
+
+/** The kernel's own frozen copy of an introduced ground, each field read once (see snapshotItem). */
+function snapshotIntroducedGround(dep: IntroducedGround): IntroducedGround {
+  const { boundary, polarity, item, over } = dep;
+  const ground = snapshotGroundDependency({ boundary, polarity, item });
+  if (over === undefined) {
+    return ground;
+  }
+  const { variable, domain } = over;
+  return Object.freeze({ ...ground, over: Object.freeze({ variable, domain }) });
 }
 
 export type RevisionObligation = {
@@ -432,6 +473,7 @@ export class EvaluationSnapshot {
   readonly #keptCache = new Map<RecordedRefinement, readonly RefinementObligation[]>();
   readonly #standingOf: (r: RecordedRefinement) => readonly StandingRefinementObligation[];
   readonly #standingCache = new Map<RecordedRefinement, readonly StandingRefinementObligation[]>();
+  readonly #ownWordAsideOf: (r: RecordedRefinement) => boolean;
 
   constructor(report: PiReport, obligations: SnapshotObligations = {}) {
     this.#overlapObligations = obligations.overlap ?? [];
@@ -439,6 +481,7 @@ export class EvaluationSnapshot {
     this.#refinements = obligations.refinements ?? [];
     this.#keptOf = obligations.kept ?? (() => []);
     this.#standingOf = obligations.standing ?? (() => []);
+    this.#ownWordAsideOf = obligations.ownWordAside ?? (() => false);
     this.#boundaries = report.boundaries;
     this.#boundaryIndex = new Map(report.boundaries.map((b, i) => [b, i] as const));
     this.#universe = report.universe;
@@ -587,9 +630,9 @@ export class EvaluationSnapshot {
   }
 
   /**
-   * Revision obligations against admitted refinements: each handle kept in a refined boundary
-   * that now carries `Live -δ(handle)` on the original boundary (core.md §2 item 7, M1), in record
-   * order. A refinement tracks nothing (CORE-18), so each record's are read with the items item 7
+   * Revision obligations against admitted refinements: each handle kept in a refined boundary for
+   * which `Live -δ(handle)` is now possible on the original boundary (core.md §2 item 7, M1; CORE-23), in
+   * record order. A refinement tracks nothing (CORE-18), so each record's are read with the items item 7
    * reads of it queried, whatever this snapshot queried. Computed when first read.
    */
   refinementObligations(): readonly RefinementObligation[] {
@@ -644,6 +687,7 @@ export class EvaluationSnapshot {
           request: requestOf(r),
           standing: this.#standing(r),
           kept: this.#kept(r),
+          ...(this.#ownWordAsideOf(r) ? { refutedWithoutItsOwnWord: true } : {}),
         });
       }
     }
@@ -697,15 +741,18 @@ type RecordedTheorem = {
   readonly requiredBaseIds: readonly string[];
   readonly requiredGrounds: readonly GroundDependency[];
   readonly requiredCovers: readonly CoverDependency[];
-  /** The reflections its derivation introduced: no grounds in Π(Σ), and read by the gate only (src/gate.ts). */
-  readonly introducedReflections: readonly GroundDependency[];
+  /** The reflections and the identities its derivation introduced: no grounds in Π(Σ), and read by the gate only (src/gate.ts). */
+  readonly introducedGrounds: readonly IntroducedGround[];
 };
 
 type StructuralCollapse = { readonly id: string; readonly boundary: string; readonly item: Item };
 
-/** What #refusalOf finds: admission with the resolved criterion variable, or a refusal. */
+/**
+ * What #refusalOf finds: admission, with the resolved criterion variable, the status of the universal, and
+ * whether that status counts the universal's own word where M2 does not; or a refusal.
+ */
 type GuardVerdict =
-  | { readonly ok: true; readonly bindVar: string; readonly statusBefore: LocalStatus }
+  | { readonly ok: true; readonly bindVar: string; readonly statusBefore: LocalStatus; readonly ownWordAside: boolean }
   | Refused<{ readonly ok: false; readonly code: M1Violation | RefinementPreCheckCode; readonly message: string }>
   | Refused<{
       readonly ok: false;
@@ -713,6 +760,11 @@ type GuardVerdict =
       readonly message: string;
       readonly cause: { readonly error: unknown };
     }>;
+
+/** The refusal of a check that reads the refinement target `target`, which has more than one parent (CORE-23). */
+function parentsMessage(target: string): string {
+  return `The refinement target "${target}" has more than one parent, so nothing can be read beside it (core.md §2 item 7, CORE-23).`;
+}
 
 /** The template variable of a request's criterion: the one it names, else that of its universal. */
 function criterionVariableOf(req: M1RefinementRequest): string {
@@ -735,6 +787,15 @@ function requestOf(r: RecordedRefinement): M1RefinementRequest {
     criterionItem: r.criterionItem,
     criterionVariable: r.criterionVariable,
   };
+}
+
+/** The standing refinement obligation of the record `r` whose request gets `verdict`: the refusal, or none. */
+function standingObligations(r: RecordedRefinement, verdict: GuardVerdict): readonly StandingRefinementObligation[] {
+  if (verdict.ok) {
+    return [];
+  }
+  const { code, message } = verdict;
+  return [{ fromBoundary: r.fromBoundary, toBoundary: r.toBoundary, request: requestOf(r), code, message }];
 }
 
 /**
@@ -1021,7 +1082,7 @@ export class InquiryEngine {
   /**
    * Record an externally verified natural-deduction theorem back into Σ
    * anchored to any underlying base leaf IDs so Quarantine and Retract propagate cleanly.
-   * `introducedReflections` are the reflections its derivation introduced; no status reads them.
+   * `introducedGrounds` are the reflections and the identities its derivation introduced; no status reads them.
    */
   recordTheorem(
     boundary: string,
@@ -1031,14 +1092,14 @@ export class InquiryEngine {
     requiredBaseIds: readonly string[] = [],
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
-    introducedReflections: readonly GroundDependency[] = [],
+    introducedGrounds: readonly IntroducedGround[] = [],
   ): void {
     // The kernel's own copies, each read once: what #checkTheorem checks is what the record keeps.
     const theorem = snapshotItem(item);
     const baseIds = Object.freeze([...requiredBaseIds]);
     const grounds = Object.freeze(Array.from(requiredGrounds, snapshotGroundDependency));
     const covers = Object.freeze(Array.from(requiredCovers, snapshotCoverDependency));
-    const introduced = Object.freeze(Array.from(introducedReflections, snapshotGroundDependency));
+    const introduced = Object.freeze(Array.from(introducedGrounds, snapshotIntroducedGround));
     this.#syncBoundaries();
     this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers, introduced);
     this.#usedTheoremIds.add(theoremId);
@@ -1054,7 +1115,7 @@ export class InquiryEngine {
       requiredBaseIds: baseIds,
       requiredGrounds: grounds,
       requiredCovers: covers,
-      introducedReflections: introduced,
+      introducedGrounds: introduced,
     });
     this.#enterStage(`Theorem${polarity}(${boundary}, ${itemKey(theorem)}, ${theoremId})`, [{ kind: "record-theorem" }]);
   }
@@ -1072,13 +1133,13 @@ export class InquiryEngine {
     theoremId: string,
     requiredGrounds: readonly GroundDependency[] = [],
     requiredCovers: readonly CoverDependency[] = [],
-    introducedReflections: readonly GroundDependency[] = [],
+    introducedGrounds: readonly IntroducedGround[] = [],
   ): string | undefined {
     // The same copies recordTheorem checks, so the verdict is the one it would reach.
     const theorem = snapshotItem(item);
     const grounds = Array.from(requiredGrounds, snapshotGroundDependency);
     const covers = Array.from(requiredCovers, snapshotCoverDependency);
-    const introduced = Array.from(introducedReflections, snapshotGroundDependency);
+    const introduced = Array.from(introducedGrounds, snapshotIntroducedGround);
     this.#syncBoundaries();
     try {
       this.#checkTheorem(boundary, polarity, theorem, theoremId, grounds, covers, introduced);
@@ -1101,7 +1162,7 @@ export class InquiryEngine {
     theoremId: string,
     requiredGrounds: readonly GroundDependency[],
     requiredCovers: readonly CoverDependency[],
-    introducedReflections: readonly GroundDependency[],
+    introducedGrounds: readonly IntroducedGround[],
   ): void {
     if (boundary === BOT_BOUNDARY) {
       throw guardError("G35", polarity === "+"
@@ -1119,7 +1180,19 @@ export class InquiryEngine {
       throw guardError("G32", `Theorem "${theoremId}" names "${foreign.handle}" in ${itemKey(foreign.item)}, a handle in no domain of 𝔅(Σ) (core.md §3 item 12).`,
       );
     }
-    this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [item, ...[...requiredGrounds, ...introducedReflections].map((dep) => dep.item)]);
+    this.#refuseUndeclaredBoundary(`Theorem "${theoremId}"`, [
+      item,
+      ...requiredGrounds.map((dep) => dep.item),
+      // An identity over a variable names the domain that a quantifier over the variable does.
+      ...introducedGrounds.map((dep) => (dep.over === undefined ? dep.item : forall(dep.over.variable, dep.over.domain, dep.item))),
+    ]);
+    // A caller that records without a derivation is held to what one introduces.
+    const alien = introducedGrounds.find((dep) => !this.#isIntroducible(dep));
+    if (alien !== undefined) {
+      const over = alien.over === undefined ? "" : ` over ${alien.over.variable} : ${alien.over.domain}`;
+      throw guardError("G32", `Theorem "${theoremId}" introduces ${alien.boundary} ⊩${alien.polarity} ${itemKey(alien.item)}${over}, which no derivation introduces (core.md §2 item 7).`,
+      );
+    }
     // So do the covers it requires, target and cells, which every evaluation judges.
     const declared = new Set(this.boundaries.nonEmptyBoundaries());
     for (const cover of requiredCovers) {
@@ -1132,6 +1205,32 @@ export class InquiryEngine {
     if (this.#usedTheoremIds.has(theoremId)) {
       throw guardError("G03", `Theorem identifier "${theoremId}" is already used in this inquiry.`);
     }
+  }
+
+  /**
+   * Whether a derivation can introduce `dep`: a reflection, which may judge an item of any handle, or an
+   * identity `t ≈_B t` on `B` of a term that equiv-refl takes there. An item of a kind without a case here
+   * is introduced by none.
+   */
+  #isIntroducible({ boundary, polarity, item, over }: IntroducedGround): boolean {
+    if (!this.#isDefinedNonEmptyBoundary(this.boundaries, boundary)) {
+      return false;
+    }
+    switch (item.kind) {
+      case "refl":
+        return over === undefined;
+      case "equiv": {
+        const scope = new Map(over === undefined ? [] : [[over.variable, over.domain]]);
+        return (
+          polarity === "+" &&
+          item.boundary === boundary &&
+          item.left === item.right &&
+          (over === undefined || over.variable === item.left) &&
+          isAdmissibleTerm(this.boundaries, item.left, boundary, scope)
+        );
+      }
+    }
+    return false;
   }
 
   /**
@@ -1480,9 +1579,8 @@ export class InquiryEngine {
         this.#slotClosures.delete(constraintId);
         break;
       case "cover": {
-        // A cover that the registry has withdrawn by itself tells no names, so the act counts as naming a target.
-        const cover = this.boundaries.registeredCovers().find((c) => c.id === constraintId);
-        act = { ...act, names: cover === undefined ? undefined : [cover.target, ...cover.cells] };
+        const cover = this.boundaries.registeredCovers().find((c) => c.id === constraintId)!;
+        act = { ...act, names: [cover.target, ...cover.cells] };
         this.boundaries.withdrawCover(constraintId);
         break;
       }
@@ -1573,9 +1671,9 @@ export class InquiryEngine {
   /**
    * Attempt RefineBoundary(fromBoundary -> toBoundary) obeying M1 + M2.
    * Rejects circular predicates (M1(i)) and bare contingent handle excisions (M1(ii)),
-   * and refuses a universal that is neither Excluded nor in Collision on fromBoundary (M2). It reads
-   * no status after the refinement, and it erases no refutation: a refinement tracks nothing
-   * (CORE-18).
+   * and refuses a universal that no certain record on fromBoundary refutes once its own word is left out
+   * (M2, CORE-23). It reads no status after the refinement, and it erases no refutation: a refinement tracks
+   * nothing (CORE-18).
    * The checks are those of #refusalOf, read on the current Σ. A refusal by a pre-check that finds
    * the request ill-formed is thrown, and so is an error an evaluation of the chain throws, as before
    * the guard was split out; any other refusal is returned.
@@ -1592,7 +1690,8 @@ export class InquiryEngine {
       if (
         verdict.code === "pre-not-sub-boundary" ||
         verdict.code === "pre-outside-domains" ||
-        verdict.code === "pre-undeclared-boundary"
+        verdict.code === "pre-undeclared-boundary" ||
+        verdict.code === "pre-target-parents"
       ) {
         throw relayedError(verdict, verdict.message);
       }
@@ -1614,6 +1713,7 @@ export class InquiryEngine {
       fromBoundary: request.fromBoundary,
       toBoundary: request.toBoundary,
       originalStatusBefore: verdict.statusBefore,
+      ...(verdict.ownWordAside ? { refutedWithoutItsOwnWord: true } : {}),
     };
   }
 
@@ -1730,13 +1830,31 @@ export class InquiryEngine {
       });
     }
 
-    const beforeSnap = this.#evaluateRecord(view, [universal]);
-    const statusBefore = beforeSnap.localStatus(req.fromBoundary, universal);
-    if (statusBefore !== "Excluded" && statusBefore !== "Collision") {
+    // From here on the checks read by CORE-23: only the evidence settles a conflict, and the claimant's
+    // own acts speak and contest. One check reads each state once for all of them.
+    const check: Check = { scope: scopeOf(bounds, req.fromBoundary, req.toBoundary), stages: new Map() };
+    const doubled = targetWithParents(bounds, check.scope);
+    if (doubled !== undefined) {
+      return refused("G75", { ok: false, code: "pre-target-parents", message: parentsMessage(doubled) });
+    }
+
+    // M2: with the claim's own word left out, a certain record refutes it. The status it is reported with
+    // counts that word, and a state without an evaluation admits nothing.
+    const statusBefore = this.#evaluateRecord(view, [universal]).localStatus(req.fromBoundary, universal);
+    const claimed = this.#readFor(check, view, [universal]);
+    const unclaimed = setsOf(claimed.input, claimed.program, universal);
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
+    if (!unclaimed.certain.hasRecord(req.fromBoundary, "-", universal)) {
+      // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
+      const contested = unclaimed.possible.hasRecord(req.fromBoundary, "-", universal);
       return refused("G45", {
         ok: false,
         code: "M2-not-refuted",
-        message: `Original claim on "${req.fromBoundary}" is "${statusBefore}", not refuted.`,
+        message: `Original claim on "${req.fromBoundary}", reported as "${statusBefore}", is not refuted: with its own word left out, ${
+          contested
+            ? `what speaks against it is possible and not certain.${doubtOf(claimed, unclaimed, { boundary: req.fromBoundary, polarity: "-", item: universal })}`
+            : "nothing possible speaks against it."
+        }`,
       });
     }
 
@@ -1754,8 +1872,8 @@ export class InquiryEngine {
     // along the links of Σ (CORE-22). The check queries the universal and δ(h) for each h of Dom(B),
     // as the domain binding below does.
     const queried = queriedBy(bounds, req);
-    const bindSnap = this.#evaluateRecord(view, queried);
-    const linked = this.#linkedLiteral(view, bindSnap, queried, req.criterionItem, universal, req.toBoundary);
+    const binding = this.#readFor(check, view, queried);
+    const linked = this.#linkedLiteral(check, view, binding.sets.possible, queried, req.criterionItem, universal, req.toBoundary);
     if (linked !== undefined) {
       return refused("G14", {
         ok: false,
@@ -1787,11 +1905,16 @@ export class InquiryEngine {
 
     // M1(iii) Independent Excess-Content Witness (Anti-Proxy Guard):
     // When contingent handles are excised, reject vacuous sub-boundaries and require at least one
-    // non-refuted surviving handle u in toBoundary where δ(u) carries a Live (+) witness
-    // (and no surviving handle witnesses Live (-)). The universal is a ∀ over B, so the evaluation
-    // already holds its instance on every surviving handle of Dom(B).
+    // surviving handle u in toBoundary where δ(u) certainly carries a Live (+) witness and nothing
+    // possible speaks against the universal (and no surviving handle possibly witnesses Live (-)). The
+    // universal is a ∀ over B, so the evaluation already holds its instance on every surviving handle
+    // of Dom(B).
     const fromHandles = bounds.handlesOf(req.fromBoundary);
     const toHandleIds = new Set(bounds.handlesOf(req.toBoundary).map((h) => h.id));
+    const instanceOf = (h: string): Item => substituteHandle(req.criterionItem, bindVar, h);
+    // For the message of a refusal: what keeps a possible record on B from being certain.
+    const doubt = (read: GateRead, polarity: Polarity, item: Item): string =>
+      doubtOf(read, read.sets, { boundary: req.fromBoundary, polarity, item });
     const removedContingent = fromHandles.filter(
       (h) => h.kind === "contingent" && !toHandleIds.has(h.id),
     );
@@ -1804,95 +1927,79 @@ export class InquiryEngine {
         });
       }
       const survivingHandles = fromHandles.filter((h) => toHandleIds.has(h.id));
-      const probeItems: Item[] = [];
-      for (const h of survivingHandles) {
-        probeItems.push(substituteHandle(req.criterionItem, bindVar, h.id));
-      }
-      const critSnap = this.#evaluateRecord(view, [universal, ...probeItems]);
-      const hasInconsistentSurvivor = survivingHandles.some((h) => {
-        const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
+      const probeItems = survivingHandles.map((h) => instanceOf(h.id));
+      const witnessing = this.#readFor(check, view, [universal, ...probeItems]);
+      const { certain, possible } = witnessing.sets;
+      const inconsistentSurvivor = survivingHandles.find((h) =>
         // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
-        return critSnap.isLive(req.fromBoundary, "-", critInstance);
-      });
-      if (hasInconsistentSurvivor) {
+        possible.isLive(req.fromBoundary, "-", instanceOf(h.id)),
+      );
+      if (inconsistentSurvivor !== undefined) {
         return refused("G17c", {
           ok: false,
           code: "M1-unwitnessed-proxy",
-          message: `M1(iii) violation: surviving handle in "${req.toBoundary}" witnesses negation of splitting criterion δ.`,
+          message: `M1(iii) violation: surviving handle "${inconsistentSurvivor.id}" in "${req.toBoundary}" possibly witnesses negation of splitting criterion δ on "${req.fromBoundary}".${doubt(witnessing, "-", instanceOf(inconsistentSurvivor.id))}`,
         });
       }
-      const hasIndependentLiveWitness = survivingHandles.some((h) => {
-        const targetInstance = substituteHandle(universal.body, universal.variable, h.id);
-        const targetStatus = critSnap.localStatus(req.fromBoundary, targetInstance);
-        if (targetStatus === "Excluded" || targetStatus === "Collision") {
-          return false;
-        }
-        const critInstance = substituteHandle(req.criterionItem, bindVar, h.id);
-        return critSnap.isLive(req.fromBoundary, "+", critInstance);
-      });
+      const claimAt = (h: string): Item => substituteHandle(universal.body, universal.variable, h);
+      const hasIndependentLiveWitness = survivingHandles.some(
+        (h) =>
+          // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
+          !possible.hasRecord(req.fromBoundary, "-", claimAt(h.id)) &&
+          !possible.isObstructed(req.fromBoundary, claimAt(h.id)) &&
+          certain.isLive(req.fromBoundary, "+", instanceOf(h.id)),
+      );
       if (!hasIndependentLiveWitness) {
+        const missing = whyNoWitness(witnessing, req.fromBoundary, survivingHandles.map((h) => ({ handle: h.id, criterion: instanceOf(h.id), claim: claimAt(h.id) })));
         return refused("G17b", {
           ok: false,
           code: "M1-unwitnessed-proxy",
-          message: `M1(iii) violation: splitting criterion lacks an independent Live positive witness (+δ) on a non-refuted surviving handle of "${req.toBoundary}".`,
+          message: `M1(iii) violation: splitting criterion lacks an independent Live positive witness (+δ), certain, on a non-refuted surviving handle of "${req.toBoundary}".${missing}`,
         });
       }
     }
 
-    // M1, domain binding: Dom(B') = {h ∈ Dom(B) : ¬Live -δ(h)}, and every excised handle carries
-    // Live -δ(h) on B. A handle whose δ is Open stays in B'.
-    const instanceOf = (h: string): Item => substituteHandle(req.criterionItem, bindVar, h);
+    // M1, domain binding: Live -δ(h) on B is certain for every excised handle and not possible for a kept
+    // one. A handle whose δ is Open stays in B', and one whose exclusion is possible and not certain can be
+    // neither kept nor excised.
     for (const h of fromHandles) {
       // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
-      const excludedByCriterion = bindSnap.isLive(req.fromBoundary, "-", instanceOf(h.id));
-      if (!toHandleIds.has(h.id) && !excludedByCriterion) {
+      if (!toHandleIds.has(h.id) && !binding.sets.certain.isLive(req.fromBoundary, "-", instanceOf(h.id))) {
         return refused("G18", {
           ok: false,
           code: "M1-unbound-criterion",
-          message: `M1 domain binding violation: handle "${h.id}" is excised from "${req.fromBoundary}" without a Live exclusion of the splitting criterion δ(${h.id}).`,
+          message: `M1 domain binding violation: handle "${h.id}" is excised from "${req.fromBoundary}" without a certain Live exclusion of the splitting criterion δ(${h.id}).${doubt(binding, "-", instanceOf(h.id))}`,
         });
       }
-      if (toHandleIds.has(h.id) && excludedByCriterion) {
+      // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
+      if (toHandleIds.has(h.id) && binding.sets.possible.isLive(req.fromBoundary, "-", instanceOf(h.id))) {
         return refused("G18", {
           ok: false,
           code: "M1-unbound-criterion",
-          message: `M1 domain binding violation: handle "${h.id}" is kept in "${req.toBoundary}" although δ(${h.id}) is Live excluded on "${req.fromBoundary}".`,
+          message: `M1 domain binding violation: handle "${h.id}" is kept in "${req.toBoundary}" although a Live exclusion of δ(${h.id}) is possible on "${req.fromBoundary}".${doubt(binding, "-", instanceOf(h.id))}`,
         });
       }
     }
-    return { ok: true, bindVar, statusBefore };
+    return { ok: true, bindVar, statusBefore, ownWordAside: statusBefore !== "Excluded" && statusBefore !== "Collision" };
   }
 
   /**
-   * The standing refinement obligation of the record `r` on the stage `record`: the refusal its
-   * request gets from #refusalOf on the stage with every record of that request erased (σ ∖ r),
-   * or none when it is admitted there (core.md §2 item 7, standing admissibility). A refinement
-   * tracks nothing (CORE-18), so it is the verdict #refusalOf gives on `record` itself.
+   * The standing verdict of the record `r` on the stage `record`: what its request gets from
+   * #refusalOf on the stage with every record of that request erased (σ ∖ r) (core.md §2 item 7,
+   * standing admissibility). A refinement tracks nothing (CORE-18), so it is the verdict #refusalOf
+   * gives on `record` itself.
    */
-  #standingOf(record: StageRecord, r: RecordedRefinement): readonly StandingRefinementObligation[] {
+  #standingVerdict(record: StageRecord, r: RecordedRefinement): GuardVerdict {
     const key = recordedRequestKey(r);
-    const request = requestOf(r);
-    const verdict = this.#refusalOf(
+    return this.#refusalOf(
       // mutation-equivalent next-line MethodExpression `record.refinements.filter((x) => recordedRequestKey(x) !== key)` -> `record.refinements`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       // mutation-equivalent next-line ArrowFunction `(x) => recordedRequestKey(x) !== key` -> `() => undefined`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `true`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       // mutation-equivalent next-line ConditionalExpression `recordedRequestKey(x) !== key` -> `false`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       // mutation-equivalent next-line EqualityOperator `recordedRequestKey(x) !== key` -> `recordedRequestKey(x) === key`: a refinement tracks nothing (CORE-18) and #refusalOf reads no record of refinements, so the refusal is the same whichever records the stage keeps.
       { ...record, refinements: record.refinements.filter((x) => recordedRequestKey(x) !== key) },
-      request,
+      requestOf(r),
     );
-    if (verdict.ok) {
-      return [];
-    }
-    return [
-      {
-        fromBoundary: r.fromBoundary,
-        toBoundary: r.toBoundary,
-        request,
-        code: verdict.code,
-        message: verdict.message,
-      },
-    ];
   }
 
   /** Evaluate Π(Σ) for the current Σ with the query set Q = extraItems. */
@@ -1938,19 +2045,22 @@ export class InquiryEngine {
     return evaluatePi(this.#input(record, extraItems));
   }
 
+  /** What `check` reads of the stage of `record` with `query` as Q (CORE-23). */
+  #readFor(check: Check, record: StageRecord, query: readonly Item[]): GateRead {
+    const input = this.#input(record, query, check);
+    const program = groundProgram(input);
+    return { input, program, sets: setsOf(input, program) };
+  }
+
   /**
-   * What is settled, certain and possible at the closed stage of `record` with `item` as the query, for a
-   * check that has reached it through a reflection (CORE-23). It is worked out once in a check.
+   * What is settled, certain and possible at the closed stage of `record` with `query` as Q, for a check
+   * that has reached it through a reflection (CORE-23). It is worked out once in a check.
    */
-  #setsAt(check: Check, record: StageRecord, item: Item): EvidenceSets {
+  #setsAt(check: Check, record: StageRecord, query: readonly Item[]): EvidenceSets {
     const { sets } = stageReading(check, record);
-    const kept = sets.get(alphaKey(item));
-    if (kept !== undefined) {
-      return kept;
-    }
-    const input = this.#input(record, [item], check);
-    const made = setsOf(input, groundProgram(input));
-    sets.set(alphaKey(item), made);
+    const key = JSON.stringify(query.map((it) => alphaKey(it)));
+    const made = sets.get(key) ?? this.#readFor(check, record, query).sets;
+    sets.set(key, made);
     return made;
   }
 
@@ -1959,9 +2069,12 @@ export class InquiryEngine {
    * or later, and before that state (CORE-23). A stage holds the acts that made it.
    */
   #closedByEvidence(stage: number, record: StageRecord, targets: ReadonlySet<string>): boolean {
-    return [...this.#stageArchive.values()].some(
-      (r) => r.stage > stage && r.stage <= record.stage && r.acts.some((act) => isEvidenceAct(act, targets)),
-    );
+    for (let at = stage + 1; at <= record.stage; at++) {
+      if (this.#stageArchive.get(at)!.acts.some((act) => isEvidenceAct(act, targets))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** The input of Π(Σ) at the stage of `record` with `extraItems` as Q, for `check` with what the gate asks of it. */
@@ -1977,9 +2090,7 @@ export class InquiryEngine {
       throw guardError("G01", `The query names the boundary "${undeclared.boundary}" in ${itemKey(undeclared.item)}, which 𝔅(Σ) does not declare at stage ${record.stage} (core.md §5 item 14).`,
       );
     }
-    // For the gate a recorded theorem also tracks the reflections that its derivation introduced (CORE-23).
-    const introduced = check === undefined ? [] : [...record.theorems.values()].flatMap((t) => t.introducedReflections);
-    const tracked = [...record.trackedItems.values(), ...introduced.map(({ item }) => item)];
+    const tracked = check === undefined ? [...record.trackedItems.values()] : trackedForGate(record);
     const universe = buildUniverse(bounds, boundaries, [...tracked, ...extraItems]);
 
     // Structural reflection values (item 3): a stage-indexed reflection on a frozen earlier
@@ -2015,7 +2126,7 @@ export class InquiryEngine {
       }
       if (check !== undefined) {
         // The gate reads the judgment in what is settled, certain and possible at the stage (CORE-23).
-        const { settled, certain, possible } = this.#setsAt(check, priorRecord, it.targetItem);
+        const { settled, certain, possible } = this.#setsAt(check, priorRecord, [it.targetItem]);
         const read = { settled: judgedIn(settled, it), certain: judgedIn(certain, it), possible: judgedIn(possible, it) };
         const closed = this.#closedByEvidence(it.targetStage, record, check.scope.targets);
         values.push(...reflectionValues(it.targetStatus, read, closed).map((value) => ({ item: it, ...value })));
@@ -2084,32 +2195,46 @@ export class InquiryEngine {
         });
       }
     }
+    // The verdict on a record is taken once, whatever is read of it.
+    const verdicts = new Map<RecordedRefinement, GuardVerdict>();
+    const verdictOn = (r: RecordedRefinement): GuardVerdict => {
+      const verdict = verdicts.get(r) ?? this.#standingVerdict(frozen, r);
+      verdicts.set(r, verdict);
+      return verdict;
+    };
     return new EvaluationSnapshot(report, {
       overlap: overlapObligations,
       cover: coverObligations,
       refinements: frozen.refinements,
       // The obligations of a record are computed only when read, on the frozen stage (core.md §2 item 7).
       kept: (r) => this.#keptOf(frozen, r),
-      standing: (r) => this.#standingOf(frozen, r),
+      standing: (r) => standingObligations(r, verdictOn(r)),
+      ownWordAside: (r) => {
+        const verdict = verdictOn(r);
+        return verdict.ok && verdict.ownWordAside;
+      },
     });
   }
 
   /**
-   * The revision obligations of the record `r` (core.md §2 item 7, M1(iv)): the kept handles that
-   * carry `Live -δ(h)` on B, read on `record` with the universal of `r` and δ(h) for every h in the
-   * current Dom(B) queried, since a refinement tracks nothing (CORE-18).
+   * The revision obligations of the record `r` (core.md §2 item 7, M1(iv)): the kept handles for which
+   * `Live -δ(h)` is possible on B (CORE-23), read on `record` with the universal of `r` and δ(h) for every
+   * h in the current Dom(B) queried, since a refinement tracks nothing (CORE-18). While a refinement
+   * target has more than one parent there is nothing to read them by, and the read is refused.
    */
   #keptOf(record: StageRecord, r: RecordedRefinement): readonly RefinementObligation[] {
     const bounds = record.boundarySnapshot;
     const instance = (h: string): Item => substituteHandle(r.criterionItem, r.criterionVariable, h);
-    const snap = this.#evaluateRecord(record, [
-      r.originalUniversal,
-      ...bounds.handlesOf(r.fromBoundary).map((h) => instance(h.id)),
-    ]);
+    const check: Check = { scope: scopeOf(bounds, r.fromBoundary, r.toBoundary), stages: new Map() };
+    const doubled = targetWithParents(bounds, check.scope);
+    if (doubled !== undefined) {
+      throw guardError("G75", parentsMessage(doubled));
+    }
+    const { possible } = this.#readFor(check, record, queriedBy(bounds, requestOf(r))).sets;
     return bounds
       .handlesOf(r.toBoundary)
       // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
-      .filter((h) => snap.isLive(r.fromBoundary, "-", instance(h.id)))
+      .filter((h) => possible.isLive(r.fromBoundary, "-", instance(h.id)))
       .map((h) => ({
         fromBoundary: r.fromBoundary,
         toBoundary: r.toBoundary,
@@ -2121,9 +2246,10 @@ export class InquiryEngine {
   /**
    * M1(i), indirect reference (core.md §2 item 7, CORE-22): a signed literal of `universal` that the
    * moves and links of `record` reach on `target` from a literal of `criterion` on any boundary, or
-   * undefined when they reach none. `snap` evaluates `record` with `queried`.
+   * undefined when they reach none. `snap` is what `check` finds possible there with `queried` (CORE-23).
    */
   #linkedLiteral(
+    check: Check,
     record: StageRecord,
     snap: EvaluationSnapshot,
     queried: readonly Item[],
@@ -2134,11 +2260,13 @@ export class InquiryEngine {
     const bounds = record.boundarySnapshot;
     const all = bounds.nonEmptyBoundaries();
     const start = signedLiterals(criterion, "+");
-    const { links, linked } = this.#touchedBy(record, snap, queried, start);
+    const { links, linked } = this.#touchedBy(check, record, snap, queried, start);
     // What a path starts from: δ, and either sign of each reflection item that δ is linked to.
     const seeds = [...start, ...linked.flatMap((r) => [...signedLiterals(r, "+"), ...signedLiterals(r, "-")])];
-    // Moves: down to every boundary below, and from a cell to the boundary it covers.
-    const covers = new Map(all.map((b) => [b, bounds.witnessedCoversOf(b)] as const));
+    // Moves: down to every boundary below, and from a cell to the boundary it covers, over every cover
+    // that is witnessed and every one that still stands (CORE-23).
+    const registries = [bounds, stageReading(check, record).standing];
+    const covers = new Map(all.map((b) => [b, registries.flatMap((x) => x.witnessedCoversOf(b))] as const));
     const moves = new Map(
       all.map((b) => [b, all.filter((c) => bounds.refines(c, b) || covers.get(c)!.some((cells) => cells.includes(b)))] as const),
     );
@@ -2159,33 +2287,36 @@ export class InquiryEngine {
 
   /**
    * What the literals `start` touch at the stage of `record` (CORE-22 item 3), as literals without
-   * their signs; the reflection items linked with that; and the links read on the way. `snap` evaluates
-   * `record` with `queried`. A reflection of a closed stage is linked by what `start` touched at that
-   * stage, any other one with a stage by what `start` touches here.
+   * their signs; the reflection items linked with that; and the links read on the way. `snap` is what
+   * `check` finds possible at `record` with `queried`. A reflection of a closed stage is linked by what
+   * `start` touched at that stage, any other one with a stage by what `start` touches here, and so is one
+   * whose stage the evidence has not closed (CORE-23).
    */
   #touchedBy(
+    check: Check,
     record: StageRecord,
     snap: EvaluationSnapshot,
     queried: readonly Item[],
     start: ReadonlySet<string>,
   ): { readonly links: readonly Link[]; readonly touched: ReadonlySet<string>; readonly linked: readonly Item[] } {
-    const links = linksOf(record, snap);
+    const links = linksOf(record, snap, stageReading(check, record).standing);
     const { reflections, closed, ahead } = this.#reflectionsOf(record, snap);
-    const linkedThen = this.#touchedThen(closed, start);
+    const linkedThen = this.#touchedThen(check, closed, start);
+    const here = [...ahead, ...closed.filter((r) => !this.#closedByEvidence(r.targetStage, record, check.scope.targets))];
     // Each step leads from any literal of its first set to every literal of its second.
     const steps = [
       ...links.map(({ from, to }) => [unsigned(from.literals), unsigned(to.literals)] as const),
-      ...[...record.trackedItems.values(), ...queried].map((it) => [literalNames(it), literalNames(it)] as const),
+      ...[...trackedForGate(record), ...queried].map((it) => [literalNames(it), literalNames(it)] as const),
       ...reflections.map((r) => [literalNames(r.targetItem), literalNames(r)] as const),
     ];
     const touched = reachable([...unsigned(start), ...linkedThen.flatMap((r) => [...literalNames(r)])], (l) =>
       steps.filter(([from]) => from.has(l)).flatMap(([, to]) => [...to]),
     );
-    return { links, touched, linked: [...linkedThen, ...ahead.filter((r) => meets(touched, r.targetItem))] };
+    return { links, touched, linked: [...linkedThen, ...here.filter((r) => meets(touched, r.targetItem))] };
   }
 
   /** The reflections of `closed` that judge an item with a literal that `start` touched at their stage. */
-  #touchedThen(closed: readonly StagedReflection[], start: ReadonlySet<string>): readonly StagedReflection[] {
+  #touchedThen(check: Check, closed: readonly StagedReflection[], start: ReadonlySet<string>): readonly StagedReflection[] {
     return [...new Set(closed.map((r) => r.targetStage))].flatMap((stage) => {
       const then = this.#stageArchive.get(stage)!;
       const read = closed.filter((r) => r.targetStage === stage);
@@ -2193,7 +2324,8 @@ export class InquiryEngine {
       const asked = read
         .filter((r) => this.#reflectionWellScoped(stage, r.targetBoundary, r.targetItem))
         .map((r) => r.targetItem);
-      const { touched } = this.#touchedBy(then, this.#evaluateRecord(then, asked), read.map((r) => r.targetItem), start);
+      const { possible } = this.#setsAt(check, then, asked);
+      const { touched } = this.#touchedBy(check, then, possible, read.map((r) => r.targetItem), start);
       return read.filter((r) => meets(touched, r.targetItem));
     });
   }
@@ -2226,10 +2358,10 @@ export class InquiryEngine {
   closedReflectionLinks(
     req: M1RefinementRequest,
   ): readonly { readonly reflection: Item; readonly literals: readonly string[] }[] {
-    const { criterion, view, queried } = this.#askedNow(req);
-    const { closed } = this.#reflectionsOf(view, this.#evaluateRecord(view, queried));
+    const { criterion, view, check, read } = this.#askedNow(req);
+    const { closed } = this.#reflectionsOf(view, read.sets.possible);
     const links = [...signedLiterals(criterion, "+")].map(
-      (l) => [l, this.#touchedThen(closed, new Set([l]))] as const,
+      (l) => [l, this.#touchedThen(check, closed, new Set([l]))] as const,
     );
     return closed.map((reflection) => ({
       reflection,
@@ -2238,16 +2370,16 @@ export class InquiryEngine {
   }
 
   /**
-   * The rule instances that fire in the evaluation that M1(i) makes for `req`, and the links it reads
+   * The rule instances that fire in what M1(i) finds possible for `req` (CORE-23), and the links it reads
    * there but those into a reflection item, which no rule instance follows. No guard reads this: the
    * test of CORE-22 item 4 compares the two (test/m1-links.test.ts).
    */
   firedInstancesAndLinks(
     req: M1RefinementRequest,
   ): { readonly fired: readonly RuleInstance[]; readonly links: readonly Link[] } {
-    const { view, queried } = this.#askedNow(req);
-    const report = this.#report(view, queried);
-    return { fired: firedInstances(report), links: linksOf(view, new EvaluationSnapshot(report)) };
+    const { view, check, read } = this.#askedNow(req);
+    const { possible } = read.sets;
+    return { fired: firedInstances(read, possible), links: linksOf(view, possible, stageReading(check, view).standing) };
   }
 
   /**
@@ -2259,27 +2391,29 @@ export class InquiryEngine {
   evidenceReading(
     req: M1RefinementRequest,
   ): { readonly rules: readonly GradedRule[]; readonly sets: EvidenceSets; readonly unclaimed: EvidenceSets } {
-    const { request, view, queried } = this.#askedNow(req);
-    const scope = scopeOf(view.boundarySnapshot, request.fromBoundary, request.toBoundary);
-    const input = this.#input(view, queried, { scope, stages: new Map() });
-    const program = groundProgram(input);
+    const { request, read } = this.#askedNow(req);
+    const { input, program, sets } = read;
     return {
       rules: program.instances.map((inst) => gradedRule(input, inst)),
-      sets: setsOf(input, program),
+      sets,
       unclaimed: setsOf(input, program, request.originalUniversal),
     };
   }
 
-  /** What M1(i) reads for `req`: the request, its criterion, the current state, and the items it queries there. */
+  /** What M1(i) reads for `req`: the request, its criterion, the current state, its check, and what that finds there. */
   #askedNow(req: M1RefinementRequest): {
     readonly request: M1RefinementRequest;
     readonly criterion: Item;
     readonly view: StageRecord;
-    readonly queried: readonly Item[];
+    readonly check: Check;
+    readonly read: GateRead;
   } {
     const request = snapshotRefinementRequest(req);
     this.#syncBoundaries();
-    return { request, criterion: request.criterionItem, view: this.#currentView(), queried: queriedBy(this.boundaries, request) };
+    const view = this.#currentView();
+    const check: Check = { scope: scopeOf(this.boundaries, request.fromBoundary, request.toBoundary), stages: new Map() };
+    const read = this.#readFor(check, view, queriedBy(this.boundaries, request));
+    return { request, criterion: request.criterionItem, view, check, read };
   }
 
   /** Both callers pass the kernel's own copies of the item and of the authentication, made before the sync. */
@@ -2324,7 +2458,7 @@ export class InquiryEngine {
     }
     try {
       return bounds.refines(boundary, boundary);
-      // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: an emptied catch block returns undefined, which both callers of #isDefinedNonEmptyBoundary negate as they negate false.
+      // mutation-equivalent next-line BlockStatement `{ return false; }` -> `{}`: an emptied catch block returns undefined, which every caller of #isDefinedNonEmptyBoundary negates as it negates false.
     } catch {
       return false;
     }
@@ -2520,7 +2654,7 @@ type GateReading = {
   readonly readableKeys: ReadonlySet<string>;
 };
 
-/** What a check of a request keeps of one stage: its registries, and the sets of each item asked of it. */
+/** What a check of a request keeps of one stage: its registries, and the sets of each query asked of it. */
 type StageReading = Pick<GateReading, "leftOut" | "without" | "standing"> & { readonly sets: Map<string, EvidenceSets> };
 
 /**
@@ -2528,6 +2662,46 @@ type StageReading = Pick<GateReading, "leftOut" | "without" | "standing"> & { re
  * changes while it runs, so each is read once.
  */
 type Check = { readonly scope: Scope; readonly stages: Map<StageRecord, StageReading> };
+
+/** One reading of a state by a check: the program with its input, and what is settled, certain and possible. */
+type GateRead = { readonly input: PiInput; readonly program: GroundProgram; readonly sets: EvidenceSets };
+
+/**
+ * The reflections and the identities that the derivation of `theorem` introduced, an identity over a variable
+ * once for each handle that `bounds` has in the domain of the variable (CORE-23).
+ */
+function introducedBy(theorem: RecordedTheorem, bounds: BoundarySystem): readonly GroundDependency[] {
+  return theorem.introducedGrounds.flatMap(({ boundary, polarity, item, over }) =>
+    over === undefined
+      ? [{ boundary, polarity, item }]
+      : bounds.handlesOf(over.domain).map(({ id }) => ({ boundary, polarity, item: substituteHandle(item, over.variable, id) })),
+  );
+}
+
+/**
+ * The items that Σ tracks, as the gate counts them: a recorded theorem also tracks the reflections and the
+ * identities that its derivation introduced (CORE-23).
+ */
+function trackedForGate(record: StageRecord): readonly Item[] {
+  const introduced = [...record.theorems.values()].flatMap((t) => introducedBy(t, record.boundarySnapshot));
+  return [...record.trackedItems.values(), ...introduced.map(({ item }) => item)];
+}
+
+/**
+ * The programs that the covers of a recorded theorem leave its instance: all it could have while `bounds`
+ * witnesses each, ALL alone while each is witnessed or stands in `standing`, and none otherwise (CORE-23).
+ */
+function programsOfCovers(
+  covers: RecordedTheorem["requiredCovers"],
+  bounds: BoundarySystem,
+  standing: BoundarySystem | undefined,
+): Programs {
+  return covers
+    .map((c) =>
+      bounds.isWitnessedCover(c.boundary, c.cells) ? SETTLES : standing?.isWitnessedCover(c.boundary, c.cells) ? CONTESTS : NO_PROGRAM,
+    )
+    .reduce(least, SETTLES);
+}
 
 /** What `check` keeps of the stage of `record`, made when it is first asked. */
 function stageReading({ scope, stages }: Check, record: StageRecord): StageReading {
@@ -2648,10 +2822,11 @@ function reachable(seeds: Iterable<string>, next: (x: string) => Iterable<string
 
 /**
  * The links of a stage but those into a reflection item, which #touchedBy reads (core.md §2 item 7,
- * CORE-22 items 2 and 3): those of its incompatibilities, of its recorded theorems in force and of
- * the items of `snap`, an evaluation of `record`, that are `Live` there.
+ * CORE-22 items 2 and 3): those of its incompatibilities, of its recorded theorems that may contest and
+ * of the items of `snap`, what is possible at `record`, that are `Live` there. `standing` is its registry
+ * in which every cover stands that only a target refutes (CORE-23).
  */
-function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[] {
+function linksOf(record: StageRecord, snap: EvaluationSnapshot, standing: BoundarySystem): readonly Link[] {
   const bounds = record.boundarySnapshot;
   const all = bounds.nonEmptyBoundaries();
   const end = (boundary: string, polarity: Polarity, item: Item): LinkEnd => ({
@@ -2690,9 +2865,12 @@ function linksOf(record: StageRecord, snap: EvaluationSnapshot): readonly Link[]
     const named = thm.requiredBaseIds.map((id) => record.baseObservations.get(id));
     if (
       named.every((o) => o !== undefined) &&
-      thm.requiredCovers.every((c) => bounds.isWitnessedCover(c.boundary, c.cells))
+      programsOfCovers(thm.requiredCovers, bounds, standing) !== NO_PROGRAM
     ) {
-      for (const premise of [...named, ...thm.requiredGrounds]) {
+      // An identity `t ≈_B t` that a derivation introduces gives no link: every state grounds it without a record.
+      // It introduces no other equality (#isIntroducible).
+      const introduced = introducedBy(thm, bounds).filter(({ item }) => item.kind !== "equiv");
+      for (const premise of [...named, ...thm.requiredGrounds, ...introduced]) {
         links.push({
           from: end(premise.boundary, premise.polarity, premise.item),
           to: end(thm.boundary, thm.polarity, thm.item),
@@ -2724,8 +2902,12 @@ function meetIn(bounds: BoundarySystem, b1: string, b2: string): MeetStatus | { 
 
 /**
  * The covers of each of `boundaries` that EV may glue over in `bounds`, the registry without the
- * targets left out. An ambiguous meet there licenses nothing in EV (CORE-23): when one keeps the covers
- * from being judged, each boundary has its identity cover alone.
+ * targets left out. An ambiguous meet there licenses nothing in EV (CORE-23), whether a registered cover
+ * (G21) or a base change (G43) needs it. A cover above the limit on cells (G53) and a closure that breaks
+ * Axiom 5 (G54) are caught as well. In each case every boundary has its identity cover alone. That is the
+ * safe side: EV has fewer rules then, so less is settled, more is possible and less is certain, and a
+ * request can only be refused for it. The covers of ALL are read without this catch, so the same error
+ * there refuses the request.
  */
 function coversForEvidence(
   bounds: BoundarySystem,
@@ -3029,8 +3211,8 @@ function groundProgram(input: PiInput) {
   // only while every cover its derivation used is witnessed (core.md §5 item 14). For the gate it may
   // contest while every one of them stands (CORE-23).
   for (const thm of input.theorems) {
-    const witnessed = thm.requiredCovers.every((c) => bounds.isWitnessedCover(c.boundary, c.cells));
-    if (!witnessed && (gate === undefined || !thm.requiredCovers.every((c) => gate.standing.isWitnessedCover(c.boundary, c.cells)))) {
+    const covered = programsOfCovers(thm.requiredCovers, bounds, gate?.standing);
+    if (covered === NO_PROGRAM) {
       continue;
     }
     const prems: (Prem | undefined)[] = [];
@@ -3059,12 +3241,12 @@ function groundProgram(input: PiInput) {
       const db = bIndex.get(dep.boundary);
       return db === undefined ? undefined : lv(db, dep.polarity, idx(dep.item));
     };
-    const introduced = gate === undefined ? [] : thm.introducedReflections;
+    const introduced = gate === undefined ? [] : introducedBy(thm, bounds);
     for (const { grounds, basis } of theoremInstances(thm.requiredGrounds, introduced)) {
       emit(bIndex.get(thm.boundary), thm.polarity, idx(thm.item), [...prems, ...grounds.map(ground)], {
         rule: "theorem",
         tag: `@thm:${thm.theoremId}`,
-        basis: witnessed ? basis : least(basis, CONTESTS),
+        basis: least(basis, covered),
       });
     }
   }
@@ -3139,8 +3321,6 @@ function groundProgram(input: PiInput) {
       implicationsByAntecedent.set(key, byConsequent);
     }
   });
-
-  /** Scoped Cut instances that need an ambiguous meet, checked against the program's reach. */
 
   universe.forEach((item, a) => {
     switch (item.kind) {
@@ -3242,10 +3422,10 @@ function groundProgram(input: PiInput) {
               // An instance that would conclude over U(Σ, ∅) from a queried conditional does not exist,
               // so it needs no meet (item 14, Atoms).
               // The boundary of its conclusion is not known and settles nothing about whether it exists.
-              // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
-              // mutation-equivalent next-line ConditionalExpression `consequent !== undefined` -> `true`: the consequent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
               if (
+                // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
                 antecedent !== undefined &&
+                // mutation-equivalent next-line ConditionalExpression `consequent !== undefined` -> `true`: the consequent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
                 consequent !== undefined &&
                 programsWith("mp", {}, slotOf(b1, consequent), [slotOf(b1, antecedent), slotOf(b2, a)]) !== NO_PROGRAM
               ) {
@@ -4142,19 +4322,119 @@ function gradedRule(input: PiInput, { rule, programs, slot, p, prems, choices }:
 }
 
 /**
- * The rule instances of `report` that fire: every premise holds, and one alternative of each choice.
- * A premise's polarity is read through polIndex, as witnessingEntries reads it.
+ * The premises by which an instance fires in `snap`: those it must have, and every alternative of its
+ * choices that holds. Undefined when it does not fire.
  */
-function firedInstances(report: ReturnType<typeof evaluatePi>): readonly RuleInstance[] {
-  const { rec, live } = report;
-  const judgment = (at: Pick<Prem, "slot" | "p">): GroundDependency => judgmentAt(report, at);
-  const holds = (pr: Prem): boolean => (pr.live ? live : rec)[polIndex(pr.p)][pr.slot] === TRUE;
-  return report.instances.flatMap((inst) => {
-    const met = inst.choices.map((alternatives) => alternatives.filter((alt) => alt.every(holds)));
-    return inst.prems.every(holds) && met.every((alternatives) => alternatives.length > 0)
-      ? [{ rule: inst.rule, conclusion: judgment(inst), premises: [...inst.prems, ...met.flat(2)].map(judgment) }]
-      : [];
+function firingPremises({ boundaryOf, itemOf }: GroundProgram, snap: EvaluationSnapshot, inst: Instance): readonly Prem[] | undefined {
+  const holds = ({ slot, p, live }: Prem): boolean =>
+    live ? snap.isLive(boundaryOf(slot), p, itemOf(slot)) : snap.hasRecord(boundaryOf(slot), p, itemOf(slot));
+  const met = inst.choices.map((alternatives) => alternatives.filter((alt) => alt.every(holds)));
+  return inst.prems.every(holds) && met.every((alternatives) => alternatives.length > 0) ? [...inst.prems, ...met.flat(2)] : undefined;
+}
+
+/** The rule instances of a program that fire in `snap`. */
+function firedInstances({ input, program }: GateRead, snap: EvaluationSnapshot): readonly RuleInstance[] {
+  return program.instances.flatMap((inst) => {
+    const premises = firingPremises(program, snap, inst);
+    return premises === undefined
+      ? []
+      : [{ rule: inst.rule, conclusion: judgmentAt(input, inst), premises: premises.map((pr) => judgmentAt(input, pr)) }];
   });
+}
+
+/**
+ * For the message of a refusal: what the sets given hold of `record`, certain or possible (CORE-23), and why
+ * it is not certain and `Live`. A record that is not certain gets the nearest contested premise that it needs
+ * `Live`, or a cover it rests on that only stands. A certain one gets the nearest conflict that keeps it from
+ * being `Live`, its own or that of a premise, settled or not. Empty when the record is certain and `Live`, or
+ * not possible. No verdict reads it.
+ */
+function doubtOf({ input, program }: GateRead, { settled, certain, possible }: EvidenceSets, record: GroundDependency): string {
+  const { boundary, polarity, item } = record;
+  if (certain.isLive(boundary, polarity, item) || !possible.hasRecord(boundary, polarity, item)) {
+    return "";
+  }
+  const written = (r: GroundDependency): string => `${r.polarity}${itemKey(r.item)} on "${r.boundary}"`;
+  const isCertain = certain.hasRecord(boundary, polarity, item);
+  const keyOf = ({ slot, p }: Pick<Prem, "slot" | "p">): number => slot * 2 + polIndex(p);
+  const concluding = new Map<number, Instance[]>();
+  for (const inst of program.instances) {
+    const same = concluding.get(keyOf(inst));
+    if (same === undefined) {
+      concluding.set(keyOf(inst), [inst]);
+    } else {
+      same.push(inst);
+    }
+  }
+  const root: Prem = { slot: input.boundaries.indexOf(boundary) * input.universe.length + program.idx(item)!, p: polarity, live: true, baseId: null };
+  const reached = [root];
+  const premiseKey = (pr: Prem): number => keyOf(pr) * 2 + Number(pr.live);
+  const seen = new Set([premiseKey(root)]);
+  let reason = "";
+  // The iteration of an array also visits the members that are added while it runs.
+  for (const node of reached) {
+    const at = judgmentAt(input, node);
+    // Every premise of a certain record has to be `Live` for the record to be so. A conflict over a record
+    // that is not certain only keeps it from being `Live`, so it is no reason why the record is not certain.
+    if (isCertain || (node.live && node !== root)) {
+      const below = input.boundaries.filter((b) => input.bounds.refines(b, at.boundary) && possible.isCollided(b, at.item));
+      const inSettled = below.find((b) => settled.isCollided(b, at.item));
+      const on = inSettled ?? below[0];
+      if (on !== undefined) {
+        const against: GroundDependency = { ...at, boundary: on, polarity: at.polarity === "+" ? "-" : "+" };
+        const object = node === root ? "it" : "what it rests on";
+        reason =
+          inSettled !== undefined
+            ? `: a settled conflict with ${written(against)} obstructs ${object}`
+            : isCertain
+              ? `: the ${gradeOf(certain, against)} record ${written(against)} contests ${object}`
+              : `: ${written(against)} contests ${object}`;
+        break;
+      }
+    }
+    for (const inst of concluding.get(keyOf(node)) ?? []) {
+      const premises = firingPremises(program, possible, inst) ?? [];
+      if (!isCertain && reason === "" && inst.programs === CONTESTS && inst.coverCells !== null && premises.length > 0) {
+        reason = `: it rests on the cover ${JSON.stringify(inst.coverCells)} of "${at.boundary}", which is not witnessed`;
+      }
+      for (const pr of premises.filter((x) => !seen.has(premiseKey(x)))) {
+        seen.add(premiseKey(pr));
+        reached.push(pr);
+      }
+    }
+  }
+  const grade = !isCertain ? "possible and not certain" : possible.isLive(boundary, polarity, item) ? "certain, but not certain to be Live" : "certain, but not Live";
+  return ` The record ${written(record)} is ${grade}${reason}.`;
+}
+
+/**
+ * For the message of a refusal: why no surviving handle is the witness of M1(iii). A handle on which the
+ * criterion is certain and `Live` lacks only a claim that nothing refutes, so the record against its claim is
+ * named, on `on` or, where only a conflict from below refutes it, on the boundary of that conflict. Else the
+ * first possible record of the criterion is named with what is missing. No verdict reads it.
+ */
+function whyNoWitness(
+  read: GateRead,
+  on: string,
+  surviving: readonly { readonly handle: string; readonly criterion: Item; readonly claim: Item }[],
+): string {
+  const { input, sets } = read;
+  const { certain, possible } = sets;
+  const refuted = surviving.find(({ criterion }) => certain.isLive(on, "+", criterion));
+  if (refuted !== undefined) {
+    const boundary = possible.hasRecord(on, "-", refuted.claim)
+      ? on
+      : input.boundaries.find((b) => input.bounds.refines(b, on) && possible.isCollided(b, refuted.claim))!;
+    const against: GroundDependency = { boundary, polarity: "-", item: refuted.claim };
+    return ` The surviving handle "${refuted.handle}" has such a witness, and the ${gradeOf(certain, against)} record -${itemKey(refuted.claim)} on "${boundary}" speaks against the claim on it.`;
+  }
+  const doubted = surviving.find(({ criterion }) => possible.hasRecord(on, "+", criterion));
+  return doubted === undefined ? "" : doubtOf(read, sets, { boundary: on, polarity: "+", item: doubted.criterion });
+}
+
+/** For the message of a refusal: how a possible record is graded (CORE-23). */
+function gradeOf(certain: EvaluationSnapshot, { boundary, polarity, item }: GroundDependency): "certain" | "possible" {
+  return certain.hasRecord(boundary, polarity, item) ? "certain" : "possible";
 }
 
 export function andAll(items: readonly Item[]): Item {

@@ -27,9 +27,9 @@ export const GUARD_IDS = [
   "G14", // M1(i): no literal of δ reaches a literal of the universal on B' along the links of CORE-22 (core:139); G15 shares this site.
   "G16", // M1(ii): the handles δ names lie in Dom(B) (core:139).
   "G16k", // M1(ii): the handles δ excises are not contingent in B (core:139, core:113).
-  "G17b", // M1(iii): δ has a Live positive witness +δ(u) on a surviving, non-refuted u (core:139).
-  "G17c", // M1(iii): no surviving v carries a Live −δ(v) (core:139).
-  "G18", // M1(iv): Dom(B′) is exactly the handles without a Live −δ(h) (core:139).
+  "G17b", // M1(iii): δ has a certain Live positive witness +δ(u) on a surviving u that nothing possible refutes (core:139, CORE-23).
+  "G17c", // M1(iii): no surviving v has a possible Live −δ(v) (core:139, CORE-23).
+  "G18", // M1(iv): Dom(B′) keeps no handle with a possible Live −δ(h) and leaves out only those with a certain one (core:139, CORE-23).
   "G19", // incompatibility and collapse items name only Dom(⊤_B) handles (core:140).
   "G20", // a cover is refused while a cell does not refine its target, Axiom 1 (core:101).
   "G21", // cover validity, judged against the current boundary system (core:101).
@@ -40,7 +40,7 @@ export const GUARD_IDS = [
   "G28", // a meet and a disjointness of one pair refuse each other (core:80, core:101).
   "G29", // a meet refines both members, and its inferred refinements keep the boundary system well formed (core:80).
   "G30", // monotoneOnly: a Declare that withdraws a cover, unwitnesses one or invalidates a closure is refused (core:143).
-  "G32", // no eigenvariable, witness variable or handle outside Dom(⊤_B) enters Σ through a theorem (core:254).
+  "G32", // no eigenvariable, witness variable or handle outside Dom(⊤_B) enters Σ through a theorem, nor what no derivation introduces (core:254).
   "G33", // no B ⊩⁺ ⊥ is recorded on a non-empty boundary (core:254).
   "G34", // only derivations within UL-Core's rules are admitted; ex falso is verified but not admitted (core:343, core:287).
   "G35", // derivation items name only boundaries of 𝔅(Σ), ⊥_B excluded (core:255).
@@ -55,7 +55,7 @@ export const GUARD_IDS = [
   "G44c", // strict positivity of a recursive definition system (core, formation).
   "G44d", // UL-Minimal and UL-Intuitionistic derivations need a monotoneOnly, glut-free Σ at admission (core:287).
   "G44e", // UL-Classical closure conditions (C1)–(C7), on a frozen Σ (core, UL-Classical).
-  "G45", // M2: RefineBoundary needs the original claim refuted on B (core:137).
+  "G45", // M2: RefineBoundary needs the original claim certainly refuted on B, its own word left out (core:137, CORE-23).
   "G46", // RefineBoundary's target B′ is a declared non-empty sub-boundary of B (core:137).
   "G47", // equiv-subst rewrites only relations native to the congruence boundary (core item 14).
   "G48", // UL-Minimal closure conditions: monotoneOnly and No-Gluts (core, UL-Minimal).
@@ -85,6 +85,7 @@ export const GUARD_IDS = [
   "G72", // a boundary system put back behind the state a stage read is refused until it is at that state or at one made from it (core:157).
   "G73", // kernel-only: defineBoundary's handle filter changed the boundary system during the declaration.
   "G74", // an item is of a kind the grammar has (core:28, core:53).
+  "G75", // a refinement target has one parent (core §2 item 7, CORE-23).
 ] as const;
 
 export type GuardId = (typeof GUARD_IDS)[number];
