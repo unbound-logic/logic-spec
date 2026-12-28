@@ -139,12 +139,13 @@ inductive StepK : Option Kind → State N → State N → Prop where
   | close (σ : State N) (d : N) : StepK (some .close) σ { σ with closed := σ.closed ++ [d] }
   | closeSlot (σ : State N) (d : N) (u : Item N) :
       StepK (some .closeSlot) σ { σ with slotClosed := σ.slotClosed ++ [(d, u)] }
-  | declare (σ : State N) (A' : BoundaryAlgebra N) (h : σ.alg.Grows A') :
-      StepK (some .declare) σ { σ with alg := A' }
+  | declare (σ : State N) (A' : BoundaryAlgebra N) (ts : List N) (h : σ.alg.Grows A') :
+      StepK (some .declare) σ { σ with alg := A', targets := σ.targets ++ ts }
   | recordTheorem (σ : State N) (t : RecordedTheorem N) :
       StepK (some .recordTheorem) σ { σ with theorems := σ.theorems ++ [t] }
-  | reflect (σ : State N) (vs : List (Pol × Item N)) (ls : List (Lit N × Item N)) :
-      StepK none σ { σ with reflections := vs, reflectionLinks := ls }
+  | reflect (σ : State N) (vs : List (Pol × Item N)) (ls : List (Lit N × Item N))
+      (gs : Refinement N → Gate N) :
+      StepK none σ { σ with reflections := vs, reflectionLinks := ls, gate := gs }
 
 /-- A labelled step is a step of `Step`. -/
 theorem StepK.toStep {k : Option Kind} {σ σ' : State N} (h : StepK k σ σ') : Step σ σ' := by
@@ -157,9 +158,9 @@ theorem StepK.toStep {k : Option Kind} {σ σ' : State N} (h : StepK k σ σ') :
   | collapse σ c => exact .collapse σ c
   | close σ d => exact .close σ d
   | closeSlot σ d u => exact .closeSlot σ d u
-  | declare σ A' h => exact .declare σ A' h
+  | declare σ A' ts h => exact .declare σ A' ts h
   | recordTheorem σ t => exact .recordTheorem σ t
-  | reflect σ vs ls => exact .reflect σ vs ls
+  | reflect σ vs ls gs => exact .reflect σ vs ls gs
 
 /-- Every step of `Step` is a labelled step. -/
 theorem Step.toStepK {σ σ' : State N} (h : Step σ σ') : ∃ k, StepK k σ σ' := by
@@ -172,9 +173,9 @@ theorem Step.toStepK {σ σ' : State N} (h : Step σ σ') : ∃ k, StepK k σ σ
   | collapse c => exact ⟨_, .collapse σ c⟩
   | close d => exact ⟨_, .close σ d⟩
   | closeSlot d u => exact ⟨_, .closeSlot σ d u⟩
-  | declare A' h => exact ⟨_, .declare σ A' h⟩
+  | declare A' ts h => exact ⟨_, .declare σ A' ts h⟩
   | recordTheorem t => exact ⟨_, .recordTheorem σ t⟩
-  | reflect vs ls => exact ⟨_, .reflect σ vs ls⟩
+  | reflect vs ls gs => exact ⟨_, .reflect σ vs ls gs⟩
 
 /-- A run of `S` from `σ` to `σ'`: finitely many labelled steps, each of a kind in `S` or a
 `reflect`. -/

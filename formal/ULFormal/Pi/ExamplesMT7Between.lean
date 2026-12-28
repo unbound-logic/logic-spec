@@ -44,9 +44,11 @@ def cellAlg (covered : Bool) : BoundaryAlgebra Nat where
   covers := fun d => if covered && d == 1 then [[2]] else []
   witnessed := fun d cells => covered && d == 1 && cells == [2]
 
-/-- `bare` with `∀(y : 2 ⊓ [~FoundInLake7(y)]) White(y)` on the cell `2`, below the target. -/
+/-- `bare` over `cellAlg`, with `∀(y : 2 ⊓ [~FoundInLake7(y)]) White(y)` on the cell `2`, below the
+target. -/
 def cellLaw (covered : Bool) : State Nat :=
-  { bareWith [⟨2, .pos, .quantC .all 2 (subjX 10) (.flip (subjX 11)), 2⟩] with alg := cellAlg covered }
+  mkState (cellAlg covered) [⟨0, .neg, subj 10 5, 0⟩, ⟨0, .pos, subj 11 5, 1⟩,
+    ⟨2, .pos, .quantC .all 2 (subjX 10) (.flip (subjX 11)), 2⟩] [] []
 
 /-- The law gives the claim on the cell, and the cover takes it to `Rest`. -/
 theorem cell_refused : m1m2Verdict (cellLaw true) linkReq = .circular := by decide +kernel
@@ -84,7 +86,7 @@ def notFound101 : Observation Nat := ⟨0, .neg, subj 11 6, 2⟩
 
 /-- A recorded theorem `+White(swan_101)` on `Rest`, with the bases and grounds given. -/
 def whiteTheorem (bases : List (Observation Nat)) (grounds : List (Ground Nat)) :
-    RecordedTheorem Nat := ⟨1, .pos, subj 10 6, bases, grounds, []⟩
+    RecordedTheorem Nat := ⟨1, .pos, subj 10 6, bases, grounds, [], []⟩
 
 /-- `bareWith obs` with `t` recorded. -/
 def withTheorem (t : RecordedTheorem Nat) (obs : List (Observation Nat)) : State Nat :=

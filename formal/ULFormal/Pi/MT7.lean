@@ -1,5 +1,6 @@
 import ULFormal.Pi.Refine
 import ULFormal.Pi.MT5
+import ULFormal.Pi.GateMono
 
 /-!
 # MT-7: the `M1 + M2` guarantees of `RefineBoundary`
@@ -20,14 +21,20 @@ import ULFormal.Pi.MT5
   takes it out (`Step.keeps_observation`).
   The proof does not use the admission check: non-erasure is a property of the transitions and of
   the counterexample rule.
-* **(2)–(5) by construction** (`m1m2_sound`). Every condition that `m1m2` checks holds, as a
-  condition on the well-founded models of `Π(Σ)` with the check's query sets
-  (`M1M2Conditions`): the M2 premise, M1(i) as unreachability of the universal on `B'` along the
-  moves and links of CORE-22 (`LinkReach`, `LinkEdge`, `Touches`), M1(ii), M1(iii) and M1(iv). That `m1m2` decides as the kernel's `refineBoundary` does is tested by
+* **(2)–(5) by construction** (`m1m2_sound`). When `m1m2` admits and `NoLoosening` holds for the two
+  query sets of M1, the conditions of `M1M2Conditions` hold, with the
+  check's query sets: the M2 premise over the sets of CORE-23, and M1(i) as
+  unreachability of the universal on `B'` along the
+  moves and links of CORE-22 (`LinkReach`, `LinkEdge`, `Touches`), M1(ii), M1(iii) and M1(iv) over the
+  well-founded models of `Π(Σ)`. The conditions over the models follow from what the check reads in the
+  sets by `NoLoosening`, which the theorem takes for the two query sets of M1. That `m1m2` decides as
+  the kernel's `refineBoundary` does is tested by
   `test/formal/lean-pi.ts`, not proved.
-* **Obligations** (`refinementObligations_iff`, `Reach.refinements_sub`). An admitted refinement
-  stays in every downstream state, and `(r, v)` is an obligation there exactly when `v ∈ Dom(B')`
-  carries `Live -δ(v)` on `B`, with the universal and every `δ(h)` queried.
+* **Obligations** (`refinementObligations_iff`, `refinementObligations_of_true`,
+  `Reach.refinements_sub`). An admitted refinement
+  stays in every downstream state. Where its obligations can be read there (`State.keptOf`), `(r, v)`
+  is one exactly when `v ∈ Dom(B')` and `Live -δ(v)` is possible on `B`, with the universal and every
+  `δ(h)` queried.
 -/
 
 namespace ULFormal.Pi
@@ -78,7 +85,7 @@ variable [DecidableEq N] [Ord N]
 theorem Step.grows {σ σ' : State N} (h : Step σ σ') : σ.alg.Grows σ'.alg := by
   cases h with
   | withdraw c => cases c <;> exact ⟨fun _ h => h, fun _ _ h => h, fun _ _ h => h⟩
-  | declare A' hg => exact hg
+  | declare A' ts hg => exact hg
   | _ => exact ⟨fun _ h => h, fun _ _ h => h, fun _ _ h => h⟩
 
 /-- Every transition keeps every tracked item tracked (reading-past-transition-items and reading-withdrawn-constraints). -/
@@ -219,10 +226,10 @@ theorem canon_mem_univ {σ : State N} {x : Item N} (Q : List (Item N)) (hx : x �
   roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_left _ hx, rfl⟩)
 
 /-- **A base counterexample refutes a universal queried or tracked** (the state-local part of (1)).
-If `Observe⁻(B₀, A')` is in force, `B ⊑ B₀`, the query `Q` holds the universal `∀(x : D) A(x)` or `σ`
-tracks it, and `A'` is the instance `A(w)` of some `w ∈ Dom(D)`, then `rec(B, -, ∀(x : D) A(x))` is
-true in the well-founded model of `Π(Σ)` for `Q`: the Base record, downward heredity and the `∀`
-counterexample rule derive it with no negative premise. -/
+If `Observe⁻(B₀, A')` is in force, `B ⊑ B₀`, both in `𝔅(Σ)`, the query `Q` holds the universal
+`∀(x : D) A(x)` or `σ` tracks it, and `A'` is the instance `A(w)` of some `w ∈ Dom(D)`, then
+`rec(B, -, ∀(x : D) A(x))` is true in the well-founded model of `Π(Σ)` for `Q`: the Base record,
+downward heredity and the `∀` counterexample rule derive it with no negative premise. -/
 theorem pi_counterexample_refutes {σ : State N} {Q : List (Item N)} {M : Interp (PiAtom N)}
     (hM : IsWFM (pi σ Q) M) {o : Observation N} {B d w : N} {body : Item N}
     (hu : Item.quant .all d body ∈ Q ++ σ.tracked) (ho : o ∈ σ.observations) (hop : o.p = .neg)
@@ -308,37 +315,97 @@ section Obligations
 
 variable [DecidableEq N] [Ord N]
 
-/-- **The revision obligations** (item 7, M1(iv)): `(r, v)` is an obligation exactly when `r` is
-an admitted refinement, `v ∈ Dom(B')` and `δ(v)` is `Live -` on `B` in the well-founded model of
-`Π(Σ)` for the query set of M1(iv) (`Refinement.bindQuery`). With `Reach.refinements_sub`, an
-admitted refinement is checked in every downstream state. -/
-theorem refinementObligations_iff {σ : State N} {r : Refinement N} {P : Program (PiAtom N)}
-    (hP : evalPi σ (r.bindQuery σ.alg) = .ok P) {M : Interp (PiAtom N)}
-    (hM : IsWFM (pi σ (r.bindQuery σ.alg)) M) {v : N} :
-    (r, v) ∈ refinementObligations σ ↔
-      r ∈ σ.refinements ∧ v ∈ σ.alg.handles r.dst ∧ M.tru (.live r.src .neg (r.inst v)) := by
-  obtain rfl := evalPi_ok hP
-  obtain rfl := hM.eq_wfsInterp
+/-- What the check of `r` finds possible with the query `Q` (CORE-23). -/
+theorem gateRead_possible (σ : State N) (r : Refinement N) (Q : List (Item N)) :
+    (gateRead σ r Q).possible =
+      possible (settlesOn σ r (gateItems σ r Q)) (contestsOn σ r (gateItems σ r Q)) := by
+  unfold gateRead GateRead.of; dsimp only
+
+/-- What the check of `r` finds certain with the query `Q` (CORE-23). -/
+theorem gateRead_certain (σ : State N) (r : Refinement N) (Q : List (Item N)) :
+    (gateRead σ r Q).certain =
+      certain (settlesOn σ r (gateItems σ r Q)) (contestsOn σ r (gateItems σ r Q))
+        (speaksOn σ r (gateItems σ r Q)) := by
+  unfold gateRead GateRead.of certain; dsimp only
+
+/-- Where the check of `r` loosens nothing for `Q`, what is true in the well-founded model of `Π(Σ, Q)`
+is possible. -/
+theorem NoLoosening.true_possible {σ : State N} {r : Refinement N} {Q : List (Item N)}
+    (h : NoLoosening σ r Q) {x : PiAtom N} (hx : (wfsInterp (pi σ Q)).tru x) :
+    x ∈ (gateRead σ r Q).possible := by
+  rw [gateRead_possible]
+  exact h.notFalse_possible (Decidable.not_not.mp ((wfsInterp_isWFM (pi σ Q)).not_fls_of_tru hx))
+
+/-- Where the check of `r` loosens nothing for `Q`, what is not possible is false in the well-founded
+model of `Π(Σ, Q)`. -/
+theorem NoLoosening.false_of_not_possible {σ : State N} {r : Refinement N} {Q : List (Item N)}
+    (h : NoLoosening σ r Q) {x : PiAtom N} (hx : x ∉ (gateRead σ r Q).possible) :
+    (wfsInterp (pi σ Q)).fls x := by
+  rw [gateRead_possible] at hx
+  exact fun hm => hx (h.notFalse_possible hm)
+
+/-- Where the check of `r` loosens nothing for `Q`, what is certain is true in the well-founded model of
+`Π(Σ, Q)`, over its items. -/
+theorem NoLoosening.true_of_certain {σ : State N} {r : Refinement N} {Q : List (Item N)}
+    (h : NoLoosening σ r Q) {x : PiAtom N} (hx : x ∈ (gateRead σ r Q).certain)
+    (hi : x.item ∈ univ σ Q) : (wfsInterp (pi σ Q)).tru x := by
+  rw [gateRead_certain] at hx
+  exact h.certain_true x hx hi
+
+theorem mem_refinementObligations {σ : State N} {r : Refinement N} {v : N} :
+    (r, v) ∈ refinementObligations σ ↔ r ∈ σ.refinements ∧ v ∈ σ.owed r := by
   unfold refinementObligations
   rw [List.mem_flatMap]
   constructor
   · rintro ⟨r', hr', hm⟩
-    cases hP' : evalPi σ (r'.bindQuery σ.alg) with
-    | error _ => rw [hP'] at hm; exact nomatch hm
-    | ok P' =>
-      rw [hP'] at hm
-      dsimp only at hm
-      obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
-      cases he
-      rw [hP] at hP'
-      cases hP'
-      obtain ⟨hv, hl⟩ := List.mem_filter.mp hv'
-      exact ⟨hr', hv, memB_iff.mp hl⟩
-  · rintro ⟨hr, hv, hl⟩
-    refine ⟨r, hr, ?_⟩
-    rw [hP]
-    dsimp only
-    exact List.mem_map.mpr ⟨v, List.mem_filter.mpr ⟨hv, memB_iff.mpr hl⟩, rfl⟩
+    obtain ⟨v', hv', he⟩ := List.mem_map.mp hm
+    cases he
+    exact ⟨hr', hv'⟩
+  · rintro ⟨hr, hv⟩
+    exact ⟨r, hr, List.mem_map.mpr ⟨v, hv, rfl⟩⟩
+
+/-- A read of the revision obligations that is not refused lists the handles of `Dom(B')` for which
+`Live -δ` is possible on `B`. -/
+theorem State.keptOf_ok {σ : State N} {r : Refinement N} {vs : List N} (h : σ.keptOf r = .ok vs) :
+    vs = r.owedIn (gateRead σ r (r.bindQuery σ.alg)).possible σ.alg := by
+  unfold State.keptOf readFor at h
+  cases hp : parentsRefusal σ r with
+  | some e => rw [hp] at h; exact nomatch h
+  | none =>
+    rw [hp] at h
+    dsimp only at h
+    cases he : readError σ r (r.bindQuery σ.alg) (gateRead σ r (r.bindQuery σ.alg)) with
+    | some e => rw [he] at h; exact nomatch h
+    | none => rw [he] at h; cases h; rfl
+
+/-- **The revision obligations** (item 7, M1(iv)): where they can be read (`State.keptOf`), `(r, v)` is an
+obligation exactly when `r` is
+an admitted refinement, `v ∈ Dom(B')` and `Live -δ(v)` is possible on `B` for the query set of M1(iv)
+(`Refinement.bindQuery`). With `Reach.refinements_sub`, an
+admitted refinement is checked in every downstream state where its obligations can be read. -/
+theorem refinementObligations_iff {σ : State N} {r : Refinement N} {vs : List N}
+    (hr : σ.keptOf r = .ok vs) {v : N} :
+    (r, v) ∈ refinementObligations σ ↔
+      r ∈ σ.refinements ∧ v ∈ σ.alg.handles r.dst ∧
+        .live r.src .neg (r.inst v) ∈ possible (settlesOn σ r (gateItems σ r (r.bindQuery σ.alg)))
+          (contestsOn σ r (gateItems σ r (r.bindQuery σ.alg))) := by
+  have ho : σ.owed r = vs := by unfold State.owed; rw [hr]
+  rw [mem_refinementObligations, ho, State.keptOf_ok hr, ← gateRead_possible]
+  unfold Refinement.owedIn hasLive
+  rw [List.mem_filter, memB_iff]
+
+/-- **Nothing that `Π(Σ)` holds against a kept handle is missed**, where the obligations of `r` can be
+read and the check loosens nothing for the query set of M1(iv): for an admitted `r` and a `v ∈ Dom(B')`,
+if `-δ(v)` is `Live` on `B` in the well-founded model of `Π(Σ)` with that query, `(r, v)` is an
+obligation. -/
+theorem refinementObligations_of_true {σ : State N} {r : Refinement N} {vs : List N}
+    (hr : σ.keptOf r = .ok vs) (hL : NoLoosening σ r (r.bindQuery σ.alg)) {M : Interp (PiAtom N)}
+    (hM : IsWFM (pi σ (r.bindQuery σ.alg)) M) {v : N} (hm : r ∈ σ.refinements)
+    (hv : v ∈ σ.alg.handles r.dst) (hl : M.tru (.live r.src .neg (r.inst v))) :
+    (r, v) ∈ refinementObligations σ := by
+  obtain rfl := hM.eq_wfsInterp
+  exact (refinementObligations_iff hr).mpr
+    ⟨hm, hv, by rw [← gateRead_possible]; exact hL.true_possible hl⟩
 
 end Obligations
 
@@ -440,7 +507,7 @@ theorem forall_of_findSome?_none {α β : Type} {f : α → Option β} :
 
 end Reading
 
-/-! ## (2)–(5): the conditions the check admits on -/
+/-! ## (2)–(5): the conditions that an admission gives -/
 
 section Conditions
 
@@ -455,7 +522,7 @@ inductive LinkEdge (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) :
   | down {d d' : N} {l : Lit N} : d' ∈ σ.alg.bounds → σ.alg.refines d' d = true →
       LinkEdge σ Q M (d, l) (d', l)
   /-- Move, Cover-Gluing and `∨` by cover: from `(D, l)` to `(D', l)` when `D` is a cell of a witnessed
-  cover of `D'`. -/
+  cover of `D'` that the algebra lists (`BoundaryAlgebra.covers`). -/
   | cell {d d' : N} {l : Lit N} {cells : List N} : d' ∈ σ.alg.bounds → cells ∈ σ.alg.covers d' →
       d ∈ cells → LinkEdge σ Q M (d, l) (d', l)
   /-- Link on `D`: from `+A` to `+C` for a conditional `A → C` that is `Live +` on `D`. -/
@@ -531,9 +598,10 @@ inductive LinkReach (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) (
       Touches σ Q M δ a → l ∈ x.lits p → LinkReach σ Q M δ (d, l)
 
 /-- **The conditions of MT-7 (2)–(5) and the M2 premise**, as `RefineBoundary(B → B')` for the
-request `r` meets them in `σ`, read over the well-founded models of `Π(Σ)` with the query sets of
-the check: `[u]` for M2, `u` with `δ(h)` of every `h ∈ Dom(B)` for M1(i) and M1(iv)
-(`Refinement.bindQuery`), and `u` with `δ(s)` and `A(s)` of every surviving `s` for M1(iii)
+request `r` meets them in `σ`: the M2 premise over the sets of CORE-23 with the query `[u]`, and the
+others over the well-founded models of `Π(Σ)` with the query sets of
+the check, `u` with `δ(h)` of every `h ∈ Dom(B)` for M1(i) and M1(iv)
+(`Refinement.bindQuery`), and `u` with `δ(s)` of every surviving `s` for M1(iii)
 (`Refinement.probes`). `B` is `r.src`, `B'` is `r.dst`, `u` is `r.universal`, and `δ(h)` is
 `r.inst h`. -/
 structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
@@ -551,8 +619,14 @@ structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
   /-- The universal is a `∀` over `B`, constrained or not (`M2-out-of-sort` otherwise). -/
   inSort : (∃ body, r.universal = .quant .all r.src body) ∨
     ∃ body γ, r.universal = .quantC .all r.src body γ
-  /-- **M2**: `(B, u)` is `Excluded` or in `Collision`. -/
-  refuted : ∀ M, IsWFM (pi σ [r.universal]) M → Refuted M r.src r.universal.canon
+  /-- A refinement target has one parent, a parent named twice counting once. -/
+  oneParent : ∀ t ∈ σ.marks r, ∀ p ∈ σ.alg.parents t, ∀ q ∈ σ.alg.parents t, p = q
+  /-- **M2**: `(B, u)` has a `-` record that is certain in the programs without the rules that
+  conclude `+u`. -/
+  refuted : .record r.src .neg r.universal.canon ∈
+    certain (silenced r.universal.canon (settlesOn σ r (gateItems σ r [r.universal])))
+      (silenced r.universal.canon (contestsOn σ r (gateItems σ r [r.universal])))
+      (silenced r.universal.canon (speaksOn σ r (gateItems σ r [r.universal])))
   /-- **(2), M1(i)**: `δ` does not name the target relation, and from no signed literal of `δ`, on any
   boundary of `𝔅(Σ)`, do the links of `Σ` (CORE-22) reach a signed literal of the universal on
   `B'`. -/
@@ -576,6 +650,37 @@ structure M1M2Conditions (σ : State N) (r : Refinement N) : Prop where
   domainBinding : ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ h ∈ σ.alg.handles r.src,
     (h ∈ σ.alg.handles r.dst ↔ ¬ M.tru (.live r.src .neg (r.inst h)))
 
+omit [Ord N] in
+theorem parentsRefusal_none {σ : State N} {r : Refinement N} (h : parentsRefusal σ r = none) :
+    ∀ t ∈ σ.marks r, ∀ p ∈ σ.alg.parents t, ∀ q ∈ σ.alg.parents t, p = q := by
+  intro t ht
+  have hf := List.find?_eq_none.mp (Option.map_eq_none_iff.mp h) t ht
+  cases hp : σ.alg.parents t with
+  | nil => exact fun _ h => absurd h List.not_mem_nil
+  | cons a as =>
+    rw [hp] at hf
+    dsimp only at hf
+    have ha : ∀ q ∈ a :: as, q = a := by
+      intro q hq
+      rcases List.mem_cons.mp hq with rfl | hq
+      · rfl
+      · have hx := forall_of_any_false (Bool.eq_false_iff.mpr hf) q hq
+        exact of_decide_eq_true (bool_not_eq_false hx)
+    exact fun p hp q hq => (ha p hp).trans (ha q hq).symm
+
+theorem withRead_eq_none {σ : State N} {r : Refinement N} {Q : List (Item N)}
+    {k : GateRead N → Option (Refusal N)} (h : withRead σ r Q k = none) : k (gateRead σ r Q) = none := by
+  unfold withRead readFor at h
+  dsimp only at h
+  cases he : readError σ r Q (gateRead σ r Q) with
+  | some e => rw [he] at h; exact nomatch h
+  | none => rw [he] at h; exact h
+
+/-- A queried item, in canonical form, lies in `U(Σ, Q)`. -/
+theorem canon_mem_univ_of_query {σ : State N} {Q : List (Item N)} {x : Item N} (hx : x ∈ Q) :
+    x.canon ∈ univ σ Q :=
+  roots_sub_univ σ Q (mem_roots.mpr ⟨x, List.mem_append_right _ hx, rfl⟩)
+
 theorem withValues_eq_none {σ : State N} {Q : List (Item N)} {k : PiValues N → Option (Refusal N)}
     (h : withValues σ Q k = none) : ∃ P, evalPi σ Q = .ok P ∧ k (wfs P) = none := by
   unfold withValues at h
@@ -584,7 +689,7 @@ theorem withValues_eq_none {σ : State N} {Q : List (Item N)} {k : PiValues N �
   | ok P => rw [he] at h; exact ⟨P, rfl, h⟩
 
 omit [Ord N] in
-/-- The sort check passes exactly on a `∀` over `B`, constrained or not. -/
+/-- The sort check passes only on a `∀` over `B`, constrained or not. -/
 theorem Refinement.inSort_eq_true {r : Refinement N} (h : r.inSort = true) :
     (∃ body, r.universal = .quant .all r.src body) ∨
       ∃ body γ, r.universal = .quantC .all r.src body γ := by
@@ -676,45 +781,68 @@ theorem mem_litAtoms {x : Item N} {p : Pol} {l : Lit N} (h : l ∈ x.lits p) : l
   Item.lits_atoms x p .pos (List.mem_map.mpr ⟨l, h, rfl⟩)
 
 omit [Ord N] in
-theorem linkMoves_mem {A : BoundaryAlgebra N} {d d' : N} {l : Lit N} (hd : d' ∈ A.bounds)
-    (h : A.refines d' d = true ∨ ∃ cells ∈ A.covers d', d ∈ cells) :
-    (d', l) ∈ linkMoves A (d, l) := by
+theorem linkMoves_mem {σ : State N} {r : Refinement N} {d d' : N} {l : Lit N} (hd : d' ∈ σ.alg.bounds)
+    (h : σ.alg.refines d' d = true ∨ ∃ cells ∈ σ.alg.covers d', d ∈ cells) :
+    (d', l) ∈ linkMoves σ r (d, l) := by
   refine List.mem_map.mpr ⟨d', List.mem_filter.mpr ⟨hd, ?_⟩, rfl⟩
   dsimp only
   rcases h with h | ⟨cells, hc, hdc⟩
   · rw [h, Bool.true_or]
-  · rw [any_of_mem hc (memB_iff.mpr hdc), Bool.or_true]
+  · rw [any_of_mem (List.mem_append_left _ hc) (memB_iff.mpr hdc), Bool.or_true]
 
-/-- **Every link is listed**: what `LinkEdge` leads to is a move, or a block of `linkEdges` holds it. -/
-theorem linkEdge_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {n n' : LinkNode N}
-    (h : LinkEdge σ Q (wfsInterp P) n n') : n' ∈ linkMoves σ.alg n ∨
-      ∃ e ∈ linkEdges σ Q (wfs P), e.src = n.1 ∧ n.2 ∈ e.prem ∧ e.dst = n'.1 ∧ n'.2 ∈ e.concl := by
-  have on : ∀ {d : N} {e : LinkBlock N}, d ∈ σ.alg.bounds → e ∈ linksOn σ (univ σ Q) (wfs P) d →
-      e ∈ linkEdges σ Q (wfs P) := fun hd he =>
+omit [Ord N] in
+/-- A theorem in force is in force where more covers are witnessed. -/
+theorem RecordedTheorem.inForce_loosened {σ : State N} {r : Refinement N} {t : RecordedTheorem N}
+    (h : t.inForce σ = true) : t.inForce (σ.loosened r) = true := by
+  unfold RecordedTheorem.inForce at h ⊢
+  obtain ⟨h₁, h₂⟩ := bool_and_eq_true h
+  rw [Bool.and_eq_true]
+  refine ⟨h₁, List.all_eq_true.mpr fun c hc => ?_⟩
+  show (σ.alg.witnessed c.1 c.2 || (σ.gate r).loose.witnessed c.1 c.2) = true
+  rw [List.all_eq_true.mp h₂ c hc, Bool.true_or]
+
+/-- What a reading of the check holds of a model `M` of `Π(Σ, Q)`: the items of `Π(Σ, Q)`, and every
+atom that is true in `M` as a possible one. -/
+structure GateRead.Covers (w : GateRead N) (σ : State N) (Q : List (Item N)) (M : Interp (PiAtom N)) :
+    Prop where
+  items : univ σ Q ⊆ w.items.all
+  possible : ∀ {x : PiAtom N}, M.tru x → x ∈ w.possible
+
+/-- **Every link is listed**, for a reading that covers `M` (`GateRead.Covers`): what `LinkEdge` leads to
+is a move, or a block of `linkEdges` holds it. -/
+theorem linkEdge_mem {σ : State N} {r : Refinement N} {Q : List (Item N)} {M : Interp (PiAtom N)}
+    {w : GateRead N} (hw : w.Covers σ Q M) {n n' : LinkNode N}
+    (h : LinkEdge σ Q M n n') : n' ∈ linkMoves σ r n ∨
+      ∃ e ∈ linkEdges σ r w, e.src = n.1 ∧ n.2 ∈ e.prem ∧ e.dst = n'.1 ∧ n'.2 ∈ e.concl := by
+  have on : ∀ {d : N} {e : LinkBlock N}, d ∈ σ.alg.bounds → e ∈ linksOn σ w.items.all w.possible d →
+      e ∈ linkEdges σ r w := fun hd he =>
     List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, hd, he⟩)
   have thm : ∀ {t : RecordedTheorem N} {e : LinkBlock N}, t ∈ σ.theorems → t.b ∈ σ.alg.bounds →
       t.inForce σ = true →
       e ∈ t.bases.map (fun o => (⟨o.b, o.item.lits o.p, t.b, t.item.lits t.p⟩ : LinkBlock N)) ++
         t.grounds.map (fun g => ⟨g.b, g.item.lits g.p, t.b, t.item.lits t.p⟩) →
-      e ∈ linkEdges σ Q (wfs P) := fun ht hb hf he => by
+      e ∈ linkEdges σ r w := fun ht hb hf he => by
     refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, ht, ?_⟩)
     unfold theoremLinks
-    rw [memB_iff.mpr hb, hf]
-    exact he
+    rw [memB_iff.mpr hb, RecordedTheorem.inForce_loosened hf]
+    rcases List.mem_append.mp he with he | he
+    · exact List.mem_append_left _ he
+    · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp he
+      exact List.mem_append_right _ (List.mem_map.mpr ⟨g, List.mem_append_left _ hg, rfl⟩)
   cases h with
   | down hd hr => exact Or.inl (linkMoves_mem hd (Or.inl hr))
   | cell hd hc hdc => exact Or.inl (linkMoves_mem hd (Or.inr ⟨_, hc, hdc⟩))
   | @conditional d x c l l' hd hU hlive hl hl' =>
     refine Or.inr ⟨⟨d, x.lits .pos, d, c.lits .pos⟩, on hd (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hU, ?_⟩))), rfl, hl, rfl, hl'⟩
-    dsimp only [liveIn]
-    rw [memB_iff.mpr hlive]
+      (List.mem_flatMap.mpr ⟨_, hw.items hU, ?_⟩))), rfl, hl, rfl, hl'⟩
+    dsimp only [hasLive]
+    rw [memB_iff.mpr (hw.possible hlive)]
     exact List.mem_singleton_self _
   | @constrained d e body δ l l' hd hU hlive hl hl' =>
     refine Or.inr ⟨⟨d, δ.lits .pos, d, body.lits .pos⟩, on hd (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hU, ?_⟩))), rfl, hl, rfl, hl'⟩
-    dsimp only [liveIn]
-    rw [memB_iff.mpr hlive]
+      (List.mem_flatMap.mpr ⟨_, hw.items hU, ?_⟩))), rfl, hl, rfl, hl'⟩
+    dsimp only [hasLive]
+    rw [memB_iff.mpr (hw.possible hlive)]
     exact List.mem_singleton_self _
   | incompatible hd hc hr hl hl' =>
     exact Or.inr ⟨_, on hd (List.mem_append_left _ (List.mem_append_right _
@@ -727,11 +855,11 @@ theorem linkEdge_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)}
   | @congruence d e rel roles p hd he hr hU hn hlive =>
     refine Or.inr ⟨_, on hd (List.mem_append_right _
       (List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨he, hr⟩, rfl⟩)), rfl, List.mem_singleton_self _,
-      rfl, List.mem_flatMap.mpr ⟨_, hU, ?_⟩⟩
+      rfl, List.mem_flatMap.mpr ⟨_, hw.items hU, ?_⟩⟩
     dsimp only
     rw [hn]
     exact List.mem_map.mpr ⟨p, List.mem_filter.mpr
-      ⟨by cases p <;> simp [pols], memB_iff.mpr hlive⟩, rfl⟩
+      ⟨by cases p <;> simp [pols], memB_iff.mpr (hw.possible hlive)⟩, rfl⟩
   | theoremBase ht hb hf ho hl hl' =>
     exact Or.inr ⟨_, thm ht hb hf (List.mem_append_left _ (List.mem_map.mpr ⟨_, ho, rfl⟩)),
       rfl, hl, rfl, hl'⟩
@@ -740,24 +868,27 @@ theorem linkEdge_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)}
       rfl, hl, rfl, hl'⟩
 
 omit [Ord N] in
-theorem linkStep_sub (A : BoundaryAlgebra N) (E : List (LinkBlock N)) (S : List (LinkNode N)) :
-    S ⊆ linkStep A E S :=
+theorem linkStep_sub (σ : State N) (r : Refinement N) (E : List (LinkBlock N))
+    (S : List (LinkNode N)) : S ⊆ linkStep σ r E S :=
   fun _ h => mem_addNew_left h
 
-theorem touchStep_sub (σ : State N) (Q : List (Item N)) (E : List (LinkBlock N))
-    (T : List (LitAtom N)) : T ⊆ touchStep σ Q E T :=
+omit [Ord N] in
+theorem touchStep_sub (σ : State N) (Q U : List (Item N)) (E : List (LinkBlock N))
+    (T : List (LitAtom N)) : T ⊆ touchStep σ Q U E T :=
   fun _ h => mem_addNew_left h
 
-/-- **The set of what `δ` touches is sound**: a set that holds what `δ` touches at the start and is
-closed under one more round of `touchStep` holds every literal that `δ` touches. -/
-theorem touches_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {δ : Item N}
-    {T : List (LitAtom N)} (hS : touchStart σ Q δ ⊆ T)
-    (hT : touchStep σ Q (linkEdges σ Q (wfs P)) T ⊆ T) {a : LitAtom N}
-    (h : Touches σ Q (wfsInterp P) δ a) : a ∈ T := by
+/-- **The set of what `δ` touches is sound**, for a reading that covers `M` (`GateRead.Covers`): a set
+that holds what `δ` touches at the start and is closed under one more round of `touchStep` holds every
+literal that `δ` touches. -/
+theorem touches_mem {σ : State N} {r : Refinement N} {Q : List (Item N)} {M : Interp (PiAtom N)}
+    {w : GateRead N} (hw : w.Covers σ Q M) {δ : Item N}
+    {T : List (LitAtom N)} (hS : touchStart σ w.items.all δ ⊆ T)
+    (hT : touchStep σ Q w.items.all (linkEdges σ r w) T ⊆ T) {a : LitAtom N}
+    (h : Touches σ Q M δ a) : a ∈ T := by
   induction h with
   | start h => exact hS (List.mem_append_left _ h)
   | link _ he ih =>
-    rcases linkEdge_mem he with hm | ⟨e, heE, _, hp, _, hc⟩
+    rcases linkEdge_mem (r := r) hw he with hm | ⟨e, heE, _, hp, _, hc⟩
     · obtain ⟨_, _, hq⟩ := List.mem_map.mp hm
       cases hq
       exact ih
@@ -766,28 +897,33 @@ theorem touches_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} 
       rw [any_of_mem hp (memB_iff.mpr ih)]
       exact List.mem_map.mpr ⟨_, hc, rfl⟩
   | closedReflection hx hc ha =>
-    exact hS (List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨hx, hc⟩, ha⟩))
+    exact hS (List.mem_append_right _
+      (List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨hw.items hx, hc⟩, ha⟩))
   | item _ hx ha ha' ih =>
+    have hx' : _ ∈ σ.withOwn.tracked ++ Q := (List.mem_append.mp hx).elim
+      (fun h => List.mem_append_left _ (State.tracked_withOwn h)) fun h => List.mem_append_right _ h
     refine hT (mem_addNew_right (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_flatMap.mpr ⟨_, hx, ?_⟩))))
+      (List.mem_flatMap.mpr ⟨_, hx', ?_⟩))))
     rw [any_of_mem ha (memB_iff.mpr ih)]
     exact ha'
   | judged _ hx ht ha ha' ih =>
-    refine hT (mem_addNew_right (List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, hx, ?_⟩)))
+    refine hT (mem_addNew_right (List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, hw.items hx, ?_⟩)))
     rw [any_of_mem ht (any_of_mem ha (memB_iff.mpr ih))]
     exact ha'
 
-/-- **The closure of M1(i) is sound**: a set that holds the nodes a path starts from and is closed
-under one more round of `linkStep` holds every node that a path reaches from `δ`. The set `T` that the
-reflections ahead are read with needs to be closed only when there is one. -/
-theorem linkReach_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)} {δ : Item N}
+/-- **The closure of M1(i) is sound**, for a reading that covers `M` (`GateRead.Covers`): a set that holds
+the nodes a path starts from and is closed under one more round of `linkStep` holds every node that a
+path reaches from `δ`. The set `T` that the reflections are read with needs to hold what `δ` touches
+only when one of them links here (`State.linksHere`). -/
+theorem linkReach_mem {σ : State N} {r : Refinement N} {Q : List (Item N)} {M : Interp (PiAtom N)}
+    {w : GateRead N} (hw : w.Covers σ Q M) {δ : Item N}
     {T : List (LitAtom N)} {R : List (LinkNode N)}
-    (hT : ∀ x ∈ univ σ Q, σ.liesAhead x = true → ∀ a, Touches σ Q (wfsInterp P) δ a → a ∈ T)
-    (hS : linkStart σ δ (linkedReflections σ Q δ T) ⊆ R)
-    (hR : linkStep σ.alg (linkEdges σ Q (wfs P)) R ⊆ R) {n : LinkNode N}
-    (h : LinkReach σ Q (wfsInterp P) δ n) : n ∈ R := by
+    (hT : ∀ x ∈ w.items.all, σ.linksHere r x = true → ∀ a, Touches σ Q M δ a → a ∈ T)
+    (hS : linkStart σ δ (linkedReflections σ r w.items.all δ T) ⊆ R)
+    (hR : linkStep σ r (linkEdges σ r w) R ⊆ R) {n : LinkNode N}
+    (h : LinkReach σ Q M δ n) : n ∈ R := by
   have refl : ∀ {d : N} {x : Item N} {p : Pol} {l : Lit N}, d ∈ σ.alg.bounds →
-      x ∈ linkedReflections σ Q δ T → l ∈ x.lits p → (d, l) ∈ R := fun {_ _ p _} hd hx hl => by
+      x ∈ linkedReflections σ r w.items.all δ T → l ∈ x.lits p → (d, l) ∈ R := fun {_ _ p _} hd hx hl => by
     refine hS (List.mem_flatMap.mpr ⟨_, hd, List.mem_map.mpr ⟨_, List.mem_append_right _
       (List.mem_flatMap.mpr ⟨_, hx, ?_⟩), rfl⟩⟩)
     cases p with
@@ -798,37 +934,42 @@ theorem linkReach_mem {σ : State N} {Q : List (Item N)} {P : Program (PiAtom N)
     exact hS (List.mem_flatMap.mpr ⟨_, hd, List.mem_map.mpr ⟨_, List.mem_append_left _ hl, rfl⟩⟩)
   | step _ he ih =>
     refine hR (mem_addNew_right ?_)
-    rcases linkEdge_mem he with hm | ⟨e, heE, hs, hp, hd, hc⟩
+    rcases linkEdge_mem (r := r) hw he with hm | ⟨e, heE, hs, hp, hd, hc⟩
     · exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, ih, hm⟩)
     · refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨e, heE, ?_⟩)
       rw [any_of_mem hp (memB_iff.mpr (by rw [hs]; exact ih))]
       exact List.mem_map.mpr ⟨_, hc, by rw [hd]⟩
   | closedReflection hd hx hc hl =>
-    exact refl hd (List.mem_filter.mpr ⟨hx, by rw [hc, Bool.true_or]⟩) hl
-  | reflectionAhead hd hx ha ht hat htch hl =>
-    exact refl hd (List.mem_filter.mpr ⟨hx, by
-      rw [ha, any_of_mem ht (any_of_mem hat (memB_iff.mpr (hT _ hx ha _ htch))), Bool.true_and,
-        Bool.or_true]⟩) hl
+    exact refl hd (List.mem_filter.mpr ⟨hw.items hx, by rw [hc, Bool.true_or]⟩) hl
+  | @reflectionAhead _ x _ _ _ _ hd hx ha ht hat htch hl =>
+    have hl' : σ.linksHere r x = true := by unfold State.linksHere; rw [ha, Bool.true_or]
+    exact refl hd (List.mem_filter.mpr ⟨hw.items hx, by
+      rw [hl', any_of_mem ht (any_of_mem hat (memB_iff.mpr (hT _ (hw.items hx) hl' _ htch))),
+        Bool.true_and, Bool.or_true]⟩) hl
 
-theorem m1iRefusal_none {σ : State N} {r : Refinement N} (h : m1iRefusal σ r = none) :
-    r.target ∉ r.criterion.relations ∧
-      ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ l ∈ r.universal.lits .pos,
-        ¬ LinkReach σ (r.bindQuery σ.alg) M r.criterion (r.dst, l) := by
+/-- The reading for `Q` covers the well-founded model of `Π(Σ, Q)`, where nothing is loosened. -/
+theorem gateRead_covers {σ : State N} {r : Refinement N} {Q : List (Item N)} (hL : NoLoosening σ r Q) :
+    (gateRead σ r Q).Covers σ Q (wfsInterp (pi σ Q)) :=
+  ⟨univ_sub_withOwn σ Q, fun h => hL.true_possible h⟩
+
+theorem m1iRefusal_none {σ : State N} {r : Refinement N}
+    (hL : NoLoosening σ r (r.bindQuery σ.alg))
+    (h : m1iRefusal σ r (gateRead σ r (r.bindQuery σ.alg)) = none) :
+    ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ l ∈ r.universal.lits .pos,
+      ¬ LinkReach σ (r.bindQuery σ.alg) M r.criterion (r.dst, l) := by
   unfold m1iRefusal at h
-  obtain ⟨h1, h⟩ := cond_some_eq_none h
   dsimp only at h
-  obtain ⟨P, hP, h⟩ := withValues_eq_none h
-  obtain rfl := evalPi_ok hP
   obtain ⟨h2, h⟩ := cond_some_eq_none h
   obtain ⟨h3, h⟩ := cond_some_eq_none h
   obtain ⟨h4, _⟩ := cond_some_eq_none h
-  refine ⟨memB_false.mp h1, fun M hM l hl hreach => ?_⟩
+  intro M hM l hl hreach
   obtain rfl := hM.eq_wfsInterp
-  have hmem := linkReach_mem (fun x hx ha a hta => by
+  have hw := gateRead_covers hL
+  have hmem := linkReach_mem hw (fun x hx ha a hta => by
       rw [any_of_mem hx ha, Bool.true_and] at h2
-      exact touches_mem (sub_loop (fun x => touchStep_sub _ _ _ x) _ _)
+      exact touches_mem hw (sub_loop (fun x => touchStep_sub _ _ _ _ x) _ _)
         (subB_iff.mp (bool_not_eq_false h2)) hta)
-    (sub_loop (fun x => linkStep_sub _ _ x) _ _) (subB_iff.mp (bool_not_eq_false h3)) hreach
+    (sub_loop (fun x => linkStep_sub _ _ _ x) _ _) (subB_iff.mp (bool_not_eq_false h3)) hreach
   exact absurd hmem (memB_false.mp (forall_of_any_false h4 l hl))
 
 omit [Ord N] in
@@ -844,7 +985,8 @@ theorem m1iiRefusal_none {A : BoundaryAlgebra N} {r : Refinement N} (h : m1iiRef
   rw [hin, Bool.true_and] at hc'
   exact ⟨memB_iff.mp hin, hc'⟩
 
-theorem m1iiiRefusal_none {σ : State N} {r : Refinement N} (h : m1iiiRefusal σ r = none) :
+theorem m1iiiRefusal_none {σ : State N} {r : Refinement N}
+    (hL : NoLoosening σ r (r.probes σ.alg)) (h : m1iiiRefusal σ r = none) :
     (∃ x ∈ σ.alg.handles r.src, σ.alg.contingent r.src x = true ∧ x ∉ σ.alg.handles r.dst) →
       σ.alg.handles r.dst ≠ [] ∧ ∀ M, IsWFM (pi σ (r.probes σ.alg)) M →
         (∀ s ∈ σ.alg.handles r.src, s ∈ σ.alg.handles r.dst →
@@ -861,50 +1003,62 @@ theorem m1iiiRefusal_none {σ : State N} {r : Refinement N} (h : m1iiiRefusal σ
   · rw [hany] at h1
     exact nomatch h1
   obtain ⟨hne, h⟩ := cond_some_eq_none h
-  obtain ⟨P, hP, h⟩ := withValues_eq_none h
-  obtain rfl := evalPi_ok hP
+  replace h := withRead_eq_none h
   obtain ⟨hsurv, h⟩ := cond_some_eq_none h
   have hwit := cond_none_some_eq_none h
   refine ⟨(fun he => by rw [he] at hne; exact (nomatch hne)), fun M hM => ?_⟩
-  have hiff := fun (a : Item N) => pi_refuted_iff (b := r.src) (a := a) hM
   obtain rfl := hM.eq_wfsInterp
   refine ⟨fun s hs hsd hl => ?_, ?_⟩
-  · have := forall_of_any_false hsurv s (List.mem_filter.mpr ⟨hs, memB_iff.mpr hsd⟩)
-    have h2 : memB (PiAtom.live r.src .neg (r.inst s)) (wfs (pi σ (r.probes σ.alg))).1 = false := this
-    exact absurd (memB_iff.mpr hl) (by rw [h2]; exact Bool.false_ne_true)
+  · have hn := forall_of_any_false hsurv s (List.mem_filter.mpr ⟨hs, memB_iff.mpr hsd⟩)
+    simp only [hasLive] at hn
+    exact memB_false.mp hn (hL.true_possible hl)
   · obtain ⟨s, hs, hsw⟩ := exists_of_any_true hwit
+    have hsS := hs
     obtain ⟨hs, hsd⟩ := List.mem_filter.mp hs
     obtain ⟨hall, hlive⟩ := bool_and_eq_true hsw
-    refine ⟨s, hs, memB_iff.mp hsd, fun a ha hra => ?_, memB_iff.mp hlive⟩
-    have hf := bool_not_eq_true (List.all_eq_true.mp hall a ha)
-    rw [(hiff a).mpr hra] at hf
-    exact nomatch hf
+    simp only [hasLive] at hlive
+    refine ⟨s, hs, memB_iff.mp hsd, fun a ha hra => ?_, hL.true_of_certain (memB_iff.mp hlive)
+      (canon_mem_univ_of_query (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨s, hsS, rfl⟩)))⟩
+    have hn := bool_not_eq_true (bool_and_eq_true (List.all_eq_true.mp hall a ha)).1
+    simp only [hasRecord] at hn
+    have hf := hL.false_of_not_possible (memB_false.mp hn)
+    rcases hra with hra | hra
+    · exact hra (piOn₂_fls_coll_of_neg hM hf)
+    · exact hM.not_fls_of_tru hra hf
 
-theorem m1ivRefusal_none {σ : State N} {r : Refinement N} (h : m1ivRefusal σ r = none) :
+theorem m1ivRefusal_none {σ : State N} {r : Refinement N}
+    (hL : NoLoosening σ r (r.bindQuery σ.alg))
+    (h : m1ivRefusal σ.alg r (gateRead σ r (r.bindQuery σ.alg)) = none) :
     ∀ M, IsWFM (pi σ (r.bindQuery σ.alg)) M → ∀ x ∈ σ.alg.handles r.src,
       (x ∈ σ.alg.handles r.dst ↔ ¬ M.tru (.live r.src .neg (r.inst x))) := by
   unfold m1ivRefusal at h
-  obtain ⟨P, hP, h⟩ := withValues_eq_none h
-  obtain rfl := evalPi_ok hP
   intro M hM x hx
   obtain rfl := hM.eq_wfsInterp
-  have hne := cond_none_some_eq_none (forall_of_findSome?_none h x hx)
-  show x ∈ _ ↔ ¬ (_ ∈ (wfs _).1)
-  unfold liveIn at hne
-  cases hd : memB x (σ.alg.handles r.dst) <;>
-    cases hl : memB (PiAtom.live r.src .neg (r.inst x)) (wfs (pi σ (r.bindQuery σ.alg))).1 <;>
-    rw [hd, hl] at hne
-  · exact nomatch hne
-  · exact ⟨fun h => absurd h (memB_false.mp hd), fun h => absurd (memB_iff.mp hl) h⟩
-  · exact ⟨fun _ h => absurd (memB_iff.mpr h) (by rw [hl]; exact Bool.false_ne_true),
-      fun _ => memB_iff.mp hd⟩
-  · exact nomatch hne
+  have hne := (cond_some_eq_none (forall_of_findSome?_none h x hx)).1
+  cases hd : memB x (σ.alg.handles r.dst) with
+  | true =>
+    simp only [hd, Bool.cond_true, hasLive] at hne
+    exact ⟨fun _ h => memB_false.mp hne (hL.true_possible h), fun _ => memB_iff.mp hd⟩
+  | false =>
+    simp only [hd, Bool.cond_false, hasLive] at hne
+    exact ⟨fun h => absurd h (memB_false.mp hd), fun h => absurd (hL.true_of_certain
+      (memB_iff.mp (bool_not_eq_false hne))
+      (canon_mem_univ_of_query (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨x, hx, rfl⟩)))) h⟩
 
-/-- **MT-7 (2)–(5), by construction.** When the check admits `r` in `σ`, every condition of
-`M1M2Conditions` holds: the Bool reads of `m1m2` are those conditions over the well-founded models
-of `Π(Σ)`, with `Live` the truth of a `live` atom, a closed reachable set (so no fuel cuts a path
-short), the free handles of `δ`, and the algebra's judgment of contingent handles. -/
-theorem m1m2_sound {σ : State N} {r : Refinement N} (h : m1m2 σ r = true) : M1M2Conditions σ r := by
+/-- What the reading finds certain without the rules that conclude `+u`. -/
+theorem silence_certain (σ : State N) (r : Refinement N) (Q : List (Item N)) (u : Item N) :
+    ((gateRead σ r Q).silence u).certain =
+      certain (silenced u (settlesOn σ r (gateItems σ r Q)))
+        (silenced u (contestsOn σ r (gateItems σ r Q))) (silenced u (speaksOn σ r (gateItems σ r Q))) := by
+  unfold gateRead GateRead.silence GateRead.of certain; dsimp only
+
+/-- **MT-7 (2)–(5), by construction.** When the check admits `r` in `σ` and loosens nothing for the two
+query sets of M1, every condition of `M1M2Conditions` holds: M2 is the read of `m1m2` itself, and by
+`NoLoosening` what `m1m2` finds not possible is not true in the well-founded models of
+`Π(Σ)`, and what it finds certain is; with `Live` the truth of a `live` atom, a closed reachable set (so
+no fuel cuts a path short), the free handles of `δ`, and the algebra's judgment of contingent handles. -/
+theorem m1m2_sound {σ : State N} {r : Refinement N} (hB : NoLoosening σ r (r.bindQuery σ.alg))
+    (hS : NoLoosening σ r (r.probes σ.alg)) (h : m1m2 σ r = true) : M1M2Conditions σ r := by
   have h0 : m1m2Refusal σ r = none := by
     unfold m1m2 at h
     cases he : m1m2Refusal σ r with
@@ -913,12 +1067,21 @@ theorem m1m2_sound {σ : State N} {r : Refinement N} (h : m1m2 σ r = true) : M1
   unfold m1m2Refusal at h0
   obtain ⟨hpre, h0⟩ := orElse_eq_none h0
   obtain ⟨hsub, hdom, hbd, htgt, hexc, hsort⟩ := preRefusal_none hpre
-  obtain ⟨P, hP, h0⟩ := withValues_eq_none h0
-  obtain rfl := evalPi_ok hP
+  obtain ⟨hpar, h0⟩ := orElse_eq_none h0
+  obtain ⟨_, _, h0⟩ := withValues_eq_none h0
+  have h0 := withRead_eq_none h0
   obtain ⟨hm2, h0⟩ := orElse_eq_none h0
+  obtain ⟨hdir, h0⟩ := orElse_eq_none h0
+  have h0 := withRead_eq_none h0
   obtain ⟨hm1i, h0⟩ := orElse_eq_none h0
   obtain ⟨hm1ii, h0⟩ := orElse_eq_none h0
   obtain ⟨hm1iii, hm1iv⟩ := orElse_eq_none h0
+  unfold m2Refusal at hm2
+  dsimp only at hm2
+  replace hm2 := cond_none_some_eq_none hm2
+  unfold hasRecord at hm2
+  replace hm2 := memB_iff.mp hm2
+  rw [silence_certain] at hm2
   exact {
     subBoundary := hsub
     inDomains := hdom
@@ -926,11 +1089,12 @@ theorem m1m2_sound {σ : State N} {r : Refinement N} (h : m1m2 σ r = true) : M1
     targetOccurs := htgt
     excises := hexc
     inSort := hsort
-    refuted := fun M hM => (pi_refuted_iff hM).mp (cond_none_some_eq_none hm2)
-    nonCircular := m1iRefusal_none hm1i
+    oneParent := parentsRefusal_none hpar
+    refuted := hm2
+    nonCircular := ⟨memB_false.mp (cond_some_eq_none hdir).1, m1iRefusal_none hB hm1i⟩
     namesOnly := m1iiRefusal_none hm1ii
-    excessWitness := m1iiiRefusal_none hm1iii
-    domainBinding := m1ivRefusal_none hm1iv }
+    excessWitness := m1iiiRefusal_none hS hm1iii
+    domainBinding := m1ivRefusal_none hB hm1iv }
 
 end Conditions
 
@@ -947,7 +1111,7 @@ theorem Refusal.verdict_ne_admitted (e : Refusal N) : e.verdict ≠ .admitted :=
   | namesHandle f c => cases f <;> intro h <;> cases h
   | _ => intro h; cases h
 
-/-- The verdict is `admitted` exactly when the check admits. -/
+/-- The verdict is `admitted` only when the check admits. -/
 theorem m1m2_of_verdict {σ : State N} {r : Refinement N} (h : m1m2Verdict σ r = .admitted) :
     m1m2 σ r = true := by
   unfold m1m2Verdict at h

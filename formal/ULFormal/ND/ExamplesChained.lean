@@ -21,6 +21,9 @@ The second witness of `State.thmChained_of_admitted` writes the cells of that co
 and the cells of the cover sorted (`thmK`), so the record is not `recordOf`'s. Its state's algebra
 has a boundary `3` below `1` besides (`grownAlg`): it keeps `alg`, against which the theorem
 was admitted, and is larger.
+
+`recordOf_own` is the record of a derivation that introduces identities of a handle and of variables, and a
+reflection.
 -/
 
 namespace ULFormal.ND.ExamplesChained
@@ -165,7 +168,7 @@ theorem bases_named : BasesNamed env id concl [obsEven, obsOdd] := by
     exact List.mem_cons_of_mem _ List.mem_cons_self
 
 /-- The theorem `recordTheorem` records from `deriv`, naming `obsEven` and `obsOdd`. -/
-def thm : RecordedTheorem Nat := recordOf concl deriv [obsEven, obsOdd]
+def thm : RecordedTheorem Nat := recordOf env .core concl deriv [obsEven, obsOdd]
 
 /-- **`recordOf_chained` with every premise met.** The theorem lies on `1`, and the record of
 `obsOdd`, one of its premises, lies on the disjoint `2`, which the climb reaches. -/
@@ -225,10 +228,10 @@ theorem basesK_named : BasesNamed env id conclK [obsEven, obsOdd] := by
 /-- The theorem the kernel records from `derivK`: its base observations by identifier, its grounds
 in another order than the conclusion's, and the cells of its cover sorted (`coversUsed`). -/
 def thmK : RecordedTheorem Nat :=
-  ⟨1, .pos, P, [obsEven, obsOdd], [⟨1, .pos, P⟩, ⟨2, .pos, P⟩], [(0, [1, 2])]⟩
+  ⟨1, .pos, P, [obsEven, obsOdd], [⟨1, .pos, P⟩, ⟨2, .pos, P⟩], [(0, [1, 2])], []⟩
 
 /-- `thmK` is not the record `recordOf` gives, which keeps the cells as `derivK` writes them. -/
-theorem thmK_ne : thmK ≠ recordOf conclK derivK thmK.bases := fun h =>
+theorem thmK_ne : thmK ≠ recordOf env .core conclK derivK thmK.bases := fun h =>
   absurd (congrArg RecordedTheorem.covers h) (by decide)
 
 /-- `alg` with a boundary `3` below the cell `1`. -/
@@ -273,7 +276,7 @@ theorem grown_checked : (evalPi grown []).isOk = true := by decide +kernel
 theorem of `grown` was admitted against `alg`, which `grown`'s algebra keeps but is not, and is
 not the record `recordOf` gives. -/
 theorem nonvacuous_kernel_record_chained :
-    grown.alg.bounds ≠ alg.bounds ∧ thmK ≠ recordOf conclK derivK thmK.bases ∧
+    grown.alg.bounds ≠ alg.bounds ∧ thmK ≠ recordOf env .core conclK derivK thmK.bases ∧
       grown.ThmChained := by
   refine ⟨fun h => absurd h (by decide), thmK_ne, State.thmChained_of_admitted fun t ht => ?_⟩
   rw [List.mem_singleton.mp ht]
@@ -293,5 +296,43 @@ theorem nonvacuous_kernel_record_chained :
     · exact List.mem_cons_of_mem _ List.mem_cons_self
     · rw [List.mem_singleton.mp hx]
       exact List.mem_cons_self
+
+/-! ## What a derivation introduces -/
+
+/-- `env` with the handle `20` in every domain, where the reflection of `+P` on `1` at stage `0` has no value
+that holds. -/
+def envOwn : Env Nat :=
+  { env with admissible := fun _ h => h == 20, handle := fun h => h == 20, refl := fun _ => .value false }
+
+/-- `Refl(1 ⊩+ P)` at stage `0`. -/
+def reflP : Item Nat := .refl 0 (some 0) 1 (.pol .pos) P
+
+/-- `t ≈₀ t`. -/
+def same (t : Term Nat) : Item Nat := .equiv 0 t t
+
+/-- A derivation of `(∀(x : 1) x ≈₀ x) ∧ 20 ≈₀ 20 ∧ ¬Refl(1 ⊩+ P)`. It opens `∃(x : 2) x ≈₀ x` with the
+variable `8`, takes `20 ≈₀ 20 ∧ 8 ≈₀ 8`, and keeps the left side. -/
+def derivOwn : Proof Nat :=
+  .andI (.andI (.allI 0 1 7 (same (.bvar 0)) none none (.eqRefl 0 7))
+    (.exE (.exI 20 2 (same (.bvar 0)) none (.eqRefl 0 20)) 8 9 none
+      (.andE (.andI (.eqRefl 0 20) (.eqRefl 0 8)) .left)))
+    (.flipI (.reflI 0 reflP))
+
+/-- What `derivOwn` concludes. It requires no ground and names no observation. -/
+def conclOwn : Concl Nat :=
+  ⟨0, .pos, .and (.and (.quant .all 1 (same (.bvar 0))) (same (.fvar 20))) (.flip reflP), [], []⟩
+
+theorem derivOwn_admitted : admitDerivation envOwn .core derivOwn = .ok conclOwn := by decide +kernel
+
+/-- **What a recorded theorem keeps of its derivation.** The theorem of `derivOwn` requires nothing, and it
+names what its proof introduced: the identity of the variable of `∀I` with its domain `1`, that of `20`, that of
+the variable of `∃E` with the domain `2` that the existential has, and the reflection with the polarity of its
+value. -/
+theorem recordOf_own :
+    (recordOf envOwn .core conclOwn derivOwn []).grounds = [] ∧
+      (recordOf envOwn .core conclOwn derivOwn []).own =
+        [.over 0 1, .ground ⟨0, .pos, same (.fvar 20)⟩, .ground ⟨0, .pos, same (.fvar 20)⟩, .over 0 2,
+          .ground ⟨0, .neg, reflP⟩] :=
+  ⟨rfl, rfl⟩
 
 end ULFormal.ND.ExamplesChained

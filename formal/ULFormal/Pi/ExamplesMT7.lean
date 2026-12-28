@@ -96,8 +96,8 @@ def honest : State Nat :=
   mkState swanAlgAU [⟨1, .neg, subj 10 5, 0⟩, ⟨1, .pos, subj 11 5, 1⟩, ⟨1, .pos, subj 12 5, 2⟩,
     ⟨1, .neg, subj 11 6, 3⟩, ⟨1, .pos, hab 5, 4⟩, ⟨1, .neg, hab 6, 5⟩] [] []
 
-/-- The `Live +δ(h)` and `Live -δ(h)` on `B` of every `h ∈ Dom(B)`, in the values that M1(iv)
-reads. -/
+/-- The `Live +δ(h)` and `Live -δ(h)` on `B` of every `h ∈ Dom(B)`, in the values of `Π(Σ)` for the
+query of M1(iv). -/
 def livePattern (σ : State Nat) (r : Refinement Nat) : List (Bool × Bool) :=
   match evalPi σ (r.bindQuery σ.alg) with
   | .error _ => []

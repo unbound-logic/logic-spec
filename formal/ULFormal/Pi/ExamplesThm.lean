@@ -44,7 +44,7 @@ def obsOdd : Observation Nat := ⟨2, .pos, P, 11⟩
 /-- `+P` on `1`, recorded from the derivation that grounds `+P` on `1` and `2` by `obsEven` and
 `obsOdd`, glues them over `{1, 2} ▷ ⊤_B` and weakens the result onto `1`. -/
 def crossThm : RecordedTheorem Nat :=
-  ⟨1, .pos, P, [obsEven, obsOdd], [], [(0, [1, 2])]⟩
+  ⟨1, .pos, P, [obsEven, obsOdd], [], [(0, [1, 2])], []⟩
 
 /-- `obsEven`, `obsOdd` and `crossThm`. -/
 def crossState : State Nat :=

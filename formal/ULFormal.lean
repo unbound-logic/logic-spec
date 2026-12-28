@@ -2,6 +2,7 @@ import ULFormal.Finite
 import ULFormal.Program
 import ULFormal.Semantics
 import ULFormal.AltFixpoint
+import ULFormal.TwoReadings
 import ULFormal.MT1
 import ULFormal.Examples
 import ULFormal.Pi.Item
@@ -33,6 +34,9 @@ import ULFormal.Pi.MT6
 import ULFormal.Pi.ExamplesMT6
 import ULFormal.Pi.MT8b
 import ULFormal.Pi.ExamplesThm
+import ULFormal.Pi.Gate
+import ULFormal.Pi.GateMono
+import ULFormal.Pi.GateNoLoosening
 import ULFormal.Pi.Refine
 import ULFormal.Pi.MT7
 import ULFormal.Pi.ExamplesMT7
@@ -40,6 +44,7 @@ import ULFormal.Pi.ExamplesMT7Downstream
 import ULFormal.Pi.ExamplesMT7Honest
 import ULFormal.Pi.ExamplesMT7Links
 import ULFormal.Pi.ExamplesMT7Between
+import ULFormal.Pi.ExamplesGate
 import ULFormal.Pi.MT10
 import ULFormal.Pi.ExamplesMT10
 import ULFormal.Pi.ExamplesMT10Lake

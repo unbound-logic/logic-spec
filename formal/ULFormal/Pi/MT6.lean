@@ -57,7 +57,8 @@ record, and its item joins the items of past transitions, so it stays tracked (r
 def State.retract (σ : State N) (i : Nat) : State N :=
   { σ with
     observations := σ.observations.eraseIdx i
-    history := σ.history ++ σ.observations[i]?.toList.map (·.item) }
+    history := σ.history ++ σ.observations[i]?.toList.map (·.item)
+    historyOn := σ.historyOn ++ σ.observations[i]?.toList.map fun o => (o.b, o.item) }
 
 /-- A constraint of `C_B` that `Withdraw` names (item 7): an incompatibility, a structural collapse,
 a closure or a slot closure by its position, or the witnessed covers that stay witnessed once a
@@ -77,11 +78,15 @@ def State.withdraw (σ : State N) : Constraint N → State N
   | .incompatibility i =>
     { σ with
       incompatibilities := σ.incompatibilities.eraseIdx i
-      history := σ.history ++ σ.incompatibilities[i]?.toList.flatMap fun c => [c.left, c.right] }
+      history := σ.history ++ σ.incompatibilities[i]?.toList.flatMap fun c => [c.left, c.right]
+      historyOn :=
+        σ.historyOn ++ σ.incompatibilities[i]?.toList.flatMap fun c => [(c.b, c.left), (c.b, c.right)] }
   | .collapse i =>
     { σ with
       collapses := σ.collapses.eraseIdx i
-      history := σ.history ++ σ.collapses[i]?.toList.flatMap fun c => [c.item, .imp c.item .bot] }
+      history := σ.history ++ σ.collapses[i]?.toList.flatMap fun c => [c.item, .imp c.item .bot]
+      historyOn :=
+        σ.historyOn ++ σ.collapses[i]?.toList.flatMap fun c => [(c.b, c.item), (c.b, .imp c.item .bot)] }
   | .closure i => { σ with closed := σ.closed.eraseIdx i }
   | .slotClosure i => { σ with slotClosed := σ.slotClosed.eraseIdx i }
   | .covers keep =>

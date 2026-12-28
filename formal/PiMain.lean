@@ -24,16 +24,23 @@ Input:
      "incompatibilities": [{"boundary", "left", "right"}…], "collapses": [{"boundary", "item"}…],
      "closedDomains": […], "closedSlots"?: [[D, item]…],
      "history": [item…], "queries": [item…], "maxRules": n?,
+     "historyOn"?: [{"boundary", "item"}…], "targets"?: [B…],
      "theorems"?: [{"boundary", "polarity", "item", "bases": [observation…],
                     "grounds": [{"boundary", "polarity", "item"}…],
-                    "covers": [{"boundary", "cells": [B…]}…]}…],
-     "reflections"?: [{"polarity", "item"}…],
+                    "covers": [{"boundary", "cells": [B…]}…],
+                    "own"?: [{"boundary", "polarity", "item",
+                              "over"?: {"variable", "domain"}}…]}…],
+     "reflections"?: [value…],
      "refinements"?: [request…],
-     "refine"?: {"request"?: request, "recordLinks"?: [[link…]…], "requestLinks"?: [link…]}}
+     "refine"?: {"request"?: request, "recordLinks"?: [[link…]…], "requestLinks"?: [link…],
+                 "gates"?: [gate…], "requestGate"?: gate}}
 
-with `request` = `{"from", "to", "universal", "target", "criterion", "variable"}` and, in
+with `value` = `{"polarity", "item"}`, `request` =
+`{"from", "to", "universal", "target", "criterion", "variable"}` and, in
 `algebra`, an optional `"contingent": [{"boundary", "handles": […]}…]`, the handles contingent in
-each declared boundary (`BoundaryAlgebra.contingent`; none when absent), and with `link` =
+each declared boundary (`BoundaryAlgebra.contingent`; none when absent), and an optional
+`"parents": [{"boundary", "parents": [B…]}…]`, the parents each was declared with
+(`BoundaryAlgebra.parents`; none when absent), and with `link` =
 `{"literal": {"polarity", "kind", "name"?}, "item"}`, a pair of `State.reflectionLinks`: a reflection item
 of a stage that has closed, and a signed literal that touched there what the item judges. The `kind` of a
 literal is `relation`, `congruence` (its `name` a boundary), `bottom`, `quotedRelation`, `quotedBottom`
@@ -46,6 +53,14 @@ in `covers` it does not list (`unwitnessedCover`). `reflections` gives the value
 item (`State.reflections`), as the kernel computes it from its archived stages. `closedSlots` gives
 the slot closures `CloseSlot(D, u)` (`State.slotClosed`), each a pair of the domain and the item;
 none when absent.
+
+`history` holds the items of retracted observations and of withdrawn incompatibilities and collapses,
+and none that a theorem alone tracks. `historyOn` gives the boundary of each of them
+(`State.historyOn`); an act in force may stand there too. `targets` lists the boundaries declared as
+refinement targets (`State.targets`). `own` lists what the proof of a theorem introduces
+(`RecordedTheorem.own`), as the kernel's `introducedGrounds` does: a reflection or an identity with its
+boundary, and with `over` the identity of a variable over a domain, whose `item` names the variable on
+both sides. Only the check of a refinement reads these three.
 
 Items are written as `src/syntax.ts` writes them, with named variables. A handle position whose
 name is the variable of an enclosing quantifier (the innermost, if several) is that variable; any
@@ -71,25 +86,42 @@ of `Π(Σ)`, every premise's `live` atom is true and `obs` on its slot is false.
 `maxRules`. Malformed input is reported on standard error with exit code 1.
 
 With `refine`, `pieval` reads the admitted refinements `refinements` into `State.refinements` and
-prints instead `{"refine": {"obligations": [obligation…], "standing": [entry…], "provenance":
-[slot…], "request"?: {…}}}`: the revision obligations of `Σ` (`refinementObligations`), each
-`{"from", "to", "handle", "instance"}`; the standing obligations of `Σ` (`standingObligations`),
+prints instead `{"refine": {"obligations": [obligation…], "unread": [entry…], "standing": [entry…],
+"provenance": [slot…], "request"?: {…}}}`: the revision obligations of `Σ` (`refinementObligations`),
+each `{"from", "to", "handle", "instance"}`; the records whose obligations cannot be read
+(`State.keptOf`), in record order, and the standing obligations of `Σ` (`standingObligations`),
 each `{"from", "to", "verdict", "reason"}` as the request's below; for each record, in record order,
 the narrowing provenance of its slot (`narrowingProvenance`), `{"boundary", "item", "entries"}`,
 each entry `{"from", "to", "verdict", "reason", "owed"}` with `admitted` for a record that stands
-and `owed` the handles it owes a revision on; and for
+and `owed` the handles it owes a revision on, none for a record in `unread`; and for
 the request, the `M1 + M2` check of `ULFormal.Pi.Refine` on `Σ`: `verdict` (`m1m2Verdict`),
 `reason` (the constructor of `m1m2Refusal`, or `admitted`), `foreign` and `contingent` (the flags
 of `namesHandle`), `statusBefore` (the status of the universal on `from` in the values of `Π(Σ)` for
 the query `[universal]`, or null on an error of `evalPi`) and, when admitted, `after`: for
 `Σ' = State.refine Σ request`, `U(Σ', ∅)` as `universe`, the status of the universal on `from` for
-the query `[universal]`, and the obligations of `Σ'`. A criterion is read with its `variable` as the
-variable of an enclosing quantifier, so that no occurrence of it is a handle.
+the query `[universal]`, and `obligations` and `unread` of `Σ'`. A criterion is read with its
+`variable` as the variable of an enclosing quantifier, so that no occurrence of it is a handle.
 
 What a closed stage reads there depends on the items that a request queries, so the kernel computes
 `State.reflectionLinks` for one request at a time: `recordLinks` gives the list of each record, in the
 order of `refinements`, and `requestLinks` that of the request, each empty when absent. The check of a
 record or of the request is made on `Σ` with its own list.
+
+What the gate reads beside `Σ` (`ULFormal.Pi.Gate`, CORE-23) depends on the request as well: `gates`
+gives it for each record, in the order of `refinements`, and `requestGate` for the request. With
+either, every record and the request have one. With neither, each check reads the default of
+`State.gate`: the registry and the values of `Σ`, no boundary left out. A gate is
+
+    {"without": algebra, "loose": {"covers": […], "witnessed": […]},
+     "settling": [value…], "speaking": [value…], "contesting": [value…],
+     "unclosed": [item…], "failed": [item…]}
+
+with every key present. `without` is the registry without the targets that the check leaves out, in the
+form of `algebra` over the boundaries that remain. `loose` holds, in the form of the two keys of
+`algebra`, the covers of every boundary of `bounds` in the reading where a cover stands that only a
+target, or nothing, refutes. The three lists of values are those that may settle, speak and contest, a
+value being in each list it has a right to. `unclosed` lists the reflections on a stage that no act of
+the evidence has closed, `failed` those on a stage without an evaluation.
 
 With `definitions`, `pieval` reads no state: `{"definitions": [{"defs": [{"name", "level", "body"}…],
 "external"?: [[name, level]…]}…]}` gives definition systems, and it prints
@@ -210,6 +242,11 @@ def lookup {α : Type} (t : List (String × α)) (b : String) (default : α) : �
   | some e => e.2
   | none => default
 
+/-- The judgment of witnessed covers that the table `witnessed` gives, in any order of cells. -/
+def readWitnessed (j : Json) : Except String (String → List String → Bool) := do
+  let witnessed ← readTable (α := List String) j "witnessed" "cells"
+  return fun b cells => witnessed.any fun w => w.1 == b && subB w.2 cells && subB cells w.2
+
 def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
   let bounds ← j.getObjValAs? (List String) "bounds"
   let declared ← j.getObjValAs? (List String) "declared"
@@ -218,8 +255,11 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
   let handles ← readTable (α := List String) j "handles" "handles"
   let native ← readTable (α := List String) j "native" "relations"
   let covers ← readTable (α := List (List String)) j "covers" "cells"
-  let witnessed : List (String × List String) ← match optField j "witnessed" with
-    | some _ => readTable (α := List String) j "witnessed" "cells"
+  let witnessed ← match optField j "witnessed" with
+    | some _ => readWitnessed j
+    | none => pure fun _ _ => false
+  let parents : List (String × List String) ← match optField j "parents" with
+    | some _ => readTable (α := List String) j "parents" "parents"
     | none => pure []
   let contingent : List (String × List String) ← match optField j "contingent" with
     | some _ => readTable (α := List String) j "contingent" "handles"
@@ -242,8 +282,9 @@ def readAlgebra (j : Json) : Except String (BoundaryAlgebra String) := do
     handles := fun d => lookup handles d []
     native := fun d rel => memB rel (lookup native d [])
     covers := fun b => lookup covers b []
-    witnessed := fun b cells => witnessed.any fun w => w.1 == b && subB w.2 cells && subB cells w.2
+    witnessed := witnessed
     contingent := fun b h => memB h (lookup contingent b [])
+    parents := fun b => lookup parents b []
   }
 
 /-- An observation; without `id`, it takes `dflt`. -/
@@ -254,15 +295,31 @@ def readObservation (dflt : Nat) (o : Json) : Except String (Observation String)
   return ⟨← o.getObjValAs? String "boundary", ← readPol (← o.getObjValAs? String "polarity"),
     ← readItem [] (← o.getObjVal? "item"), id⟩
 
+def readGround (g : Json) : Except String (Ground String) := do
+  return ⟨← g.getObjValAs? String "boundary", ← readPol (← g.getObjValAs? String "polarity"),
+    ← readItem [] (← g.getObjVal? "item")⟩
+
+/-- What a proof introduces: a ground or, with `over`, the identity of a variable over a domain. -/
+def readIntroduced (j : Json) : Except String (Introduced String) := do
+  let g ← readGround j
+  match optField j "over" with
+  | none => return .ground g
+  | some o =>
+    let x ← o.getObjValAs? String "variable"
+    unless decide (g.p = .pos) && decide (g.item = .equiv g.b (.fvar x) (.fvar x)) do
+      throw s!"own: an entry over the variable {x} is its identity on the boundary of the entry"
+    return .over g.b (← o.getObjValAs? String "domain")
+
 /-- A recorded theorem. -/
 def readTheorem (t : Json) : Except String (RecordedTheorem String) := do
   let bases ← (← t.getObjValAs? (Array Json) "bases").toList.mapM (readObservation 0)
-  let grounds ← (← t.getObjValAs? (Array Json) "grounds").toList.mapM fun g => do
-    return (⟨← g.getObjValAs? String "boundary", ← readPol (← g.getObjValAs? String "polarity"),
-      ← readItem [] (← g.getObjVal? "item")⟩ : Ground String)
+  let grounds ← (← t.getObjValAs? (Array Json) "grounds").toList.mapM readGround
   let covers ← readTable (α := List String) t "covers" "cells"
+  let own ← match optField t "own" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM readIntroduced
+    | none => pure []
   return ⟨← t.getObjValAs? String "boundary", ← readPol (← t.getObjValAs? String "polarity"),
-    ← readItem [] (← t.getObjVal? "item"), bases, grounds, covers⟩
+    ← readItem [] (← t.getObjVal? "item"), bases, grounds, covers, own⟩
 
 /-- A `RefineBoundary` request, its criterion read under its variable. -/
 def readRequest (r : Json) : Except String (Refinement String) := do
@@ -282,10 +339,59 @@ def readLiteral (j : Json) : Except String (Lit String) := do
     | k => throw s!"unknown literal kind {k}"
   return (← readPol (← j.getObjValAs? String "polarity"), atom)
 
-/-- A list for `State.reflectionLinks`. -/
+/-- A list for `State.reflectionLinks`, its items in canonical form, as the check compares them with
+those of the universe. -/
 def readLinks (j : Json) : Except String (List (Lit String × Item String)) := do
   (← fromJson? (α := Array Json) j).toList.mapM fun e => do
-    return (← readLiteral (← e.getObjVal? "literal"), ← readItem [] (← e.getObjVal? "item"))
+    return (← readLiteral (← e.getObjVal? "literal"), (← readItem [] (← e.getObjVal? "item")).canon)
+
+/-- The values of reflections in the field `k`, their items in canonical form: the gate compares its
+lists with `State.reflections`. -/
+def readValues (j : Json) (k : String) : Except String (List (Pol × Item String)) := do
+  (← j.getObjValAs? (Array Json) k).toList.mapM fun v => do
+    return (← readPol (← v.getObjValAs? String "polarity"),
+      (← readItem [] (← v.getObjVal? "item")).canon)
+
+/-- What the gate reads beside `Σ` for one request (`Gate`), `A` the registry of `Σ`. Every key is
+required, and the covers of every boundary, so that nothing is left out unnoticed. -/
+def readGate (A : BoundaryAlgebra String) (j : Json) : Except String (Gate String) := do
+  let loose ← j.getObjVal? "loose"
+  let covers ← readTable (α := List (List String)) loose "covers" "cells"
+  for b in A.bounds do
+    unless covers.any (·.1 == b) do throw s!"loose: no covers given for {b}"
+  let items (k : String) : Except String (List (Item String)) := do
+    (← j.getObjValAs? (Array Json) k).toList.mapM fun a => Item.canon <$> readItem [] a
+  return {
+    without := ← readAlgebra (← j.getObjVal? "without")
+    loose := { A with covers := fun b => lookup covers b [], witnessed := ← readWitnessed loose }
+    settling := ← readValues j "settling"
+    speaking := ← readValues j "speaking"
+    contesting := ← readValues j "contesting"
+    unclosed := ← items "unclosed"
+    failed := ← items "failed"
+  }
+
+/-- `σ` with the gate of every record and of the request, as the fields `gates` and `requestGate` of
+`mode` give them; with neither, `σ` as it is. Equal requests read one gate, the first. -/
+def withGates (σ : State String) (request : Option (Refinement String)) (mode : Json) :
+    Except String (State String) := do
+  let gates ← match optField mode "gates" with
+    | some v => some <$> (← fromJson? (α := Array Json) v).toList.mapM (readGate σ.alg)
+    | none => pure none
+  let requestGate ← match optField mode "requestGate" with
+    | some v => some <$> readGate σ.alg v
+    | none => pure none
+  if gates.isNone && requestGate.isNone then return σ
+  let gates := gates.getD []
+  unless gates.length = σ.refinements.length do
+    throw s!"{gates.length} gates given for {σ.refinements.length} refinements"
+  unless requestGate.isSome = request.isSome do
+    throw "a request and its gate come together when gates are given"
+  let table := σ.refinements.zip gates ++ request.toList.zip requestGate.toList
+  return { σ with gate := fun r =>
+    match table.find? fun e => decide (e.1 = r) with
+    | some e => e.2
+    | none => σ.gate r }
 
 def readState (j : Json) : Except String (State String × List (Item String)) := do
   let alg ← readAlgebra (← j.getObjVal? "algebra")
@@ -310,15 +416,21 @@ def readState (j : Json) : Except String (State String × List (Item String)) :=
     | some v => (← fromJson? (α := Array Json) v).toList.mapM readTheorem
     | none => pure []
   let reflections ← match optField j "reflections" with
-    | some v => (← fromJson? (α := Array Json) v).toList.mapM fun r => do
-        return (← readPol (← r.getObjValAs? String "polarity"), ← readItem [] (← r.getObjVal? "item"))
+    | some _ => readValues j "reflections"
+    | none => pure []
+  let historyOn ← match optField j "historyOn" with
+    | some v => (← fromJson? (α := Array Json) v).toList.mapM fun e => do
+        return (← e.getObjValAs? String "boundary", ← readItem [] (← e.getObjVal? "item"))
+    | none => pure []
+  let targets ← match optField j "targets" with
+    | some v => fromJson? v
     | none => pure []
   let refinements ← match optField j "refinements" with
     | some v => (← fromJson? (α := Array Json) v).toList.mapM readRequest
     | none => pure []
   let σ : State String :=
     { alg, observations, incompatibilities, collapses, closed, slotClosed, history, theorems,
-      reflections }
+      reflections, historyOn, targets }
   return ({ σ with refinements }, queries)
 
 /-! ## Writing -/
@@ -436,6 +548,7 @@ def verdictJson : Verdict → Json
   | .unwitnessedProxy => "unwitnessedProxy"
   | .unboundCriterion => "unboundCriterion"
   | .linkNotClosed => "linkNotClosed"
+  | .targetParents => "targetParents"
   | .evalError => "evalError"
 
 def reasonJson : Option (Refusal String) → Json
@@ -455,12 +568,10 @@ def reasonJson : Option (Refusal String) → Json
   | some .survivorExcluded => "survivorExcluded"
   | some .noWitness => "noWitness"
   | some (.unbound _) => "unbound"
+  | some (.targetParents _) => "targetParents"
+  | some (.failedStage _) => "failedStage"
+  | some (.crossedMeet _ _) => "crossedMeet"
   | some (.evalError _) => "evalError"
-
-/-- The revision obligations of `σ` against its admitted refinements. -/
-def obligationsJson (σ : State String) : Json :=
-  Json.arr ((refinementObligations σ).toArray.map fun (r, v) =>
-    Json.mkObj [("from", r.src), ("to", r.dst), ("handle", v), ("instance", writeItem (r.inst v))])
 
 /-- A record by its boundaries, with the verdict and the reason of its standing refusal, as
 `requestJson` writes those of a check. -/
@@ -468,6 +579,20 @@ def standingEntryJson (r : Refinement String) (c : Option (Refusal String)) : Li
   [("from", toJson r.src), ("to", toJson r.dst),
     ("verdict", verdictJson (match c with | none => .admitted | some e => e.verdict)),
     ("reason", reasonJson c)]
+
+/-- `obligations`, the revision obligations of `σ` against its admitted refinements
+(`refinementObligations`), and `unread`, the records whose obligations cannot be read, each with the
+reason: `State.keptOf` of every record, read once. -/
+def obligationsJson (σ : State String) : List (String × Json) :=
+  let kept := σ.refinements.map fun r => (r, σ.keptOf r)
+  let owed := kept.flatMap fun (r, k) => match k with
+    | .ok vs => vs.map fun v => Json.mkObj [("from", toJson r.src), ("to", toJson r.dst),
+        ("handle", toJson v), ("instance", writeItem (r.inst v))]
+    | .error _ => []
+  let unread := kept.filterMap fun (r, k) => match k with
+    | .ok _ => none
+    | .error e => some (Json.mkObj (standingEntryJson r (some e)))
+  [("obligations", Json.arr owed.toArray), ("unread", Json.arr unread.toArray)]
 
 /-- The states in which the records of `σ` are checked, `links` giving the `State.reflectionLinks` of each:
 `σ` with the one list when all records share it, and otherwise one state for each record, which holds
@@ -510,8 +635,8 @@ def requestJson (σ : State String) (r : Refinement String) : Json :=
   let after : List (String × Json) := match refusal with
     | none =>
       let σ' := σ.refine r
-      [("after", Json.mkObj [("universe", Json.arr ((univ σ' []).toArray.map writeItem)),
-        ("status", status σ'), ("obligations", obligationsJson σ')])]
+      [("after", Json.mkObj ([("universe", Json.arr ((univ σ' []).toArray.map writeItem)),
+        ("status", status σ')] ++ obligationsJson σ'))]
     | some _ => []
   Json.mkObj ([("verdict", verdictJson verdict), ("reason", reasonJson refusal),
     ("foreign", toJson foreign), ("contingent", toJson contingent),
@@ -742,9 +867,10 @@ def run (j : Json) : Except String Json := do
     let requestLinks ← match optField mode "requestLinks" with
       | some v => readLinks v
       | none => pure []
+    let σ ← withGates σ request mode
     let σs := recordStates σ recordLinks
-    return Json.mkObj [("refine", Json.mkObj ([("obligations", obligationsJson σ),
-      ("standing", standingJson σs), ("provenance", provenanceJson σs)] ++
+    return Json.mkObj [("refine", Json.mkObj (obligationsJson σ ++
+      [("standing", standingJson σs), ("provenance", provenanceJson σs)] ++
       (request.toList.map fun r =>
         ("request", requestJson { σ with reflectionLinks := requestLinks } r))))]
   let maxRules : Option Nat := (optField j "maxRules").bind fun v => (fromJson? v).toOption

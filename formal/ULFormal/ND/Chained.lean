@@ -546,14 +546,51 @@ theorem admitDerivation_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.
 
 /-! ## The recorded theorem -/
 
-/-- The theorem the kernel's `recordTheorem` records from a derivation `n` admitted with conclusion
-`c` (`admitVerifiedDerivation`), up to the order and repetition of its lists: its judgment, the base
-observations `bases` it names, the grounds it requires and the covers the derivation uses, each list
-as the model gives it. The kernel de-duplicates the grounds and the base identifiers, and sorts and
-de-duplicates the covers and the cells of each; `recorded_chained` and
-`RecordedTheorem.Admitted` read the lists by membership, so they cover both forms. -/
-def recordOf (c : Concl N) (n : Proof N) (bases : List (Observation N)) : RecordedTheorem N :=
-  ⟨c.b, c.p, c.item, bases, c.grounds.map fun g => ⟨g.b, g.p, g.item⟩, n.covers⟩
+/-- The reflections and the identities that a derivation introduces (`introducedGrounds`), under the
+assumptions `Γ` and the variables `E` in scope: a reflection with the polarity of the value it has, and
+the identity of a term. The identity of a variable in scope names the domain of that variable, and stands
+for one identity for each handle there. The kernel collects them while it checks, so under `∨E` and `∃E` the
+assumptions, and the domain of the variable of `∃E`, are those of the item that the first premise concludes. -/
+def Proof.introducedGrounds (env : Env N) (m : Mode) (Γ : Ctx N) (E : Scope N) :
+    Proof N → List (Introduced N)
+  | .liveGround .. | .assume .. | .cnil => []
+  | .weaken d _ | .andE d _ | .orI d _ _ | .orCover _ _ _ d | .glue _ _ d | .allE d _ | .exI _ _ _ _ d
+  | .flipI d | .flipE d | .efq d _ => d.introducedGrounds env m Γ E
+  | .impE d e | .andI d e | .allEC d _ e | .exIC _ _ _ _ d e | .eqSubst d e _ _ | .ccons _ d e =>
+    d.introducedGrounds env m Γ E ++ e.introducedGrounds env m Γ E
+  | .impI b id ante d => d.introducedGrounds env m ((id, (b, ante)) :: Γ) E
+  | .allI b dom eig _ δ cid d => d.introducedGrounds env m (ctxAllI Γ b eig δ cid) ((eig, dom) :: E)
+  | .orE d lid l rid r =>
+    d.introducedGrounds env m Γ E ++
+      match (check env m Γ E d).toOption.bind fun c => c.item.asOr.map fun o => (c.b, o) with
+      | none => []
+      | some (b, a, c) => l.introducedGrounds env m ((lid, (b, a)) :: Γ) E ++
+          r.introducedGrounds env m ((rid, (b, c)) :: Γ) E
+  | .exE d γ id cid e =>
+    d.introducedGrounds env m Γ E ++
+      match (check env m Γ E d).toOption.bind fun c => (c.item.asQ .ex).map fun q => (c.b, q) with
+      | none => []
+      | some (b, dom, body, δ) => e.introducedGrounds env m (ctxExE Γ b γ id body δ cid) ((γ, dom) :: E)
+  | .eqRefl b t =>
+    match E.lookup t with
+    | some dom => [.over b dom]
+    | none => [.ground ⟨b, .pos, .equiv b (.fvar t) (.fvar t)⟩]
+  | .reflI b r =>
+    match env.refl r with
+    | .value h => [.ground ⟨b, if h then .pos else .neg, r⟩]
+    | _ => []
+
+/-- The theorem the kernel's `recordTheorem` records from a derivation `n` admitted against `env` in mode
+`m` with conclusion `c` (`admitVerifiedDerivation`), up to the order and repetition of its lists: its
+judgment, the base observations `bases` it names, the grounds it requires, the covers the derivation
+uses, and the reflections and the identities it introduces, each list as the model gives it. The kernel
+de-duplicates the grounds, the base identifiers and what is introduced, and sorts and de-duplicates the
+covers and the cells of each; `recorded_chained` and `RecordedTheorem.Admitted` read the lists by
+membership, so they cover both forms, and neither reads what is introduced (`RecordedTheorem.own`). -/
+def recordOf (env : Env N) (m : Mode) (c : Concl N) (n : Proof N) (bases : List (Observation N)) :
+    RecordedTheorem N :=
+  ⟨c.b, c.p, c.item, bases, c.grounds.map fun g => ⟨g.b, g.p, g.item⟩, n.covers,
+    n.introducedGrounds env m [] []⟩
 
 /-- The base observations `bases` a theorem names are those that the base identifiers of the
 derivation name, `ident` giving the identifier by which the checker names an observation, and each
@@ -595,18 +632,18 @@ theorem recorded_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A
     rw [hgb]
     exact hg g' hg'
 
-omit [DecidableEq N] [Ord N] in
 /-- Each ground of `recordOf` lies on the boundary of a ground of the conclusion. -/
-theorem recordOf_grounds {c : Concl N} {n : Proof N} {bases : List (Observation N)} :
-    ∀ g ∈ (recordOf c n bases).grounds, ∃ g' ∈ c.grounds, g.b = g'.b := by
+theorem recordOf_grounds {env : Env N} {m : Mode} {c : Concl N} {n : Proof N}
+    {bases : List (Observation N)} :
+    ∀ g ∈ (recordOf env m c n bases).grounds, ∃ g' ∈ c.grounds, g.b = g'.b := by
   intro g hg
   obtain ⟨g', hg', rfl⟩ := List.mem_map.mp hg
   exact ⟨g', hg', rfl⟩
 
-omit [DecidableEq N] [Ord N] in
 /-- `recordOf` names each cover the derivation uses. -/
-theorem recordOf_covers {c : Concl N} {n : Proof N} {bases : List (Observation N)} :
-    ∀ cv ∈ n.covers, ∃ cs, (cv.1, cs) ∈ (recordOf c n bases).covers ∧ ∀ x ∈ cv.2, x ∈ cs :=
+theorem recordOf_covers {env : Env N} {m : Mode} {c : Concl N} {n : Proof N}
+    {bases : List (Observation N)} :
+    ∀ cv ∈ n.covers, ∃ cs, (cv.1, cs) ∈ (recordOf env m c n bases).covers ∧ ∀ x ∈ cv.2, x ∈ cs :=
   fun cv hcv => ⟨cv.2, hcv, fun _ hx => hx⟩
 
 /-- **The theorem `recordOf` gives from an admitted derivation is chained.** -/
@@ -614,8 +651,8 @@ theorem recordOf_chained {env : Env N} {A : BoundaryAlgebra N} (hr : env.Reads A
     (hin : A.MeetIn) (hbelow : A.MeetBelow) {m : Mode} {n : Proof N} {c : Concl N}
     {ident : Nat → N} {bases : List (Observation N)} (h : admitDerivation env m n = .ok c)
     (hb : BasesNamed env ident c bases) :
-    ∀ pr ∈ (recordOf c n bases).prems,
-      Climb A (recordOf c n bases).covers (recordOf c n bases).b pr.b :=
+    ∀ pr ∈ (recordOf env m c n bases).prems,
+      Climb A (recordOf env m c n bases).covers (recordOf env m c n bases).b pr.b :=
   recorded_chained hr hin hbelow h hb rfl recordOf_grounds recordOf_covers
 
 end ULFormal.ND
@@ -643,7 +680,7 @@ def RecordedTheorem.Admitted (A₀ : BoundaryAlgebra N) (t : RecordedTheorem N) 
 theorem recordOf_admitted {A₀ : BoundaryAlgebra N} {env : Env N} {m : Mode} {n : Proof N}
     {c : Concl N} {ident : Nat → N} {bases : List (Observation N)} (hr : env.Reads A₀)
     (h : admitDerivation env m n = .ok c) (hb : BasesNamed env ident c bases) :
-    (recordOf c n bases).Admitted A₀ :=
+    (recordOf env m c n bases).Admitted A₀ :=
   ⟨env, m, n, c, ident, hr, h, hb, rfl, recordOf_grounds, recordOf_covers⟩
 
 /-- **`State.ThmChained` holds of admitted theorems.** A state each of whose recorded theorems was

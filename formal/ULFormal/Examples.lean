@@ -1,11 +1,12 @@
 import ULFormal.MT1
+import ULFormal.TwoReadings
 
 /-!
 # Examples and non-vacuity witnesses
 
 Small programs whose well-founded models are computed by `decide`, which evaluates `wfs` in Lean's
-kernel. Each theorem of `ULFormal.MT1` that has a premise is applied here to a program that
-satisfies the premise non-trivially (the `nonvacuous_*` theorems), so the premise is not
+kernel. Each theorem of `ULFormal.MT1` and `ULFormal.TwoReadings` that has a premise is applied
+here to programs that satisfy the premise non-trivially (the `nonvacuous_*` theorems), so the premise is not
 unsatisfiable; and `evenLoop_negated_atom_not_false` shows that the premise of part 3 can fail.
 -/
 
@@ -168,5 +169,78 @@ theorem nonvacuous_negated_atoms_unsupported {M : Interp Atom} (hM : IsWFM strat
   rcases List.mem_cons.mp hrule with rfl | hrule
   · nomatch hb
   nomatch hrule
+
+/-! ## Two programs read as one: what is settled, possible and certain -/
+
+/-- The rules that settle: `p`, `q ← not r`. -/
+def settling : Program Atom := [⟨p, [], []⟩, ⟨q, [], [r]⟩]
+
+/-- The rules between: `settling` and `s ← p`. -/
+def between : Program Atom := settling ++ [⟨s, [p], []⟩]
+
+/-- Every rule: `between` and `r ← not s`. -/
+def contesting : Program Atom := between ++ [⟨r, [], [s]⟩]
+
+/-- `p` is settled; `p` and `s` are certain; `p`, `q` and `s` are true for `between`; everything is
+possible, `r` too, which is false for `between`. -/
+theorem contesting_readings :
+    [p, q, r, s].map (fun a => (memB a (settled settling contesting),
+      memB a (certain settling contesting between), wfsValue between a,
+      memB a (possible settling contesting))) =
+    [(true, true, .tt, true), (false, false, .tt, true), (false, false, .ff, true),
+      (false, true, .tt, true)] := by
+  decide
+
+/-- **Non-vacuity of `settled_sub_true`, `notFalse_sub_possible` and `certain_sub_true`.** The three
+programs lie inside one another, and each of the three inclusions is strict. -/
+theorem nonvacuous_no_loosening :
+    (∀ rule ∈ settling, rule ∈ between) ∧ (∀ rule ∈ between, rule ∈ contesting) ∧
+      settled settling contesting ⊆ (wfs between).1 ∧
+      (wfs between).2 ⊆ possible settling contesting ∧
+      certain settling contesting between ⊆ (wfs between).1 ∧
+      q ∈ (wfs between).1 ∧ q ∉ settled settling contesting ∧
+      q ∉ certain settling contesting between ∧
+      r ∉ (wfs between).2 ∧ r ∈ possible settling contesting := by
+  have hE : ∀ rule ∈ settling, rule ∈ between := fun _ h => List.mem_append_left _ h
+  have hA : ∀ rule ∈ between, rule ∈ contesting := fun _ h => List.mem_append_left _ h
+  exact ⟨hE, hA, settled_sub_true hE hA, notFalse_sub_possible hE hA, certain_sub_true hE hA,
+    memB_iff.mp (by decide), memB_false.mp (by decide), memB_false.mp (by decide),
+    memB_false.mp (by decide), memB_iff.mp (by decide)⟩
+
+/-- One program that is all three: `r`, `p ← not q`. -/
+def plain : Program Atom := [⟨r, [], []⟩, ⟨p, [], [q]⟩]
+
+/-- What is added to the rules for the request: `s ← r`. -/
+def added : Program Atom := [⟨s, [r], []⟩]
+
+/-- Fewer rules that settle than `plain`: `r`. -/
+def fewer : Program Atom := [⟨r, [], []⟩]
+
+/-- More rules that contest than `plain`: also `s ← r` and `q ← not s`. -/
+def more : Program Atom := plain ++ added ++ [⟨q, [], [s]⟩]
+
+/-- **Non-vacuity of `settled_oneWay`, `possible_oneWay`, `certain_oneWay` and `certain_added`.** From
+`plain` alone to `fewer` and `more`: `p` is settled and certain before and neither after, `q` becomes
+possible, and `s`, which only the added rule supports, becomes certain. -/
+theorem nonvacuous_oneWay :
+    (∀ rule ∈ fewer, rule ∈ plain) ∧ (∀ rule ∈ plain, rule ∈ more) ∧
+      settled fewer more ⊆ settled plain plain ∧
+      possible plain plain ⊆ possible fewer more ∧
+      certain fewer more plain ⊆ certain plain plain plain ∧
+      certain fewer more (plain ++ added) ⊆ gamma (plain ++ added) (possible plain plain) ∧
+      p ∈ settled plain plain ∧ p ∉ settled fewer more ∧
+      q ∉ possible plain plain ∧ q ∈ possible fewer more ∧
+      p ∈ certain plain plain plain ∧ p ∉ certain fewer more plain ∧
+      s ∈ certain fewer more (plain ++ added) := by
+  have hE : ∀ rule ∈ fewer, rule ∈ plain := fun rule h => by
+    rcases List.mem_singleton.mp h with rfl
+    exact List.mem_cons.mpr (Or.inl rfl)
+  have hA : ∀ rule ∈ plain, rule ∈ more := fun _ h =>
+    List.mem_append_left _ (List.mem_append_left _ h)
+  exact ⟨hE, hA, settled_oneWay hE hA, possible_oneWay hE hA, certain_oneWay plain hE hA,
+    certain_added hE hA fun _ h => h,
+    memB_iff.mp (by decide), memB_false.mp (by decide), memB_false.mp (by decide),
+    memB_iff.mp (by decide), memB_iff.mp (by decide), memB_false.mp (by decide),
+    memB_iff.mp (by decide)⟩
 
 end ULFormal.Examples

@@ -8,8 +8,9 @@ M1(iii) does not run at admission. Each records a request admitted there, then a
 the check does not read at admission; the standing verdict is then a refusal
 (`pi_mt10_order_admitted_refused`).
 
-* A `Declare` of `swanAlg`, which judges `swan_402` and `swan_101` contingent: the extensional
-  excision `excisionReq` now names a contingent handle (`nonvacuous_contingent_declare_after`).
+* A `Declare` of `swanAlg`, which judges `swan_402` and `swan_101` contingent, with the data of the gate
+  that the stage it starts gives: the extensional excision `excisionReq` now names a contingent handle
+  (`nonvacuous_contingent_declare_after`).
 * A `Withdraw` of the collapse that alone makes `-δ(swan_402)` live: the proxy no longer binds the
   handle it excises (`nonvacuous_collapse_withdrawn_after`).
 -/
@@ -37,17 +38,23 @@ set_option maxHeartbeats 4000000 in
 theorem structLake_admitted : m1m2Verdict structLake excisionReq = .admitted := by
   decide +kernel
 
+/-- The data of the gate over `swanAlg`, where no boundary is left out and no reflection has a value. -/
+def swanGate : Refinement Nat → Gate Nat := fun _ => ⟨swanAlg, swanAlg, [], [], [], [], []⟩
+
+/-- The `Declare` of `swanAlg`, and the data of the stage it starts. -/
+def swanDeclared : List (Label Nat) := [.declare swanAlg, .reflect [] [] swanGate]
+
 set_option maxHeartbeats 4000000 in
 /-- Once `swanAlg` is declared, the excision names a contingent handle. -/
 theorem contingent_declared_refused :
-    m1m2Verdict ((Label.declare swanAlg).apply structLake) excisionReq = .contingentExcision := by
+    m1m2Verdict (Label.run swanDeclared structLake) excisionReq = .contingentExcision := by
   decide +kernel
 
 /-- (3), admitted first and refused after: the excision, then the `Declare` that makes the
-excised handle contingent. Both steps are admitted. -/
+excised handle contingent. Every step is admitted. -/
 theorem nonvacuous_contingent_declare_after :
-    Reach structLake (Label.run [.refine excisionReq, .declare swanAlg] structLake) ∧
-      ∃ c, standingRefusal ((Label.declare swanAlg).apply (structLake.refine excisionReq))
+    Reach structLake (Label.run (.refine excisionReq :: swanDeclared) structLake) ∧
+      ∃ c, standingRefusal (Label.run (.refine excisionReq :: swanDeclared) structLake)
           excisionReq = some c ∧ c.verdict = .contingentExcision := by
   have hn : structLake.NoCopy excisionReq := by
     intro _ h
@@ -55,8 +62,12 @@ theorem nonvacuous_contingent_declare_after :
     rw [he] at h
     cases h
   obtain ⟨c, hc, hv⟩ := m1m2Refusal_of_verdict contingent_declared_refused (by decide)
-  exact ⟨Label.reach_run ⟨m1m2_of_verdict structLake_admitted, structAlg_grows, trivial⟩, c,
-    (pi_mt10_order_admitted_refused (t := .declare swanAlg) hn rfl hc).2, hv⟩
+  have he : Label.eraseRequest excisionReq (.refine excisionReq :: swanDeclared) = swanDeclared := by
+    have hk : (Label.refine excisionReq).keeps excisionReq = false := by decide
+    rw [Label.eraseRequest, List.filter_cons_of_neg (by rw [hk]; decide)]
+    rfl
+  exact ⟨Label.reach_run ⟨m1m2_of_verdict structLake_admitted, structAlg_grows, trivial, trivial⟩, c,
+    by rw [pi_mt10_run hn, he, hc], hv⟩
 
 /-- `-White(swan_402)` on `Swan`, with the collapse `Swan ⊓ [~(FoundInLake7 ∧ TaggedOnTuesday)
 (swan_402)] = ⊥`, which makes `-δ(swan_402)` live for the proxy. -/

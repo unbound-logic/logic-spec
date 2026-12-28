@@ -57,6 +57,10 @@ structure BoundaryAlgebra (N : Type) where
   declares it contingent ([`audit-top-boundary-kind`]). Only `RefineBoundary`'s check reads it
   (M1(ii), M1(iii)); `Π(Σ)` does not. -/
   contingent : N → N → Bool := fun _ _ => false
+  /-- The parents that a boundary was declared with. Only the admission check of `RefineBoundary`
+  reads them, of refinement targets, and refuses while a target has more than one (CORE-23);
+  `Π(Σ)` does not. -/
+  parents : N → List N := fun _ => []
 
 variable {N : Type} [DecidableEq N]
 
