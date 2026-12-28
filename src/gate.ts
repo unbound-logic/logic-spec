@@ -101,7 +101,7 @@ export const SPEAKS = 2;
 /** EV, Π′ and ALL: it may settle a conflict too. */
 export const SETTLES = 3;
 
-const least = (x: Programs, y: Programs): Programs => (x < y ? x : y);
+export const least = (x: Programs, y: Programs): Programs => (x < y ? x : y);
 
 /**
  * What a rule rests on beside its conclusion and its premises, by which CORE-23 places it:
