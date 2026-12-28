@@ -20,6 +20,7 @@ const LIBRARY_FILES: Record<string, string> = {
   "syntax.ts": "items and their checks, called by the root files; no transition of its own",
   "specializations.ts": "the specializations' closure checks; a client calls them, no transition does",
   "transitions.ts": "the transition alphabet and its tags; data only",
+  "gate.ts": "which acts are the evidence's and which programs hold a rule instance; tables and pure functions, no refusal site",
   "guards.ts": "the guard IDs and the tagging helpers; holds no refusal site",
   "rights.ts": "the roles, the rights tables and the policy check; data and pure checks, no refusal site",
   "plain-data.ts": "the facade's entry walk: refuses anything but plain data under G66; called by governed.ts only",
