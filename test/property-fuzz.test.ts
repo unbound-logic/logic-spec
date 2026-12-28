@@ -2222,6 +2222,200 @@ function test_fuzz_declared_disjoint_pairs_under_an_order_reversing_renaming_of_
   );
 }
 
+const WITHOUT_TARGETS_DEFAULT_COUNT = 200;
+const WITHOUT_TARGETS_MIN_REACHING = 5;
+
+/** A registry with what was declared in it: the pairs declared disjoint, the meets and the covers, in the order of their declaration. */
+type Declared = {
+  readonly bounds: BoundarySystem;
+  readonly disjoint: readonly (readonly [string, string])[];
+  readonly meets: readonly (readonly [string, string, string])[];
+  readonly covers: ReadonlyMap<string, readonly [string, readonly string[]]>;
+};
+
+/** The guard that refuses `declare` with its message, or undefined when nothing does. */
+function refusalOf(declare: () => void): string | undefined {
+  try {
+    declare();
+    return undefined;
+  } catch (err) {
+    if (!(err instanceof GuardError)) {
+      throw err;
+    }
+    return `${err.guard}: ${err.message}`;
+  }
+}
+
+/**
+ * A random registry with refinement targets, in which many a meet and many a cover rests on an order that
+ * a registered meet alone gives. Half of the registries begin with a row of meets that starts from a
+ * refinement target, each one giving the next its order. What the registry refuses is left out.
+ */
+function randomRegistryWithTargets(rng: Rng): Declared {
+  const bounds = new BoundarySystem();
+  const disjoint: [string, string][] = [];
+  const meets: [string, string, string][] = [];
+  const covers = new Map<string, readonly [string, readonly string[]]>();
+  const nodes = ["R"];
+  bounds.defineBoundary("R", { nativeRelations: ["P"], handles: ["h0", "h1"].map((id) => ({ id, criterion: "I", kind: "structural" })) });
+  const declared = (declare: () => void): boolean => refusalOf(declare) === undefined;
+  /** Two boundaries of which neither refines the other, or one alone when the draw gives no such pair. */
+  const apart = (among: readonly string[]): readonly string[] => {
+    const [a, b] = [rng.pick(among), rng.pick(among)];
+    return bounds.refines(a, b) || bounds.refines(b, a) ? [a] : [a, b];
+  };
+  const declareMeet = (pair: readonly string[], meet: string): void => {
+    const [a, b] = pair;
+    if (a !== undefined && b !== undefined && declared(() => bounds.defineMeet(a, b, meet))) {
+      meets.push([a, b, meet]);
+    }
+  };
+  const row = rng.bool();
+  if (row) {
+    const define = (parents: readonly string[], refinementTarget = false): string => {
+      const id = `${rng.pick(["A", "M", "S", "Z"])}0${nodes.length}`;
+      bounds.defineBoundary(id, { parents, refinementTarget });
+      nodes.push(id);
+      return id;
+    };
+    let pair = [define(["R"], true), define(["R"])];
+    let meet = define(pair);
+    declareMeet(pair, meet);
+    for (let i = rng.int(1, 3); i > 0; i--) {
+      const beside = define(["R"]);
+      const next = define([...pair, beside]);
+      pair = [meet, beside];
+      meet = next;
+      declareMeet(pair, meet);
+    }
+  }
+  for (let i = row ? rng.int(4, 9) : rng.int(8, 12); i > 0; i--) {
+    // The names are in no order, since a registry keeps a pair in the order of its names.
+    const id = `${rng.pick(["A", "M", "S", "Z"])}${i}`;
+    // Under the pair of a registered meet the boundary lies below that meet by the meet alone.
+    const over = meets.length > 0 && rng.bool(0.5) ? rng.pick(meets) : undefined;
+    const other = rng.pick(nodes);
+    const parents = over === undefined ? apart(nodes) : [...new Set([over[0], over[1], other])];
+    const nativeRelations = rng.bool(0.2) ? ["Q"] : [];
+    if (declared(() => bounds.defineBoundary(id, { parents, nativeRelations, refinementTarget: rng.bool(0.3), handleFilter: () => rng.bool(0.97) }))) {
+      nodes.push(id);
+      if (rng.bool(0.7)) {
+        declareMeet(over === undefined ? parents : [over[2], other], id);
+      }
+      const meet = rng.pick(nodes);
+      declareMeet(apart(nodes.filter((b) => bounds.refines(meet, b))), meet);
+    }
+    const [a, b] = apart(nodes);
+    if (b !== undefined && rng.bool(0.1) && declared(() => (rng.bool() ? bounds.declareDisjoint(a!, b) : bounds.defineMeet(a!, b, BOT_BOUNDARY)))) {
+      disjoint.push([a!, b]);
+    }
+  }
+  for (let n = rng.int(3, 8); n > 0; n--) {
+    const target = meets.length > 0 && rng.bool(0.7) ? rng.pick(meets)[2] : rng.pick(nodes);
+    const below = bounds.nonEmptySubBoundaries(target);
+    const cells = [...new Set([rng.pick(below), rng.pick(below)])];
+    covers.set(bounds.registerCover(target, cells), [target, cells]);
+  }
+  return { bounds, disjoint, meets, covers };
+}
+
+/** What a registry answers about its boundaries: the orders, the meets, the covers it witnesses, and what it refuses to answer. */
+function answersOf(bounds: BoundarySystem): Record<string, unknown> {
+  const nodes = bounds.nonEmptyBoundaries();
+  const answers: Record<string, unknown> = {};
+  const ask = (question: string, read: () => unknown): void => {
+    const refusal = refusalOf(() => (answers[question] = read()));
+    if (refusal !== undefined) {
+      answers[question] = refusal;
+    }
+  };
+  for (const a of nodes) {
+    ask(`covers of ${a}`, () => bounds.witnessedCoversOf(a).map((cells) => [...cells].sort().join()).sort());
+    ask(`relations of ${a}`, () => ["P", "Q"].filter((r) => bounds.hasNativeRelation(a, r)));
+    for (const b of nodes) {
+      ask(`${a} ⊑ ${b}`, () => bounds.refines(a, b));
+      ask(`${a} ⊓ ${b}`, () => bounds.meetStatus(a, b));
+    }
+  }
+  return answers;
+}
+
+/**
+ * CORE-23: what is left of a registry without some of its refinement targets could be registered as it
+ * stands. It is registered anew, a meet as soon as one is accepted, and both registries answer alike. What
+ * the new one refuses is a meet that does not refine its pair or a cover with a cell that does not refine
+ * its target, and the registry without the targets holds neither.
+ */
+function test_fuzz_a_registry_without_its_targets_could_be_registered_as_it_stands(): void {
+  /**
+   * What the registry of `seed` reaches: whether it loses a cover and a meet that name no target, a meet
+   * only once another is gone, one only after two such rounds, and a meet while another stays.
+   */
+  const run = (seed: number): { readonly [Case in "cover" | "meet" | "second round" | "third round" | "another stays"]: boolean } => {
+    const ctx = `[suite=without-targets seed=${seed}]`;
+    const rng = new Rng(seed);
+    const { bounds, disjoint, meets, covers } = randomRegistryWithTargets(rng);
+    const targets = bounds.refinementTargets();
+    const gone = new Set(rng.bool(0.7) ? targets : targets.filter(() => rng.bool()));
+    const without = bounds.withoutBoundaries(gone);
+    const named = (...names: readonly string[]): boolean => names.some((b) => gone.has(b));
+
+    const anew = new BoundarySystem();
+    for (const b of without.nonEmptyBoundaries().filter((id) => id !== TOP_BOUNDARY)) {
+      const nativeRelations = ["P", "Q"].filter((r) => without.hasNativeRelation(b, r));
+      anew.defineBoundary(b, { parents: without.declaredParents(b), nativeRelations, handles: without.handlesOf(b) });
+    }
+    for (const [a, b] of disjoint.filter((pair) => !named(...pair))) {
+      anew.declareDisjoint(a, b);
+    }
+    const unnamed = meets.filter((meet) => !named(...meet));
+    let left = unnamed;
+    const refused = (): typeof left => left.filter(([a, b, meet]) => refusalOf(() => anew.defineMeet(a, b, meet)) !== undefined);
+    for (let still = refused(); still.length < left.length; still = refused()) {
+      left = still;
+    }
+    for (const [a, b, meet] of left) {
+      assert.match(refusalOf(() => anew.defineMeet(a, b, meet))!, /^G29: Meet ".*" must refine both/, `${ctx} a meet is refused for its order alone`);
+    }
+    // The same by the definition of the order: the meets that do not refine their pairs go, round by round.
+    let stay = unnamed;
+    let rounds = 0;
+    const refinesPair = ([a, b, meet]: readonly [string, string, string]): boolean => {
+      const up = new Set([meet]);
+      for (let size = 0; size < up.size; ) {
+        size = up.size;
+        up.forEach((x) => without.declaredParents(x).forEach((parent) => up.add(parent)));
+        stay.filter(([p, q]) => up.has(p) && up.has(q)).forEach(([, , m]) => up.add(m));
+      }
+      return up.has(a) && up.has(b);
+    };
+    for (let next = stay.filter(refinesPair); next.length < stay.length; next = stay.filter(refinesPair)) {
+      stay = next;
+      rounds++;
+    }
+    assert.deepEqual(unnamed.filter((meet) => !left.includes(meet)), stay, `${ctx} the meets that stay`);
+    for (const { id, target, cells } of without.registeredCovers()) {
+      assert.equal(refusalOf(() => anew.registerCover(target, cells, id)), undefined, `${ctx} the cover ${id} is left and can be registered`);
+    }
+    const kept = new Set(without.registeredCovers().map(({ id }) => id));
+    const lost = [...covers].filter(([id, [target, cells]]) => !kept.has(id) && !named(target, ...cells));
+    for (const [, [target, cells]] of lost) {
+      assert.match(refusalOf(() => anew.registerCover(target, cells))!, /^G20: /, `${ctx} a cover is left out for its order alone`);
+    }
+    assert.deepEqual(answersOf(without), answersOf(anew), `${ctx} the registry without its targets and the one registered anew`);
+    return { cover: lost.length > 0, meet: rounds > 0, "second round": rounds > 1, "third round": rounds > 2, "another stays": rounds > 0 && stay.length > 0 };
+  };
+  for (const seed of getSuiteSeeds(9, WITHOUT_TARGETS_DEFAULT_COUNT)) {
+    run(seed);
+  }
+  // Non-vacuity, over the default seeds whatever UL_FUZZ_SEED and UL_FUZZ_MULTIPLIER say.
+  const cases = defaultSuiteSeeds(9, WITHOUT_TARGETS_DEFAULT_COUNT).map(run);
+  for (const reached of ["cover", "meet", "second round", "third round", "another stays"] as const) {
+    const count = cases.filter((c) => c[reached]).length;
+    assert.ok(count >= WITHOUT_TARGETS_MIN_REACHING, `${count} default seeds reach the case "${reached}", fewer than ${WITHOUT_TARGETS_MIN_REACHING}`);
+  }
+}
+
 test("fuzz MT-4 & MT-5 semilattice laws, disjoint monotonicity, and Grothendieck covers", test_fuzz_semilattice_and_finitary_covers);
 test(
   "fuzz MT-1 MT-3 & MT-6 inquiry dynamics, Quarantine, biased tension-source-scc-filtering conflict graphs, and Retract purity",
@@ -2239,3 +2433,4 @@ test(
   "fuzz declared disjoint pairs under an order-reversing renaming of boundary names",
   test_fuzz_declared_disjoint_pairs_under_an_order_reversing_renaming_of_boundary_names,
 );
+test("fuzz a registry without its refinement targets could be registered as it stands", test_fuzz_a_registry_without_its_targets_could_be_registered_as_it_stands);

@@ -115,10 +115,14 @@ function idsOf(ids: readonly string[]): { readonly [id: string]: true | undefine
 /**
  * The BoundaryConfig of a data config: its parents, native relations and handles, and a handle
  * filter built here from `excluded` or `kept`, so the inherited handles it reads are only compared
- * by id. A config that names more than one of `excluded`, `kept` and `handles` is refused (G66).
+ * by id. A config that names more than one of `excluded`, `kept` and `handles` is refused (G66), and so
+ * is one that marks a refinement target, which only declareRefinementTarget does.
  */
 function configOf(config: DataBoundaryConfig = {}): BoundaryConfig {
-  const { excluded, kept, ...declared } = config;
+  const { excluded, kept, ...declared }: DataBoundaryConfig & Pick<BoundaryConfig, "refinementTarget"> = config;
+  if (declared.refinementTarget !== undefined) {
+    throw guardError("G66", "A boundary config does not mark a refinement target; declareRefinementTarget declares one.");
+  }
   if (Number(excluded !== undefined) + Number(kept !== undefined) + Number(declared.handles !== undefined) > 1) {
     throw guardError("G66", "A boundary config names at most one of excluded, kept and handles.");
   }
@@ -136,11 +140,6 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
   readonly #handles: { [actor: string]: object } = CREATE(null);
   /** The actor whose call made each stage: #actors[i] made stage i + 1. */
   readonly #actors: string[] = [];
-  /**
-   * The refinement targets declared through declareRefinementTarget, each with the parent it was
-   * declared with. A target is marked when it is declared, and the mark is never cleared.
-   */
-  readonly #targets: { [boundary: string]: string } = CREATE(null);
 
   constructor(spec: GovernedSpec<P>) {
     const [data]: readonly [unknown] = entry([spec] as const);
@@ -247,7 +246,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
       closeDomain: (domain, constraintId) => {
         const [d, id] = entry([domain, constraintId] as const);
         return this.#perform(actor, held, METHOD_KINDS.closeDomain, () => {
-          if (this.#targets[d] !== undefined) {
+          if (this.#boundaries.isRefinementTarget(d)) {
             throw guardError("G65", `CloseDomain of the refinement target "${d}" is refused; close it slot by slot with closeSlot.`);
           }
           return this.#engine.closeDomain(d, id);
@@ -257,8 +256,7 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
         const [d, u, id] = entry([domain, universal, constraintId] as const);
         return this.#perform(actor, held, METHOD_KINDS.closeSlot, () => {
           // Default-deny: only a refinement target is closed slot by slot.
-          const parent = this.#targets[d];
-          if (parent === undefined) {
+          if (!this.#boundaries.isRefinementTarget(d)) {
             throw guardError("G70", `CloseSlot of "${d}" is refused: it is not a refinement target; close it whole with closeDomain.`);
           }
           // One shape only, checked on the input before any evaluation: ∀(x : T) R(t̄), with no domain
@@ -267,6 +265,8 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
             throw guardError("G70", `CloseSlot(${d}, u) is refused: u must be ∀(x : ${d}) R(t̄), with no domain constraint and one atom as its body.`);
           }
           const relation = u.body.relation;
+          // declareRefinementTarget gives a target one parent, which the registry keeps.
+          const [parent] = this.#boundaries.declaredParents(d);
           // One admitted refinement into the target whose provenance slot is (d, u), asked from the
           // declared parent, with the body's relation as its target relation. It reads each entry's
           // request, never its standing, so the verdict is the same whatever the standing is now.
@@ -294,9 +294,8 @@ export class GovernedInquiry<const P extends RightsPolicy = RightsPolicy> {
       },
       declareRefinementTarget: (id, parent, excluded) => {
         const [i, p, ex] = entry([id, parent, excluded] as const);
-        const declared = configOf({ parents: [p], excluded: ex });
+        const declared = { ...configOf({ parents: [p], excluded: ex }), refinementTarget: true };
         this.#declare(actor, held, (bounds) => bounds.defineBoundary(i, declared));
-        this.#targets[i] = p;
       },
       declareDisjoint: (a, b) => {
         const [x, y] = entry([a, b] as const);
