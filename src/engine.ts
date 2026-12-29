@@ -481,6 +481,7 @@ export class EvaluationSnapshot {
     this.#refinements = obligations.refinements ?? [];
     this.#keptOf = obligations.kept ?? (() => []);
     this.#standingOf = obligations.standing ?? (() => []);
+    // mutation-equivalent next-line ArrowFunction `() => false` -> `() => undefined`: #ownWordAsideOf is read in one place, narrowingProvenanceOf, which asks only whether the answer is truthy.
     this.#ownWordAsideOf = obligations.ownWordAside ?? (() => false);
     this.#boundaries = report.boundaries;
     this.#boundaryIndex = new Map(report.boundaries.map((b, i) => [b, i] as const));
@@ -904,6 +905,7 @@ export class InquiryEngine {
     this.#boundaryState = boundaries.state;
     this.monotoneOnly = options.monotoneOnly ?? false;
     this.#track(bottom());
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: only #closedByEvidence reads the acts of a stage, and it starts at the stage after a closed one, so it never reads those of stage 0.
     this.#captureStage([]);
   }
 
@@ -2199,6 +2201,7 @@ export class InquiryEngine {
     const verdicts = new Map<RecordedRefinement, GuardVerdict>();
     const verdictOn = (r: RecordedRefinement): GuardVerdict => {
       const verdict = verdicts.get(r) ?? this.#standingVerdict(frozen, r);
+      // mutation-equivalent next-line CallExpression `verdicts.set(r, verdict);` -> `;`: the map only saves work. #standingVerdict reads the archived record, its frozen registry and earlier archived stages, none of which changes, so it gives the same verdict each time.
       verdicts.set(r, verdict);
       return verdict;
     };
@@ -2714,6 +2717,7 @@ function stageReading({ scope, stages }: Check, record: StageRecord): StageReadi
   const leftOut = new Set(bounds.nonEmptyBoundaries().filter((b) => scope.leftOut.has(b)));
   const made: StageReading = {
     leftOut,
+    // mutation-equivalent next-line ConditionalExpression `leftOut.size === 0` -> `false`: with nothing left out, withoutBoundaries drops nothing: every registered meet still refines its pair and every cell its target, as registration asked, and no edit takes an order away. So it holds what bounds holds and answers alike; a closure of the covers that throws there, which coversForEvidence catches, is then asked of bounds as well and throws.
     without: leftOut.size === 0 ? bounds : bounds.withoutBoundaries(leftOut),
     standing: bounds.withCoversStanding(scope.targets),
     sets: new Map(),
@@ -2747,6 +2751,7 @@ function gateReading(check: Check, record: StageRecord, query: readonly Item[]):
 function judgedIn(snap: EvaluationSnapshot, { targetBoundary, targetPolarity, targetItem }: ReflectionItem): Judged {
   return {
     plus: snap.hasRecord(targetBoundary, "+", targetItem),
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: polIndex reads every polarity other than "+" as "-", so "" asks the same question.
     minus: snap.hasRecord(targetBoundary, "-", targetItem),
     live: snap.isLive(targetBoundary, targetPolarity, targetItem),
   };
@@ -2972,9 +2977,12 @@ function groundProgram(input: PiInput) {
   const without = gate?.without ?? bounds;
   /** The programs in which `sub ⊑ sup`, an order of 𝔅(Σ), licenses a rule. */
   const orderCounts = (sub: string, sup: string): Programs =>
+    // mutation-equivalent next-line ConditionalExpression `without === bounds` -> `false`: when without is bounds, no boundary is left out, and every caller asks about an order that holds in bounds (each sub comes from subsOf), so the second disjunct is true.
     without === bounds || (!isLeftOut(sub) && !isLeftOut(sup) && without.refines(sub, sup)) ? SETTLES : SPEAKS;
   /** The programs in which `meet`, the meet of a pair in 𝔅(Σ), licenses a rule. */
   const meetCounts = (b1: string, b2: string, meet: string): Programs => {
+    // mutation-equivalent next-line ConditionalExpression `without === bounds` -> `false`: when without is bounds, no boundary is left out, and the one caller passes the meet that meetIn has just found for the pair in bounds, so meetIn finds the same meet below.
+    // mutation-equivalent next-line BlockStatement `{ return SETTLES; }` -> `{}`: when without is bounds, no boundary is left out, and the one caller passes the meet that meetIn has just found for the pair in bounds, so meetIn finds the same meet below.
     if (without === bounds) {
       return SETTLES;
     }
@@ -3037,6 +3045,7 @@ function groundProgram(input: PiInput) {
         meetErrors.set(b1 * nb + b2, status.message);
         continue;
       }
+      // mutation-equivalent next-line ConditionalExpression `status.kind === "overlap"` -> `true`: meetPrograms is read only by the Scoped Cut, after it has skipped the pairs that are disjoint or unknown, so an entry for such a pair is never read; meetCounts changes nothing, and meetIn answers for every declared pair.
       if (status.kind === "overlap") {
         meetPrograms.set(b1 * nb + b2, meetCounts(n1, n2, status.meet));
       }
@@ -3058,10 +3067,12 @@ function groundProgram(input: PiInput) {
   // boundary but a target refutes them, which only contest (CORE-23).
   const cellsKey = (names: readonly string[]): string => JSON.stringify([...names].sort());
   const evidenceCovers =
+    // mutation-equivalent next-line ConditionalExpression `without === bounds` -> `false`: when without is bounds, evidenceCovers then holds the witnessed covers of bounds for every boundary, so settling equals known. A closure that throws is caught here, but gradedCoversOf asks bounds for it again and throws.
     without === bounds ? undefined : coversForEvidence(without, boundaries.filter((b) => !isLeftOut(b)));
   const gradedCoversOf = (b: string): { readonly names: readonly string[]; readonly programs: Programs }[] => {
     const witnessed = bounds.witnessedCoversOf(b);
     const known = new Set(witnessed.map((names) => cellsKey(names)));
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: evidenceCovers has an entry for every boundary that is not left out. A rule over a cover of one left out concludes there, and programsOf never gives such an instance more than SPEAKS, whether its cover settles or speaks.
     const settling = evidenceCovers === undefined ? known : new Set((evidenceCovers.get(b) ?? []).map((names) => cellsKey(names)));
     const standing = (gate?.standing.witnessedCoversOf(b) ?? []).filter((names) => !known.has(cellsKey(names)));
     return [
@@ -3124,6 +3135,7 @@ function groundProgram(input: PiInput) {
       ? feedsBack(to % nu, premises)
         ? NO_PROGRAM
         : SETTLES
+      // mutation-equivalent next-line OptionalChaining `pr?.slot` -> `pr.slot`: every premise of a choice names a universe item (an instance or delta that buildUniverse adds, or a side of the disjunction), so none is undefined; the chain only narrows the type.
       : programsOf(rows, rule, basis, to, premises, choices.flat(2).map((pr) => pr?.slot));
 
   /**
@@ -3240,6 +3252,7 @@ function groundProgram(input: PiInput) {
       const db = bIndex.get(dep.boundary);
       return db === undefined ? undefined : lv(db, dep.polarity, idx(dep.item));
     };
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: without a gate the seeded string only adds an instance whose ground names no boundary, which emit drops, and lowers the basis of the first one, which programsWith does not read without a gate.
     const introduced = gate === undefined ? [] : introducedBy(thm, bounds);
     for (const { grounds, basis } of theoremInstances(thm.requiredGrounds, introduced)) {
       emit(bIndex.get(thm.boundary), thm.polarity, idx(thm.item), [...prems, ...grounds.map(ground)], {
@@ -3420,9 +3433,12 @@ function groundProgram(input: PiInput) {
               // The boundary of its conclusion is not known and settles nothing about whether it exists.
               if (
                 // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined` -> `true`: the antecedent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
+                // mutation-equivalent next-line ConditionalExpression `antecedent !== undefined && consequent !== undefined` -> `true`: both are direct sub-items of a universe conditional, which buildUniverse adds, so both always have an index.
+                // mutation-equivalent next-line LogicalOperator `antecedent !== undefined && consequent !== undefined` -> `antecedent !== undefined || consequent !== undefined`: both are direct sub-items of a universe conditional, which buildUniverse adds, so both always have an index.
                 antecedent !== undefined &&
                 // mutation-equivalent next-line ConditionalExpression `consequent !== undefined` -> `true`: the consequent of a universe conditional is a direct sub-item, which buildUniverse adds, so it always has an index.
                 consequent !== undefined &&
+                // mutation-equivalent next-line StringLiteral `"mp"` -> `""`: no basis is given here, so mostOf answers CONTESTS for "mp" and for a kind outside its table alike, and nothing else of programsOf reads the rule; without a gate programsWith does not read it.
                 programsWith("mp", {}, slotOf(b1, consequent), [slotOf(b1, antecedent), slotOf(b2, a)]) !== NO_PROGRAM
               ) {
                 ambiguousCuts.push({
@@ -3457,6 +3473,7 @@ function groundProgram(input: PiInput) {
       case "exists": {
         const constraint = item.domainConstraint;
         // The handles that EV sees in the domain: those it has without the targets left out.
+        // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the list is used only for a domain left out, which is one of the gate's targets (scopeOf), so enumeration is SPEAKS whatever seen holds; and the seeded string has no id, so seen holds no handle of the domain either way.
         const seen = new Set((isLeftOut(item.domain) ? [] : without.handlesOf(item.domain)).map((h) => h.id));
         const handleCounts = (h: string): Programs => (seen.has(h) ? SETTLES : SPEAKS);
         const instancesOf = bounds.handlesOf(item.domain).map((h) => ({
@@ -3776,6 +3793,7 @@ function groundProgram(input: PiInput) {
 
   // A conflict obstructs in EV along the orders that hold without the targets left out (CORE-23).
   const settledSubsOf =
+    // mutation-equivalent next-line ConditionalExpression `without === bounds` -> `false`: when without is bounds, orderCounts answers SETTLES for every order of subsOf, so the filter keeps each list as it is.
     without === bounds
       ? subsOf
       : subsOf.map((subs, b) => subs.filter((sub) => orderCounts(boundaries[sub]!, boundaries[b]!) === SETTLES));
@@ -3945,6 +3963,7 @@ function setsOf({ bounds, boundaries, universe }: PiInput, program: GroundProgra
   const claim = muted === undefined ? undefined : program.idx(muted);
   let conflicts: Uint8Array = new Uint8Array(nS);
   let possible = gamma(conflicts, CONTESTS, claim);
+  // mutation-equivalent next-line ConditionalExpression `muted === undefined` -> `true`: every caller that mutes an item has read the same program without muted first (#readFor). Under the same obs atoms the muted least model lies within that one, so a cut that is needed here was needed there, and that read threw.
   if (muted === undefined) {
     program.refuseAmbiguousCuts(possible);
   }
@@ -3956,6 +3975,7 @@ function setsOf({ bounds, boundaries, universe }: PiInput, program: GroundProgra
     settled = gamma(possible.obs, SETTLES, claim);
   }
   const read = (set: Interpretation): EvaluationSnapshot =>
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the seeded string has no boundary, so the constructor files it under no slot, and its entryId is undefined, which entryById, asked with a string, never looks up.
     new EvaluationSnapshot({ boundaries, universe, ...codesOf(program, set, set), entries: [], liveEntryIds: new Set() });
   const sets = { settled: read(settled), certain: read(gamma(possible.obs, SPEAKS, claim)), possible: read(possible) };
   if (muted === undefined) {
@@ -4336,11 +4356,15 @@ function firedInstances({ input, program }: GateRead, snap: EvaluationSnapshot):
 }
 
 /**
- * For the message of a refusal: what the sets given hold of `record`, certain or possible (CORE-23), and why
- * it is not certain and `Live`. A record that is not certain gets the nearest contested premise that it needs
- * `Live`, or a cover it rests on that only stands. A certain one gets the nearest conflict that keeps it from
- * being `Live`, its own or that of a premise, settled or not. Empty when the record is certain and `Live`, or
- * not possible. No verdict reads it.
+ * For the message of a refusal: what the sets given hold of `record`, certain or possible (CORE-23), and a
+ * hint at what keeps it from being certain and `Live`. The search starts at the record and goes, nearest
+ * first, through every instance that fires in what is possible and over all its premises, those that are
+ * certain included. For a record that is not certain the hint is the first contested premise it meets that an
+ * instance reads `Live`, or else the first cover it meets that only stands; a conflict over any other premise
+ * is passed over. For a certain record it is the first conflict it meets, over the record or over a premise,
+ * settled or not. So the hint can be missing, what it names can be no part of what the record lacks, and
+ * another conflict can obstruct the record too. Empty when the record is certain and `Live`, or not possible.
+ * No verdict reads it.
  */
 function doubtOf({ input, program }: GateRead, { settled, certain, possible }: EvidenceSets, record: GroundDependency): string {
   const { boundary, polarity, item } = record;
@@ -4349,6 +4373,7 @@ function doubtOf({ input, program }: GateRead, { settled, certain, possible }: E
   }
   const written = (r: GroundDependency): string => `${r.polarity}${itemKey(r.item)} on "${r.boundary}"`;
   const isCertain = certain.hasRecord(boundary, polarity, item);
+  // mutation-equivalent next-line ArithmeticOperator `slot * 2 + polIndex(p)` -> `slot * 2 - polIndex(p)`: polIndex is 0 or 1, so either form gives each slot and polarity a number of its own, and the number is only a key of concluding and a part of the keys of seen.
   const keyOf = ({ slot, p }: Pick<Prem, "slot" | "p">): number => slot * 2 + polIndex(p);
   const concluding = new Map<number, Instance[]>();
   for (const inst of program.instances) {
@@ -4361,14 +4386,15 @@ function doubtOf({ input, program }: GateRead, { settled, certain, possible }: E
   }
   const root: Prem = { slot: input.boundaries.indexOf(boundary) * input.universe.length + program.idx(item)!, p: polarity, live: true, baseId: null };
   const reached = [root];
+  // mutation-equivalent next-line ArithmeticOperator `keyOf(pr) * 2 + Number(pr.live)` -> `keyOf(pr) * 2 - Number(pr.live)`: Number(pr.live) is 0 or 1, so either form gives each key and kind of premise a number of its own, and seen is only asked whether it holds the number.
   const premiseKey = (pr: Prem): number => keyOf(pr) * 2 + Number(pr.live);
   const seen = new Set([premiseKey(root)]);
   let reason = "";
   // The iteration of an array also visits the members that are added while it runs.
   for (const node of reached) {
     const at = judgmentAt(input, node);
-    // Every premise of a certain record has to be `Live` for the record to be so. A conflict over a record
-    // that is not certain only keeps it from being `Live`, so it is no reason why the record is not certain.
+    // For a certain record every conflict met counts. A conflict over a record that is not certain only keeps
+    // it from being `Live`, so it is no reason why the record is not certain.
     if (isCertain || (node.live && node !== root)) {
       const below = input.boundaries.filter((b) => input.bounds.refines(b, at.boundary) && possible.isCollided(b, at.item));
       const inSettled = below.find((b) => settled.isCollided(b, at.item));
@@ -4385,6 +4411,7 @@ function doubtOf({ input, program }: GateRead, { settled, certain, possible }: E
         break;
       }
     }
+    // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: each node holds in possible, the root by the check at the start and a premise by firingPremises, and possible is a least model of these instances, so some instance concludes the node and the fallback is never used.
     for (const inst of concluding.get(keyOf(node)) ?? []) {
       const premises = firingPremises(program, possible, inst) ?? [];
       if (!isCertain && reason === "" && inst.programs === CONTESTS && inst.coverCells !== null && premises.length > 0) {
@@ -4404,7 +4431,7 @@ function doubtOf({ input, program }: GateRead, { settled, certain, possible }: E
  * For the message of a refusal: why no surviving handle is the witness of M1(iii). A handle on which the
  * criterion is certain and `Live` lacks only a claim that nothing refutes, so the record against its claim is
  * named, on `on` or, where only a conflict from below refutes it, on the boundary of that conflict. Else the
- * first possible record of the criterion is named with what is missing. No verdict reads it.
+ * first possible record of the criterion is named with what `doubtOf` says of it. No verdict reads it.
  */
 function whyNoWitness(
   read: GateRead,
@@ -4415,9 +4442,11 @@ function whyNoWitness(
   const { certain, possible } = sets;
   const refuted = surviving.find(({ criterion }) => certain.isLive(on, "+", criterion));
   if (refuted !== undefined) {
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: hasRecord reads every polarity other than "+" as "-", so "" asks the same question.
     const boundary = possible.hasRecord(on, "-", refuted.claim)
       ? on
       : input.boundaries.find((b) => input.bounds.refines(b, on) && possible.isCollided(b, refuted.claim))!;
+    // mutation-equivalent next-line StringLiteral `"-"` -> `""`: only gradeOf reads against, through hasRecord, which reads every polarity other than "+" as "-", and the sentence writes its own "-".
     const against: GroundDependency = { boundary, polarity: "-", item: refuted.claim };
     return ` The surviving handle "${refuted.handle}" has such a witness, and the ${gradeOf(certain, against)} record -${itemKey(refuted.claim)} on "${boundary}" speaks against the claim on it.`;
   }

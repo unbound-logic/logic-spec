@@ -313,6 +313,7 @@ export class BoundarySystem {
       [...parents].flatMap((p) => (gone.has(p) ? above(this.#parents.get(p)!) : [p]));
     let made = this.#derive({
       defined: new Set([...this.#defined].filter((b) => !gone.has(b))),
+      // mutation-equivalent next-line MethodExpression `[...this.#parents].filter(([b]) => !gone.has(b))` -> `[...this.#parents]`: the parents of a boundary that is gone are never read. declaredParents asserts that its boundary is declared, #computeUp climbs from declared boundaries over parents and meets of which none is gone, and a later declaration of the name writes its parents anew.
       parents: new Map([...this.#parents].filter(([b]) => !gone.has(b)).map(([b, parents]) => [b, new Set(above(parents))])),
       disjointPairs: this.#disjointPairs.without(gone),
       explicitMeets: new Map(

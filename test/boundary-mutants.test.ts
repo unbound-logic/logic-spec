@@ -48,6 +48,7 @@ function test_every_entry_point_refuses_an_undefined_boundary(): void {
   assert.throws(() => b.meetStatus(BOT_BOUNDARY, "ghost"), unknown("ghost"));
   assert.throws(() => b.nonEmptySubBoundaries("ghost"), unknown("ghost"));
   assert.throws(() => b.isAtomic("ghost"), unknown("ghost"));
+  assert.throws(() => b.declaredParents("ghost"), unknown("ghost"));
   assert.throws(() => b.registerCover("ghost", []), unknown("ghost"));
   assert.throws(() => b.registerCover("A", ["ghost"]), unknown("ghost"));
   assert.throws(() => b.judgeCover("ghostT", ["ghostC"]), unknown("ghostT"));

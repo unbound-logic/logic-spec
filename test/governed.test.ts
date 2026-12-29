@@ -786,6 +786,22 @@ function test_a_data_config_keeps_or_leaves_out_inherited_handles_by_id(): void 
   assert.deepEqual(refusal(() => w.reg.declareBoundary("Two", { excluded: [], kept: [] })), { guard: DATA_GUARD, message: TWO_LISTS });
 }
 
+function test_a_data_config_marks_no_refinement_target(): void {
+  const w = world();
+  const config = { parents: ["R"], excluded: ["0"], refinementTarget: true } as DataBoundaryConfig;
+  const marked = {
+    guard: DATA_GUARD,
+    message: "A boundary config does not mark a refinement target; declareRefinementTarget declares one.",
+  };
+  const before = w.g.log();
+  assert.deepEqual(refusal(() => w.reg.declareBoundary("X", config)), marked);
+  assert.deepEqual(w.g.log(), before);
+  assert.deepEqual(refusal(() => new GovernedInquiry({ policy: POLICY, boundaries: [...sigma0(), { id: "X", config }] })), marked);
+  // The name is still free, and the method for it declares the target.
+  w.reg.declareRefinementTarget("X", "R", ["0"]);
+  assert.equal(w.g.log().length, before.length + 1);
+}
+
 function test_sigma0_is_a_record_of_data(): void {
   assert.deepEqual(refusal(() => new GovernedInquiry(5 as never)), { guard: DATA_GUARD, message: "The governed facade is built from a record of Σ₀." });
   assert.deepEqual(refusal(() => new GovernedInquiry(null as never)), { guard: DATA_GUARD, message: "The governed facade is built from a record of Σ₀." });
@@ -1646,6 +1662,7 @@ test("a refinement result crosses out as a fresh copy", test_a_refinement_result
 test("P3: a target behind a getter is refused", test_p3_a_target_behind_a_getter_is_refused);
 test("P4b: a party handle filter never runs", test_p4b_a_party_handle_filter_never_runs);
 test("a data config keeps or leaves out inherited handles by id", test_a_data_config_keeps_or_leaves_out_inherited_handles_by_id);
+test("a data config that marks a refinement target is refused", test_a_data_config_marks_no_refinement_target);
 test("Σ₀ is a record of data", test_sigma0_is_a_record_of_data);
 test("a kernel error crosses as a fresh one", test_a_kernel_error_crosses_as_a_fresh_one);
 test("each kind of constraint is withdrawn as its kind", test_each_kind_of_constraint_is_withdrawn_as_its_kind);

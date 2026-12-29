@@ -8,7 +8,8 @@ import { mock, test } from "node:test";
 import { BoundarySystem, TOP_BOUNDARY } from "../src/boundary.ts";
 import { admitVerifiedDerivation, type ProofNode } from "../src/deduction.ts";
 import { InquiryEngine, type EvaluationSnapshot, type GradedRule, type M1RefinementRequest, type RuleName } from "../src/engine.ts";
-import { programsOf as placed, reflectionValues, SETTLES, type Judged } from "../src/gate.ts";
+import { CONTESTS, isEvidenceAct, programsOf as placed, reflectionValues, SETTLES, SPEAKS, type ActKind, type Judged } from "../src/gate.ts";
+import { guardError } from "../src/guards.ts";
 import { and, atom, bottom, equiv, exists, forall, implies, itemKey, or, refl, reflStatus, substituteHandle, type Item, type Polarity } from "../src/syntax.ts";
 import { Rng, suiteSeeds } from "./differential-states.ts";
 import { play, randomLinkCase } from "./random-links.ts";
@@ -259,6 +260,18 @@ function test_an_evaluation_reads_a_theorem_by_the_grounds_it_requires(): void {
   assert.equal(e.evaluate().allGrounds("B", "+", Q).length, 1);
 }
 
+function test_only_the_reading_for_a_request_tracks_what_a_proof_introduces(): void {
+  const e = inquiry();
+  e.recordTheorem("B", "+", Q, "t", [], [], [], [{ boundary: "B", polarity: "+", item: same("v") }]);
+  const holds = (snap: EvaluationSnapshot): readonly boolean[] => [
+    snap.universe().some((item) => itemKey(item) === itemKey(same("v"))),
+    snap.isLive("B", "+", same("v")),
+  ];
+  assert.deepEqual(setsOf(e).map(holds), [[true, false], [true, true], [true, true]], "nothing of a theorem settles");
+  assert.deepEqual(holds(e.evaluate()), [false, false]);
+  assert.equal(e.evaluate().localStatus("B", same("v")), "Open");
+}
+
 function test_an_introduced_ground_names_only_declared_boundaries(): void {
   const record = (over: { variable: string; domain: string }) => (): void =>
     inquiry().recordTheorem("B", "+", Q, "t", [], [], [], [{ boundary: "B", polarity: "+", item: equiv("B", "y", "y"), over }]);
@@ -394,6 +407,78 @@ function test_a_cover_counts_for_what_may_contest_until_it_is_refuted(): void {
   assert.deepEqual(setsOf(e).map((s) => s.isLive("B", "+", P)), [false, false, true]);
 }
 
+function test_a_cover_of_a_target_counts_when_it_comes_from_one_that_stands(): void {
+  /** `T` is covered by `D1` and `D2`, its meets with the cells of a cover of `B`, which `more` may refute. */
+  const over = (more: (bounds: BoundarySystem) => void = () => {}): InquiryEngine => {
+    const e = inquiry((b) => {
+      b.defineBoundary("D1", { parents: ["B1", "T"] });
+      b.defineBoundary("D2", { parents: ["B2", "T"] });
+      b.registerCover("B", ["B1", "B2"]);
+      more(b);
+    });
+    for (const b of ["D1", "D2"]) observe(e, b, "+", P);
+    return e;
+  };
+  const refutedBy = (refinementTarget: boolean) => (b: BoundarySystem): void => {
+    b.defineBoundary("N", { parents: ["B"], refinementTarget });
+    for (const cell of ["B1", "B2"]) b.declareDisjoint("N", cell);
+  };
+  const glued = (e: InquiryEngine): readonly number[] => programsOf(e, "cover-glue", ["T", "+", P], request(), ["D1", "D2"]);
+  assert.deepEqual(glued(over()), [2], "witnessed, on a boundary left out");
+  assert.deepEqual(glued(over(refutedBy(true))), [1], "another target refutes the cover it comes from");
+  assert.deepEqual(glued(over(refutedBy(false))), [], "another boundary refutes it");
+  assert.deepEqual(setsOf(over(refutedBy(true))).map((s) => s.isLive("T", "+", P)), [false, false, true]);
+}
+
+function test_a_derived_cover_settles_in_whatever_order_its_cells_come(): void {
+  const bounds = new BoundarySystem();
+  bounds.defineBoundary("B");
+  bounds.defineBoundary("E", { parents: ["B"] });
+  for (const id of ["D1", "D2"]) bounds.defineBoundary(id, { parents: ["E"] });
+  bounds.defineBoundary("T", { parents: ["B"], refinementTarget: true });
+  bounds.declareDisjoint("T", "E");
+  // The target refutes the second cover, so E takes its cells from the first; without the target only the second is left.
+  bounds.registerCover("B", ["D1", "D2", "T"], "the first");
+  bounds.registerCover("B", ["D2", "D1"], "the second");
+  assert.deepEqual(bounds.witnessedCoversOf("E"), [["E"], ["D1", "D2"]]);
+  assert.deepEqual(bounds.withoutBoundaries(new Set(["T"])).witnessedCoversOf("E"), [["E"], ["D2", "D1"]]);
+  const e = new InquiryEngine(bounds);
+  for (const b of ["D1", "D2"]) observe(e, b, "+", P);
+  assert.deepEqual(programsOf(e, "cover-glue", ["E", "+", P], request(), ["D1", "D2"]), [3]);
+  assert.deepEqual(setsOf(e).map((s) => s.isLive("E", "+", P)), [true, true, true]);
+}
+
+function test_only_a_refusal_leaves_the_evidence_the_identity_covers(): void {
+  const { withoutBoundaries } = BoundarySystem.prototype;
+  /** The programs of the gluing over a cover, when the closure of the covers without the targets throws `error`. */
+  const reading = (error?: Error): readonly number[] => {
+    const e = inquiry((b) => {
+      b.defineBoundary("M", { parents: ["B1", "T"] });
+      b.registerCover("B", ["B1", "B2"]);
+    });
+    for (const b of ["B1", "B2"]) observe(e, b, "+", P);
+    const left = mock.method(BoundarySystem.prototype, "withoutBoundaries", function (this: BoundarySystem, gone: ReadonlySet<string>) {
+      const made = withoutBoundaries.call(this, gone);
+      if (error !== undefined) {
+        made.witnessedCoversOf = () => {
+          throw error;
+        };
+      }
+      return made;
+    });
+    try {
+      return programsOf(e, "cover-glue", ["B", "+", P], request(), ["B1", "B2"]);
+    } finally {
+      left.mock.restore();
+    }
+  };
+  assert.deepEqual(reading(), [3]);
+  assert.deepEqual(reading(guardError("G43", "a meet that is ambiguous there")), [2]);
+  // An error of no guard is a fault, and no answer is read from it.
+  const fault = new Error("a fault");
+  assert.throws(() => reading(fault), (error) => error === fault);
+}
+
 /**
  * `M` and `X` lie below `B1`, `B2` and the target `S`. The registered meet of `B1` and `S` is `M`, so `X ⊑ M`
  * holds by that meet alone. `Y` lies below `B` through `S`, the only one of them with the relation `G`.
@@ -429,6 +514,24 @@ function test_an_order_or_a_meet_through_a_boundary_left_out_settles_nothing(): 
   const obstructed = (b: string) => setsOf(e).map((s) => s.isObstructed(b, R));
   assert.deepEqual(obstructed("B1"), [true, true, true]);
   assert.deepEqual(obstructed("M"), [false, true, true]);
+}
+
+function test_a_meet_that_is_another_boundary_without_the_target_settles_nothing(): void {
+  // M lies below Y1 by the registered meet K of T and Y alone, and M1 lies below both by its parents.
+  const e = inquiry((b) => {
+    for (const id of ["Y", "Y1", "N"]) b.defineBoundary(id, { parents: ["B"] });
+    b.defineBoundary("K", { parents: ["T", "Y", "Y1"] });
+    b.defineMeet("T", "Y", "K");
+    b.defineBoundary("M", { parents: ["T", "Y", "N"] });
+    b.defineBoundary("M1", { parents: ["M", "Y1"] });
+  });
+  assert.deepEqual(e.boundaries.meetStatus("Y1", "N"), { kind: "overlap", meet: "M" });
+  assert.deepEqual(e.boundaries.withoutBoundaries(new Set(["T"])).meetStatus("Y1", "N"), { kind: "overlap", meet: "M1" });
+  observe(e, "Y1", "+", A);
+  observe(e, "N", "+", implies(A, C));
+  assert.deepEqual(programsOf(e, "mp", ["M", "+", C], request(), ["N", "Y1"]), [2]);
+  assert.deepEqual(programsOf(e, "mp", ["M1", "+", C], request(), ["M1", "N"]), [3], "a meet that is the same without it");
+  assert.deepEqual(setsOf(e).map((s) => s.isLive("M", "+", C)), [false, true, true]);
 }
 
 function test_a_licence_that_only_a_boundary_left_out_gives_settles_nothing(): void {
@@ -536,6 +639,23 @@ function test_a_reflection_supports_nothing_until_the_evidence_closes_its_stage(
   observe(e, "B", "+", R);
   assert.deepEqual(valuesOf(e, seen), [[3], []]);
   assert.deepEqual(valuesOf(e, refl(0, "B", "-", P, 1)), [[], [3]]);
+}
+
+function test_a_cover_is_withdrawn_by_the_evidence_when_it_names_no_target(): void {
+  /** The values of a reflection once `withdraw` has taken back the cover `id`, one of two. */
+  const after = (id: string, withdraw: (e: InquiryEngine, id: string) => boolean): readonly (readonly number[])[] => {
+    const e = inquiry((b) => b.defineBoundary("T1", { parents: ["T"] }));
+    e.witnessCover("B", ["B1", "B2"], "of B");
+    e.witnessCover("T", ["T1"], "of T");
+    observe(e, "B", "+", P);
+    const seen = refl(0, "B", "+", P, e.stage);
+    assert.ok(withdraw(e, id));
+    return valuesOf(e, seen);
+  };
+  for (const withdraw of [(e: InquiryEngine, id: string) => e.withdraw(id), (e: InquiryEngine, id: string) => e.boundaries.withdrawCover(id)]) {
+    assert.deepEqual(after("of B", withdraw), [[3], []]);
+    assert.deepEqual(after("of T", withdraw), [[1], []]);
+  }
 }
 
 function test_an_act_of_the_evidence_closes_no_stage_for_an_earlier_state(): void {
@@ -734,6 +854,52 @@ function test_a_kind_of_rule_without_a_row_may_only_contest(): void {
   assert.equal(placed(rows, "a kind nobody placed" as RuleName, SETTLES, 0, [0], []), 1);
 }
 
+function test_each_kind_of_rule_is_in_the_programs_of_its_row(): void {
+  const rows = { leftOut: [false], evidence: [true], readable: [true], tracked: [true] };
+  /** The kinds that a row of the table names, and the most programs for each; no row names the calculus's own. */
+  const named: Partial<Record<RuleName, 2 | 3>> = {
+    theorem: 2,
+    "or-cover": 3, "cover-glue": 3,
+    down: 3, mp: 3, "forall-elim": 3, "forall-counter": 3, "exists-intro": 3, incompat: 3, "equiv-refl": 3, congruence: 3,
+    "forall-generic": 3, "exists-excl": 3,
+    "refl-eval": 3,
+  };
+  const own: readonly RuleName[] = [
+    "base", "bottom-excl", "struct-imposs", "flip", "flip-elim", "and-intro", "and-elim-l", "and-elim-r", "and-excl-l", "and-excl-r",
+    "or-excl", "or-elim", "counter-implies", "imposs-excl", "equiv-sym", "equiv-trans",
+  ];
+  const held = (rule: RuleName): readonly number[] =>
+    ([undefined, CONTESTS, SPEAKS, SETTLES] as const).map((basis) => placed(rows, rule, basis, 0, [0], []));
+  for (const rule of own) assert.deepEqual(held(rule), [3, 3, 3, 3], rule);
+  for (const [rule, most] of Object.entries(named)) assert.deepEqual(held(rule as RuleName), [1, 1, 2, most], rule);
+}
+
+function test_each_kind_of_act_is_the_evidences_or_not(): void {
+  const acts: Readonly<Record<ActKind, "always" | "untargeted" | "never">> = {
+    "observe-positive": "always", "observe-negative": "always", retract: "always",
+    "constrain-incompatibility": "always", "withdraw-incompatibility": "always",
+    "constrain-collapse": "always", "withdraw-collapse": "always",
+    "witness-cover": "untargeted", "withdraw-cover": "untargeted", "declare-cover": "untargeted",
+    "close-domain": "untargeted", "withdraw-closure": "untargeted",
+    "declare-boundary": "untargeted", "declare-disjointness": "untargeted", "declare-meet": "untargeted",
+    "close-slot": "never", "withdraw-slot-closure": "never", "record-theorem": "never", "refine-boundary": "never",
+  };
+  for (const [kind, when] of Object.entries(acts)) {
+    const answers = [["B"], ["B", "T"]].map((names) => isEvidenceAct({ kind: kind as ActKind, names }, new Set(["T"])));
+    assert.deepEqual(answers, when === "always" ? [true, true] : when === "untargeted" ? [true, false] : [false, false], kind);
+  }
+}
+
+function test_a_claim_in_collision_is_not_said_to_be_refuted_by_the_rest_alone(): void {
+  const e = inquiry();
+  for (const [polarity, item] of [["-", of("D", "u")], ["+", of("D", "v")], ["-", of("F", "u")], ["+", claim]] as const) observe(e, "B", polarity, item);
+  assert.equal(e.evaluate().localStatus("B", claim), "Collision");
+  const answer = e.refineBoundary(request());
+  assert.deepEqual(answer, { ok: true, fromBoundary: "B", toBoundary: "T", originalStatusBefore: "Collision" });
+  const [entry] = e.evaluate().narrowingProvenanceOf("T", forall("x", "T", of("F", "x")));
+  assert.deepEqual([entry!.standing, "refutedWithoutItsOwnWord" in entry!], [[], false]);
+}
+
 function test_the_sets_of_a_closed_stage_are_computed_once_for_one_request(): void {
   const e = inquiry();
   observe(e, "B", "+", P);
@@ -804,6 +970,7 @@ test("CORE-23: the instance of a recorded theorem may contest while its covers s
 test("CORE-23: the reflections that a proof introduces are grounds of its theorem where it supports, and not where it contests", test_the_reflections_a_proof_introduces_are_grounds_of_its_theorem);
 test("CORE-23: the identities that a proof introduces are grounds of its theorem where it supports, and not where it contests", test_the_identities_a_proof_introduces_are_grounds_of_its_theorem);
 test("CORE-23: an evaluation of the state reads a theorem by the grounds it requires", test_an_evaluation_reads_a_theorem_by_the_grounds_it_requires);
+test("CORE-23: only the reading for a request tracks what a proof introduces", test_only_the_reading_for_a_request_tracks_what_a_proof_introduces);
 test("CORE-23: what a derivation introduced names only declared boundaries", test_an_introduced_ground_names_only_declared_boundaries);
 test("CORE-23: a theorem with a ground on no declared boundary has no instance", test_a_theorem_with_a_ground_off_the_declared_boundaries_has_no_instance);
 test("CORE-23: what stands on a boundary left out may contest and support, and settles nothing", test_what_stands_on_a_boundary_left_out_settles_nothing);
@@ -811,13 +978,18 @@ test("CORE-23: a rule over an item that is not the evidence's settles nothing, e
 test("CORE-23: an item that is not the evidence's settles nothing about one that is, and an item of the query does not contest it either", test_an_item_of_another_kind_settles_nothing_about_the_evidences);
 test("CORE-23: an item of the query may only contest a tracked item that is not the evidence's", test_an_item_of_the_query_may_only_contest_other_tracked_items);
 test("CORE-23: a cover counts for what may contest until a boundary that is no refinement target refutes it", test_a_cover_counts_for_what_may_contest_until_it_is_refuted);
+test("CORE-23: a derived cover of a refinement target counts like the cover it comes from, also when only another target refutes that one", test_a_cover_of_a_target_counts_when_it_comes_from_one_that_stands);
+test("CORE-23: a derived cover settles in whatever order its cells come without a refinement target", test_a_derived_cover_settles_in_whatever_order_its_cells_come);
+test("CORE-23: only a refusal in the closure of the covers without the targets leaves the evidence the identity covers, and any other error comes out", test_only_a_refusal_leaves_the_evidence_the_identity_covers);
 test("CORE-23: an order or a meet that only a boundary left out gives licenses nothing that settles", test_an_order_or_a_meet_through_a_boundary_left_out_settles_nothing);
+test("CORE-23: a pair whose meet is another boundary without the target gives nothing that settles", test_a_meet_that_is_another_boundary_without_the_target_settles_nothing);
 test("CORE-23: a handle or a native relation that only a boundary left out gives licenses nothing that settles", test_a_licence_that_only_a_boundary_left_out_gives_settles_nothing);
 test("CORE-23: only the closure of a whole domain that is no refinement target lets an enumeration settle", test_only_a_closed_domain_that_is_no_target_settles_by_enumeration);
 test("CORE-23: a rule with a choice of premises settles only when every alternative does", test_a_choice_of_premises_settles_only_when_every_alternative_does);
 test("CORE-23: a judgment that is certain at its stage and not settled there gives its reflection no settled value", test_a_judgment_not_settled_at_its_stage_gives_no_settled_value);
 test("CORE-23: a reflection is false for certain only when its judgment was not possible at its stage", test_a_reflection_is_false_for_certain_only_when_its_judgment_was_not_possible);
 test("CORE-23: a reflection supports and settles nothing until an act of the evidence has closed its stage", test_a_reflection_supports_nothing_until_the_evidence_closes_its_stage);
+test("CORE-23: the withdrawal of a cover is an act of the evidence when that cover names no refinement target", test_a_cover_is_withdrawn_by_the_evidence_when_it_names_no_target);
 test("CORE-23: an act of the evidence closes no stage for a state that lies before the act", test_an_act_of_the_evidence_closes_no_stage_for_an_earlier_state);
 test("CORE-23: a closed stage is read with the item of the judgment as its query", test_a_closed_stage_is_read_with_the_item_of_the_judgment);
 test("CORE-23: a closed stage is read with the same boundaries left out", test_a_closed_stage_is_read_with_the_same_boundaries_left_out);
@@ -829,6 +1001,9 @@ test("CORE-23: the reading without the rules of the claim", test_a_reading_witho
 test("CORE-23: an ambiguous meet that the reading needs is asked for", test_the_meets_that_all_needs_are_asked);
 test("CORE-23: on random states what EV derives Π′ derives, what Π′ derives over the items of Π(Σ, Q) that program derives, and what Π(Σ, Q) derives ALL derives", test_the_programs_lie_in_each_other_on_random_states);
 test("CORE-23: a kind of rule that has no row may only contest", test_a_kind_of_rule_without_a_row_may_only_contest);
+test("CORE-23: each kind of rule is in the programs that its row of the table gives", test_each_kind_of_rule_is_in_the_programs_of_its_row);
+test("CORE-23: each kind of act is the evidence's always, when it names no refinement target, or never", test_each_kind_of_act_is_the_evidences_or_not);
+test("CORE-23: a claim whose status is a collision is not said to be refuted only without its own word", test_a_claim_in_collision_is_not_said_to_be_refuted_by_the_rest_alone);
 test("the three sets of a closed stage are computed once for one request", test_the_sets_of_a_closed_stage_are_computed_once_for_one_request);
 test("no instance of an order, a cover or an identity draws a judgment from itself", test_no_instance_draws_a_judgment_from_itself);
 test("a disjunction of an item with itself has its premise and leaves no choice", test_a_disjunction_of_an_item_with_itself_leaves_no_choice);
