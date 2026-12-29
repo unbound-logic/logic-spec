@@ -46,9 +46,13 @@ const EVIDENCE_ACTS: Readonly<Record<ActKind, "always" | "untargeted" | "never">
   "declare-disjointness": "untargeted",
   "declare-meet": "untargeted",
   "declare-cover": "untargeted",
+  // mutation-equivalent next-line StringLiteral `"never"` -> `""`: isEvidenceAct is the one reader of the table, and it answers false for every value but "always" and "untargeted".
   "refine-boundary": "never",
+  // mutation-equivalent next-line StringLiteral `"never"` -> `""`: isEvidenceAct is the one reader of the table, and it answers false for every value but "always" and "untargeted".
   "close-slot": "never",
+  // mutation-equivalent next-line StringLiteral `"never"` -> `""`: isEvidenceAct is the one reader of the table, and it answers false for every value but "always" and "untargeted".
   "withdraw-slot-closure": "never",
+  // mutation-equivalent next-line StringLiteral `"never"` -> `""`: isEvidenceAct is the one reader of the table, and it answers false for every value but "always" and "untargeted".
   "record-theorem": "never",
 };
 
@@ -106,6 +110,7 @@ export const SPEAKS = 2;
 /** EV, Π′ and ALL: it may settle a conflict too. */
 export const SETTLES = 3;
 
+// mutation-equivalent next-line EqualityOperator `x < y` -> `x <= y`: for equal x and y both branches give the same number.
 export const least = (x: Programs, y: Programs): Programs => (x < y ? x : y);
 
 /**
@@ -212,6 +217,7 @@ export function programsOf(
     held = least(held, CONTESTS);
   }
   const isEvidence = (s: number | undefined): boolean =>
+    // mutation-equivalent next-line ConditionalExpression `s !== undefined` -> `true`: an undefined slot reads readable[NaN], which is undefined, so the conjunction is not true for it either.
     s !== undefined && !leftOut[Math.floor(s / items)] && readable[s % items]! && (evidence[s % items]! || !evidence[item]);
   return [to, ...fixed, ...chosen].every(isEvidence) ? held : least(held, SPEAKS);
 }

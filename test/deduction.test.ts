@@ -504,6 +504,19 @@ function test_standalone_cover_gluing_and_quarantine_propagation(): void {
   assert.equal(snapColl.isLive("Z", "+", p), false);
 }
 
+function test_a_derivation_reports_what_it_introduces_only_when_it_introduces_something(): void {
+  const b = new BoundarySystem();
+  b.defineBoundary("B", { handles: [{ id: "h", criterion: "I", kind: "structural" }] });
+  const engine = new InquiryEngine(b);
+  const a = atom("A");
+  engine.observePositive("B", a, "a");
+  const cited = verifyDerivation(engine, { kind: "live-ground", boundary: "B", polarity: "+", item: a });
+  const introduced = verifyDerivation(engine, { kind: "equiv-refl", boundary: "B", term: "h" });
+  assert.ok(cited.ok && introduced.ok);
+  assert.equal("introducedGrounds" in cited, false);
+  assert.deepEqual(introduced.introducedGrounds?.map(({ boundary, polarity, item }) => [boundary, polarity, itemKey(item)]), [["B", "+", itemKey(equiv("B", "h", "h"))]]);
+}
+
 function test_natural_deduction_implies_intro_and_anti_vacuity_quarantine(): void {
   const b = new BoundarySystem();
   b.defineBoundary("B");
@@ -1466,4 +1479,5 @@ test("eigenvariable freshness and one-position congruence", test_eigenvariable_f
 test("recorded theorem holds only while its cover is witnessed", test_recorded_theorem_holds_only_while_its_cover_is_witnessed);
 test("recorded theorem authority ignores observation order", test_recorded_theorem_authority_ignores_observation_order);
 test("ex-falso derivations are not admitted", test_ex_falso_derivations_are_not_admitted);
+test("a derivation reports the reflections and identities it introduces only when it introduces any", test_a_derivation_reports_what_it_introduces_only_when_it_introduces_something);
 test("fuzz recorded theorem dependency soundness (MT-8b)", test_fuzz_recorded_theorem_dependency_soundness);
