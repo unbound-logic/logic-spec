@@ -178,11 +178,14 @@ jobs:
         # so a change that leaves Stryker unable to start, such as a dependency update, fails the
         # run of its own pull request rather than that of the next pull request that changes src/.
         # The tests passed without Stryker above, so a failure here is Stryker's own. Core dumps are
-        # off, as the note before the jobs says.
+        # off, as the note before the jobs says. Every mutant of src/ is planted here, not a shard's
+        # share, and the tests then take about four times their plain time: each file has the bound of
+        # a shard's dry run, and the whole has 15 minutes in place of Stryker's own 5.
         run: |
           ulimit -c 0
+          export MUTATION_BOUND_SCALE="4"
           start=$(date +%s)
-          if npx stryker run --dryRunOnly --concurrency "$CONCURRENCY"; then
+          if npx stryker run --dryRunOnly --dryRunTimeoutMinutes 15 --concurrency "$CONCURRENCY"; then
             echo "stryker=started" >> "$GITHUB_OUTPUT"
             echo "Stryker started: its dry run, which runs no mutant, took $(( $(date +%s) - start )) s." >> "$GITHUB_STEP_SUMMARY"
           else
