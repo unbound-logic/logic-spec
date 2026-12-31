@@ -227,6 +227,17 @@ test("the dry run that records takes its bounds at a scale of at least 4, so tha
   assert.equal(fileBounds({ scale: dryRunScale(1), factor: 10 }).fileMs, 4 * FILE_FLOOR_MS);
 });
 
+test("the plan job's dry run, with every mutant planted, has the bounds of a shard's dry run and more than Stryker's own five minutes", () => {
+  const lines = WORKFLOW.split(/\r?\n/).map((l) => l.trim());
+  const runs = lines.flatMap((l, i) => (/npx stryker run --dryRunOnly/.test(l) ? [i] : []));
+  assert.equal(runs.length, 1, "the plan job's one dry run");
+  const start = lines.lastIndexOf("run: |", runs[0]);
+  assert.ok(lines.slice(start, runs[0]).includes(`export MUTATION_BOUND_SCALE="${DRY_RUN_SCALE}"`), "the step exports the scale of a recording dry run");
+  const minutes = Number(/ --dryRunTimeoutMinutes (\d+) /.exec(lines[runs[0]])?.[1]);
+  const job = Number(/^\s+timeout-minutes: (\d+)/m.exec(WORKFLOW.slice(WORKFLOW.search(/^ {2}plan:/m)))?.[1]);
+  assert.ok(minutes > 5 && minutes <= job / 2, `${minutes} minutes, over Stryker's 5 and at most half the job's ${job}`);
+});
+
 test("each Stryker run of a shard takes the timeout settings run-tests' --limits gives for the step's own scale", () => {
   const lines = WORKFLOW.split(/\r?\n/);
   const runs = lines.flatMap((l, i) => (/npx stryker run --mutate/.test(l) ? [i] : []));
