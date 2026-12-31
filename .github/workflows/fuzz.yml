@@ -2,8 +2,10 @@ name: fuzz
 
 # Long property-based fuzzing runs of test/property-fuzz.test.ts, of the kernel-oracle differential
 # suites of test/differential.test.ts, of the MT-6 property tests of test/mt6-retraction.test.ts, of
-# the chained-theorem tests of test/theorem-chained.test.ts and of the MT-7 non-erasure tests of
-# test/mt7-non-erasure.test.ts, started by hand.
+# the chained-theorem tests of test/theorem-chained.test.ts, of the MT-7 non-erasure tests of
+# test/mt7-non-erasure.test.ts and of the random cases on the gate of a refinement in
+# test/claimant-acts.test.ts, test/evidence-programs.test.ts, test/m1-links.test.ts,
+# test/governed.test.ts and test/standing-admissibility.test.ts, started by hand.
 
 on:
   workflow_dispatch:
@@ -37,7 +39,7 @@ jobs:
       - name: Run the fuzzing suites
         run: |
           ulimit -c 0
-          node --test test/property-fuzz.test.ts test/differential.test.ts test/mt6-retraction.test.ts test/theorem-chained.test.ts test/mt7-non-erasure.test.ts
+          node --test test/property-fuzz.test.ts test/differential.test.ts test/mt6-retraction.test.ts test/theorem-chained.test.ts test/mt7-non-erasure.test.ts test/claimant-acts.test.ts test/evidence-programs.test.ts test/m1-links.test.ts test/governed.test.ts test/standing-admissibility.test.ts
         env:
           UL_FUZZ_MULTIPLIER: ${{ inputs.multiplier }}
           UL_FUZZ_SEED: ${{ inputs.seed }}
