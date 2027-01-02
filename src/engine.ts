@@ -4249,7 +4249,6 @@ function witnessingEntries(
       for (const k of fresh) {
         // mutation-equivalent next-line ArrayDeclaration `[]` -> `["Stryker was here"]`: the seeded string is no instance index: mark has no element under it, so runPhase never queues it.
         for (const i of instancesByPrem[k] ?? []) {
-          // mutation-equivalent next-line ConditionalExpression `mark[i] === 0` -> `true`: an instance queued twice in one round is tried twice with the same entries, and the dedup key cuts the repeat.
           if (mark[i] === 0) {
             mark[i] = 1;
             next.push(i);
