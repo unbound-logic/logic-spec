@@ -784,6 +784,20 @@ function test_a_reading_without_the_rules_of_the_claim(): void {
   assert.deepEqual(reads(unclaimed.certain, claim), [false, true, false]);
 }
 
+function test_a_reading_without_the_claim_adds_nothing_where_no_rule_has_a_premise(): void {
+  const e = new InquiryEngine(new BoundarySystem());
+  const everywhere = forall("x", TOP_BOUNDARY, of("F", "x"));
+  const asked = { ...request(of("D", "x"), everywhere, TOP_BOUNDARY), toBoundary: TOP_BOUNDARY };
+  const { rules, sets, unclaimed } = e.evidenceReading(asked);
+  assert.deepEqual(rules.map(({ rule, premises, choices }) => [rule, premises.length + choices.length]), [["bottom-excl", 0]]);
+  for (const { settled, certain, possible } of [sets, unclaimed]) {
+    for (const snap of [settled, certain, possible]) {
+      const records = ([item, polarity]: readonly [Item, Polarity]): boolean => snap.hasRecord(TOP_BOUNDARY, polarity, item);
+      assert.deepEqual(([[bottom(), "+"], [bottom(), "-"], [everywhere, "+"], [everywhere, "-"]] as const).map(records), [false, true, false, false]);
+    }
+  }
+}
+
 function test_the_meets_that_all_needs_are_asked(): void {
   const e = inquiry();
   e.boundaries.defineBoundary("N1", { parents: ["B1", "B2"] });
@@ -998,6 +1012,7 @@ test("CORE-23: a conflict in the evidence is settled, one with a theorem is poss
 test("CORE-23: a conflict that starts from a theorem never settles itself", test_a_conflict_that_starts_from_a_theorem_never_settles_itself);
 test("CORE-23: a settled conflict can let another one settle", test_a_settled_conflict_can_let_another_one_settle);
 test("CORE-23: the reading without the rules of the claim", test_a_reading_without_the_rules_of_the_claim);
+test("CORE-23: where no rule has a premise, the reading without the rules of the claim records nothing more", test_a_reading_without_the_claim_adds_nothing_where_no_rule_has_a_premise);
 test("CORE-23: an ambiguous meet that the reading needs is asked for", test_the_meets_that_all_needs_are_asked);
 test("CORE-23: on random states what EV derives Π′ derives, what Π′ derives over the items of Π(Σ, Q) that program derives, and what Π(Σ, Q) derives ALL derives", test_the_programs_lie_in_each_other_on_random_states);
 test("CORE-23: a kind of rule that has no row may only contest", test_a_kind_of_rule_without_a_row_may_only_contest);
